@@ -1,0 +1,31 @@
+# Windmoon Panel 通用配置
+
+panel:
+  name: "windmoon panel"
+  version: "1.0.0"
+  author: "xiaoliang"
+
+# 调试模式（开发环境开启，生产环境关闭）
+debug: false
+
+# 认证与账户系统配置
+auth:
+  # 许可证验证公钥
+  public_key: |
+    -----BEGIN PUBLIC KEY-----
+    MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtgXn6ut7K4hpasdBWs97
+    ChvHcKXvvx5Wewkp2Ms5pg9XxQFedt/8rAcUrdzo+jD1pY0VzA33T9WR1igP7h0F
+    gAGxRJQsSqGDfZ52p0jF2GH515UB52eWTle4Uq27jAFqSj4tRk6YqarCxae3iq46
+    Vy6qXkQZFdfp9PgHquHMLA8VzZfCyxdvBZxFnWlIy6BJ3yCOLRf2QgRXXJRZ2VA+
+    zz5dJNWDrqUbpp+/DDoeya68iC2E4OOMNsUlM6pufA8ubRj9ZcmXP/K7r/pobgy5
+    I+IqCSHPIePCDY6fzH5AXEcfNmAQuNCA33FJu4WU2ls36181THsH3Q/+Dw8KVYfv
+    PwIDAQAB
+    -----END PUBLIC KEY-----
+
+  # 是否开放注册（关闭后只能通过管理员创建账户）
+  enable_registration: true
+  # 新注册用户的默认角色: user / admin
+  default_role: "user"
+
+# 插件目录
+plugin_dir: "plugins"

@@ -1,0 +1,286 @@
+<div class="p-6 max-w-7xl mx-auto">
+    <h2 class="text-2xl font-bold text-gray-800 mb-6 flex items-center gap-2">
+        <i class="fa fa-users text-indigo-500"></i> 用户管理
+    </h2>
+
+    <!-- 用户列表 -->
+    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mb-8">
+        <div class="px-6 py-4 border-b border-gray-100 bg-gray-50 flex items-center justify-between">
+            <h3 class="font-semibold text-gray-700">注册用户</h3>
+            <span id="userCount" class="text-sm text-gray-500">加载中...</span>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left">
+                <thead class="bg-gray-50 text-gray-600 uppercase text-xs font-semibold">
+                    <tr>
+                        <th class="px-6 py-3">用户名</th>
+                        <th class="px-6 py-3">角色</th>
+                        <th class="px-6 py-3">注册时间</th>
+                        <th class="px-6 py-3 text-right">操作</th>
+                    </tr>
+                </thead>
+                <tbody id="userTableBody" class="divide-y divide-gray-100">
+                    <!-- JS 填充 -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- 邀请码管理 -->
+    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+        <div class="px-6 py-4 border-b border-gray-100 bg-gray-50 flex items-center justify-between flex-wrap gap-3">
+            <h3 class="font-semibold text-gray-700">邀请码管理</h3>
+            <div class="flex gap-2">
+                <select id="inviteMaxUses" class="text-sm border border-gray-300 rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-indigo-500 outline-none">
+                    <option value="1">一次性</option>
+                    <option value="5">可用5次</option>
+                    <option value="10">可用10次</option>
+                    <option value="">无限次</option>
+                </select>
+                <select id="inviteExpire" class="text-sm border border-gray-300 rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-indigo-500 outline-none">
+                    <option value="1">1天后过期</option>
+                    <option value="7">7天后过期</option>
+                    <option value="30">30天后过期</option>
+                    <option value="">永不过期</option>
+                </select>
+                <input id="inviteNote" type="text" placeholder="备注（可选）" class="text-sm border border-gray-300 rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-indigo-500 outline-none w-32">
+                <button onclick="generateInvite()" class="bg-indigo-500 hover:bg-indigo-600 text-white text-sm px-4 py-1.5 rounded-lg transition flex items-center gap-1">
+                    <i class="fa fa-plus"></i> 生成
+                </button>
+            </div>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left">
+                <thead class="bg-gray-50 text-gray-600 uppercase text-xs font-semibold">
+                    <tr>
+                        <th class="px-6 py-3">邀请码</th>
+                        <th class="px-6 py-3">备注</th>
+                        <th class="px-6 py-3">使用次数</th>
+                        <th class="px-6 py-3">过期时间</th>
+                        <th class="px-6 py-3">状态</th>
+                        <th class="px-6 py-3 text-right">操作</th>
+                    </tr>
+                </thead>
+                <tbody id="inviteTableBody" class="divide-y divide-gray-100">
+                    <!-- JS 填充 -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+(async function() {
+    await loadUsers();
+    await loadInvites();
+})();
+
+async function loadUsers() {
+    try {
+        const res = await fetch('/api/admin/users');
+        const data = await res.json();
+        const tbody = document.getElementById('userTableBody');
+        const countEl = document.getElementById('userCount');
+
+        if (!data.success) {
+            tbody.innerHTML = `<tr><td colspan="4" class="px-6 py-4 text-center text-red-500">${data.message}</td></tr>`;
+            return;
+        }
+
+        const users = data.users || {};
+        const userNames = Object.keys(users);
+        countEl.textContent = `共 ${userNames.length} 位用户`;
+
+        if (userNames.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="4" class="px-6 py-4 text-center text-gray-400">暂无用户</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = userNames.map(name => {
+            const u = users[name];
+            const roleBadge = u.role === 'admin'
+                ? '<span class="bg-red-100 text-red-700 px-2 py-0.5 rounded text-xs font-medium">管理员</span>'
+                : '<span class="bg-blue-100 text-blue-700 px-2 py-0.5 rounded text-xs font-medium">用户</span>';
+            return `
+                <tr class="hover:bg-gray-50 transition">
+                    <td class="px-6 py-3 font-medium text-gray-800">${name}</td>
+                    <td class="px-6 py-3">${roleBadge}</td>
+                    <td class="px-6 py-3 text-gray-500">${u.created_at || '-'}</td>
+                    <td class="px-6 py-3 text-right">
+                        <button onclick="changeRole('${name}', '${u.role === 'admin' ? 'user' : 'admin'}')"
+                            class="text-indigo-500 hover:text-indigo-700 text-xs mr-3 transition">
+                            设为${u.role === 'admin' ? '用户' : '管理员'}
+                        </button>
+                        <button onclick="deleteUser('${name}')"
+                            class="text-red-500 hover:text-red-700 text-xs transition">
+                            删除
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    } catch (e) {
+        document.getElementById('userTableBody').innerHTML = `<tr><td colspan="4" class="px-6 py-4 text-center text-red-500">加载失败: ${e.message}</td></tr>`;
+    }
+}
+
+async function deleteUser(username) {
+    if (!confirm(`确定要删除用户 "${username}" 吗？`)) return;
+    try {
+        const res = await fetch(`/api/admin/users/${encodeURIComponent(username)}`, {method: 'DELETE'});
+        const data = await res.json();
+        if (data.success) {
+            showToast('删除成功');
+            await loadUsers();
+        } else {
+            showToast(data.message || '删除失败', 'error');
+        }
+    } catch (e) {
+        showToast('网络错误', 'error');
+    }
+}
+
+async function changeRole(username, newRole) {
+    try {
+        const res = await fetch(`/api/admin/users/${encodeURIComponent(username)}/role`, {
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({role: newRole})
+        });
+        const data = await res.json();
+        if (data.success) {
+            showToast('角色修改成功');
+            await loadUsers();
+        } else {
+            showToast(data.message || '修改失败', 'error');
+        }
+    } catch (e) {
+        showToast('网络错误', 'error');
+    }
+}
+
+async function loadInvites() {
+    try {
+        const res = await fetch('/api/admin/invites');
+        const data = await res.json();
+        const tbody = document.getElementById('inviteTableBody');
+
+        if (!data.success) {
+            tbody.innerHTML = `<tr><td colspan="6" class="px-6 py-4 text-center text-red-500">${data.message}</td></tr>`;
+            return;
+        }
+
+        const invites = data.invites || {};
+        const codes = Object.keys(invites);
+
+        if (codes.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" class="px-6 py-4 text-center text-gray-400">暂无邀请码</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = codes.map(code => {
+            const inv = invites[code];
+            const used = inv.used_count || 0;
+            const max = inv.max_uses !== null ? inv.max_uses : '无限';
+            const expired = inv.expires_at ? new Date(inv.expires_at) < new Date() : false;
+            const status = !inv.active ? '<span class="bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs">已禁用</span>'
+                         : expired ? '<span class="bg-red-100 text-red-600 px-2 py-0.5 rounded text-xs">已过期</span>'
+                         : used >= (inv.max_uses || Infinity) ? '<span class="bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded text-xs">已用完</span>'
+                         : '<span class="bg-green-100 text-green-700 px-2 py-0.5 rounded text-xs">有效</span>';
+            return `
+                <tr class="hover:bg-gray-50 transition">
+                    <td class="px-6 py-3 font-mono text-xs text-gray-700 select-all">${code}</td>
+                    <td class="px-6 py-3 text-gray-500">${inv.note || '-'}</td>
+                    <td class="px-6 py-3 text-gray-600">${used} / ${max}</td>
+                    <td class="px-6 py-3 text-gray-500 text-xs">${inv.expires_at ? inv.expires_at.split('T')[0] : '永不过期'}</td>
+                    <td class="px-6 py-3">${status}</td>
+                    <td class="px-6 py-3 text-right">
+                        <button onclick="copyInvite('${code}')" class="text-indigo-500 hover:text-indigo-700 text-xs mr-3 transition">复制</button>
+                        <button onclick="toggleInvite('${code}')" class="text-yellow-500 hover:text-yellow-700 text-xs mr-3 transition">${inv.active ? '禁用' : '启用'}</button>
+                        <button onclick="deleteInvite('${code}')" class="text-red-500 hover:text-red-700 text-xs transition">删除</button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    } catch (e) {
+        document.getElementById('inviteTableBody').innerHTML = `<tr><td colspan="6" class="px-6 py-4 text-center text-red-500">加载失败: ${e.message}</td></tr>`;
+    }
+}
+
+async function generateInvite() {
+    const maxUses = document.getElementById('inviteMaxUses').value;
+    const expire = document.getElementById('inviteExpire').value;
+    const note = document.getElementById('inviteNote').value;
+
+    try {
+        const res = await fetch('/api/admin/invites', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                max_uses: maxUses === '' ? null : parseInt(maxUses),
+                expires_days: expire === '' ? null : parseInt(expire),
+                note: note
+            })
+        });
+        const data = await res.json();
+        if (data.success) {
+            showToast(`邀请码生成成功: ${data.code}`);
+            await loadInvites();
+        } else {
+            showToast(data.message || '生成失败', 'error');
+        }
+    } catch (e) {
+        showToast('网络错误', 'error');
+    }
+}
+
+async function toggleInvite(code) {
+    try {
+        const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}/toggle`, {method: 'POST'});
+        const data = await res.json();
+        if (data.success) {
+            showToast('状态已更新');
+            await loadInvites();
+        } else {
+            showToast(data.message || '操作失败', 'error');
+        }
+    } catch (e) {
+        showToast('网络错误', 'error');
+    }
+}
+
+async function deleteInvite(code) {
+    if (!confirm(`确定要删除邀请码 "${code}" 吗？`)) return;
+    try {
+        const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}`, {method: 'DELETE'});
+        const data = await res.json();
+        if (data.success) {
+            showToast('删除成功');
+            await loadInvites();
+        } else {
+            showToast(data.message || '删除失败', 'error');
+        }
+    } catch (e) {
+        showToast('网络错误', 'error');
+    }
+}
+
+function copyInvite(code) {
+    navigator.clipboard.writeText(code).then(() => showToast('邀请码已复制'));
+}
+
+function showToast(msg, type = 'success') {
+    // 复用或创建 toast 元素
+    let toast = document.getElementById('admin-toast');
+    if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'admin-toast';
+        toast.className = 'fixed bottom-6 right-6 px-4 py-2 rounded-lg shadow-lg text-white text-sm z-50 transition-opacity duration-300';
+        document.body.appendChild(toast);
+    }
+    toast.className = `fixed bottom-6 right-6 px-4 py-2 rounded-lg shadow-lg text-white text-sm z-50 transition-opacity duration-300 ${type === 'error' ? 'bg-red-500' : 'bg-green-500'}`;
+    toast.textContent = msg;
+    toast.style.opacity = '1';
+    setTimeout(() => { toast.style.opacity = '0'; }, 2500);
+}
+</script>

@@ -1,0 +1,258 @@
+<div class="space-y-6">
+    <div class="flex items-center justify-between">
+        <h2 class="text-2xl font-bold text-dark">仪表盘</h2>
+        <div class="flex space-x-3">
+            <button class="px-4 py-2 border border-gray-200 rounded-lg shadow-sm hover:bg-gray-50 transition-all-300">
+                <i class="fa fa-refresh"></i>
+            </button>
+        </div>
+    </div>
+    
+    <!-- 统计卡片 -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div class="bg-gradient-to-br from-primary/5 to-primary/10 p-6 rounded-xl border border-primary/20">
+            <div class="flex items-start justify-between">
+                <div>
+                    <p class="text-sm text-gray-500 mb-1">已加载插件</p>
+                    <h3 class="text-3xl font-bold text-primary"><span id="plugin-count">0</span></h3>
+                </div>
+                <div class="w-12 h-12 rounded-full bg-primary/20 flex items-center justify-center text-primary">
+                    <i class="fa fa-puzzle-piece text-xl"></i>
+                </div>
+            </div>
+            <div class="mt-4 text-xs text-green-600 flex items-center">
+                <i class="fa fa-arrow-up mr-1"></i> 全部正常运行中
+            </div>
+        </div>
+        
+        <div class="bg-gradient-to-br from-amber-50 to-amber-100 p-6 rounded-xl border border-amber-200">
+            <div class="flex items-start justify-between">
+                <div>
+                    <p class="text-sm text-gray-500 mb-1">系统状态</p>
+                    <h3 class="text-3xl font-bold text-amber-600">正常</h3>
+                </div>
+                <div class="w-12 h-12 rounded-full bg-amber-200/30 flex items-center justify-center text-amber-600">
+                    <i class="fa fa-heartbeat text-xl"></i>
+                </div>
+            </div>
+            <div class="mt-4 text-xs text-amber-600 flex items-center">
+                <i class="fa fa-check-circle mr-1"></i> 最后检查: <span id="last-check"></span>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 插件列表 -->
+    <div class="bg-white rounded-xl shadow-sm border border-gray-100">
+        <div class="p-6 border-b border-gray-100 flex items-center justify-between">
+                <h3 class="text-lg font-semibold text-dark">已加载插件</h3>
+                <div class="flex items-center space-x-2">
+                    <input id="plugin-file-input" type="file" class="hidden" />
+                    <button id="upload-plugin-btn" class="px-3 py-1 bg-primary text-white rounded-lg shadow-sm hover:bg-primary/90 transition-all-300">上传插件</button>
+                </div>
+            </div>
+        <div class="p-6">
+            <div id="plugin-list" class="space-y-4">
+                <!-- 插件列表将通过JS动态加载 -->
+                <div class="flex justify-center py-8 text-gray-500">
+                    <i class="fa fa-circle-o-notch fa-spin mr-2"></i>
+                    加载插件列表中...
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 配置预览模态框 -->
+    <div id="config-modal" class="fixed inset-0 bg-black/40 hidden items-center justify-center z-50">
+        <div class="bg-white rounded-lg w-3/4 max-w-2xl p-4">
+            <div class="flex items-center justify-between mb-3">
+                <h4 class="font-semibold">配置文件预览</h4>
+                <button id="close-config-modal" class="text-gray-500 hover:text-gray-700"><i class="fa fa-times"></i></button>
+            </div>
+            <div class="overflow-auto max-h-[60vh] border rounded p-2 bg-gray-50">
+                <pre id="config-text" class="whitespace-pre-wrap text-sm text-gray-800"></pre>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const ADMIN_PLUGINS_URL = '/api/admin/plugins';
+const PUBLIC_PLUGINS_URL = '/api/plugins';
+
+function renderPluginCard(plugin, isAdmin) {
+    const pluginCard = document.createElement('div');
+    pluginCard.className = 'bg-gray-50 rounded-lg p-4 hover:shadow-md transition-all-300 border border-gray-100';
+    const enabledBadge = isAdmin ? (plugin.enabled ? '<span class="text-xs px-2 py-1 rounded-full bg-green-100 text-green-700">已启用</span>' : '<span class="text-xs px-2 py-1 rounded-full bg-red-100 text-red-700">已禁用</span>') : '';
+    const cogHtml = isAdmin ? `
+        <div class="relative inline-block">
+            <button class="plugin-cog-btn p-2 text-gray-400 hover:text-primary transition-all-300" data-name="${plugin.name}">
+                <i class="fa fa-cog"></i>
+            </button>
+            <div class="plugin-menu hidden absolute right-0 mt-2 w-44 bg-white border rounded shadow z-50 text-sm" data-for="${plugin.name}">
+                <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="load">加载</button>
+                <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="unload">卸载</button>
+                <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="toggle">${plugin.enabled ? '禁用' : '启用'}</button>
+                <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="reload">重载</button>
+                <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="config">配置文件</button>
+            </div>
+        </div>` : '';
+
+    pluginCard.innerHTML = `
+        <div class="flex items-center justify-between">
+            <div class="flex items-center space-x-4">
+                <div class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary">
+                    <i class="fa fa-cube"></i>
+                </div>
+                <div>
+                    <h4 class="font-medium text-dark">${plugin.name}</h4>
+                    <p class="text-sm text-gray-500">${plugin.description || '无描述信息'}</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-3">
+                ${enabledBadge}
+                ${cogHtml}
+            </div>
+        </div>
+    `;
+    return pluginCard;
+}
+
+function bindMenuHandlers() {
+    // toggle menu
+    document.querySelectorAll('.plugin-cog-btn').forEach(btn => {
+        btn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            const name = this.dataset.name;
+            // close others
+            document.querySelectorAll('.plugin-menu').forEach(m => {
+                if (m.dataset.for !== name) m.classList.add('hidden');
+            });
+            const menu = document.querySelector(`.plugin-menu[data-for="${name}"]`);
+            if (menu) menu.classList.toggle('hidden');
+        });
+    });
+
+    // menu item handlers
+    document.querySelectorAll('.plugin-menu .menu-item').forEach(item => {
+        item.addEventListener('click', function(e) {
+            e.stopPropagation();
+            const action = this.dataset.action;
+            const menu = this.closest('.plugin-menu');
+            const name = menu ? menu.dataset.for : null;
+            if (!name) return;
+            if (action === 'config') {
+                fetch(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/config`)
+                    .then(r => r.json())
+                    .then(res => {
+                        if (res.success) {
+                            document.getElementById('config-text').textContent = res.config;
+                            document.getElementById('config-modal').classList.remove('hidden');
+                            document.getElementById('config-modal').classList.add('flex');
+                        } else {
+                            alert(res.message || '读取配置失败');
+                        }
+                    })
+                    .catch(() => alert('读取配置失败'));
+            } else {
+                if (!confirm(`确认对插件 ${name} 执行 ${action} 操作？`)) return;
+                fetch(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/${action}`, {method: 'POST'})
+                    .then(r => r.json())
+                    .then(res => {
+                        alert(res.message || (res.success ? '操作成功' : '操作失败'));
+                        loadPluginData();
+                    })
+                    .catch(() => alert('操作失败'));
+            }
+        });
+    });
+
+    // click outside to close menus
+    document.addEventListener('click', function() {
+        document.querySelectorAll('.plugin-menu').forEach(m => m.classList.add('hidden'));
+    });
+}
+
+function loadPluginData() {
+    // try admin endpoint first
+    fetch(ADMIN_PLUGINS_URL).then(response => {
+        if (response.status === 403) {
+            // fallback to public endpoint
+            return fetch(PUBLIC_PLUGINS_URL).then(r => r.json()).then(pub => ({admin: false, data: pub}));
+        }
+        return response.json().then(d => ({admin: true, data: d}));
+    }).then(obj => {
+        const isAdmin = !!obj.admin;
+        const data = obj.data || {plugins: []};
+        const plugins = data.plugins || [];
+        document.getElementById('plugin-count').textContent = plugins.length;
+
+        const pluginList = document.getElementById('plugin-list');
+        if (plugins.length === 0) {
+            pluginList.innerHTML = `
+                <div class="text-center py-8 text-gray-500">
+                    <i class="fa fa-info-circle text-2xl mb-2"></i>
+                    <p>暂无插件</p>
+                </div>
+            `;
+            return;
+        }
+
+        pluginList.innerHTML = '';
+        plugins.forEach(p => {
+            const card = renderPluginCard(p, isAdmin);
+            pluginList.appendChild(card);
+        });
+
+        // bind handlers for menus and actions
+        bindMenuHandlers();
+    }).catch(error => {
+        console.error('加载插件数据失败:', error);
+        const pluginList = document.getElementById('plugin-list');
+        pluginList.innerHTML = `
+            <div class="text-center py-8 text-red-500">
+                <i class="fa fa-exclamation-circle text-2xl mb-2"></i>
+                <p>插件列表加载失败</p>
+                <p class="text-sm text-gray-500 mt-2">错误: ${error.message}</p>
+                <button id="retry-load" class="mt-4 px-4 py-2 bg-primary text-white rounded-lg shadow-sm hover:bg-primary/90 transition-all-300">
+                    重试
+                </button>
+            </div>
+        `;
+        document.getElementById('retry-load').addEventListener('click', loadPluginData);
+    });
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    // init last check time
+    const lastCheckEl = document.getElementById('last-check');
+    if (lastCheckEl) lastCheckEl.textContent = new Date().toLocaleTimeString();
+
+    loadPluginData();
+
+    // upload handling
+    const uploadBtn = document.getElementById('upload-plugin-btn');
+    const fileInput = document.getElementById('plugin-file-input');
+    uploadBtn.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', function() {
+        const file = this.files[0];
+        if (!file) return;
+        if (!confirm(`确认上传插件文件: ${file.name} ?`)) return;
+        const fd = new FormData();
+        fd.append('file', file);
+        fetch('/api/admin/plugins/upload', {method: 'POST', body: fd})
+            .then(r => r.json())
+            .then(res => {
+                alert(res.message || (res.success ? '上传成功' : '上传失败'));
+                loadPluginData();
+            })
+            .catch(() => alert('上传失败'));
+    });
+
+    // close config modal
+    document.getElementById('close-config-modal').addEventListener('click', function() {
+        document.getElementById('config-modal').classList.add('hidden');
+        document.getElementById('config-modal').classList.remove('flex');
+    });
+});
+loadPluginData();
+</script>

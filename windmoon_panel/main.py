@@ -1,0 +1,738 @@
+'''
+Windmoon Panel 主程序
+内置登录、账户管理与邀请码系统
+2025/9/20
+'''
+import os
+import sys
+import json
+from functools import wraps
+from flask import (
+    redirect, render_template, jsonify, session,
+    request
+)
+import flask
+import logging
+import colorlog
+from datetime import datetime, timedelta
+from gevent import pywsgi
+# ---------- 导入认证客户端 ----------
+import client_auth
+
+# ---------- 导入插件系统 ----------
+import lplugins
+
+# ---------- 导入 API 层 ----------
+from api import CoreAPI, MainAppAPI
+from api.state import AppState
+
+# ---------- 导入认证核心 ----------
+from core.auth import AuthManager
+from core.invite import InviteManager
+
+# ---------- 导入配置系统 ----------
+from config import get_config, get_server_config, get_logging_config
+
+# ==加载配置==
+_cfg = get_config()
+_srv_cfg = get_server_config()
+_log_cfg = get_logging_config()
+
+# 面板信息
+PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "1.0.0")
+PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
+
+# 调试模式
+ENABLE_DEBUG = _cfg.get("debug", False)
+
+# 认证公钥
+PUBLIC_KEY = _cfg.get("auth", {}).get("public_key", "")
+
+# 账户系统配置
+AUTH_CONFIG = _cfg.get("auth", {})
+ENABLE_REGISTRATION = AUTH_CONFIG.get("enable_registration", True)
+DEFAULT_ROLE = AUTH_CONFIG.get("default_role", "user")
+REQUIRE_INVITE = AUTH_CONFIG.get("require_invite", True)  # 注册是否需要邀请码
+
+# 插件目录
+PLUGIN_DIR = _cfg.get("plugin_dir", "plugins")
+
+# 服务器配置
+SERVER_HOST = _srv_cfg.get("server", {}).get("host", "0.0.0.0")
+SERVER_PORT = _srv_cfg.get("server", {}).get("port", 56789)
+
+# 日志配置
+LOG_LEVEL = _log_cfg.get("logging", {}).get("level", "INFO")
+LOG_COLORED = _log_cfg.get("logging", {}).get("colored", True)
+LOG_FILE_ENABLED = _log_cfg.get("logging", {}).get("file_logging", True)
+LOG_DIR = _log_cfg.get("logging", {}).get("log_dir", "logs")
+LOG_ROTATE_BY_DATE = _log_cfg.get("logging", {}).get("rotate_by_date", True)
+
+# ==应用状态==
+app_state = AppState()
+
+app = flask.Flask(__name__)
+app.secret_key = os.urandom(64)
+
+log = logging.getLogger(__name__)
+
+# =====================================================================
+# 日志初始化
+# =====================================================================
+
+_numeric_level = getattr(logging, LOG_LEVEL.upper(), logging.INFO)
+if ENABLE_DEBUG and _numeric_level > logging.DEBUG:
+    _numeric_level = logging.DEBUG
+
+to_cmd = logging.StreamHandler(sys.stdout)
+to_cmd.setLevel(_numeric_level)
+
+if LOG_COLORED:
+    formatter = colorlog.ColoredFormatter(
+        '%(log_color)s[%(asctime)s] [%(name)s / %(levelname)s] > %(message)s',
+        log_colors={
+            'DEBUG':    'cyan',
+            'INFO':     'green',
+            'WARNING':  'yellow',
+            'ERROR':    'red',
+            'CRITICAL': 'red,bg_white',
+        }
+    )
+else:
+    formatter = logging.Formatter(
+        '[%(asctime)s] [%(name)s / %(levelname)s] > %(message)s'
+    )
+
+to_cmd.setFormatter(formatter)
+log.handlers = []
+log.addHandler(to_cmd)
+log.setLevel(_numeric_level)
+
+if LOG_FILE_ENABLED:
+    if not os.path.exists(LOG_DIR):
+        os.makedirs(LOG_DIR)
+
+    if LOG_ROTATE_BY_DATE:
+        log_file = os.path.join(LOG_DIR, f"app_{datetime.now().strftime('%Y%m%d')}.log")
+    else:
+        log_file = os.path.join(LOG_DIR, f"app_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log")
+
+    to_file = logging.FileHandler(log_file, encoding='utf-8')
+    to_file.setLevel(_numeric_level)
+    to_file.setFormatter(formatter)
+    log.addHandler(to_file)
+
+# =====================================================================
+# 认证系统初始化
+# =====================================================================
+
+app_user_auth = AuthManager()
+app_user_auth.ensure_default_admin()
+
+invite_mgr = InviteManager()
+
+# =====================================================================
+# 认证装饰器
+# =====================================================================
+
+def require_auth(f):
+    """要求已登录的装饰器"""
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if 'username' not in session:
+            if request.is_json or request.path.startswith('/api/'):
+                return jsonify({'success': False, 'message': '未登录'}), 401
+            return redirect('/login')
+        return f(*args, **kwargs)
+    return decorated
+
+
+def require_admin(f):
+    """要求管理员权限的装饰器"""
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        username = session.get('username')
+        if not username:
+            if request.is_json or request.path.startswith('/api/'):
+                return jsonify({'success': False, 'message': '未登录'}), 401
+            return redirect('/login')
+        if not app_user_auth.check_role(username, 'admin'):
+            return jsonify({'success': False, 'message': '权限不足，需要管理员权限'}), 403
+        return f(*args, **kwargs)
+    return decorated
+
+# =====================================================================
+# Flask 路由
+# =====================================================================
+
+AJAX_webpages_list = app_state.ajax_webpages  # 向后兼容
+
+# ---- 登录相关（公开） ----
+
+@app.route('/login', methods=['GET', 'POST'])
+def login_page():
+    """登录页面"""
+    if 'username' in session:
+        return redirect('/')
+    if request.method == 'GET':
+        return render_template('login.html')
+
+    if request.is_json:
+        data = request.get_json()
+        username = data.get('username', '').strip()
+        password = data.get('password', '')
+    else:
+        username = request.form.get('username', '').strip()
+        password = request.form.get('password', '')
+
+    if not username or not password:
+        if request.is_json:
+            return jsonify({'success': False, 'message': '用户名和密码不能为空'}), 400
+        return render_template('login.html', error='用户名和密码不能为空'), 400
+
+    if app_user_auth.verify_password(username, password):
+        session['username'] = username
+        session['role'] = app_user_auth.get_role(username)
+        log.info(f"用户 {username} 登录成功")
+        if request.is_json:
+            return jsonify({'success': True, 'message': '登录成功', 'redirect': '/'})
+        return redirect('/')
+
+    log.warning(f"用户 {username} 登录失败")
+    if request.is_json:
+        return jsonify({'success': False, 'message': '用户名或密码错误'}), 401
+    return render_template('login.html', error='用户名或密码错误'), 401
+
+
+@app.route('/register', methods=['GET', 'POST'])
+def register_page():
+    """注册页面"""
+    if request.method == 'GET':
+        if not ENABLE_REGISTRATION:
+            return redirect('/login')
+        return render_template('register.html', require_invite=REQUIRE_INVITE)
+
+    if not ENABLE_REGISTRATION:
+        if request.is_json:
+            return jsonify({'success': False, 'message': '当前未开放注册'}), 403
+        return render_template('register.html', error='当前未开放注册'), 403
+
+    if request.is_json:
+        data = request.get_json()
+        username = data.get('username', '').strip()
+        password = data.get('password', '')
+        invite_code = data.get('invite_code', '').strip() if REQUIRE_INVITE else ''
+    else:
+        username = request.form.get('username', '').strip()
+        password = request.form.get('password', '')
+        invite_code = request.form.get('invite_code', '').strip() if REQUIRE_INVITE else ''
+
+    if not username or not password:
+        if request.is_json:
+            return jsonify({'success': False, 'message': '用户名和密码不能为空'}), 400
+        return render_template('register.html', error='用户名和密码不能为空', require_invite=REQUIRE_INVITE), 400
+
+    # 验证邀请码
+    if REQUIRE_INVITE and not invite_code:
+        if request.is_json:
+            return jsonify({'success': False, 'message': '需要邀请码'}), 400
+        return render_template('register.html', error='需要邀请码', require_invite=REQUIRE_INVITE), 400
+
+    if REQUIRE_INVITE:
+        valid, reason = invite_mgr.validate(invite_code)
+        if not valid:
+            if request.is_json:
+                return jsonify({'success': False, 'message': f'邀请码无效: {reason}'}), 400
+            return render_template('register.html', error=f'邀请码无效: {reason}', require_invite=REQUIRE_INVITE), 400
+
+    if app_user_auth.user_exists(username):
+        if request.is_json:
+            return jsonify({'success': False, 'message': '用户名已存在'}), 409
+        return render_template('register.html', error='用户名已存在', require_invite=REQUIRE_INVITE), 409
+
+    success = app_user_auth.create_user(username, password, role=DEFAULT_ROLE)
+    if success:
+        # 消耗邀请码
+        if REQUIRE_INVITE and invite_code:
+            invite_mgr.use(invite_code, used_by=username)
+        log.info(f"新用户注册: {username} (角色: {DEFAULT_ROLE})")
+        if request.is_json:
+            return jsonify({'success': True, 'message': '注册成功'})
+        return redirect('/login')
+
+    if request.is_json:
+        return jsonify({'success': False, 'message': '注册失败'}), 500
+    return render_template('register.html', error='注册失败', require_invite=REQUIRE_INVITE), 500
+
+
+@app.route('/logout')
+def logout():
+    """登出"""
+    username = session.pop('username', None)
+    session.pop('role', None)
+    if username:
+        log.info(f"用户 {username} 已登出")
+    return redirect('/login')
+
+
+# ---- 受保护路由 ----
+
+@app.route('/', methods=['GET', 'POST'])
+@require_auth
+def index():
+    return redirect('/main')
+
+
+@app.route('/main', methods=['GET', 'POST'])
+@require_auth
+def main_page():
+    return render_template('base.html')
+
+
+@app.route('/page/<page_name>')
+@require_auth
+def load_page(page_name):
+    templates_map = {
+        'dashboard': 'dashboard.html',
+        'settings': 'settings.html',
+        'admin_users': 'admin_users.html',
+    }
+    if page_name in templates_map:
+        return render_template(templates_map[page_name])
+    elif page_name in app_state.ajax_webpages:
+        return app_state.ajax_webpages[page_name]
+    else:
+        return render_template('404.html')
+
+
+@app.route('/api/sidebar')
+@require_auth
+def get_sidebar():
+    return jsonify(app_state.sidebar_data)
+
+
+@app.route('/api/plugins')
+@require_auth
+def get_plugins():
+    return jsonify(app_state.plugins_data)
+
+
+@app.route('/api/user')
+@require_auth
+def api_user():
+    """获取当前登录用户信息"""
+    username = session.get('username')
+    return jsonify({
+        'success': True,
+        'username': username,
+        'role': session.get('role', 'user')
+    })
+
+
+# ---- AJAX 接口（公开） ----
+
+@app.route('/api/login', methods=['POST'])
+def api_login():
+    """AJAX 登录接口"""
+    data = request.get_json() or {}
+    username = data.get('username', '').strip()
+    password = data.get('password', '')
+
+    if not username or not password:
+        return jsonify({'success': False, 'message': '用户名和密码不能为空'}), 400
+
+    if app_user_auth.verify_password(username, password):
+        session['username'] = username
+        session['role'] = app_user_auth.get_role(username)
+        log.info(f"用户 {username} 通过 API 登录")
+        return jsonify({'success': True, 'message': '登录成功', 'redirect': '/'})
+
+    log.warning(f"用户 {username} API 登录失败")
+    return jsonify({'success': False, 'message': '用户名或密码错误'}), 401
+
+
+@app.route('/api/logout', methods=['POST'])
+def api_logout():
+    """AJAX 登出接口"""
+    username = session.pop('username', None)
+    session.pop('role', None)
+    if username:
+        log.info(f"用户 {username} 通过 API 登出")
+    return jsonify({'success': True, 'message': '登出成功'})
+
+
+@app.route('/api/register', methods=['POST'])
+def api_register():
+    """AJAX 注册接口"""
+    if not ENABLE_REGISTRATION:
+        return jsonify({'success': False, 'message': '当前未开放注册'}), 403
+
+    data = request.get_json() or {}
+    username = data.get('username', '').strip()
+    password = data.get('password', '')
+    invite_code = data.get('invite_code', '').strip() if REQUIRE_INVITE else ''
+
+    if not username or not password:
+        return jsonify({'success': False, 'message': '用户名和密码不能为空'}), 400
+
+    if REQUIRE_INVITE and not invite_code:
+        return jsonify({'success': False, 'message': '需要邀请码'}), 400
+
+    if REQUIRE_INVITE:
+        valid, reason = invite_mgr.validate(invite_code)
+        if not valid:
+            return jsonify({'success': False, 'message': f'邀请码无效: {reason}'}), 400
+
+    if app_user_auth.user_exists(username):
+        return jsonify({'success': False, 'message': '用户名已存在'}), 409
+
+    success = app_user_auth.create_user(username, password, role=DEFAULT_ROLE)
+    if success:
+        if REQUIRE_INVITE and invite_code:
+            invite_mgr.use(invite_code, used_by=username)
+        log.info(f"新用户通过 API 注册: {username}")
+        return jsonify({'success': True, 'message': '注册成功'})
+    return jsonify({'success': False, 'message': '注册失败'}), 500
+
+
+# ---- 管理员 API ----
+
+@app.route('/api/admin/users')
+@require_admin
+def admin_list_users():
+    """管理员获取用户列表"""
+    users = app_user_auth.list_users()
+    safe = {}
+    for name, info in users.items():
+        safe[name] = {
+            'username': name,
+            'role': info.get('role', 'user'),
+            'created_at': info.get('created_at')
+        }
+    return jsonify({'success': True, 'users': safe})
+
+
+@app.route('/api/admin/users/<username>', methods=['DELETE'])
+@require_admin
+def admin_delete_user(username):
+    """管理员删除用户"""
+    current = session.get('username')
+    if username == current:
+        return jsonify({'success': False, 'message': '不能删除自己'}), 400
+    if app_user_auth.delete_user(username):
+        log.info(f"管理员 {current} 删除了用户 {username}")
+        return jsonify({'success': True, 'message': f'用户 {username} 已删除'})
+    return jsonify({'success': False, 'message': '用户不存在'}), 404
+
+
+@app.route('/api/admin/users/<username>/role', methods=['PUT'])
+@require_admin
+def admin_change_role(username):
+    """管理员修改用户角色"""
+    data = request.get_json() or {}
+    new_role = data.get('role')
+    if new_role not in ('admin', 'user'):
+        return jsonify({'success': False, 'message': '无效的角色'}), 400
+    if app_user_auth.change_role(username, new_role):
+        return jsonify({'success': True, 'message': f'用户 {username} 角色已改为 {new_role}'})
+    return jsonify({'success': False, 'message': '用户不存在'}), 404
+
+
+# ---- 邀请码管理 API ----
+
+@app.route('/api/admin/invites')
+@require_admin
+def admin_list_invites():
+    """管理员获取邀请码列表"""
+    return jsonify({'success': True, 'invites': invite_mgr.list_invites()})
+
+
+@app.route('/api/admin/invites', methods=['POST'])
+@require_admin
+def admin_create_invite():
+    """管理员创建邀请码"""
+    data = request.get_json() or {}
+    max_uses = data.get('max_uses', 1)
+    expires_days = data.get('expires_days')
+    note = data.get('note', '')
+
+    creator = session.get('username', 'system')
+    code = invite_mgr.create_invite(
+        max_uses=max_uses,
+        expires_days=expires_days,
+        created_by=creator,
+        note=note
+    )
+    log.info(f"管理员 {creator} 创建了邀请码 {code}")
+    return jsonify({'success': True, 'code': code, 'message': f'邀请码 {code} 创建成功'})
+
+
+@app.route('/api/admin/invites/<code>', methods=['DELETE'])
+@require_admin
+def admin_delete_invite(code):
+    """管理员删除邀请码"""
+    if invite_mgr.delete_invite(code):
+        return jsonify({'success': True, 'message': f'邀请码已删除'})
+    return jsonify({'success': False, 'message': '邀请码不存在'}), 404
+
+
+@app.route('/api/admin/invites/<code>/toggle', methods=['POST'])
+@require_admin
+def admin_toggle_invite(code):
+    """启用/禁用邀请码"""
+    if invite_mgr.toggle_invite(code):
+        return jsonify({'success': True, 'message': '状态已更新'})
+    return jsonify({'success': False, 'message': '邀请码不存在'}), 404
+
+
+# =====================================================================
+# 错误处理器
+# =====================================================================
+
+@app.errorhandler(401)
+def handle_401(error):
+    if request.is_json or request.path.startswith('/api/'):
+        return jsonify({'success': False, 'message': '未登录'}), 401
+    return redirect('/login')
+
+
+@app.errorhandler(403)
+def handle_403(error):
+    return jsonify({'success': False, 'message': '权限不足'}), 403
+
+
+@app.errorhandler(404)
+def handle_404(error):
+    if request.is_json or request.path.startswith('/api/'):
+        return jsonify({'success': False, 'message': '接口不存在'}), 404
+    return render_template('404.html'), 404
+
+
+# =====================================================================
+# WSGI 启动辅助
+# =====================================================================
+
+def wsgi_run(host="0.0.0.0", port=56789, app=None):
+    if not app:
+        raise Exception("错误: Flask 实例传参错误")
+    server = pywsgi.WSGIServer((host, int(port)), app)
+    server.serve_forever()
+
+# =====================================================================
+# 主程序类
+# =====================================================================
+
+class MainApplication:
+    def __init__(self):
+        self.api = MainAppAPI(app, log, app_state)
+        self.core_api = CoreAPI(app, log, app_state)
+        self.plugin_controller = lplugins.PluginController(
+            log,
+            main_api=self.api,
+            core_api=self.core_api,
+            plugin_dir=PLUGIN_DIR,
+        )
+
+        # ---- 管理路由：插件管理 (需要管理员权限) ----
+        def _admin_plugins_list():
+            configs = self.plugin_controller.scan_plugins()
+            items = []
+            for name, cfg in configs.items():
+                status = self.plugin_controller.get_plugin_status(name)
+                items.append({
+                    'name': cfg.name,
+                    'description': cfg.description,
+                    'enabled': cfg.enabled,
+                    'loaded': self.plugin_controller.is_loaded(name),
+                    'status': status,
+                    'version': cfg.version,
+                    'author': cfg.author,
+                    'dependencies': cfg.dependencies,
+                    'plugin_dir': cfg.plugin_dir_name,
+                })
+            return flask.jsonify({'success': True, 'plugins': items})
+
+        app.add_url_rule('/api/admin/plugins', 'admin_plugins_list', require_admin(_admin_plugins_list), methods=['GET'])
+
+        def _admin_plugin_load(name):
+            ok = self.plugin_controller.load_plugin(name)
+            if ok:
+                return flask.jsonify({'success': True, 'message': f'插件 {name} 加载成功'})
+            return flask.jsonify({'success': False, 'message': f'插件 {name} 加载失败'}), 500
+
+        app.add_url_rule('/api/admin/plugins/<name>/load', 'admin_plugin_load', require_admin(_admin_plugin_load), methods=['POST'])
+
+        def _admin_plugin_unload(name):
+            ok = self.plugin_controller.unload_plugin(name)
+            if ok:
+                return flask.jsonify({'success': True, 'message': f'插件 {name} 卸载成功'})
+            return flask.jsonify({'success': False, 'message': f'插件 {name} 卸载失败'}), 500
+
+        app.add_url_rule('/api/admin/plugins/<name>/unload', 'admin_plugin_unload', require_admin(_admin_plugin_unload), methods=['POST'])
+
+        def _admin_plugin_reload(name):
+            ok = self.plugin_controller.reload_plugin(name)
+            if ok:
+                return flask.jsonify({'success': True, 'message': f'插件 {name} 重载成功'})
+            return flask.jsonify({'success': False, 'message': f'插件 {name} 重载失败'}), 500
+
+        app.add_url_rule('/api/admin/plugins/<name>/reload', 'admin_plugin_reload', require_admin(_admin_plugin_reload), methods=['POST'])
+
+        def _admin_plugin_toggle(name):
+            # 切换 config.json 中的 use 字段
+            configs = self.plugin_controller.scan_plugins()
+            cfg = configs.get(name)
+            if not cfg:
+                return flask.jsonify({'success': False, 'message': '未找到该插件'}), 404
+
+            cfg_path = os.path.join(self.plugin_controller.plugin_dir, cfg.plugin_dir_name, 'config.json')
+            if not os.path.exists(cfg_path):
+                return flask.jsonify({'success': False, 'message': '配置文件不存在'}), 404
+
+            try:
+                with open(cfg_path, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+
+                main = data.get('main', {})
+                current = main.get('use', True)
+                main['use'] = not bool(current)
+                data['main'] = main
+
+                with open(cfg_path, 'w', encoding='utf-8') as f:
+                    json.dump(data, f, ensure_ascii=False, indent=2)
+
+                # 重新扫描以更新内存中的配置
+                self.plugin_controller.scan_plugins()
+                return flask.jsonify({'success': True, 'message': f'插件 {name} 状态已切换'} )
+            except Exception as e:
+                log.error(f'切换插件状态失败: {e}')
+                return flask.jsonify({'success': False, 'message': '操作失败'}), 500
+
+        app.add_url_rule('/api/admin/plugins/<name>/toggle', 'admin_plugin_toggle', require_admin(_admin_plugin_toggle), methods=['POST'])
+
+        def _admin_plugin_config(name):
+            configs = self.plugin_controller.scan_plugins()
+            cfg = configs.get(name)
+            if not cfg:
+                return flask.jsonify({'success': False, 'message': '未找到该插件'}), 404
+            cfg_path = os.path.join(self.plugin_controller.plugin_dir, cfg.plugin_dir_name, 'config.json')
+            if not os.path.exists(cfg_path):
+                return flask.jsonify({'success': False, 'message': '配置文件不存在'}), 404
+            try:
+                with open(cfg_path, 'r', encoding='utf-8') as f:
+                    content = f.read()
+                return flask.jsonify({'success': True, 'config': content})
+            except Exception as e:
+                log.error(f'读取配置文件失败: {e}')
+                return flask.jsonify({'success': False, 'message': '读取配置失败'}), 500
+
+        app.add_url_rule('/api/admin/plugins/<name>/config', 'admin_plugin_config', require_admin(_admin_plugin_config), methods=['GET'])
+
+        def _admin_plugin_upload():
+            if 'file' not in request.files:
+                return flask.jsonify({'success': False, 'message': '未提交文件'}), 400
+            file = request.files.get('file')
+            if not file or file.filename == '':
+                return flask.jsonify({'success': False, 'message': '未选择文件'}), 400
+
+            try:
+                from werkzeug.utils import secure_filename
+                import zipfile
+                import tempfile
+
+                filename = secure_filename(file.filename)
+                tmpdir = tempfile.mkdtemp()
+                tmp_path = os.path.join(tmpdir, filename)
+                file.save(tmp_path)
+
+                if zipfile.is_zipfile(tmp_path):
+                    with zipfile.ZipFile(tmp_path, 'r') as zf:
+                        # 防止路径穿越
+                        for member in zf.namelist():
+                            if member.startswith('/') or '..' in member.split('/'):
+                                return flask.jsonify({'success': False, 'message': '压缩包包含非法路径'}), 400
+                        zf.extractall(self.plugin_controller.plugin_dir)
+
+                    # 重新扫描插件
+                    self.plugin_controller.scan_plugins()
+                    return flask.jsonify({'success': True, 'message': '上传并解压成功，请在插件列表中加载'} )
+                else:
+                    return flask.jsonify({'success': False, 'message': '仅支持 ZIP 格式'}), 400
+            except Exception as e:
+                log.error(f'插件上传失败: {e}')
+                return flask.jsonify({'success': False, 'message': '上传失败'}), 500
+
+        app.add_url_rule('/api/admin/plugins/upload', 'admin_plugin_upload', require_admin(_admin_plugin_upload), methods=['POST'])
+
+        # ---- 管理路由结束 ----
+
+        self.auth = client_auth.AuthManager(PUBLIC_KEY)
+
+    def run(self):
+        log.info("喵呜~我来啦!")
+        USE_AUTH = False
+        if USE_AUTH:
+            log.info("正在验证许可证...")
+            auth_result = self.auth.check_auth()
+
+            while True:
+                if not auth_result.valid:
+                    log.info(f"机器指纹: {self.auth.get_fingerprint()}")
+                    log.info("请将此指纹发送给管理员获取解锁码\n")
+                    code = input("请输入解锁码: ").strip()
+                    result = self.auth.activate(code)
+                    log.info(f"激活结果: {result.message}")
+                    if result.valid:
+                        log.info("激活成功!")
+                        if result.expires_at:
+                            log.info(f"到期时间: {result.expires_at.strftime('%Y-%m-%d %H:%M')}")
+                            break
+                    else:
+                      log.warning("激活失败，请重试")
+                else:
+                    log.info("许可证验证成功!")
+                    if auth_result.expires_at:
+                        log.info(f"到期时间: {auth_result.expires_at.strftime('%Y-%m-%d %H:%M')}")
+                    break
+        if not os.path.exists(PLUGIN_DIR):
+            os.makedirs(PLUGIN_DIR)
+            log.info(f"插件目录 {PLUGIN_DIR} 不存在，已创建")
+
+        # ---- 自动注册用户管理侧边栏 ----
+        app_state.sidebar_data['menu'].append({
+            'name': '用户管理',
+            'icon': 'fa-users',
+            'page': 'admin_users'
+        })
+        log.info("已注册用户管理侧边栏")
+
+        log.info("插件系统初始化完成，开始加载插件!")
+        self.plugin_controller.plugins_loads()
+        app_state.plugins_num = self.plugin_controller.get_plugin_num()
+        app_state.reset_plugins()
+        for plugin in self.plugin_controller.get_plugin_list():
+            app_state.add_plugin_info(
+                plugin.config.name,
+                plugin.config.description
+            )
+
+        log.info(f"插件加载完成! 共加载 {self.plugin_controller.get_plugin_num()} 个插件")
+        log.info(
+            f"插件列表: {[p.config.name for p in self.plugin_controller.get_plugin_list()]}"
+        )
+        log.info("喵唔~! Flask 启动!")
+
+        try:
+            wsgi_run(host=SERVER_HOST, port=SERVER_PORT, app=app)
+        except KeyboardInterrupt:
+            log.info("主程序退出")
+
+
+# =====================================================================
+# 程序入口
+# =====================================================================
+if __name__ == "__main__":
+    log.info("主程序启动")
+    mapp = MainApplication()
+    mapp.run()

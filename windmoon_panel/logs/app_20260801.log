@@ -1,0 +1,157 @@
+[32m[2026-08-01 07:58:22,841] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-08-01 07:58:22,909] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-08-01 07:58:22,910] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-08-01 07:58:22,910] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-08-01 07:58:22,912] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-08-01 07:58:22,917] [__main__ / INFO] > 扫描到插件: plugin_manager v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-08-01 07:58:22,918] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-08-01 07:58:22,918] [__main__ / INFO] > 开始加载普通插件(2个)...[0m
+[32m[2026-08-01 07:58:24,021] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-08-01 07:58:24,022] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-08-01 07:58:24,022] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-08-01 07:58:24,022] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-08-01 07:58:24,023] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-08-01 07:58:24,023] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-08-01 07:58:24,023] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-08-01 07:58:24,023] [__main__ / INFO] > AJAX 页面已注册: qqbot_wordcloud[0m
+[32m[2026-08-01 07:58:24,024] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-08-01 07:58:24,024] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-08-01 07:58:24,024] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-08-01 07:58:24,024] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-08-01 07:58:24,024] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-08-01 07:58:24,025] [__main__ / INFO] > AJAX 页面已注册: qqbot_lottery[0m
+[32m[2026-08-01 07:58:24,025] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-08-01 07:58:24,028] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_query[0m
+[32m[2026-08-01 07:58:24,029] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-08-01 07:58:24,029] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_feedback[0m
+[32m[2026-08-01 07:58:24,029] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-08-01 07:58:24,056] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-08-01 07:58:24,057] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-08-01 07:58:24,058] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-08-01 07:58:24,059] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-08-01 07:58:24,060] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-08-01 07:58:24,062] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-08-01 07:58:24,063] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-08-01 07:58:24,068] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-08-01 07:58:24,069] [__main__ / INFO] > 网页已注册: /qqbot_api/wordcloud[0m
+[32m[2026-08-01 07:58:24,070] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-08-01 07:58:24,071] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-08-01 07:58:24,073] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-08-01 07:58:24,074] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-08-01 07:58:24,078] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[32m[2026-08-01 07:58:24,079] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin[0m
+[32m[2026-08-01 07:58:24,080] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/toggle[0m
+[32m[2026-08-01 07:58:24,086] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/interval[0m
+[32m[2026-08-01 07:58:24,093] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/set_nums[0m
+[32m[2026-08-01 07:58:24,094] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/clear_nums[0m
+[32m[2026-08-01 07:58:24,095] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/draw[0m
+[32m[2026-08-01 07:58:24,096] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/delete_reward[0m
+[32m[2026-08-01 07:58:24,103] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_query[0m
+[32m[2026-08-01 07:58:24,104] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback[0m
+[32m[2026-08-01 07:58:24,109] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback/resolve[0m
+[32m[2026-08-01 07:58:24,113] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-08-01 07:58:24,117] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-08-01 07:58:24,145] [__main__ / INFO] > HTML 渲染不可用 (未找到浏览器)，尝试 PIL 兜底...[0m
+[32m[2026-08-01 07:58:24,933] [__main__ / INFO] > 帮助图片已缓存 [PIL] (233663 bytes)[0m
+[32m[2026-08-01 07:58:24,936] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-08-01 07:58:24,937] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[31m[2026-08-01 07:58:25,020] [__main__ / ERROR] > Bot连接发生错误: ConnectionRefusedError: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[32m[2026-08-01 07:58:25,242] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-08-01 07:58:25,242] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-08-01 07:58:25,243] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-08-01 07:58:25,244] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-08-01 07:58:25,245] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-08-01 07:58:25,245] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[31m[2026-08-01 07:58:25,247] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[32m[2026-08-01 07:58:25,248] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-08-01 07:58:25,248] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-08-01 07:58:25,249] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-08-01 07:58:25,249] [__main__ / INFO] > 插件加载完成! 共加载 2 个插件[0m
+[32m[2026-08-01 07:58:25,249] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system'][0m
+[32m[2026-08-01 07:58:25,249] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[31m[2026-08-01 07:58:27,250] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:58:29,253] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:58:31,258] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:58:33,261] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:58:35,264] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:58:37,267] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:58:39,270] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:58:41,273] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:58:43,276] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:58:45,281] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:58:47,283] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:58:49,286] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:58:51,289] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:58:53,292] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:58:55,297] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:58:57,300] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:58:59,304] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:59:01,307] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:59:03,310] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:59:05,313] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:59:07,316] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:59:09,318] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:59:11,321] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:59:13,324] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:59:15,327] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:59:17,329] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[31m[2026-08-01 07:59:19,332] [__main__ / ERROR] > WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)[0m
+[32m[2026-08-01 07:59:21,342] [__main__ / INFO] > Bot连接成功[0m
+[32m[2026-08-01 09:21:45,128] [__main__ / INFO] > Bot连接注册成功[0m
+[32m[2026-08-01 10:46:52,218] [__main__ / INFO] > 违禁词检测命中: [{'word': '看看腿', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-08-01 11:03:08,665] [__main__ / INFO] > 违禁词检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}, {'word': '看看腿', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-08-01 11:03:54,102] [__main__ / INFO] > 违禁词检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}, {'word': '看看腿', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-08-01 11:04:23,537] [__main__ / INFO] > 违禁词检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-08-01 11:04:41,510] [__main__ / INFO] > 收到禁言消息，用户ID: 869844712[0m
+[32m[2026-08-01 11:10:06,373] [__main__ / INFO] > 违禁词检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-08-01 11:10:07,310] [__main__ / INFO] > 违禁词检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-08-01 11:11:24,098] [__main__ / INFO] > 违禁词检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-08-01 12:56:20,073] [__main__ / INFO] > 收到语录消息，用户ID: 3225534911[0m
+[32m[2026-08-01 12:56:31,895] [__main__ / INFO] > 收到语录消息，用户ID: 2689789409[0m
+[32m[2026-08-01 13:05:04,142] [__main__ / INFO] > 收到语录消息，用户ID: 3590705814[0m
+[32m[2026-08-01 13:05:23,059] [__main__ / INFO] > 收到语录消息，用户ID: 3590705814[0m
+[32m[2026-08-01 13:05:33,100] [__main__ / INFO] > 收到语录消息，用户ID: 3982240547[0m
+[32m[2026-08-01 13:06:17,520] [__main__ / INFO] > 收到语录消息，用户ID: 1360675895[0m
+[32m[2026-08-01 13:07:22,980] [__main__ / INFO] > 收到语录消息，用户ID: 3590705814[0m
+[32m[2026-08-01 23:11:19,309] [__main__ / INFO] > 同意入群: 46118933[0m
+[32m[2026-08-01 23:11:20,115] [__main__ / INFO] > 群619473451有新成员46118933加入[0m
+[32m[2026-08-02 02:04:15,461] [__main__ / INFO] > 群967257195有新成员2155251493加入[0m
+[32m[2026-08-02 09:52:46,493] [__main__ / INFO] > 违禁词检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-08-02 23:35:41,666] [__main__ / INFO] > 群967257195有新成员2155251493加入[0m
+[32m[2026-08-03 02:28:34,876] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 3698205063[0m
+[32m[2026-08-03 09:23:40,201] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 1772488756[0m
+[32m[2026-08-03 14:48:00,413] [__main__ / INFO] > 收到我的漂流瓶消息，用户ID: 3982240547[0m
+[32m[2026-08-03 14:48:09,891] [__main__ / INFO] > 收到扔漂流瓶消息，用户ID: 3982240547[0m
+[32m[2026-08-03 14:49:30,678] [__main__ / INFO] > 收到扔漂流瓶消息，用户ID: 2689789409[0m
+[32m[2026-08-03 21:56:54,755] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 3982240547[0m
+[32m[2026-08-04 18:35:07,846] [__main__ / INFO] > 违禁词检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-08-04 18:35:09,696] [__main__ / INFO] > 违禁词检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-08-04 18:45:57,057] [__main__ / INFO] > 用户 xiaoliang 通过 API 登录[0m
+[32m[2026-08-04 20:15:09,068] [__main__ / INFO] > 违禁词检测命中: [{'word': '妈妈', 'probability': 0.7991, 'start': 0, 'end': 0}][0m
+[32m[2026-08-04 20:32:05,494] [__main__ / INFO] > 拒绝入群(等待操作): 3616186554[0m
+[32m[2026-08-04 20:32:07,774] [__main__ / INFO] > 群619473451有新成员3616186554加入[0m
+[32m[2026-08-04 23:07:54,606] [__main__ / INFO] > 同意入群: 3435448757[0m
+[32m[2026-08-04 23:07:55,209] [__main__ / INFO] > 群619473451有新成员3435448757加入[0m
+[32m[2026-08-04 23:57:16,202] [__main__ / INFO] > 用户 jiuyuecat 通过 API 登录[0m
+[32m[2026-08-04 23:57:35,182] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-08-04 23:57:35,183] [__main__ / INFO] > 扫描到插件: plugin_manager v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-08-04 23:57:35,184] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-08-04 23:57:48,616] [__main__ / INFO] > sensitive_filter 实例已创建: <SensitiveWordFilter v2.2.0 threshold=0.55 bayesian=True rl=True llm=False>, 注册违禁词 2 个[0m
+[32m[2026-08-04 23:57:49,398] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-08-04 23:57:49,402] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-08-04 23:57:49,969] [__main__ / INFO] > sensitive_filter 实例已创建: <SensitiveWordFilter v2.2.0 threshold=0.55 bayesian=True rl=True llm=False>, 注册违禁词 2 个[0m
+[32m[2026-08-04 23:57:54,960] [__main__ / INFO] > sensitive_filter 实例已创建: <SensitiveWordFilter v2.2.0 threshold=0.55 bayesian=True rl=True llm=False>, 注册违禁词 2 个[0m
+[32m[2026-08-04 23:57:56,047] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-08-04 23:57:56,051] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-08-04 23:58:03,265] [__main__ / INFO] > sensitive_filter 实例已创建: <SensitiveWordFilter v2.2.0 threshold=0.55 bayesian=True rl=True llm=False>, 注册违禁词 2 个[0m
+[32m[2026-08-04 23:58:19,420] [__main__ / INFO] > sensitive_filter 实例已创建: <SensitiveWordFilter v2.2.0 threshold=0.55 bayesian=True rl=True llm=False>, 注册违禁词 2 个[0m
+[32m[2026-08-04 23:58:19,509] [__main__ / INFO] > sensitive_filter 实例已创建: <SensitiveWordFilter v2.2.0 threshold=0.55 bayesian=True rl=True llm=False>, 注册违禁词 2 个[0m
+[32m[2026-08-04 23:58:23,057] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[33m[2026-08-04 23:58:35,200] [__main__ / WARNING] > 违禁词处罚执行失败: 'NoneType' object has no attribute 'get'[0m
+[32m[2026-08-04 23:58:37,450] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-08-04 23:58:37,454] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-08-04 23:58:40,581] [__main__ / INFO] > 违禁词检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-08-04 23:58:45,678] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-08-04 23:58:45,680] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-08-04 23:59:39,254] [__main__ / INFO] > 用户 xiaoliang 通过 API 登录[0m
+[32m[2026-08-05 00:06:02,970] [__main__ / INFO] > 主程序退出[0m

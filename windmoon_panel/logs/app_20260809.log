@@ -1,0 +1,79 @@
+[32m[2026-08-09 22:43:19,296] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-08-09 22:43:19,320] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-08-09 22:43:19,320] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-08-09 22:43:19,320] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-08-09 22:43:19,320] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-08-09 22:43:19,321] [__main__ / INFO] > 扫描到插件: plugin_manager v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-08-09 22:43:19,321] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-08-09 22:43:19,321] [__main__ / INFO] > 开始加载普通插件(2个)...[0m
+[32m[2026-08-09 22:43:19,606] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-08-09 22:43:19,607] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-08-09 22:43:19,607] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-08-09 22:43:19,607] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-08-09 22:43:19,607] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-08-09 22:43:19,608] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-08-09 22:43:19,608] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-08-09 22:43:19,608] [__main__ / INFO] > AJAX 页面已注册: qqbot_wordcloud[0m
+[32m[2026-08-09 22:43:19,608] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-08-09 22:43:19,609] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-08-09 22:43:19,609] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-08-09 22:43:19,609] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-08-09 22:43:19,609] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-08-09 22:43:19,610] [__main__ / INFO] > AJAX 页面已注册: qqbot_lottery[0m
+[32m[2026-08-09 22:43:19,610] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-08-09 22:43:19,610] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_query[0m
+[32m[2026-08-09 22:43:19,610] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-08-09 22:43:19,610] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_feedback[0m
+[32m[2026-08-09 22:43:19,611] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-08-09 22:43:19,637] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-08-09 22:43:19,641] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-08-09 22:43:19,642] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-08-09 22:43:19,643] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-08-09 22:43:19,644] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-08-09 22:43:19,644] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-08-09 22:43:19,645] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-08-09 22:43:19,646] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-08-09 22:43:19,647] [__main__ / INFO] > 网页已注册: /qqbot_api/wordcloud[0m
+[32m[2026-08-09 22:43:19,647] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-08-09 22:43:19,648] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-08-09 22:43:19,649] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-08-09 22:43:19,650] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-08-09 22:43:19,650] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[32m[2026-08-09 22:43:19,651] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin[0m
+[32m[2026-08-09 22:43:19,652] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/toggle[0m
+[32m[2026-08-09 22:43:19,654] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/interval[0m
+[32m[2026-08-09 22:43:19,654] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/set_nums[0m
+[32m[2026-08-09 22:43:19,655] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/clear_nums[0m
+[32m[2026-08-09 22:43:19,656] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/draw[0m
+[32m[2026-08-09 22:43:19,657] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/delete_reward[0m
+[32m[2026-08-09 22:43:19,658] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_query[0m
+[32m[2026-08-09 22:43:19,659] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback[0m
+[32m[2026-08-09 22:43:19,660] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback/resolve[0m
+[32m[2026-08-09 22:43:19,660] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-08-09 22:43:19,661] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-08-09 22:43:19,671] [__main__ / INFO] > HTML 渲染不可用 (未找到浏览器)，尝试 PIL 兜底...[0m
+[32m[2026-08-09 22:43:20,098] [__main__ / INFO] > 帮助图片已缓存 [PIL] (233663 bytes)[0m
+[32m[2026-08-09 22:43:20,099] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-08-09 22:43:20,099] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-08-09 22:43:20,137] [__main__ / INFO] > Bot连接注册成功[0m
+[32m[2026-08-09 22:43:20,207] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-08-09 22:43:20,207] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-08-09 22:43:20,208] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-08-09 22:43:20,209] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-08-09 22:43:20,209] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-08-09 22:43:20,209] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-08-09 22:43:20,210] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-08-09 22:43:20,210] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-08-09 22:43:20,211] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-08-09 22:43:20,212] [__main__ / INFO] > 插件加载完成! 共加载 2 个插件[0m
+[32m[2026-08-09 22:43:20,212] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system'][0m
+[32m[2026-08-09 22:43:20,213] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-08-09 22:43:20,213] [__main__ / INFO] > Bot连接成功[0m
+[32m[2026-08-10 09:30:44,880] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 3593578495[0m
+[32m[2026-08-10 17:37:54,597] [__main__ / INFO] > 违禁词检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-08-10 21:20:38,643] [__main__ / INFO] > 收到词云消息，用户ID: 2700858939[0m
+[32m[2026-08-10 21:22:04,270] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 3593578495[0m
+[32m[2026-08-10 21:22:30,677] [__main__ / INFO] > 收到词云消息，用户ID: 1360675895[0m
+[32m[2026-08-10 21:22:44,039] [__main__ / INFO] > 收到词云消息，用户ID: 2689789409[0m
+[32m[2026-08-11 06:06:38,100] [__main__ / INFO] > 违禁词检测命中: [{'word': '看看腿', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-08-11 06:06:46,148] [__main__ / INFO] > 违禁词检测命中: [{'word': '看看腿', 'probability': 0.8185, 'start': 0, 'end': 0}][0m

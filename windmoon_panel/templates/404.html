@@ -1,0 +1,16 @@
+<div class="flex flex-col items-center justify-center h-64 text-center space-y-4">
+    <div class="text-6xl font-bold text-gray-200">404</div>
+    <h3 class="text-xl font-semibold text-gray-700">页面不存在</h3>
+    <p class="text-gray-500 max-w-md">您访问的页面不存在或已被移除，请检查URL是否正确。</p>
+    <button id="go-home" class="mt-4 px-6 py-2 bg-primary text-white rounded-lg shadow-sm hover:bg-primary/90 transition-all-300">
+        返回首页
+    </button>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        document.getElementById('go-home').addEventListener('click', function() {
+            loadContent('dashboard');
+        });
+    });
+</script>

@@ -1,0 +1,24 @@
+users:
+  xiaoliang:
+    password_hash: scrypt:32768:8:1$pbMSDzYtx3ZwLbNm$07c4e935f8325f8f55e76c50fe923b3bf157210749c06cdd640606e1f380a82aac1c1bb21fc81f2d4a62f2c45f8e9d48d54b0e8b5e8e9d963b793d77573e551b
+    role: admin
+    created_at: '2026-05-03T16:27:04.889346'
+  SeaMaple:
+    password_hash: scrypt:32768:8:1$H0biO7RQXWnQlOeF$6ce5d36ae3c81c5c77e24665b6bf411be9280630a939402e104624683c74e494884282932949766e67cbc805c44e2284cc7e75f910548f9cadf7e866246ae820
+    role: user
+    created_at: '2026-05-04T14:16:14.935967'
+  jiuyuecat:
+    password_hash: scrypt:32768:8:1$hNtaTxEtmHKLIa5O$d9b0d2456917c74f2caa3433ea4b07c55cbfc6e433aa0270db90c90ad0f06e837af58108f6dedc0613bd00438e7a2e63f75bd22d7c0e6e40d4cd4a943905f53a
+    role: admin
+    created_at: '2026-05-17T22:32:02.315411'
+  ouqi:
+    password_hash: scrypt:32768:8:1$7VIHwKvnzKSg0kbo$654955790577462c5364b86adb0e60adfaf9705fdcaffa1a98b529ad6081cbfcb05b0e75f7965626698bde5f5e11859715534a66c90a3695878abee14c578ed8
+    role: user
+    created_at: '2026-05-31T11:14:39.293294'
+  zzzthan:
+    password_hash: scrypt:32768:8:1$QDykbNzpqTUtnbYX$ed4b5d968137486106ae7185d020321d4b4a6d5afb6dab217e382f2b768eebf073f8b1a703b6c8136f16ef54f621cf52c7bfdf52b0f43ec101ac0f4743b5777a
+    role: user
+    created_at: '2026-07-27T21:49:41.380521'
+meta:
+  created_at: '2026-05-03T16:23:46.159379'
+  version: '1.0'

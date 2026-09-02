@@ -1,0 +1,48 @@
+invites:
+  OFC3P4G96DO8A3NE:
+    created_at: '2026-05-04T14:13:50.318530'
+    created_by: xiaoliang
+    max_uses: 1
+    used_count: 1
+    expires_at: null
+    note: Sea
+    active: false
+    used_by:
+    - username: SeaMaple
+      used_at: '2026-05-04T14:16:14.938204'
+  546WMVU60TPQF2B0:
+    created_at: '2026-05-31T11:14:19.324490'
+    created_by: xiaoliang
+    max_uses: 1
+    used_count: 1
+    expires_at: '2026-06-01T11:14:19.324450'
+    note: ouqi
+    active: false
+    used_by:
+    - username: ouqi
+      used_at: '2026-05-31T11:14:39.295420'
+  30Y37PY40HYRXUJT:
+    created_at: '2026-07-27T21:42:59.380018'
+    created_by: xiaoliang
+    max_uses: 1
+    used_count: 1
+    expires_at: '2026-07-28T21:42:59.379976'
+    note: ''
+    active: false
+    used_by:
+    - username: test
+      used_at: '2026-07-27T21:44:05.874066'
+  7ABGU055SOC0KU6B:
+    created_at: '2026-07-27T21:48:50.583503'
+    created_by: xiaoliang
+    max_uses: 1
+    used_count: 1
+    expires_at: '2026-07-28T21:48:50.583487'
+    note: ''
+    active: false
+    used_by:
+    - username: zzzthan
+      used_at: '2026-07-27T21:49:41.382840'
+meta:
+  created_at: '2026-05-03T16:23:46.276316'
+  version: '1.0'

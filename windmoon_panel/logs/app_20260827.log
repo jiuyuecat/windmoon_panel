@@ -1,0 +1,81 @@
+[32m[2026-08-27 10:37:06,001] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-08-27 10:37:06,022] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-08-27 10:37:06,022] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-08-27 10:37:06,022] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-08-27 10:37:06,023] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-08-27 10:37:06,023] [__main__ / INFO] > 扫描到插件: plugin_manager v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-08-27 10:37:06,024] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-08-27 10:37:06,024] [__main__ / INFO] > 开始加载普通插件(2个)...[0m
+[32m[2026-08-27 10:37:06,344] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-08-27 10:37:06,345] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-08-27 10:37:06,345] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-08-27 10:37:06,346] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-08-27 10:37:06,346] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-08-27 10:37:06,346] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-08-27 10:37:06,347] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-08-27 10:37:06,347] [__main__ / INFO] > AJAX 页面已注册: qqbot_wordcloud[0m
+[32m[2026-08-27 10:37:06,347] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-08-27 10:37:06,347] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-08-27 10:37:06,348] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-08-27 10:37:06,348] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-08-27 10:37:06,348] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-08-27 10:37:06,349] [__main__ / INFO] > AJAX 页面已注册: qqbot_lottery[0m
+[32m[2026-08-27 10:37:06,349] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-08-27 10:37:06,349] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_query[0m
+[32m[2026-08-27 10:37:06,350] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-08-27 10:37:06,350] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_feedback[0m
+[32m[2026-08-27 10:37:06,350] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-08-27 10:37:06,376] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-08-27 10:37:06,378] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-08-27 10:37:06,379] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-08-27 10:37:06,380] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-08-27 10:37:06,380] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-08-27 10:37:06,381] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-08-27 10:37:06,382] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-08-27 10:37:06,382] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-08-27 10:37:06,383] [__main__ / INFO] > 网页已注册: /qqbot_api/wordcloud[0m
+[32m[2026-08-27 10:37:06,384] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-08-27 10:37:06,384] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-08-27 10:37:06,385] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-08-27 10:37:06,385] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-08-27 10:37:06,386] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[32m[2026-08-27 10:37:06,387] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin[0m
+[32m[2026-08-27 10:37:06,387] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/toggle[0m
+[32m[2026-08-27 10:37:06,389] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/interval[0m
+[32m[2026-08-27 10:37:06,389] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/set_nums[0m
+[32m[2026-08-27 10:37:06,390] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/clear_nums[0m
+[32m[2026-08-27 10:37:06,390] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/draw[0m
+[32m[2026-08-27 10:37:06,391] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/delete_reward[0m
+[32m[2026-08-27 10:37:06,392] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_query[0m
+[32m[2026-08-27 10:37:06,392] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback[0m
+[32m[2026-08-27 10:37:06,393] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback/resolve[0m
+[32m[2026-08-27 10:37:06,393] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-08-27 10:37:06,402] [__main__ / INFO] > HTML 渲染不可用 (未找到浏览器)，尝试 PIL 兜底...[0m
+[32m[2026-08-27 10:37:06,842] [__main__ / INFO] > 帮助图片已缓存 [PIL] (233663 bytes)[0m
+[32m[2026-08-27 10:37:06,842] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-08-27 10:37:06,843] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-08-27 10:37:06,883] [__main__ / INFO] > Bot连接注册成功[0m
+[32m[2026-08-27 10:37:06,959] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-08-27 10:37:06,959] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-08-27 10:37:06,960] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-08-27 10:37:06,961] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-08-27 10:37:06,962] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-08-27 10:37:06,962] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-08-27 10:37:06,963] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-08-27 10:37:06,963] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-08-27 10:37:06,963] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-08-27 10:37:06,964] [__main__ / INFO] > 插件加载完成! 共加载 2 个插件[0m
+[32m[2026-08-27 10:37:06,964] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system'][0m
+[32m[2026-08-27 10:37:06,964] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-08-27 10:37:06,967] [__main__ / INFO] > Bot连接成功[0m
+[33m[2026-08-27 10:37:22,075] [__main__ / WARNING] > 违禁词处罚执行失败: 'NoneType' object has no attribute 'get'[0m
+[32m[2026-08-27 10:37:41,428] [__main__ / INFO] > 收到禁言消息，用户ID: 869844712[0m
+[32m[2026-08-27 11:20:12,299] [__main__ / INFO] > 收到禁言消息，用户ID: 3974922548[0m
+[32m[2026-08-27 11:20:34,863] [__main__ / INFO] > 收到禁言消息，用户ID: 3974922548[0m
+[32m[2026-08-27 11:21:31,228] [__main__ / INFO] > 收到禁言消息，用户ID: 3974922548[0m
+[33m[2026-08-27 12:22:17,708] [__main__ / WARNING] > 违禁词处罚执行失败: 'NoneType' object has no attribute 'get'[0m
+[33m[2026-08-27 12:22:42,393] [__main__ / WARNING] > 违禁词处罚执行失败: 'NoneType' object has no attribute 'get'[0m
+[33m[2026-08-27 12:24:02,272] [__main__ / WARNING] > 违禁词处罚执行失败: 'NoneType' object has no attribute 'get'[0m
+[33m[2026-08-27 12:24:48,495] [__main__ / WARNING] > 违禁词处罚执行失败: 'NoneType' object has no attribute 'get'[0m
+[33m[2026-08-27 12:26:12,686] [__main__ / WARNING] > 违禁词处罚执行失败: 'NoneType' object has no attribute 'get'[0m
+[32m[2026-08-27 14:55:47,538] [__main__ / INFO] > 主程序退出[0m

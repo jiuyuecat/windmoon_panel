@@ -1,0 +1,127 @@
+[32m[2026-07-19 20:19:07,648] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-07-19 20:19:07,668] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-07-19 20:19:07,669] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-07-19 20:19:07,669] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-07-19 20:19:07,670] [__main__ / INFO] > 扫描到插件: plugin_manager v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-07-19 20:19:07,670] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-07-19 20:19:07,671] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-07-19 20:19:07,672] [__main__ / INFO] > 开始加载普通插件(2个)...[0m
+[32m[2026-07-19 20:19:07,961] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-07-19 20:19:07,962] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-07-19 20:19:07,962] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-07-19 20:19:07,962] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-07-19 20:19:07,962] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-07-19 20:19:07,963] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-07-19 20:19:07,963] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-07-19 20:19:07,969] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-07-19 20:19:07,970] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-07-19 20:19:07,971] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-07-19 20:19:07,971] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-07-19 20:19:07,972] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-07-19 20:19:07,973] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-07-19 20:19:07,973] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-07-19 20:19:07,974] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-07-19 20:19:07,974] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-07-19 20:19:07,976] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-07-19 20:19:07,976] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-07-19 20:19:07,977] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-07-19 20:19:08,010] [__main__ / INFO] > Bot连接注册成功[0m
+[32m[2026-07-19 20:19:08,102] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-07-19 20:19:08,102] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-07-19 20:19:08,103] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-07-19 20:19:08,104] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-07-19 20:19:08,104] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-07-19 20:19:08,105] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-07-19 20:19:08,105] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-07-19 20:19:08,106] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-07-19 20:19:08,106] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-07-19 20:19:08,107] [__main__ / INFO] > 插件加载完成! 共加载 2 个插件[0m
+[32m[2026-07-19 20:19:08,108] [__main__ / INFO] > Bot连接成功[0m
+[32m[2026-07-19 20:19:08,108] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system'][0m
+[32m[2026-07-19 20:19:08,108] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-07-19 20:19:28,658] [__main__ / INFO] > 用户 xiaoliang 通过 API 登录[0m
+[32m[2026-07-19 20:19:35,064] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-07-19 20:19:35,066] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-07-19 20:19:56,399] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-19 20:19:56,447] [__main__ / INFO] > sf 智能检测命中: [{'word': '看看腿', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-19 20:19:56,498] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-19 20:19:56,595] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-19 20:19:56,698] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-19 20:19:56,759] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-19 20:19:58,441] [__main__ / INFO] > sf 智能检测命中: [{'word': '看看腿', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-19 20:20:34,272] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 3982240547[0m
+[32m[2026-07-19 20:20:52,514] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-19 20:20:59,838] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-19 20:22:48,275] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-07-19 20:22:48,282] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-07-19 20:23:02,833] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-07-19 20:23:02,840] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-07-19 20:23:03,907] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-07-19 20:23:03,912] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-07-19 20:23:07,067] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-07-19 20:23:07,073] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-07-19 20:25:59,823] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-07-19 20:25:59,829] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-07-19 20:26:16,896] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-07-19 20:26:16,899] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-07-19 20:27:34,537] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 0.7033, 'start': 0, 'end': 0}][0m
+[32m[2026-07-19 20:28:13,607] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-07-19 20:28:13,610] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-07-19 21:56:24,824] [__main__ / INFO] > 同意入群: 3955501932[0m
+[32m[2026-07-19 21:56:25,540] [__main__ / INFO] > 群619473451有新成员3955501932加入[0m
+[32m[2026-07-19 22:00:37,985] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-07-19 22:00:37,990] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-07-19 22:01:08,832] [__main__ / INFO] > 用户 xiaoliang 通过 API 登出[0m
+[32m[2026-07-19 22:01:12,534] [__main__ / INFO] > 用户 xiaoliang 通过 API 登录[0m
+[32m[2026-07-19 22:02:17,211] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-07-19 22:02:17,218] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=2 fitted=True>, 注册违禁词 2 个[0m
+[32m[2026-07-19 22:38:31,567] [__main__ / INFO] > sf 智能检测命中: [{'word': '看看腿', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-19 22:49:04,272] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-19 22:49:11,024] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-19 22:49:19,944] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-19 22:52:31,047] [__main__ / INFO] > 用户 xiaoliang 通过 API 登录[0m
+[32m[2026-07-19 22:56:16,226] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-07-19 22:56:17,917] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-07-19 22:56:36,595] [__main__ / INFO] > EmbeddingDetector 实例已创建: <EmbeddingDetector(bge-zh) threshold=0.7 words=3 fitted=True>, 注册违禁词 3 个[0m
+[32m[2026-07-19 22:56:55,026] [__main__ / INFO] > sf 智能检测命中: [{'word': '看看腿', 'probability': 0.742, 'start': 0, 'end': 0}][0m
+[32m[2026-07-19 23:27:29,337] [__main__ / INFO] > 收到语录消息，用户ID: 848772270[0m
+[32m[2026-07-19 23:27:38,466] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 848772270[0m
+[32m[2026-07-19 23:59:07,430] [__main__ / INFO] > 收到语录消息，用户ID: 3982240547[0m
+[32m[2026-07-19 23:59:21,280] [__main__ / INFO] > 收到语录消息，用户ID: 3982240547[0m
+[32m[2026-07-20 00:00:05,576] [__main__ / INFO] > 收到语录消息，用户ID: 3982240547[0m
+[32m[2026-07-20 03:10:52,466] [__main__ / INFO] > sf 智能检测命中: [{'word': '看看腿', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-20 05:24:43,746] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-20 07:24:41,168] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 2590758830[0m
+[32m[2026-07-20 07:24:51,575] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 2700858939[0m
+[32m[2026-07-20 07:25:03,442] [__main__ / INFO] > 收到扔漂流瓶消息，用户ID: 2590758830[0m
+[32m[2026-07-20 07:27:45,472] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 2359694903[0m
+[32m[2026-07-20 07:47:11,173] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 0.7425, 'start': 0, 'end': 0}][0m
+[32m[2026-07-20 08:22:07,559] [__main__ / INFO] > 收到扔漂流瓶消息，用户ID: 1511563692[0m
+[32m[2026-07-20 08:23:10,663] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 2590758830[0m
+[32m[2026-07-20 08:28:17,969] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 2155251493[0m
+[32m[2026-07-20 08:28:30,641] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 3982240547[0m
+[32m[2026-07-20 08:28:39,014] [__main__ / INFO] > 收到我的漂流瓶消息，用户ID: 3982240547[0m
+[32m[2026-07-20 08:29:34,761] [__main__ / INFO] > 收到我的漂流瓶消息，用户ID: 2155251493[0m
+[32m[2026-07-20 08:48:07,631] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 2590758830[0m
+[32m[2026-07-20 08:49:30,165] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 1772488756[0m
+[32m[2026-07-20 08:49:52,172] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 3982240547[0m
+[32m[2026-07-20 08:50:02,502] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 3578516804[0m
+[32m[2026-07-20 08:58:28,660] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 3982240547[0m
+[32m[2026-07-20 09:00:11,108] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 3593578495[0m
+[32m[2026-07-20 11:26:14,546] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-20 11:26:15,969] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-20 11:26:17,216] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-20 11:26:18,187] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-20 11:26:19,136] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-20 12:05:44,136] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 2590758830[0m
+[32m[2026-07-20 13:27:41,679] [__main__ / INFO] > sf 智能检测命中: [{'word': '妈妈', 'probability': 1.0, 'start': 0, 'end': 0}][0m
+[32m[2026-07-20 13:27:53,299] [__main__ / INFO] > 收到捡漂流瓶消息，用户ID: 3593578495[0m
+[32m[2026-07-20 14:04:11,875] [__main__ / INFO] > 收到语录消息，用户ID: 3982240547[0m
+[32m[2026-07-20 14:04:24,768] [__main__ / INFO] > 收到语录消息，用户ID: 3982240547[0m
+[32m[2026-07-20 14:05:46,856] [__main__ / INFO] > 收到语录消息，用户ID: 1511563692[0m
+[32m[2026-07-20 14:06:00,283] [__main__ / INFO] > 收到语录消息，用户ID: 3982240547[0m
+[32m[2026-07-20 14:06:37,810] [__main__ / INFO] > 收到语录消息，用户ID: 3982240547[0m
+[32m[2026-07-20 14:12:32,104] [__main__ / INFO] > 收到语录消息，用户ID: 1360675895[0m
+[31m[2026-07-20 14:57:40,138] [__main__ / ERROR] > Bot连接发生错误: 'list' object has no attribute 'strip'[0m
+[32m[2026-07-20 14:57:40,140] [__main__ / INFO] > Bot连接已关闭[0m
+[32m[2026-07-20 15:54:53,257] [__main__ / INFO] > 主程序退出[0m
