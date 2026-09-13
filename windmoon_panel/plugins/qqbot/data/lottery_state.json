@@ -1,0 +1,413 @@
+{
+  "current_round": 48,
+  "rounds": [
+    {
+      "id": 19,
+      "created_at": 1786280400,
+      "drawn": true,
+      "tickets": [
+        {
+          "uid": 3982240547,
+          "gid": 619473451,
+          "nums": [
+            11,
+            12,
+            16,
+            20,
+            25
+          ],
+          "bought_at": 1786284045,
+          "prize": "none",
+          "matches": 0
+        },
+        {
+          "uid": 1360675895,
+          "gid": 619473451,
+          "nums": [
+            11,
+            14,
+            16,
+            20,
+            24
+          ],
+          "bought_at": 1786286481,
+          "prize": "none",
+          "matches": 0
+        }
+      ],
+      "drawn_at": 1786366800,
+      "drawn_nums": [
+        4,
+        6,
+        9,
+        15,
+        23
+      ],
+      "draw_date": "2026-08-10"
+    },
+    {
+      "id": 20,
+      "created_at": 1786366800,
+      "drawn": true,
+      "tickets": [
+        {
+          "uid": 1360675895,
+          "gid": 619473451,
+          "nums": [
+            7,
+            13,
+            20,
+            24,
+            25
+          ],
+          "bought_at": 1786366832,
+          "prize": "third",
+          "matches": 2
+        },
+        {
+          "uid": 3593578495,
+          "gid": 619473451,
+          "nums": [
+            6,
+            9,
+            18,
+            24,
+            25
+          ],
+          "bought_at": 1786368245,
+          "prize": "third",
+          "matches": 2
+        },
+        {
+          "uid": 2700858939,
+          "gid": 619473451,
+          "nums": [
+            4,
+            6,
+            16,
+            17,
+            25
+          ],
+          "bought_at": 1786368275,
+          "prize": "second",
+          "matches": 3
+        }
+      ],
+      "drawn_at": 1786453200,
+      "drawn_nums": [
+        6,
+        17,
+        20,
+        22,
+        25
+      ],
+      "draw_date": "2026-08-11"
+    },
+    {
+      "id": 21,
+      "created_at": 1786453200,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 22,
+      "created_at": 1786539600,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 23,
+      "created_at": 1786626032,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 24,
+      "created_at": 1786712431,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 25,
+      "created_at": 1786798824,
+      "drawn": true,
+      "tickets": [
+        {
+          "uid": 869844712,
+          "gid": 619473451,
+          "nums": [
+            2,
+            3,
+            14,
+            18,
+            25
+          ],
+          "bought_at": 1786802575,
+          "prize": "none",
+          "matches": 1
+        },
+        {
+          "uid": 2155251493,
+          "gid": 619473451,
+          "nums": [
+            10,
+            15,
+            20,
+            23,
+            25
+          ],
+          "bought_at": 1786803261,
+          "prize": "none",
+          "matches": 1
+        },
+        {
+          "uid": 3910266801,
+          "gid": 619473451,
+          "nums": [
+            6,
+            7,
+            17,
+            19,
+            23
+          ],
+          "bought_at": 1786807605,
+          "prize": "none",
+          "matches": 1
+        }
+      ],
+      "drawn_at": 1786885230,
+      "drawn_nums": [
+        7,
+        14,
+        15,
+        22,
+        24
+      ],
+      "draw_date": "2026-08-16"
+    },
+    {
+      "id": 26,
+      "created_at": 1786885231,
+      "drawn": true,
+      "tickets": [
+        {
+          "uid": 2155251493,
+          "gid": 619473451,
+          "nums": [
+            13,
+            19,
+            21,
+            22,
+            24
+          ],
+          "bought_at": 1786885244,
+          "prize": "none",
+          "matches": 0
+        }
+      ],
+      "drawn_at": 1786971627,
+      "drawn_nums": [
+        1,
+        3,
+        9,
+        17,
+        25
+      ],
+      "draw_date": "2026-08-17"
+    },
+    {
+      "id": 27,
+      "created_at": 1786971627,
+      "drawn": true,
+      "tickets": [
+        {
+          "uid": 869844712,
+          "gid": 619473451,
+          "nums": [
+            5,
+            6,
+            15,
+            22,
+            25
+          ],
+          "bought_at": 1786971819,
+          "prize": "none",
+          "matches": 1
+        },
+        {
+          "uid": 3910266801,
+          "gid": 619473451,
+          "nums": [
+            5,
+            6,
+            9,
+            10,
+            17
+          ],
+          "bought_at": 1786971836,
+          "prize": "none",
+          "matches": 0
+        }
+      ],
+      "drawn_at": 1787058000,
+      "drawn_nums": [
+        2,
+        7,
+        13,
+        15,
+        23
+      ],
+      "draw_date": "2026-08-18"
+    },
+    {
+      "id": 28,
+      "created_at": 1787058000,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 29,
+      "created_at": 1787144400,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 30,
+      "created_at": 1787230800,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 31,
+      "created_at": 1787317200,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 32,
+      "created_at": 1787403600,
+      "drawn": true,
+      "tickets": [
+        {
+          "uid": 3974922548,
+          "gid": 619473451,
+          "nums": [
+            6,
+            8,
+            23,
+            24,
+            25
+          ],
+          "bought_at": 1787475809,
+          "prize": "third",
+          "matches": 2
+        }
+      ],
+      "drawn_at": 1787490000,
+      "drawn_nums": [
+        7,
+        8,
+        13,
+        14,
+        23
+      ],
+      "draw_date": "2026-08-23"
+    },
+    {
+      "id": 33,
+      "created_at": 1787490000,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 34,
+      "created_at": 1787576400,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 35,
+      "created_at": 1787662800,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 36,
+      "created_at": 1788008400,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 37,
+      "created_at": 1788094800,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 38,
+      "created_at": 1788440400,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 39,
+      "created_at": 1788526800,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 40,
+      "created_at": 1788613200,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 41,
+      "created_at": 1788699600,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 42,
+      "created_at": 1788786000,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 43,
+      "created_at": 1788872400,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 44,
+      "created_at": 1788958800,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 45,
+      "created_at": 1789045200,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 46,
+      "created_at": 1789131600,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 47,
+      "created_at": 1789218000,
+      "drawn": false,
+      "tickets": []
+    },
+    {
+      "id": 48,
+      "created_at": 1789304400,
+      "drawn": false,
+      "tickets": []
+    }
+  ]
+}

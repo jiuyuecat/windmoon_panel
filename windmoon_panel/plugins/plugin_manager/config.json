@@ -1,0 +1,16 @@
+{
+  "main": {
+    "name": "plugin_manager",
+    "main_file": "main",
+    "init_def": "init",
+    "main_def": "main",
+    "description": "插件管理工具 - 可视化启用/禁用、重载、加载/卸载插件",
+    "use": false,
+    "load_level": 2,
+    "version": "1.0.0",
+    "author": "Windmoon Community",
+    "priority": 100,
+    "dependencies": [],
+    "lazy": false
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "赞我": {
+    "enabled": true
+  },
+  "一言": {
+    "enabled": true
+  },
+  "随机数": {
+    "enabled": true
+  },
+  "漂流瓶": {
+    "enabled": true
+  },
+  "语录": {
+    "enabled": true
+  },
+  "词云": {
+    "enabled": true
+  },
+  "群管": {
+    "enabled": true
+  },
+  "违禁检测": {
+    "enabled": true
+  },
+  "复读机": {
+    "enabled": true
+  },
+  "彩票": {
+    "enabled": true
+  }
+}

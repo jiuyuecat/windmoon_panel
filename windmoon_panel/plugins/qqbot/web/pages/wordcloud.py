@@ -1,0 +1,274 @@
+# 由 web_pages.py 拆分而来（C2）：后台「wordcloud」页面 HTML/JS 生成
+
+def _get_wordcloud_html():
+    return '''
+<style>
+.wc-wrap {
+    background: #fff;
+    border-radius: 12px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+    padding: 28px;
+    max-width: 960px;
+    margin: 20px auto;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+.wc-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+.wc-header h3 {
+    margin: 0;
+    font-size: 20px;
+    color: #1f2937;
+    border-left: 4px solid #10b981;
+    padding-left: 12px;
+}
+.wc-toolbar {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+}
+.wc-select {
+    padding: 9px 14px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    font-size: 13px;
+    color: #374151;
+    background: #fff;
+    cursor: pointer;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    outline: none;
+}
+.wc-select:focus {
+    border-color: #10b981;
+    box-shadow: 0 0 0 3px rgba(16,185,129,0.1);
+}
+.wc-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 20px;
+    border: none;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+}
+.wc-btn-primary {
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    color: #fff;
+    box-shadow: 0 4px 6px -1px rgba(5,150,105,0.2);
+}
+.wc-btn-primary:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 12px -2px rgba(5,150,105,0.25);
+}
+.wc-btn-primary:active { transform: translateY(0); }
+.wc-btn-primary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+}
+.wc-btn-ghost {
+    background: #f3f4f6;
+    color: #4b5563;
+    border: 1px solid #e5e7eb;
+}
+.wc-btn-ghost:hover { background: #e5e7eb; color: #1f2937; }
+.wc-preview {
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    min-height: 300px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+.wc-preview img {
+    max-width: 100%;
+    height: auto;
+    display: block;
+    border-radius: 8px;
+}
+.wc-empty {
+    text-align: center;
+    padding: 60px 20px;
+    color: #9ca3af;
+    font-size: 14px;
+}
+.wc-empty i { font-size: 36px; display: block; margin-bottom: 12px; color: #d1d5db; }
+.wc-loading {
+    text-align: center;
+    padding: 60px 20px;
+    color: #6b7280;
+    font-size: 14px;
+}
+.wc-loading i { font-size: 28px; display: block; margin-bottom: 12px; color: #10b981; animation: wcSpin 1s linear infinite; }
+@keyframes wcSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.wc-toast {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    padding: 12px 20px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    z-index: 9999;
+    transform: translateX(120%);
+    transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+}
+.wc-toast.show { transform: translateX(0); }
+.wc-toast-success { background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; }
+.wc-toast-error { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
+</style>
+<div class="wc-wrap">
+    <div class="wc-header">
+        <h3><i class="fa fa-cloud" style="margin-right:8px;font-size:18px;vertical-align:middle;"></i>今日词云</h3>
+    </div>
+    <div class="wc-toolbar">
+        <select class="wc-select" id="wc-gid-select">
+            <option value="">选择群组...</option>
+        </select>
+        <button class="wc-btn wc-btn-primary" id="wc-gen-btn"><i class="fa fa-magic"></i> 生成词云</button>
+        <button class="wc-btn wc-btn-ghost" id="wc-refresh"><i class="fa fa-refresh"></i> 刷新</button>
+        <button class="wc-btn wc-btn-ghost" id="wc-test-btn"><i class="fa fa-flask"></i> 生成测试词云</button>
+        <button class="wc-btn wc-btn-ghost" id="wc-fm-btn"><i class="fa fa-font"></i> 字体信息</button>
+    </div>
+    <div class="wc-preview" id="wc-preview">
+        <div class="wc-empty"><i class="fa fa-cloud"></i>选择群组后点击生成</div>
+    </div>
+</div>
+<div class="wc-toast" id="wc-toast"></div>
+<script>
+(function(){
+    var API = '/qqbot_api/wordcloud';
+    var toastTimer = null;
+
+    function showToast(msg, type) {
+        var el = document.getElementById('wc-toast');
+        el.innerText = msg;
+        el.className = 'wc-toast wc-toast-' + (type || 'success') + ' show';
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function(){ el.className = 'wc-toast'; }, 2500);
+    }
+
+    function loadGroups() {
+        fetch(API + '?action=groups').then(function(r){ return r.json(); }).then(function(d) {
+            var sel = document.getElementById('wc-gid-select');
+            var current = sel.value;
+            sel.innerHTML = '<option value="">选择群组...</option>';
+            var groups = d.groups || [];
+            for (var i = 0; i < groups.length; i++) {
+                var opt = document.createElement('option');
+                opt.value = groups[i];
+                opt.innerText = groups[i];
+                sel.appendChild(opt);
+            }
+            if (current) sel.value = current;
+        }).catch(function(e){ showToast('加载群组失败: ' + e, 'error'); });
+    }
+
+    function generate() {
+        var gid = document.getElementById('wc-gid-select').value;
+        if (!gid) { showToast('请先选择群组', 'error'); return; }
+
+        var btn = document.getElementById('wc-gen-btn');
+        var preview = document.getElementById('wc-preview');
+        btn.disabled = true;
+        preview.innerHTML = '<div class="wc-loading"><i class="fa fa-spinner"></i>正在生成词云...</div>';
+
+        fetch(API + '?action=generate&gid=' + gid)
+        .then(function(r){ return r.json(); }).then(function(d) {
+            btn.disabled = false;
+            if (d.success && d.image) {
+                preview.innerHTML = '<img src="data:image/png;base64,' + d.image + '" alt="词云" />';
+                showToast('词云已生成，共统计了 ' + (d.msg_count || 0) + ' 条消息', 'success');
+            } else {
+                preview.innerHTML = '<div class="wc-empty"><i class="fa fa-inbox"></i>' + (d.msg || '暂无数据，无法生成词云') + '</div>';
+            }
+        }).catch(function(e) {
+            btn.disabled = false;
+            preview.innerHTML = '<div class="wc-empty"><i class="fa fa-exclamation-triangle"></i>生成失败</div>';
+            showToast('生成失败: ' + e, 'error');
+        });
+    }
+
+    function generateTest() {
+        var btn = document.getElementById('wc-test-btn');
+        var preview = document.getElementById('wc-preview');
+        btn.disabled = true;
+        preview.innerHTML = '<div class="wc-loading"><i class="fa fa-spinner"></i>正在生成测试词云...</div>';
+
+        fetch(API + '?action=test')
+        .then(function(r){ return r.json(); }).then(function(d) {
+            btn.disabled = false;
+            if (d.success && d.image) {
+                preview.innerHTML = '<img src="data:image/png;base64,' + d.image + '" alt="测试词云" />';
+                showToast('测试词云已生成（内置样例数据，不影响真实词频）', 'success');
+            } else {
+                preview.innerHTML = '<div class="wc-empty"><i class="fa fa-inbox"></i>' + (d.msg || '测试词云生成失败') + '</div>';
+            }
+        }).catch(function(e) {
+            btn.disabled = false;
+            preview.innerHTML = '<div class="wc-empty"><i class="fa fa-exclamation-triangle"></i>生成失败</div>';
+            showToast('生成失败: ' + e, 'error');
+        });
+    }
+
+    document.getElementById('wc-gen-btn').addEventListener('click', generate);
+    document.getElementById('wc-test-btn').addEventListener('click', generateTest);
+    document.getElementById('wc-fm-btn').addEventListener('click', function(){
+        var btn = this;
+        var preview = document.getElementById('wc-preview');
+        btn.disabled = true;
+        preview.innerHTML = '<div class="wc-loading"><i class="fa fa-spinner"></i>正在查询字体信息...</div>';
+
+        fetch(API + '?action=font_metrics')
+        .then(function(r){ return r.json(); }).then(function(d) {
+            btn.disabled = false;
+            if (!d.font_path) {
+                preview.innerHTML = '<div class="wc-empty"><i class="fa fa-exclamation-triangle"></i>未找到字体文件，检查 assets/ 下</div>';
+                return;
+            }
+            var html = '<div style="padding:16px;font-size:13px;line-height:1.6">';
+            html += '<b>字体路径：</b>' + d.font_path + '<br><br>';
+            html += '<table style="width:100%;border-collapse:collapse;text-align:center">';
+            html += '<tr style="background:#f8fafc;font-weight:600">';
+            html += '<th style="border:1px solid #e2e8f0;padding:6px">文本</th>';
+            html += '<th style="border:1px solid #e2e8f0;padding:6px">字号</th>';
+            html += '<th style="border:1px solid #e2e8f0;padding:6px">bbox [left, top, right, bottom]</th>';
+            html += '<th style="border:1px solid #e2e8f0;padding:6px">mask_size [w, h]</th>';
+            html += '</tr>';
+            (d.tests || []).forEach(function(r){
+                html += '<tr>';
+                html += '<td style="border:1px solid #e2e8f0;padding:6px">' + r.text + '</td>';
+                html += '<td style="border:1px solid #e2e8f0;padding:6px">' + r.size + '</td>';
+                html += '<td style="border:1px solid #e2e8f0;padding:6px;font-family:monospace">' + JSON.stringify(r.bbox) + '</td>';
+                html += '<td style="border:1px solid #e2e8f0;padding:6px;font-family:monospace">' + JSON.stringify(r.mask_size) + '</td>';
+                html += '</tr>';
+            });
+            html += '</table></div>';
+            preview.innerHTML = html;
+            showToast('字体信息已加载', 'success');
+        }).catch(function(e) {
+            btn.disabled = false;
+            preview.innerHTML = '<div class="wc-empty"><i class="fa fa-exclamation-triangle"></i>查询失败</div>';
+            showToast('查询失败: ' + e, 'error');
+        });
+    });
+
+    loadGroups();
+})();
+</script>
+'''

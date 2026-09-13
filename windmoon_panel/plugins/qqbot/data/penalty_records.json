@@ -1,0 +1,1363 @@
+{
+  "records": [
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=3156967457] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784830836,
+      "reset_at": 1784866990
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:reply,id=2021950335][CQ:at,qq=3586995838] 妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1784830861,
+      "reset_at": 1784866990
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 360,
+      "count": 3,
+      "time": 1784830931,
+      "reset_at": 1784866990
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 660,
+      "count": 4,
+      "time": 1784831296,
+      "reset_at": 1784866990
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "原版服消息 jiuyue_cat 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784866990,
+      "reset_at": 1784896424
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1784867057,
+      "reset_at": 1784896424
+    },
+    {
+      "uid": 596735313,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784867062
+    },
+    {
+      "uid": 596735313,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1784867064
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=1360675895] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784896424,
+      "reset_at": 1784906243
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784906243,
+      "reset_at": 1785247086
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "看看腿",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1784906248,
+      "reset_at": 1785247086
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 360,
+      "count": 3,
+      "time": 1784906384,
+      "reset_at": 1785247086
+    },
+    {
+      "uid": 2419205459,
+      "gid": 619473451,
+      "violation": "妈妈[CQ:face,id=355,raw={\"faceIndex\":355&#44;\"faceText\":\"/耶\"&#44;\"faceType\":2&#44;\"packId\":null&#44;\"stickerId\":null&#44;\"sourceType\":null&#44;\"stickerType\":null&#44;\"resultId\":null&#44;\"surpriseId\":nul",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784906530
+    },
+    {
+      "uid": 3982240547,
+      "gid": 619473451,
+      "violation": "小时候只要妈妈熬油，是不是站在锅边不想走",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784906592,
+      "reset_at": 1787804642
+    },
+    {
+      "uid": 3174544377,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784906638,
+      "reset_at": 1785845709
+    },
+    {
+      "uid": 3174544377,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=3586995838] 妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1784906721,
+      "reset_at": 1785845709
+    },
+    {
+      "uid": 2034621503,
+      "gid": 619473451,
+      "violation": "看看腿",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784938170,
+      "reset_at": 1786399598
+    },
+    {
+      "uid": 1464670605,
+      "gid": 619473451,
+      "violation": "看看腿",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784938178
+    },
+    {
+      "uid": 2034621503,
+      "gid": 619473451,
+      "violation": "看看脚",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1784938188,
+      "reset_at": 1786399598
+    },
+    {
+      "uid": 2034621503,
+      "gid": 619473451,
+      "violation": "腿子发我",
+      "action": "禁言",
+      "mute_duration": 360,
+      "count": 3,
+      "time": 1784938306,
+      "reset_at": 1786399598
+    },
+    {
+      "uid": 869844712,
+      "gid": 619473451,
+      "violation": "看看腿",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784938664,
+      "reset_at": 1785553388
+    },
+    {
+      "uid": 848772270,
+      "gid": 619473451,
+      "violation": "看看腿",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784938685
+    },
+    {
+      "uid": 2034621503,
+      "gid": 619473451,
+      "violation": "妈",
+      "action": "禁言",
+      "mute_duration": 660,
+      "count": 4,
+      "time": 1784938712,
+      "reset_at": 1786399598
+    },
+    {
+      "uid": 2034621503,
+      "gid": 619473451,
+      "violation": "你妈",
+      "action": "禁言",
+      "mute_duration": 960,
+      "count": 5,
+      "time": 1784938777,
+      "reset_at": 1786399598
+    },
+    {
+      "uid": 869844712,
+      "gid": 619473451,
+      "violation": "那如果有人群名称是看看腿不炸了",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1784938815,
+      "reset_at": 1785553388
+    },
+    {
+      "uid": 848772270,
+      "gid": 619473451,
+      "violation": "妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1784938892
+    },
+    {
+      "uid": 2034621503,
+      "gid": 619473451,
+      "violation": "小时候只要妈妈熬油",
+      "action": "禁言",
+      "mute_duration": 1260,
+      "count": 6,
+      "time": 1784938948,
+      "reset_at": 1786399598
+    },
+    {
+      "uid": 2034621503,
+      "gid": 619473451,
+      "violation": "男妈妈呢",
+      "action": "禁言",
+      "mute_duration": 1560,
+      "count": 7,
+      "time": 1784939048,
+      "reset_at": 1786399598
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784939222,
+      "reset_at": 1784959996
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1784939223,
+      "reset_at": 1784959996
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 360,
+      "count": 3,
+      "time": 1784939283,
+      "reset_at": 1784959996
+    },
+    {
+      "uid": 3125084962,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784939297,
+      "reset_at": 1787174359
+    },
+    {
+      "uid": 2034621503,
+      "gid": 619473451,
+      "violation": "母亲会怎么样",
+      "action": "禁言",
+      "mute_duration": 1860,
+      "count": 8,
+      "time": 1784939318,
+      "reset_at": 1786399598
+    },
+    {
+      "uid": 3125084962,
+      "gid": 619473451,
+      "violation": "mother",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1784939409,
+      "reset_at": 1787174359
+    },
+    {
+      "uid": 848772270,
+      "gid": 619473451,
+      "violation": "妈妈，看看腿",
+      "action": "禁言",
+      "mute_duration": 360,
+      "count": 3,
+      "time": 1784939474
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 660,
+      "count": 4,
+      "time": 1784940825,
+      "reset_at": 1784959996
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 960,
+      "count": 5,
+      "time": 1784942169,
+      "reset_at": 1784959996
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 1260,
+      "count": 6,
+      "time": 1784944848,
+      "reset_at": 1784959996
+    },
+    {
+      "uid": 2649807148,
+      "gid": 619473451,
+      "violation": "妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784945489
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "看看腿",
+      "action": "禁言",
+      "mute_duration": 1560,
+      "count": 7,
+      "time": 1784945564,
+      "reset_at": 1784959996
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 1860,
+      "count": 8,
+      "time": 1784947647,
+      "reset_at": 1784959996
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784959996,
+      "reset_at": 1784986502
+    },
+    {
+      "uid": 3603613332,
+      "gid": 619473451,
+      "violation": "腿",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784961817
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1784986502,
+      "reset_at": 1785247133
+    },
+    {
+      "uid": 2930628933,
+      "gid": 619473451,
+      "violation": "[CQ:image,file=747203606FC71064F0036CD5C5F27A4F.png,sub_type=0,url=https://multimedia.nt.qq.com.cn/download?appid=1407&amp;fileid=EhRVktunbuKAxUhqrSouOiTQvkl3fRiwwzUg_woo5dvH8orylQMyBHByb2RQgL2jAVoQmz",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785128774
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=869844712] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785247086,
+      "reset_at": 1785286551
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785247133,
+      "reset_at": 1785250877
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1785247134,
+      "reset_at": 1785250877
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 360,
+      "count": 3,
+      "time": 1785247247,
+      "reset_at": 1785250877
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "看看腿",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785250877,
+      "reset_at": 1785286692
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "[CQ:image,summary=&#91;妈妈&#93;,file=d1-d10f548c0c67d401b6bb38e6531e11cb.gif,url=https://gxh.vip.qq.com/club/item/parcel/item/d1/d10f548c0c67d401b6bb38e6531e11cb/raw300.gif,key=29d0f361bdab5718,emoji_i",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1785250952,
+      "reset_at": 1785286692
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=2700858939] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785286551,
+      "reset_at": 1785406845
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈签到",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785286692,
+      "reset_at": 1785553806
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "[CQ:reply,id=1498828221][CQ:at,qq=2700858939] 女马女马",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1785287089,
+      "reset_at": 1785553806
+    },
+    {
+      "uid": 2700858939,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785319926
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=2700858939] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785406845,
+      "reset_at": 1785458498
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:reply,id=919821129][CQ:at,qq=2700858939] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785458498,
+      "reset_at": 1785552412
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:reply,id=1774240872][CQ:at,qq=16072945] 老洞悉，看看腿",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785552412,
+      "reset_at": 1785839707
+    },
+    {
+      "uid": 869844712,
+      "gid": 619473451,
+      "violation": "妈妈和看看腿",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785553388,
+      "reset_at": 1786960763
+    },
+    {
+      "uid": 16072945,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=3586995838] 妈妈，看看腿",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785553434
+    },
+    {
+      "uid": 16072945,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1785553463
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785553806,
+      "reset_at": 1786808330
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1785553807,
+      "reset_at": 1786808330
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 360,
+      "count": 3,
+      "time": 1785553884,
+      "reset_at": 1786808330
+    },
+    {
+      "uid": 2155251493,
+      "gid": 967257195,
+      "violation": "[CQ:at,qq=2700858939] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785635566
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=2649807148] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785839707,
+      "reset_at": 1785860734
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:image,summary=&#91;妈妈&#93;,file=d1-d10f548c0c67d401b6bb38e6531e11cb.gif,url=https://gxh.vip.qq.com/club/item/parcel/item/d1/d10f548c0c67d401b6bb38e6531e11cb/raw300.gif,key=29d0f361bdab5718,emoji_i",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1785839709,
+      "reset_at": 1785860734
+    },
+    {
+      "uid": 3174544377,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=1360675895] 女马 女马",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785845709
+    },
+    {
+      "uid": 1360675895,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785859115,
+      "reset_at": 1787579339
+    },
+    {
+      "uid": 1360675895,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1785859120,
+      "reset_at": 1787579339
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=2700858939] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785860734,
+      "reset_at": 1785924534
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:image,summary=&#91;妈妈&#93;,file=d1-d10f548c0c67d401b6bb38e6531e11cb.gif,url=https://gxh.vip.qq.com/club/item/parcel/item/d1/d10f548c0c67d401b6bb38e6531e11cb/raw300.gif,key=29d0f361bdab5718,emoji_i",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1785924534,
+      "reset_at": 1786078469
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=2689789409] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1786078469,
+      "reset_at": 1786194323
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:reply,id=1093689371][CQ:at,qq=1293772078] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1786194323,
+      "reset_at": 1786262020
+    },
+    {
+      "uid": 3548053965,
+      "gid": 619473451,
+      "violation": "看看腿",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1786197174
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=2930628933] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1786262020,
+      "reset_at": 1786354674
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=3593578495] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1786354674,
+      "reset_at": 1786788687
+    },
+    {
+      "uid": 2034621503,
+      "gid": 619473451,
+      "violation": "看看腿",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1786399598
+    },
+    {
+      "uid": 2034621503,
+      "gid": 619473451,
+      "violation": "看看脚",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1786399606
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=2082806261] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1786788687,
+      "reset_at": 1787050362
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1786808330,
+      "reset_at": 1786884916
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1786884916,
+      "reset_at": 1786954076
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1786884946,
+      "reset_at": 1786954076
+    },
+    {
+      "uid": 1293772078,
+      "gid": 619473451,
+      "violation": "怎么都在叫妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1786885034
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "看看腿",
+      "action": "禁言",
+      "mute_duration": 360,
+      "count": 3,
+      "time": 1786885044,
+      "reset_at": 1786954076
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1786954076,
+      "reset_at": 1787398233
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1786954109,
+      "reset_at": 1787398233
+    },
+    {
+      "uid": 2662308929,
+      "gid": 619473451,
+      "violation": "女马女马",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1786954142,
+      "reset_at": 1787050310
+    },
+    {
+      "uid": 3910266801,
+      "gid": 619473451,
+      "violation": "看看腿",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1786954215
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "是妈妈",
+      "action": "禁言",
+      "mute_duration": 360,
+      "count": 3,
+      "time": 1786954232,
+      "reset_at": 1787398233
+    },
+    {
+      "uid": 3974922548,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1786954242,
+      "reset_at": 1787179968
+    },
+    {
+      "uid": 3974922548,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1786954245,
+      "reset_at": 1787179968
+    },
+    {
+      "uid": 3910266801,
+      "gid": 619473451,
+      "violation": "看看腿",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1786954249
+    },
+    {
+      "uid": 3974922548,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 360,
+      "count": 3,
+      "time": 1786954341,
+      "reset_at": 1787179968
+    },
+    {
+      "uid": 3974922548,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 660,
+      "count": 4,
+      "time": 1786954730,
+      "reset_at": 1787179968
+    },
+    {
+      "uid": 869844712,
+      "gid": 619473451,
+      "violation": "女马女马也会被检测到吗",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1786960763,
+      "reset_at": 1787548735
+    },
+    {
+      "uid": 2662308929,
+      "gid": 619473451,
+      "violation": "除了撤回一些妈妈以外没看出来有啥用",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787050310
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787050362,
+      "reset_at": 1787362604
+    },
+    {
+      "uid": 1772488756,
+      "gid": 619473451,
+      "violation": "[CQ:reply,id=1949832977][CQ:at,qq=3910266801] 你去喊妈妈[CQ:face,id=277,raw={\"faceIndex\":277&#44;\"faceText\":\"/汪汪\"&#44;\"faceType\":2&#44;\"packId\":null&#44;\"stickerId\":null&#44;\"sourceType\":null&#44;\"stickerT",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787104699
+    },
+    {
+      "uid": 2590758830,
+      "gid": 619473451,
+      "violation": "[CQ:image,summary=&#91;妈妈&#93;,file=d1-d10f548c0c67d401b6bb38e6531e11cb.gif,url=https://gxh.vip.qq.com/club/item/parcel/item/d1/d10f548c0c67d401b6bb38e6531e11cb/raw300.gif,key=29d0f361bdab5718,emoji_i",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787147679
+    },
+    {
+      "uid": 3125084962,
+      "gid": 619473451,
+      "violation": "[CQ:reply,id=2048590786][CQ:at,qq=1360675895] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787174359
+    },
+    {
+      "uid": 3974922548,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787179968,
+      "reset_at": 1787184909
+    },
+    {
+      "uid": 3974922548,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1787179974,
+      "reset_at": 1787184909
+    },
+    {
+      "uid": 3974922548,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787184909,
+      "reset_at": 1787395223
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:reply,id=1281558452][CQ:at,qq=2083373875] 哇，是妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787362604,
+      "reset_at": 1787804688
+    },
+    {
+      "uid": 3974922548,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=3586995838] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787395223,
+      "reset_at": 1787476264
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787398233,
+      "reset_at": 1788049595
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1787398240,
+      "reset_at": 1788049595
+    },
+    {
+      "uid": 3974922548,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=3586995838] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787476264,
+      "reset_at": 1787804537
+    },
+    {
+      "uid": 3974922548,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=3586995838] 妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1787476276,
+      "reset_at": 1787804537
+    },
+    {
+      "uid": 869844712,
+      "gid": 619473451,
+      "violation": "就是主角回家乡去帮妈妈撒骨灰然后被反派逮到然后反抗",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787548735,
+      "reset_at": 1787620854
+    },
+    {
+      "uid": 1360675895,
+      "gid": 619473451,
+      "violation": "全是妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787579339
+    },
+    {
+      "uid": 360769949,
+      "gid": 619473451,
+      "violation": "[CQ:image,summary=&#91;妈妈&#93;,file=d1-d10f548c0c67d401b6bb38e6531e11cb.gif,url=https://gxh.vip.qq.com/club/item/parcel/item/d1/d10f548c0c67d401b6bb38e6531e11cb/raw300.gif,key=29d0f361bdab5718,emoji_i",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787579775
+    },
+    {
+      "uid": 360769949,
+      "gid": 619473451,
+      "violation": "女马女马也是妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1787579899
+    },
+    {
+      "uid": 3082854829,
+      "gid": 619473451,
+      "violation": "看看腿",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787581189
+    },
+    {
+      "uid": 3460869373,
+      "gid": 619473451,
+      "violation": "和各位大哥哥大姐姐们告个别，我要开学了，我开学就要六年级啦！手机要被爸爸妈妈收走了，很开心和大家一起度过一个愉快的暑假，我们寒假再见吧！谢谢各位大哥哥大姐姐们！\n[CQ:image,file=862E52CB187BC557EEBA82C9BA0276CD.jpg,sub_type=0,url=https://multimedia.nt.qq.com.cn/download?appid=1407&",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787620535
+    },
+    {
+      "uid": 3460869373,
+      "gid": 619473451,
+      "violation": "和各位大哥哥大姐姐们告个别，我要开学了，我开学就要六年级啦！手机要被爸爸妈妈收走了，很开心和大家一起度过一个愉快的暑假，我们寒假再见吧！谢谢各位大哥哥大姐姐们！\n[CQ:image,file=862E52CB187BC557EEBA82C9BA0276CD.jpg,sub_type=0,url=https://multimedia.nt.qq.com.cn/download?appid=1407&",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1787620584
+    },
+    {
+      "uid": 869844712,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787620854,
+      "reset_at": 1787798242
+    },
+    {
+      "uid": 869844712,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1787620876,
+      "reset_at": 1787798242
+    },
+    {
+      "uid": 3819185958,
+      "gid": 619473451,
+      "violation": "爸爸妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787620878
+    },
+    {
+      "uid": 869844712,
+      "gid": 619473451,
+      "violation": "妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787798242
+    },
+    {
+      "uid": 3974922548,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=3586995838] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787804537
+    },
+    {
+      "uid": 3974922548,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=3586995838] 教我妈妈",
+      "action": "禁言",
+      "mute_duration": 60,
+      "count": 2,
+      "time": 1787804562
+    },
+    {
+      "uid": 3982240547,
+      "gid": 619473451,
+      "violation": "这是妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787804642
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "[CQ:at,qq=3586995838] 妈妈",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1787804688,
+      "reset_at": 1788063327
+    },
+    {
+      "uid": 3974922548,
+      "gid": 619473451,
+      "violation": "[CQ:reply,id=27624005][CQ:at,qq=3586995838] 叫我妈妈呗",
+      "action": "禁言",
+      "mute_duration": 360,
+      "count": 3,
+      "time": 1787804772
+    },
+    {
+      "uid": 2689789409,
+      "gid": 619473451,
+      "violation": "[CQ:reply,id=360118333][CQ:at,qq=2662308929] 妈妈教我牛api",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1788049595
+    },
+    {
+      "uid": 2155251493,
+      "gid": 619473451,
+      "violation": "妈妈0",
+      "action": "警告",
+      "mute_duration": 0,
+      "count": 1,
+      "time": 1788063327
+    }
+  ],
+  "counters": {
+    "619473451_2155251493": {
+      "count": 1,
+      "updated_at": 1788063327
+    },
+    "619473451_596735313": {
+      "count": 2,
+      "updated_at": 1784867064
+    },
+    "619473451_2419205459": {
+      "count": 1,
+      "updated_at": 1784906530
+    },
+    "619473451_3982240547": {
+      "count": 1,
+      "updated_at": 1787804642
+    },
+    "619473451_3174544377": {
+      "count": 1,
+      "updated_at": 1785845709
+    },
+    "619473451_2034621503": {
+      "count": 2,
+      "updated_at": 1786399606
+    },
+    "619473451_1464670605": {
+      "count": 1,
+      "updated_at": 1784938178
+    },
+    "619473451_869844712": {
+      "count": 1,
+      "updated_at": 1787798242
+    },
+    "619473451_848772270": {
+      "count": 3,
+      "updated_at": 1784939474
+    },
+    "619473451_2689789409": {
+      "count": 1,
+      "updated_at": 1788049595
+    },
+    "619473451_3125084962": {
+      "count": 1,
+      "updated_at": 1787174359
+    },
+    "619473451_2649807148": {
+      "count": 1,
+      "updated_at": 1784945489
+    },
+    "619473451_3603613332": {
+      "count": 1,
+      "updated_at": 1784961817
+    },
+    "619473451_2930628933": {
+      "count": 1,
+      "updated_at": 1785128774
+    },
+    "619473451_2700858939": {
+      "count": 1,
+      "updated_at": 1785319926
+    },
+    "619473451_16072945": {
+      "count": 2,
+      "updated_at": 1785553463
+    },
+    "967257195_2155251493": {
+      "count": 1,
+      "updated_at": 1785635566
+    },
+    "619473451_1360675895": {
+      "count": 1,
+      "updated_at": 1787579339
+    },
+    "619473451_3548053965": {
+      "count": 1,
+      "updated_at": 1786197174
+    },
+    "619473451_1293772078": {
+      "count": 1,
+      "updated_at": 1786885034
+    },
+    "619473451_2662308929": {
+      "count": 1,
+      "updated_at": 1787050310
+    },
+    "619473451_3910266801": {
+      "count": 2,
+      "updated_at": 1786954249
+    },
+    "619473451_3974922548": {
+      "count": 3,
+      "updated_at": 1787804772
+    },
+    "619473451_1772488756": {
+      "count": 1,
+      "updated_at": 1787104699
+    },
+    "619473451_2590758830": {
+      "count": 1,
+      "updated_at": 1787147679
+    },
+    "619473451_360769949": {
+      "count": 2,
+      "updated_at": 1787579899
+    },
+    "619473451_3082854829": {
+      "count": 1,
+      "updated_at": 1787581189
+    },
+    "619473451_3460869373": {
+      "count": 2,
+      "updated_at": 1787620584
+    },
+    "619473451_3819185958": {
+      "count": 1,
+      "updated_at": 1787620878
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "records": [
+    {
+      "id": 1,
+      "player_name": "is_xiaoliang",
+      "qq": 2700858939,
+      "gid": 619473451,
+      "time": 1785159520,
+      "bans_snapshot": [
+        {
+          "id": 93,
+          "type": "BAN",
+          "reason": "测试",
+          "operator": "is_xiaoliang",
+          "scope": "",
+          "start": "2026-07-27T13:37:46+00:00",
+          "end": "2026-07-27T13:38:46+00:00"
+        }
+      ],
+      "resolved": true,
+      "resolve_result": "测试",
+      "resolved_at": 1785159550
+    },
+    {
+      "id": 2,
+      "player_name": "is_xiaoliang",
+      "qq": 2700858939,
+      "gid": 619473451,
+      "time": 1785159709,
+      "bans_snapshot": [],
+      "resolved": true,
+      "resolve_result": "测试",
+      "resolved_at": 1785159741
+    }
+  ]
+}

@@ -164,8 +164,8 @@
             <!-- 内容将通过AJAX动态加载 -->
             <div id="content-container" class="bg-white rounded-xl shadow-sm p-6 min-h-[calc(100vh-8rem)]">
                 <div class="flex flex-col items-center justify-center h-64 text-gray-500">
-                    <i class="fa fa-arrow-left text-5xl mb-4 opacity-30"></i>
-                    <p class="text-lg">请从左侧菜单选择一个选项</p>
+                    <i class="fa fa-circle-o-notch fa-spin text-3xl mb-4"></i>
+                    <p>加载中...</p>
                 </div>
             </div>
         </main>
@@ -175,7 +175,7 @@
     <script>
         // 侧边栏加载函数
         function loadSidebar() {
-            fetch('/api/sidebar')
+            return fetch('/api/sidebar')
                 .then(response => response.json())
                 .then(data => {
                     const sidebarNav = document.getElementById('sidebar-nav');
@@ -193,12 +193,9 @@
                             e.preventDefault();
                             const page = this.dataset.page;
                             loadContent(page);
-                            
+
                             // 更新活动状态
-                            document.querySelectorAll('#sidebar-nav a').forEach(el => {
-                                el.classList.remove('sidebar-item-active');
-                            });
-                            this.classList.add('sidebar-item-active');
+                            setActiveMenuItem(page);
                         });
                         
                         menuItem.innerHTML = `
@@ -214,6 +211,16 @@
                     const sidebarNav = document.getElementById('sidebar-nav');
                     sidebarNav.innerHTML = '<div class="px-4 py-3 text-center text-red-500"><i class="fa fa-exclamation-circle mr-2"></i> 加载失败</div>';
                 });
+        }
+
+        // 设置侧边栏选中项
+        function setActiveMenuItem(page) {
+            document.querySelectorAll('#sidebar-nav a').forEach(el => {
+                el.classList.remove('sidebar-item-active');
+                if (el.dataset.page === page) {
+                    el.classList.add('sidebar-item-active');
+                }
+            });
         }
 
         // 内容加载函数
@@ -303,10 +310,16 @@
                 .catch(() => { window.location.href = '/login'; });
         }
 
+        // 打开页面时默认展示的页面
+        const DEFAULT_PAGE = 'dashboard';
+
         // 页面加载完成后初始化
         document.addEventListener('DOMContentLoaded', function() {
-            // 加载侧边栏
-            loadSidebar();
+            // 加载侧边栏（加载完成后默认展示仪表盘）
+            loadSidebar().then(() => {
+                loadContent(DEFAULT_PAGE);
+                setActiveMenuItem(DEFAULT_PAGE);
+            });
             // 加载用户信息
             loadUserInfo();
 

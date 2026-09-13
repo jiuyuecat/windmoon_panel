@@ -1,0 +1,40 @@
+{
+  "records": [
+    {
+      "uid": 2700858939,
+      "type": "forbidden_pass",
+      "expires_at": 1785924669,
+      "granted_at": 1785319869,
+      "uses_left": 1,
+      "used_up": true
+    },
+    {
+      "uid": 2700858939,
+      "type": "bottle_vip",
+      "expires_at": 1786712400,
+      "granted_at": 1786453200,
+      "used_up": false
+    },
+    {
+      "uid": 1360675895,
+      "type": "auto_like",
+      "expires_at": 1786626000,
+      "granted_at": 1786453200,
+      "used_up": false
+    },
+    {
+      "uid": 3593578495,
+      "type": "auto_like",
+      "expires_at": 1786626000,
+      "granted_at": 1786453200,
+      "used_up": false
+    },
+    {
+      "uid": 3974922548,
+      "type": "auto_like",
+      "expires_at": 1787662800,
+      "granted_at": 1787490000,
+      "used_up": false
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+[32m[2026-09-11 06:04:51,267] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-11 06:04:51,286] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-11 06:04:51,286] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-11 06:04:51,287] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-11 06:04:51,287] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-11 06:04:51,287] [__main__ / INFO] > 扫描到插件: plugin_manager v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-11 06:04:51,288] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-11 06:04:51,288] [__main__ / INFO] > 开始加载普通插件(2个)...[0m
+[32m[2026-09-11 06:04:51,531] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-09-11 06:04:51,531] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-09-11 06:04:51,531] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-09-11 06:04:51,532] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-09-11 06:04:51,532] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-09-11 06:04:51,532] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-09-11 06:04:51,532] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-09-11 06:04:51,532] [__main__ / INFO] > AJAX 页面已注册: qqbot_wordcloud[0m
+[32m[2026-09-11 06:04:51,532] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-11 06:04:51,533] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-09-11 06:04:51,533] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-09-11 06:04:51,533] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-09-11 06:04:51,533] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-09-11 06:04:51,533] [__main__ / INFO] > AJAX 页面已注册: qqbot_lottery[0m
+[32m[2026-09-11 06:04:51,533] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-11 06:04:51,534] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_query[0m
+[32m[2026-09-11 06:04:51,534] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-11 06:04:51,534] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_feedback[0m
+[32m[2026-09-11 06:04:51,534] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-11 06:04:52,287] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-09-11 06:04:52,288] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-09-11 06:04:52,289] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-09-11 06:04:52,290] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-09-11 06:04:52,291] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-09-11 06:04:52,292] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-09-11 06:04:52,293] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-09-11 06:04:52,294] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-09-11 06:04:52,294] [__main__ / INFO] > 网页已注册: /qqbot_api/wordcloud[0m
+[32m[2026-09-11 06:04:52,295] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-09-11 06:04:52,296] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-09-11 06:04:52,296] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-09-11 06:04:52,297] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-09-11 06:04:52,297] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[32m[2026-09-11 06:04:52,298] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin[0m
+[32m[2026-09-11 06:04:52,298] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/toggle[0m
+[32m[2026-09-11 06:04:52,299] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/interval[0m
+[32m[2026-09-11 06:04:52,300] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/set_nums[0m
+[32m[2026-09-11 06:04:52,300] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/clear_nums[0m
+[32m[2026-09-11 06:04:52,301] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/draw[0m
+[32m[2026-09-11 06:04:52,301] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/delete_reward[0m
+[32m[2026-09-11 06:04:52,302] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_query[0m
+[32m[2026-09-11 06:04:52,302] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback[0m
+[32m[2026-09-11 06:04:52,303] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback/resolve[0m
+[32m[2026-09-11 06:04:52,303] [__main__ / INFO] > sensitive_filter 非活跃模式，跳过初始化[0m
+[32m[2026-09-11 06:04:52,365] [__main__ / INFO] > HTML 渲染不可用 (未找到浏览器)，尝试 PIL 兜底...[0m
+[32m[2026-09-11 06:04:52,805] [__main__ / INFO] > 帮助图片已缓存 [PIL] (233663 bytes)[0m
+[32m[2026-09-11 06:04:52,806] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-09-11 06:04:52,807] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-11 06:04:52,844] [__main__ / INFO] > Bot连接注册成功[0m
+[32m[2026-09-11 06:04:52,852] [__main__ / INFO] > 群名缓存已刷新，共 14 个群[0m
+[32m[2026-09-11 06:04:52,934] [__main__ / INFO] > 已从答题记录回灌 24 个通过用户[0m
+[32m[2026-09-11 06:04:52,934] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-09-11 06:04:52,934] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-09-11 06:04:52,935] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-09-11 06:04:52,936] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-09-11 06:04:52,936] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-09-11 06:04:52,937] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-09-11 06:04:52,937] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-09-11 06:04:52,937] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-11 06:04:52,938] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-11 06:04:52,938] [__main__ / INFO] > 插件加载完成! 共加载 2 个插件[0m
+[32m[2026-09-11 06:04:52,938] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system'][0m
+[32m[2026-09-11 06:04:52,939] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-11 06:04:52,940] [__main__ / INFO] > Bot连接成功[0m
