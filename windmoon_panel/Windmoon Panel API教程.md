@@ -730,6 +730,7 @@ await core_api.qq.send_like(uid, times=1)                       # times 自动�
 await core_api.qq.set_group_ban(gid, uid, duration=600)         # duration 秒
 await core_api.qq.set_group_whole_ban(gid, enable=True)
 await core_api.qq.kick(gid, uid, reject_add_request=False)
+await core_api.qq.set_group_add_request(flag, approve=True, reason="")  # 同意/拒绝入群；flag 来自 qq.group_request
 await core_api.qq.get_group_list()                              # -> list[dict]
 await core_api.qq.get_group_member_info(gid, uid)               # -> dict | None
 await core_api.qq.get_group_info(gid)                           # -> dict | None
@@ -764,11 +765,22 @@ if core_api.qq.is_connected():
 | `qq.connected` | `conn` | 连接建立 / 重连成功。**每次重连都会再触发**，监听器要保证幂等 |
 | `qq.disconnected` | `conn` | 连接断开 |
 | `qq.group_message` | `gid` `uid` `raw` `text` `cmd` `message_id` `sender` `data` `conn` | 收到群消息（已按作用域过滤） |
+| `qq.private_message` | `uid` `raw` `text` `cmd` `sub_type` `message_id` `sender` `data` `conn` | 收到私聊消息（**不按作用域过滤**） |
 | `qq.group_increase` | `gid` `uid` `data` `conn` | 群成员增加 |
+| `qq.group_request` | `gid` `uid` `sub_type` `comment` `flag` `data` `conn` | 有人申请入群（`sub_type=add` 才是申请加群；用 `flag` 配合 `set_group_add_request` 审批） |
 | `qq.raw` | `data` `conn` | 所有原始事件，未过滤，调试用 |
 
 `raw` 是原始文本，`text` 是 `raw.strip()`，`cmd` 是 `text.upper()`（现有插件都按大写
 匹配命令，用它省得每个插件各写一遍 `.upper()`）。
+
+**作用域（`scope`）只作用于带群号的三种事件**：`group_message`、`group_increase`、
+`group_request`。私聊没有群号可筛，`private_message` 一律放行，收不收由插件自己判断
+（比如 `plugins/quiz_system` 只认 `sub_type` 为 `group`/`group_temp` 且来源群在
+审核群名单里的私聊，或者内容恰为「开始答题」的）。
+
+> ⚠️ 因此有一条约束：`config/qqbot.yaml` 里的 `scope` **非空**时，凡是要用到入群审批
+> 的目标群**必须列在里面**，否则 `qq.group_request` 根本不会广播出来，而且不报错。
+> `scope: []`（默认）表示不限，不受影响。
 
 `qq.connected` 在**接收循环已经跑起来之后**才广播，所以在它里面调
 `send_group_msg_and_wait` / `get_group_list` 这类要响应的接口是安全的。

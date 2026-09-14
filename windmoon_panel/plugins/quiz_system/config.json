@@ -8,11 +8,6 @@
         "use": true
     },
     "quiz": {
-        "url": "ws://127.0.0.1:3002",
-        "token": "",
-        "retry": 5,
-        "retryDelay": 2000,
-        "heartbeatInterval": 30000,
         "group": 619473451,
         "review_group": [
             954712330

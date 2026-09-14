@@ -1,5 +1,61 @@
 # Windmoon Panel Next-Gen 更新日志
 
+## v2.3.0 - 2026-09-15
+
+### quiz_system 也迁到系统层 QQ 连接
+
+v2.2.0 之后还剩两个插件自带连接：`qqbot`（它的 7 个功能还没拆出来）和
+`quiz_system`。这一版把 **quiz_system** 迁过来。
+
+起因是个很实际的现象：在仪表盘改 QQ 连接，日志里却每 2 秒刷一条
+`WebSocket错误: [Errno 111] Connect call failed ('127.0.0.1', 3002)`。
+因为仪表盘写的是系统层 `config/qqbot.yaml`，而 quiz_system 连的是自己
+`config.json` 里的 `quiz.url` —— 同一个 NapCat 地址散在三处，改一个漏两个。
+
+#### 框架：补两件事（quiz_system 要的，系统层原本没有）
+
+- **`qq.private_message`** —— 私聊消息。字段 `uid raw text cmd sub_type message_id
+  sender data conn`。**不按 scope 过滤**（私聊没有群号可筛），插件自己按 uid /
+  来源群判断。
+- **`qq.group_request`** —— 入群申请，字段 `gid uid sub_type comment flag data conn`。
+  **按 scope 过滤**，和 `group_increase` 保持一致。
+- **`core_api.qq.set_group_add_request(flag, approve, reason)`** —— 同意 / 拒绝入群。
+  `type` 字段刻意用 `"add"` 而不是 OneBot 11 规范里的 `sub_type`，因为线上跑通的
+  就是前者，迁移不该顺手改一个正在工作的协议细节。
+
+> ⚠️ 由此产生一条约束：`config/qqbot.yaml` 的 `scope` **非空**时，要用入群审批的
+> 目标群**必须列在里面**，否则 `qq.group_request` 不广播、也不报错，审批静默失效。
+
+顺带把群消息和私聊消息共用的「取 raw/text + CQ 码兜底」抽成 `_message_text()`，
+免得两边各写一遍慢慢跑偏。
+
+#### quiz_system
+
+不再自带 WebSocket，收发全走系统层。删掉 `ws_client.py`、`requirements.txt` 里的
+`websockets`、`config.json` 里的 5 个连接键，以及末尾那个早就跑不起来
+（相对导入必然 ImportError）的 `__main__` 自测块。
+
+`main()` 变成和其它插件一样的空壳，两个监听器注册在 `init()` 里 ——
+**必须**如此：`core_api.on()` 靠 `current_plugin()` 打归属标记，那个上下文只在
+loader 的 `loading_plugin(...)` 里有效，注册在别处卸载时摘不掉，热重载后每条私聊
+会被处理两遍。
+
+顺带一个小的行为改善：`question_count` / `pass_score` / `group` 原本是连接时读一次
+的局部量，现在改成用的时候现读配置，后台页改完不用重连。
+
+#### 测试
+
+新增 `dev/tests/wmp_quiz_migrate_test.py`（35 项）。它不走旁路 —— 把原始 OneBot
+报文喂进 `QQConnection._dispatch()`，经事件总线到插件监听器，再把出站动作记下来。
+覆盖两条新广播的字段完整性、scope 语义、载荷形状，以及答题全流程 / 入群放行 /
+卸载后不再响应。
+
+`get_recorder()` 和 `get_passed_qqs()` 在测试里都换成桩，避免 `finish()` 把假用户
+写进真实的 `答题记录.xlsx`（已用 md5 验证跑测试前后字节不变）。
+
+全量回归 **348 项**通过。`wmp_panel_e2e.py` 不再需要禁用 quiz_system（它不连了），
+于是顺带多覆盖一个插件的加载。
+
 ## v2.2.0 - 2026-09-15
 
 ### qqbot 拆分成独立插件（切换完成）

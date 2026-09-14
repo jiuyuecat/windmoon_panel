@@ -67,6 +67,20 @@ def act_set_group_kick(group_id: int, user_id: int, reject_add_request: bool = F
                        "reject_add_request": bool(reject_add_request)}}
 
 
+def act_set_group_add_request(flag: str, approve: bool = True, reason: str = "") -> dict:
+    """
+    同意 / 拒绝一个入群请求。`flag` 来自 `qq.group_request` 事件。
+
+    **字段名是 `type` 而不是 OneBot 11 规范里的 `sub_type`，这是有意的** ——
+    plugins/quiz_system 迁移前用的就是 `type: "add"`，而且线上确实在正常放人进来。
+    迁移不该顺手改一个正在工作的协议细节，所以原样保留。
+    """
+    params = {"flag": flag, "type": "add", "approve": bool(approve)}
+    if reason:
+        params["reason"] = reason
+    return {"action": "set_group_add_request", "params": params}
+
+
 def act_get_group_list() -> dict:
     return {"action": "get_group_list", "params": {}}
 
@@ -105,16 +119,40 @@ def _strip_cq_text(message: Any) -> str:
     return str(message) if message else ""
 
 
+def _message_text(data: dict) -> tuple:
+    """
+    从一条 OneBot 消息事件里取出 `(raw, text)`。
+
+    `raw_message` 缺失时回落到 `message` 段并去掉 CQ 码 —— 群消息和私聊消息都要走
+    这一步，抽出来共用，免得两边的兜底逻辑各写一遍然后慢慢跑偏。
+    """
+    raw = data.get("raw_message")
+    if raw is None:
+        raw = _strip_cq_text(data.get("message", ""))
+    raw = raw or ""
+    return raw, raw.strip()
+
+
 class QQConnection:
     """
     OneBot 11 连接。调用方（`main.py`）负责在插件加载完之后调用 `start()`。
 
     事件（通过 EventBus 广播）：
+
         qq.connected        连接建立 / 重连成功
         qq.disconnected     连接断开
         qq.group_message    群消息       字段: gid uid raw text cmd message_id sender data conn
+        qq.private_message  私聊消息      字段: uid raw text cmd sub_type message_id sender data conn
         qq.group_increase   群成员增加    字段: gid uid conn data
+        qq.group_request    入群申请      字段: gid uid sub_type comment flag data conn
         qq.raw              所有原始事件（未过滤，调试用）  字段: data conn
+
+    **scope 只作用于带群号的三种事件**：`group_message`、`group_increase`、
+    `group_request`。私聊没有群号可筛，所以 `private_message` 一律放行 ——
+    收不收由插件自己按 uid / 来源群判断。
+
+    > 由此产生的一条约束：`scope` 非空时，**被审批的目标群必须列在里面**，
+    > 否则入群申请根本送不到插件，而且不报错（plugins/quiz_system 靠这条路径放人入群）。
     """
 
     def __init__(self, runtime: AsyncRuntime, log: logging.Logger, *,
@@ -306,14 +344,26 @@ class QQConnection:
                 return
             sender = data.get("sender", {}) or {}
             uid = sender.get("user_id") or data.get("user_id")
-            raw = data.get("raw_message")
-            if raw is None:
-                raw = _strip_cq_text(data.get("message", ""))
-            text = (raw or "").strip()
+            raw, text = _message_text(data)
             await self._emit(
                 "qq.group_message",
-                gid=gid, uid=uid, raw=raw or "", text=text,
+                gid=gid, uid=uid, raw=raw, text=text,
                 cmd=text.upper(),          # 现有插件都按大写匹配命令，省得各自 .upper()
+                message_id=data.get("message_id"), sender=sender,
+                data=data, conn=self,
+            )
+
+        elif post_type == "message" and data.get("message_type") == "private":
+            # 私聊**不过 scope** —— 私聊没有群号可筛。插件自己按 uid / 来源群筛：
+            # 比如 quiz_system 只认「审核群发起的临时会话」或内容恰为「开始答题」的私聊，
+            # 那个判断要用到 sub_type 和 sender.group_id，所以 data 必须原样透传。
+            sender = data.get("sender", {}) or {}
+            uid = sender.get("user_id") or data.get("user_id")
+            raw, text = _message_text(data)
+            await self._emit(
+                "qq.private_message",
+                uid=uid, raw=raw, text=text, cmd=text.upper(),
+                sub_type=data.get("sub_type"),
                 message_id=data.get("message_id"), sender=sender,
                 data=data, conn=self,
             )
@@ -325,6 +375,23 @@ class QQConnection:
             await self._emit("qq.group_increase",
                              gid=gid, uid=data.get("user_id"),
                              data=data, conn=self)
+
+        elif post_type == "request" and data.get("request_type") == "group":
+            # 入群申请。gid 是**要加入的那个群**，所以照 scope 筛 —— 和 group_increase
+            # 保持一致（最接近的类比：都是「有人要进这个群」）。
+            #
+            # 注意由此产生的约束：scope 非空时，被审批的目标群必须列在里面，否则请求
+            # 根本送不到插件，而且不报错。plugins/quiz_system 依赖这条路径放人入群。
+            gid = data.get("group_id")
+            if not self.in_scope(gid):
+                return
+            await self._emit(
+                "qq.group_request",
+                gid=gid, uid=data.get("user_id"),
+                sub_type=data.get("sub_type"),
+                comment=data.get("comment", ""), flag=data.get("flag"),
+                data=data, conn=self,
+            )
 
     async def _emit(self, event_name: str, **data) -> None:
         if not self.bus:
@@ -402,6 +469,11 @@ class QQConnection:
     async def kick(self, gid: int, uid: int, reject_add_request: bool = False,
                    wait: bool = False, timeout: float = 5.0):
         return await self.call_api(act_set_group_kick(gid, uid, reject_add_request),
+                                   timeout=timeout if wait else None)
+
+    async def set_group_add_request(self, flag: str, approve: bool = True, reason: str = "",
+                                    wait: bool = False, timeout: float = 5.0):
+        return await self.call_api(act_set_group_add_request(flag, approve, reason),
                                    timeout=timeout if wait else None)
 
     async def get_group_list(self, timeout: float = 5.0) -> List[dict]:

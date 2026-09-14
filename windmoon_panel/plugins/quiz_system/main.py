@@ -3,16 +3,11 @@ import logging
 import random
 import json
 import os
-import sys
-import threading
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-from ws_client import WSClient
 from .excel_recorder import get_recorder, get_passed_qqs
 
 api = None
-coreapi = None
+_core = None
 logger = None
 config = None
 questions = None
@@ -169,14 +164,9 @@ def calc_single_score(q: dict, choice_idx: int) -> int:
         return q["score"]
     return 0
 
-def send_msg(user_id: int, msg: str) -> dict:
-    return {"action": "send_private_msg", "params": {"user_id": user_id, "message": msg}}
-
-def approve_request(flag: str) -> dict:
-    return {"action": "set_group_add_request", "params": {"flag": flag, "type": "add", "approve": True}}
-
-def reject_request(flag: str, reason: str) -> dict:
-    return {"action": "set_group_add_request", "params": {"flag": flag, "type": "add", "approve": False, "reason": reason}}
+def _quiz_conf() -> dict:
+    """当前的 quiz 配置段。QQ 连接本身已归系统层，这里只剩答题相关的设置。"""
+    return (config or {}).get("quiz", {})
 
 
 def get_page_html():
@@ -677,11 +667,11 @@ def get_page_html():
 
 
 def init(api_obj, coreapi_obj=None):
-    global api, coreapi, logger, config, questions
+    global api, _core, logger, config, questions
     api = api_obj
-    coreapi = coreapi_obj
+    _core = coreapi_obj
     logger = api.get_Logger()
-    
+
     config = load_config()
     questions = load_questions()
 
@@ -695,11 +685,22 @@ def init(api_obj, coreapi_obj=None):
 
     api.register_AJAX_webpage(get_page_html(), "quiz_page")
     api.register_sidebar("答题审核", "fa-question-circle", "quiz_page")
-    
+
     api.register_webpage(status_api, "/quiz_status", methods=['GET'])
     api.register_webpage(records_api, "/quiz_records", methods=['GET'])
     api.register_webpage(settings_api, "/quiz_settings", methods=['GET', 'POST'])
-    
+
+    # QQ 收发都走系统层那条共享连接（config/qqbot.yaml），本插件不再自带 WebSocket。
+    #
+    # 监听器**必须**在 init() 里注册：CoreAPI.on() 靠 current_plugin() 给监听器打
+    # 插件归属标记，而那个上下文只在 loader 的 loading_plugin(...) 里有效。在别处注册
+    # 的监听器卸载时摘不掉，热重载之后每条消息会被处理两遍。
+    #
+    # 这里用 `on(名字, 函数)` 而不是装饰器，因为处理函数定义在模块层（体积大，
+    # 塞进 init 会看不清）—— 模块层的装饰器会在 import 时就执行，那时没有插件上下文。
+    _core.on("qq.private_message", _on_private_message)
+    _core.on("qq.group_request", _on_group_request)
+
     logger.info("QQ答题审核初始化完成")
 
 def status_api():
@@ -763,171 +764,145 @@ def settings_api():
 
 
 def main(api_obj, coreapi_obj=None):
-    global api, coreapi
-    api = api_obj
-    coreapi = coreapi_obj
-    
-    thread = threading.Thread(target=run_ws_client, daemon=True)
-    thread.start()
-    logger.info("QQ答题审核已启动")
+    # 逻辑全在 init() 里 —— 监听器必须在那里注册（原因见 init 的注释），
+    # 这里保持和其它插件一致的空壳，loader 会依次调用 init 和 main。
+    pass
 
-def run_ws_client():
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-    loop.run_until_complete(ws_main())
 
-async def ws_main():
-    quiz_config = config.get("quiz", {})
-    uri = quiz_config.get("url", "ws://127.0.0.1:8080")
-    token = quiz_config.get("token", "")
-    que_count = quiz_config.get("question_count", 10)
-    pass_score = quiz_config.get("pass_score", 8)
-    group_id = quiz_config.get("group", 0)
+async def _on_private_message(ev):
+    """私聊消息：答题全在这里进行。
 
-    client = WSClient(uri, reconnect=True, reconnect_delay=quiz_config.get("retryDelay", 5000) / 1000, token=token if token else None)
+    事件由系统层连接广播（注册见 init()）。`ev.data` 是原始 OneBot 报文 ——
+    is_valid_trigger() 要用里面的 sub_type 和 sender.group_id 判断
+    「这条私聊是不是审核群发起的临时会话」，所以必须原样透传。
+    """
+    data = ev.data
+    uid = ev.uid
+    text = ev.cmd        # 系统层已做过 strip + upper，与原 .strip().upper() 等价
+    logger.debug(f"私聊消息 - 用户: {uid}, 内容: {text}")
 
-    async def on_open():
-        logger.info("Bot连接成功")
+    # 忽略名单：指定 QQ 私聊不触发答题，直接静默跳过
+    try:
+        uid_int = int(uid)
+    except (ValueError, TypeError):
+        uid_int = None
+    if uid_int is not None and uid_int in load_ignore_qq():
+        logger.info(f"用户 {uid} 在忽略名单中，跳过答题")
+        return
 
-    async def on_message(msg):
-        try:
-            data = json.loads(msg)
-            logger.debug(f"收到消息: {data}")
-        except:
-            logger.warning(f"无法解析消息: {msg}")
-            return
+    if uid in pass_qq:
+        await _core.qq.send_private_msg(uid, get_msg("already_passed"))
+        return
 
-        if data.get("post_type") == "message" and data.get("message_type") == "private":
-            uid = data.get("sender", {}).get("user_id") or data.get("user_id")
-            text = (data.get("raw_message") or data.get("message", "")).strip().upper()
-            logger.debug(f"私聊消息 - 用户: {uid}, 内容: {text}")
+    if uid in users:
+        state = users[uid]
+        q = questions[state.que_list[state.que_idx]]
 
-            # 忽略名单：指定 QQ 私聊不触发答题，直接静默跳过
-            try:
-                uid_int = int(uid)
-            except (ValueError, TypeError):
-                uid_int = None
-            if uid_int is not None and uid_int in load_ignore_qq():
-                logger.info(f"用户 {uid} 在忽略名单中，跳过答题")
-                return
-
-            if uid in pass_qq:
-                await client.send(send_msg(uid, get_msg("already_passed")))
-                return
-
-            if uid in users:
-                state = users[uid]
-                q = questions[state.que_list[state.que_idx]]
-
-                if q["multi"]:
-                    if text == "确定":
-                        pts = calc_multi_score(q, state.multi_selected)
-                        ans_str = "".join(chr(65 + i) for i in sorted(state.multi_selected)) or "无"
-                        state.answers.append((q["title"], ans_str, pts))
-                        state.score += pts
-                        await client.send(send_msg(uid, get_msg("score_hint", score=pts)))
-                        state.multi_selected = []
-                        await next_or_finish(client, uid, state, group_id)
-                    else:
-                        selected = []
-                        valid = set(chr(65 + i) for i in range(len(q["choices"])))
-                        for ch in text.replace(" ", ""):
-                            if ch in valid:
-                                idx = ord(ch) - 65
-                                if idx not in selected:
-                                    selected.append(idx)
-                        
-                        if len(selected) == 0:
-                            await client.send(send_msg(uid, get_msg("invalid_option")))
-                            return
-                        
-                        if len(selected) > 1:
-                            pts = calc_multi_score(q, selected)
-                            ans_str = "".join(chr(65 + i) for i in sorted(selected))
-                            state.answers.append((q["title"], ans_str, pts))
-                            state.score += pts
-                            await client.send(send_msg(uid, get_msg("score_hint", score=pts)))
-                            state.multi_selected = []
-                            await next_or_finish(client, uid, state, group_id)
-                        else:
-                            idx = selected[0]
-                            if idx not in state.multi_selected:
-                                state.multi_selected.append(idx)
-                            selected_str = "".join(chr(65 + i) for i in sorted(state.multi_selected))
-                            await client.send(send_msg(uid, get_msg("multi_selected", selected=selected_str)))
-                else:
-                    valid = "".join(chr(65 + i) for i in range(len(q["choices"])))
-                    if len(text) != 1 or text not in valid:
-                        await client.send(send_msg(uid, get_msg("invalid_option")))
-                        return
-                    idx = ord(text) - 65
-                    pts = calc_single_score(q, idx)
-                    state.answers.append((q["title"], text, pts))
-                    state.score += pts
-                    await client.send(send_msg(uid, get_msg("score_hint", score=pts)))
-                    await next_or_finish(client, uid, state, group_id)
-
-            elif uid in pre_qq:
-                pre_qq.remove(uid)
-                que_list = random_questions(min(que_count, len(questions)))
-                state = UserState(que_list, pass_score)
-                users[uid] = state
-                q = questions[que_list[0]]
-                await client.send(send_msg(uid, get_msg("start", count=len(que_list), score=pass_score) + "\n\n" + build_question(q, 1)))
-
+        if q["multi"]:
+            if text == "确定":
+                pts = calc_multi_score(q, state.multi_selected)
+                ans_str = "".join(chr(65 + i) for i in sorted(state.multi_selected)) or "无"
+                state.answers.append((q["title"], ans_str, pts))
+                state.score += pts
+                await _core.qq.send_private_msg(uid, get_msg("score_hint", score=pts))
+                state.multi_selected = []
+                await next_or_finish(uid, state)
             else:
-                # 仅允许「审核群临时会话」或发送「开始答题」触发答题，其余私聊忽略
-                if not is_valid_trigger(data, text):
-                    logger.info(
-                        f"用户 {uid} 私聊未满足答题触发条件，忽略 | sub_type={data.get('sub_type')} "
-                        f"来源群={data.get('sender', {}).get('group_id') or data.get('group_id')} "
-                        f"审核群={sorted(load_review_group())}"
-                    )
+                selected = []
+                valid = set(chr(65 + i) for i in range(len(q["choices"])))
+                for ch in text.replace(" ", ""):
+                    if ch in valid:
+                        idx = ord(ch) - 65
+                        if idx not in selected:
+                            selected.append(idx)
+                        
+                if len(selected) == 0:
+                    await _core.qq.send_private_msg(uid, get_msg("invalid_option"))
                     return
-                pre_qq.add(uid)
-                await client.send(send_msg(uid, get_msg("welcome")))
-
-        elif data.get("post_type") == "request" and data.get("request_type") == "group":
-            if data.get("sub_type") == "add" and data.get("group_id") == group_id:
-                uid = data["user_id"]
-                flag = data["flag"]
-                if uid in pass_qq:
-                    await client.send(approve_request(flag))
-                    logger.info(f"同意入群: {uid}")
+                        
+                if len(selected) > 1:
+                    pts = calc_multi_score(q, selected)
+                    ans_str = "".join(chr(65 + i) for i in sorted(selected))
+                    state.answers.append((q["title"], ans_str, pts))
+                    state.score += pts
+                    await _core.qq.send_private_msg(uid, get_msg("score_hint", score=pts))
+                    state.multi_selected = []
+                    await next_or_finish(uid, state)
                 else:
-                    logger.info(f"拒绝入群(等待操作): {uid}")
+                    idx = selected[0]
+                    if idx not in state.multi_selected:
+                        state.multi_selected.append(idx)
+                    selected_str = "".join(chr(65 + i) for i in sorted(state.multi_selected))
+                    await _core.qq.send_private_msg(uid, get_msg("multi_selected", selected=selected_str))
+        else:
+            valid = "".join(chr(65 + i) for i in range(len(q["choices"])))
+            if len(text) != 1 or text not in valid:
+                await _core.qq.send_private_msg(uid, get_msg("invalid_option"))
+                return
+            idx = ord(text) - 65
+            pts = calc_single_score(q, idx)
+            state.answers.append((q["title"], text, pts))
+            state.score += pts
+            await _core.qq.send_private_msg(uid, get_msg("score_hint", score=pts))
+            await next_or_finish(uid, state)
 
-    async def on_close():
-        logger.info("WebSocket连接关闭")
+    elif uid in pre_qq:
+        pre_qq.remove(uid)
+        # 题数与及格线现读配置：原本是连接时读一次的局部量，现在改成用的时候读，
+        # 后台页改了配置不用重连就生效
+        conf = _quiz_conf()
+        que_count = conf.get("question_count", 10)
+        pass_score = conf.get("pass_score", 8)
+        que_list = random_questions(min(que_count, len(questions)))
+        state = UserState(que_list, pass_score)
+        users[uid] = state
+        q = questions[que_list[0]]
+        await _core.qq.send_private_msg(uid, get_msg("start", count=len(que_list), score=pass_score) + "\n\n" + build_question(q, 1))
 
-    async def on_error(exc):
-        logger.error(f"WebSocket错误: {exc}")
+    else:
+        # 仅允许「审核群临时会话」或发送「开始答题」触发答题，其余私聊忽略
+        if not is_valid_trigger(data, text):
+            logger.info(
+                f"用户 {uid} 私聊未满足答题触发条件，忽略 | sub_type={data.get('sub_type')} "
+                f"来源群={data.get('sender', {}).get('group_id') or data.get('group_id')} "
+                f"审核群={sorted(load_review_group())}"
+            )
+            return
+        pre_qq.add(uid)
+        await _core.qq.send_private_msg(uid, get_msg("welcome"))
 
-    client.on_open = on_open
-    client.on_message = on_message
-    client.on_close = on_close
-    client.on_error = on_error
+async def _on_group_request(ev):
+    """入群申请：通过答题的人直接放行，其余留给管理员手工处理。
 
-    await client.run_forever()
+    只认 `sub_type == "add"`（申请加群），且目标群是 config.json 里配的那个。
+    """
+    if ev.sub_type != "add" or ev.gid != _quiz_conf().get("group", 0):
+        return
+    uid = ev.uid
+    if uid in pass_qq:
+        await _core.qq.set_group_add_request(ev.flag, True)
+        logger.info(f"同意入群: {uid}")
+    else:
+        logger.info(f"拒绝入群(等待操作): {uid}")
 
-async def next_or_finish(client, uid, state: UserState, group_id):
+async def next_or_finish(uid, state: UserState):
     if state.already_passed():
-        await finish(client, uid, state, True, "提前达到及格分", group_id)
+        await finish(uid, state, True, "提前达到及格分")
         return
 
     if not state.can_pass():
-        await finish(client, uid, state, False, "分数不足无法通过", group_id)
+        await finish(uid, state, False, "分数不足无法通过")
         return
 
     state.que_idx += 1
     if state.que_idx >= len(state.que_list):
         passed = state.score >= state.pass_score
-        await finish(client, uid, state, passed, "答题完成", group_id)
+        await finish(uid, state, passed, "答题完成")
     else:
         q = questions[state.que_list[state.que_idx]]
-        await client.send(send_msg(uid, get_msg("current_score", score=state.score) + "\n\n" + build_question(q, state.que_idx + 1)))
+        await _core.qq.send_private_msg(uid, get_msg("current_score", score=state.score) + "\n\n" + build_question(q, state.que_idx + 1))
 
-async def finish(client, uid, state: UserState, passed: bool, reason: str, group_id):
+async def finish(uid, state: UserState, passed: bool, reason: str):
     recorder = get_recorder()
     # Excel 读写是阻塞操作，丢到线程执行，避免卡住事件循环；保存失败（如文件被占用）不影响主流程
     try:
@@ -938,30 +913,13 @@ async def finish(client, uid, state: UserState, passed: bool, reason: str, group
     if passed:
         pass_qq.add(uid)
         if reason == "提前达到及格分":
-            await client.send(send_msg(uid, get_msg("pass_early", score=state.score, group=group_id)))
+            await _core.qq.send_private_msg(uid, get_msg("pass_early", score=state.score, group=_quiz_conf().get("group", 0)))
         else:
-            await client.send(send_msg(uid, get_msg("pass_complete", score=state.score, group=group_id)))
+            await _core.qq.send_private_msg(uid, get_msg("pass_complete", score=state.score, group=_quiz_conf().get("group", 0)))
     else:
         if reason == "分数不足无法通过":
-            await client.send(send_msg(uid, get_msg("fail_early", score=state.score)))
+            await _core.qq.send_private_msg(uid, get_msg("fail_early", score=state.score))
         else:
-            await client.send(send_msg(uid, get_msg("fail_complete", score=state.score)))
+            await _core.qq.send_private_msg(uid, get_msg("fail_complete", score=state.score))
 
     del users[uid]
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelname)s: %(message)s")
-    
-    class MockAPI:
-        def get_Logger(self):
-            return logging.getLogger("quiz")
-        def register_AJAX_webpage(self, *args): pass
-        def register_sidebar(self, *args): pass
-        def register_webpage(self, *args): pass
-    
-    api = MockAPI()
-    logger = api.get_Logger()
-    config = load_config()
-    questions = load_questions()
-    
-    asyncio.run(ws_main())

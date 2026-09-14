@@ -93,6 +93,11 @@ class QQAPI:
     async def kick(self, gid: int, uid: int, reject_add_request: bool = False) -> None:
         await self._require().kick(gid, uid, reject_add_request)
 
+    async def set_group_add_request(self, flag: str, approve: bool = True,
+                                    reason: str = "") -> None:
+        """同意 / 拒绝一个入群请求。`flag` 来自 `qq.group_request` 事件。"""
+        await self._require().set_group_add_request(flag, approve, reason)
+
     async def get_group_list(self, timeout: float = 5.0) -> List[dict]:
         return await self._require().get_group_list(timeout=timeout)
 
@@ -160,6 +165,9 @@ class QQSyncAPI:
 
     def kick(self, gid: int, uid: int, reject_add_request: bool = False):
         return self._call(self._api.kick(gid, uid, reject_add_request), "踢人")
+
+    def set_group_add_request(self, flag: str, approve: bool = True, reason: str = ""):
+        return self._call(self._api.set_group_add_request(flag, approve, reason), "处理入群请求")
 
     def get_group_list(self, timeout: float = 5.0):
         return self._call(self._api.get_group_list(timeout), "获取群列表")
