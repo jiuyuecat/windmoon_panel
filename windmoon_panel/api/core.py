@@ -6,6 +6,7 @@ CoreAPI - 核心 API
 """
 
 import logging
+import os
 import platform
 import psutil
 import subprocess
@@ -15,10 +16,12 @@ from typing import Callable, List, Optional
 from .state import AppState, current_plugin
 from .qq_api import QQAPI, QQSyncAPI
 from .group_control import GroupControlManager
+from core.jsonstore import load_json, save_json, write_json, ensure_dir
 # PRIORITY_* 在这里一并导出，插件可以直接用；PRIORITY_NORMAL 是本模块的默认值
 from core.event_bus import (  # noqa: F401
     Event, PRIORITY_NORMAL, PRIORITY_HIGH, PRIORITY_SYSTEM, PRIORITY_LOW,
 )
+from core.plugin_context import current_plugin_dir
 
 
 class CoreAPI:
@@ -104,6 +107,76 @@ class CoreAPI:
                 "register_group_control 不可用：CoreAPI 尚未接上 MainAppAPI"
             )
         return self.group_control.register(feature, title, description, icon)
+
+    # ==================================================================
+    # 插件自身信息与数据
+    # ==================================================================
+    # 这几个依赖「当前正在加载的插件」这个上下文，所以**只能在 init() 里调用**。
+    # 插件应当在 init 里把结果存下来（存进模块级变量），之后在任何线程、
+    # 任何时刻（包括 Flask 请求线程里的后台页面）都用存下来的那份。
+    #
+    #   _DATA = None
+    #   _CFG = {}
+    #
+    #   def init(api_obj, core_api_obj):
+    #       global _DATA, _CFG
+    #       _DATA = core_api_obj.plugin_data_dir()
+    #       _CFG = core_api_obj.plugin_config()
+
+    def _require_context(self, what: str) -> str:
+        directory = current_plugin_dir()
+        if not directory:
+            raise RuntimeError(
+                f"{what} 只能在插件的 init() 里调用 —— "
+                f"它依赖「当前正在加载的插件」这个上下文"
+            )
+        return directory
+
+    def plugin_name(self) -> str:
+        """当前正在加载的插件名。"""
+        return current_plugin()
+
+    def plugin_dir(self) -> str:
+        """当前插件的目录（绝对路径）。"""
+        return self._require_context("plugin_dir()")
+
+    def plugin_data_dir(self) -> str:
+        """
+        当前插件的 `data/` 目录，不存在则创建。插件的数据文件都放这里，
+        各插件各用各的，互不干扰。
+        """
+        directory = self._require_context("plugin_data_dir()")
+        return ensure_dir(os.path.join(directory, "data"))
+
+    def plugin_config(self, section: Optional[str] = None) -> dict:
+        """
+        读当前插件的 `config.json`。传 `section` 就只返回那一段。
+
+        注意：这个文件是插件加载时读一次的。改了配置要**重载插件**才生效。
+        """
+        directory = self._require_context("plugin_config()")
+        data = load_json(os.path.join(directory, "config.json"), {})
+        if not isinstance(data, dict):
+            return {}
+        if section:
+            part = data.get(section)
+            return part if isinstance(part, dict) else {}
+        return data
+
+    # ---- 数据文件读写 ----
+    # 原子写（临时文件 + fsync + rename），中途失败不会把原文件截断成半个 JSON。
+
+    def load_json(self, path: str, default=None):
+        """读 JSON；文件不存在/损坏时返回 `default`，不抛异常。"""
+        return load_json(path, default)
+
+    def save_json(self, path: str, data) -> bool:
+        """原子写 JSON。成功返回 True，失败返回 False。"""
+        return save_json(path, data)
+
+    def write_json(self, path: str, data) -> None:
+        """原子写 JSON，**失败时抛异常**（要区分「没写权限」这类原因时用）。"""
+        write_json(path, data)
 
     def _need_runtime(self, what: str):
         if self.runtime is None:

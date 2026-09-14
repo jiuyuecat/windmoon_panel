@@ -11,17 +11,10 @@ import os
 from datetime import datetime, timezone
 from storage import load_data, save_data
 
-from utils import (send_msg, like_user_loop, like_failed_reason,
+from utils import (send_msg,
                    set_group_ban, set_group_kick, set_group_whole_ban, get_group_member_info)
 from recorder import recorder
 import configq as cfg
-from libertybans_service import (
-    LibertyBansDisabledError,
-    punishment_status,
-    query_bans,
-    snapshot_ban,
-    summarize_bans,
-)
 
 # ---- 昵称缓存 ----
 _nickname_cache = {}   # "gid_uid" -> (name, timestamp)
@@ -58,63 +51,6 @@ def _log(msg: str):
         pass
 
 
-# ---- 本地一言库（`.赞我` 的尾巴 + `.一言` 的来源）----
-_HITOKOTO_PATH = os.path.join(cfg.PD, "data", "hitokoto_all.json")
-_hitokoto_cache = None   # (mtime, [(类别, 出处, 作者, 正文), ...])
-
-
-def _load_hitokoto():
-    """按 mtime 缓存一言库：11021 条 / 约 5MB，只在首次或文件变更时读盘。
-    只留 (类别, 出处, 作者, 正文)，省掉 uuid/creator/created_at 等字段的内存。"""
-    global _hitokoto_cache
-    try:
-        mtime = os.path.getmtime(_HITOKOTO_PATH)
-    except OSError:
-        return []
-    if _hitokoto_cache and _hitokoto_cache[0] == mtime:
-        return _hitokoto_cache[1]
-    items = []
-    try:
-        with open(_HITOKOTO_PATH, "r", encoding="utf-8") as f:
-            raw = json.load(f)
-        for it in (raw if isinstance(raw, list) else []):
-            text = (it.get("hitokoto") or "").strip()
-            if text:
-                items.append((
-                    it.get("category_name") or "未分类",
-                    (it.get("from") or "").strip(),
-                    (it.get("from_who") or "").strip(),
-                    text,
-                ))
-        _log(f"一言库已加载 {len(items)} 条")
-    except Exception as e:
-        _log(f"一言库加载失败: {type(e).__name__}: {e}")
-    _hitokoto_cache = (mtime, items)
-    return items
-
-
-def _random_hitokoto_item():
-    """随机取一条 (类别, 出处, 作者, 正文)；库空返回 None"""
-    items = _load_hitokoto()
-    return random.choice(items) if items else None
-
-
-def random_hitokoto_classic() -> str:
-    """`.一言` 用的旧格式：正文 + 换行 + ——作者《出处》。
-    库里 from_who（作者）有 4003 条为空、from（出处）有 5 条为空，缺哪个就省哪个，不硬填占位词。"""
-    it = _random_hitokoto_item()
-    if not it:
-        return ""
-    _, src, who, text = it
-    if who and src:
-        return f"{text}\n——{who}《{src}》"
-    if src:
-        return f"{text}\n——《{src}》"
-    if who:
-        return f"{text}\n——{who}"
-    return text
-
-
 _CQ_RE = re.compile(r'\[CQ:[^\]]*\]')
 
 def _strip_cq(text: str) -> str:
@@ -139,68 +75,6 @@ async def _get_nickname(client, gid: int, uid: int) -> str:
     return str(uid)
 
 
-async def _like_and_report(client, uid: int, gid: int):
-    """在后台连着给对方点赞（每轮 10 次、累计上限 100 次），跑完再回报。
-
-    必须单独开任务：ws_client._recv_loop 是「读一帧 → await on_message → 再读下一帧」的串行结构，
-    在 handler 里直接 send_and_wait 会把唯一读帧的协程挡住，API 响应永远读不到 → 必然超时。
-    连点要跑十来轮、每轮都可能等满超时，更不能占着接收循环。"""
-    try:
-        r = await like_user_loop(client, uid, log=_log)
-        total = r["total"]
-        if r["timed_out"]:
-            if total:
-                await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 已经点了 {total} 次，但最后一轮没等到后端回应，不确定成没成~"))
-            else:
-                await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 点赞请求发出去了，但没等到后端回应，不确定成没成~"))
-            return
-        if r["resp"] is not None and r["resp"].get("status") == "ok":
-            await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 赞你{total}次了哦~"))
-            return
-        # 中途被后端拒了：点上的照实报，一次都没成时沿用原来那句
-        if total:
-            await client.send(send_msg(
-                gid,
-                f"[CQ:at,qq={uid}] 点赞中断了喵：{like_failed_reason(r['resp'])}\n"
-                f"（这次点上了 {total} 次）"
-            ))
-        else:
-            await client.send(send_msg(
-                gid,
-                f"[CQ:at,qq={uid}] 点赞失败了喵：{like_failed_reason(r['resp'])}\n"
-                f"（可能是今天赞的次数用完了，或者后端点不了非好友~）"
-            ))
-    except Exception as e:
-        # 独立任务里的异常没人接，兜住免得只剩一句 "Task exception was never retrieved"
-        try:
-            await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 点赞出错了喵：{type(e).__name__}: {str(e)[:40]}"))
-        except Exception:
-            pass
-
-
-async def handle_like(client, uid: int, gid: int):
-    recorder(uid)
-    # 结果由后台任务回报，这里立刻返回，好让接收循环腾出来读后端的响应
-    asyncio.create_task(_like_and_report(client, uid, gid))
-
-
-async def handle_hitokoto(client, uid: int, gid: int):
-    recorder(uid, event_type="一言")
-    # 改读本地 data/hitokoto_all.json，不再请求 v1.hitokoto.cn（省掉网络超时这一路失败）
-    # 按要求：旧格式（正文 + ——作者《出处》），且不 @ 触发者，直接回群
-    text = await asyncio.to_thread(random_hitokoto_classic)
-    if not text:
-        await client.send(send_msg(gid, "一言库读不出来，请管理员检查 data/hitokoto_all.json"))
-        return
-    await client.send(send_msg(gid, text))
-
-
-async def handle_random(client, uid: int, gid: int):
-    recorder(uid, event_type="随机数")
-    num = random.randint(1, 100)
-    await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 你抽到了数字: {num}"))
-
-
 async def handle_help(client, uid: int, gid: int):
     recorder(uid, event_type="帮助")
     help_text = cmd_help_text()
@@ -213,21 +87,6 @@ async def handle_help(client, uid: int, gid: int):
     except Exception:
         pass
     await client.send(send_msg(gid, f"[CQ:at,qq={uid}] {help_text}"))
-
-
-async def handle_wordcloud(client, uid: int, gid: int):
-    import wordcloud_gen as wcg
-    from datetime import datetime
-    today = datetime.now().strftime('%Y-%m-%d')
-    img_path = wcg.generate_wordcloud(today, gid)
-    if img_path and os.path.exists(img_path):
-        abs_path = os.path.abspath(img_path).replace('\\', '/')
-        n = wcg.load_msg_count(today, gid)
-        await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 今日词云生成成功，共统计了{n}条消息:"))
-        await client.send(send_msg(gid, f"[CQ:image,file=file:///{abs_path}]"))
-    else:
-        await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 今日暂无词云数据"))
-
 
 
 # ---------- 群管功能 ----------
@@ -305,6 +164,78 @@ async def handle_system_status(client, uid: int, gid: int, core_api):
     await client.send(send_msg(gid, msg))
 
 
+def lottery_service():
+    """
+    取彩票的奖励接口（has_reward / use_reward / grant_prize ...）。
+
+    彩票已经拆成独立插件 `qq_lottery`，奖励由它通过 `core_api` 的全局配置暴露。
+
+    取不到（插件没启用/没加载）就返回 None，调用方按「没有奖励」处理：
+    漂流瓶和违禁检测不该因为彩票出问题就不能用。
+    """
+    try:
+        core_api = getattr(cfg, "core_api", None)
+        if core_api is not None:
+            return core_api.get_global_config("lottery_rewards")
+    except Exception:
+        pass
+    return None
+
+
+def _bottle_limits(bottle_cfg: dict, uid: int) -> dict:
+    """
+    算出该用户实际生效的漂流瓶冷却与上限。
+
+    中过彩票二等奖的用户（奖励类型 `bottle_vip`）冷却减半、上限翻倍。
+    这个奖励原本**只发放、没人读** —— 中二等奖的人除了记录里多一行什么都
+    没发生。这里把它接上。
+
+    倍率可在 config.json 的 `bottle.vip` 段调整：
+
+        "vip": {"cooldown_scale": 0.5, "limit_scale": 2.0}
+
+    查不到奖励（彩票没加载、数据坏了）时按普通用户处理 —— 漂流瓶不该因为
+    彩票出问题就不能用。
+    """
+    svc = lottery_service()
+    try:
+        vip = bool(svc.has_reward(uid, "bottle_vip")) if svc else False
+    except Exception:
+        vip = False
+
+    vip_cfg = bottle_cfg.get("vip")
+    vip_cfg = vip_cfg if isinstance(vip_cfg, dict) else {}
+
+    def _scale(key, default):
+        """
+        读倍率。配置写坏了就退回**默认倍率**，而不是退回 1.0 ——
+        退回 1.0 等于 VIP 什么优待都没有，正好复现「奖励发了却等于没发」
+        那个原本要修的问题。宁可多给一点，也不要让奖励静默失效。
+        """
+        try:
+            return float(vip_cfg.get(key, default))
+        except (TypeError, ValueError):
+            return float(default)
+
+    cd_scale = _scale("cooldown_scale", 0.5) if vip else 1.0
+    limit_scale = _scale("limit_scale", 2.0) if vip else 1.0
+
+    def _scaled(key, default, scale):
+        try:
+            base = int(bottle_cfg.get(key, default))
+        except (TypeError, ValueError):
+            base = default
+        return max(1, int(base * scale))
+
+    return {
+        "vip": vip,
+        "throw_cd": _scaled("throw_cooldown", 60, cd_scale),
+        "pick_cd": _scaled("pick_cooldown", 30, cd_scale),
+        "throw_limit": _scaled("throw_limit", 5, limit_scale),
+        "pick_limit": _scaled("pick_limit", 10, limit_scale),
+    }
+
+
 async def handle_throw_bottle(client, uid: int, gid: int, raw_message: str):
     recorder(uid, event_type="扔漂流瓶")
     parts = raw_message.split(' ', 1)
@@ -351,7 +282,8 @@ async def handle_throw_bottle(client, uid: int, gid: int, raw_message: str):
 
     qqbot_cfg = cfg.config.get("qqbot", {})
     bottle_cfg = qqbot_cfg.get("bottle", {})
-    throw_cd = int(bottle_cfg.get("throw_cooldown", 60))
+    limits = _bottle_limits(bottle_cfg, uid)   # 带 bottle_vip 的用户冷却更短、上限更高
+    throw_cd = limits["throw_cd"]
 
     bottles_path = os.path.join(cfg.PD, "data", "bottles.json")
     now = int(time.time())
@@ -371,7 +303,7 @@ async def handle_throw_bottle(client, uid: int, gid: int, raw_message: str):
         return
 
     # enforce per-user throw limit
-    throw_limit = int(bottle_cfg.get('throw_limit', 5))
+    throw_limit = limits["throw_limit"]
     user_bottles = [b for b in data.get('bottles', []) if b.get('from') == uid]
     if len(user_bottles) >= throw_limit:
         await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 你当前在池中的漂流瓶已达上限 ({throw_limit})，请等待或后台删除后再扔"))
@@ -404,7 +336,8 @@ async def handle_pick_bottle(client, uid: int, gid: int):
     recorder(uid, event_type="捡漂流瓶")
     qqbot_cfg = cfg.config.get("qqbot", {})
     bottle_cfg = qqbot_cfg.get("bottle", {})
-    pick_cd = int(bottle_cfg.get("pick_cooldown", 30))
+    limits = _bottle_limits(bottle_cfg, uid)   # 带 bottle_vip 的用户冷却更短、上限更高
+    pick_cd = limits["pick_cd"]
 
     bottles_path = os.path.join(cfg.PD, "data", "bottles.json")
     now = int(time.time())
@@ -418,7 +351,7 @@ async def handle_pick_bottle(client, uid: int, gid: int):
     pc = pick_counts.get(str(uid), {'date': today, 'count': 0})
     if pc.get('date') != today:
         pc = {'date': today, 'count': 0}
-    pick_limit = int(bottle_cfg.get('pick_limit', 10))
+    pick_limit = limits["pick_limit"]
     if pc.get('count', 0) >= pick_limit:
         await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 你今天的捡取次数已达上限 ({pick_limit})"))
         return
@@ -562,131 +495,6 @@ async def handle_delete_bottle(client, uid: int, gid: int, raw_message: str):
 # ---------- LibertyBans 封禁查询 ----------
 
 
-def _format_punishment(r):
-    """格式化单条处罚记录为可读文本"""
-    type_map = {
-        "BAN": "🔨封禁", "MUTE": "🔇禁言",
-        "WARN": "⚠️警告", "KICK": "👢踢出",
-    }
-    t = type_map.get(r.type_name, r.type_name)
-    status_code = punishment_status(r)
-    now = datetime.now(timezone.utc)
-    if status_code == "removed":
-        status = "已撤销"
-    elif status_code == "permanent":
-        status = "永久"
-    elif status_code == "active":
-        remaining = r.end_time - now
-        hours = int(remaining.total_seconds() // 3600)
-        mins = int((remaining.total_seconds() % 3600) // 60)
-        status = f"生效中({hours}h{mins}m)"
-    else:
-        status = "已过期"
-    start = r.start_time.strftime("%m-%d %H:%M") if r.start_time else "?"
-    end = r.end_time.strftime("%m-%d %H:%M") if r.end_time else "永久"
-    op = r.operator_name or "Console"
-    reason = r.reason or "无"
-    if len(reason) > 30:
-        reason = reason[:30] + "..."
-    return f"{t} | {status}\n  原因: {reason}\n  操作者: {op} | {start} ~ {end}"
-
-
-async def handle_ban_query(client, uid: int, gid: int, raw_message: str):
-    """处理 .封禁 <玩家名> 命令"""
-    recorder(uid, event_type="封禁查询")
-    parts = raw_message.strip().split(maxsplit=1)
-    if len(parts) < 2 or not parts[1].strip():
-        await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 用法: .封禁 <玩家名>"))
-        return
-    username = parts[1].strip()
-    try:
-        records = query_bans(username)
-        active = [r for r in records if punishment_status(r) in ("active", "permanent")]
-        stats = summarize_bans(records)
-        if not records:
-            await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 未找到玩家 {username} 的封禁记录"))
-            return
-        lines = [f"[CQ:at,qq={uid}] 📋 {username} 的封禁记录 (共{stats['total']}条, 生效{stats['active']}条)"]
-        if active:
-            lines.append("\n🔴 当前生效:")
-            for r in active[:5]:
-                lines.append(_format_punishment(r))
-        removed = [r for r in records if r.removed]
-        if removed:
-            lines.append(f"\n⚪ 已撤销: {len(removed)}条")
-        expired = [r for r in records if punishment_status(r) == "expired"]
-        if expired:
-            lines.append(f"\n⚫ 已过期: {len(expired)}条")
-        if len(active) > 5:
-            lines.append(f"\n(当前生效仅显示前5条，共{len(active)}条)")
-        await client.send(send_msg(gid, "\n".join(lines)))
-    except LibertyBansDisabledError:
-        await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 封禁查询功能未启用"))
-    except Exception as e:
-        await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 查询失败: {e}"))
-
-
-async def handle_ban_feedback_submit(client, uid: int, gid: int, raw_message: str):
-    """处理 .误封反馈 <玩家名> 命令 — 提交误封反馈"""
-    recorder(uid, event_type="误封反馈")
-    parts = raw_message.strip().split(maxsplit=1)
-    if len(parts) < 2 or not parts[1].strip():
-        await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 用法: .误封反馈 <玩家名>"))
-        return
-    username = parts[1].strip()
-    try:
-        active = query_bans(username, active_only=True)
-    except LibertyBansDisabledError:
-        await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 误封反馈功能未启用"))
-        return
-    except Exception as e:
-        await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 查询当前封禁失败: {e}"))
-        return
-    bans_snapshot = [snapshot_ban(r) for r in active]
-    # 持久化反馈记录
-    fb_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "ban_feedback.json")
-    now = int(time.time())
-    try:
-        if os.path.exists(fb_path):
-            with open(fb_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        else:
-            data = {"records": []}
-    except Exception:
-        data = {"records": []}
-    fb_id = len(data["records"]) + 1
-    record = {
-        "id": fb_id,
-        "player_name": username,
-        "qq": uid,
-        "gid": gid,
-        "time": now,
-        "bans_snapshot": bans_snapshot,
-        "resolved": False,
-        "resolve_result": "",
-        "resolved_at": None,
-    }
-    data["records"].append(record)
-    tmp = fb_path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, fb_path)
-
-    ban_info = ""
-    if bans_snapshot:
-        ban_info = f"\n当前生效封禁 {len(bans_snapshot)} 条:\n"
-        for b in bans_snapshot[:3]:
-            ban_info += f"  • {b['type']}: {b['reason'] or '无原因'}\n"
-    await client.send(send_msg(gid,
-        f"[CQ:at,qq={uid}] ✅ 误封反馈已提交\n"
-        f"玩家: {username}\n"
-        f"反馈编号: #{fb_id}"
-        f"{ban_info}"
-        f"管理员将在后台处理您的反馈"))
-
-
 # ---- 指令包装（适配注册表统一签名） ----
 
 async def _wrap_whole_ban(client, uid, gid, raw):
@@ -698,20 +506,10 @@ async def _wrap_whole_unban(client, uid, gid, raw):
 async def _wrap_system_status(client, uid, gid, raw):
     await handle_system_status(client, uid, gid, core_api=cfg.core_api)
 
-async def _wrap_ban_query(client, uid, gid, raw):
-    await handle_ban_query(client, uid, gid, raw)
-
-async def _wrap_ban_feedback(client, uid, gid, raw):
-    await handle_ban_feedback_submit(client, uid, gid, raw)
-
-
 # ---- 指令注册表 ----
 
 COMMAND_REGISTRY = [
     # -- 基础 --
-    {"name": "赞我",     "cmd": ".赞我",       "desc": "赞你10次",                    "fn": handle_like,           "cat": "基础"},
-    {"name": "一言",     "cmd": ".一言",       "desc": "获取一句一言",                 "fn": handle_hitokoto,       "cat": "基础"},
-    {"name": "随机数",   "cmd": ".随机数",     "desc": "抽一个1-100的随机数",           "fn": handle_random,         "cat": "基础"},
     {"name": "系统状态", "cmd": ".系统状态",    "desc": "查询服务器资源使用情况",        "fn": _wrap_system_status,   "cat": "基础"},
     {"name": "帮助",     "cmd": ".帮助",       "desc": "显示帮助信息",                 "fn": None,                            "cat": "基础"},
     # -- 漂流瓶 --
@@ -723,19 +521,13 @@ COMMAND_REGISTRY = [
     # -- 语录 --
     {"name": "语录",     "cmd": ".语录",       "desc": "随机一条群语录",                "fn": None,                            "cat": "语录"},
     # -- 彩票 --
-    {"name": "买彩票",   "cmd": ".买彩票",     "desc": "购买彩票（需70条消息）",        "fn": None,                            "cat": "彩票"},
-    {"name": "我的彩票", "cmd": ".我的彩票",    "desc": "查看彩票号码",                  "fn": None,                            "cat": "彩票"},
-    {"name": "开奖记录", "cmd": ".开奖记录",    "desc": "最近开奖结果",                  "fn": None,                            "cat": "彩票"},
     # -- 查询 --
-    {"name": "封禁查询", "cmd": ".封禁",       "desc": "<玩家名> 查询MC封禁记录",       "fn": _wrap_ban_query,       "raw": True,  "cat": "查询"},
-    {"name": "误封反馈", "cmd": ".误封反馈",    "desc": "<玩家名> 提交误封反馈",         "fn": _wrap_ban_feedback,    "raw": True,  "cat": "查询"},
     # -- 管理员 --
     {"name": "禁言",     "cmd": ".禁言",       "desc": "[@某人] [分钟] 禁言指定成员",    "fn": handle_ban,            "raw": True,  "admin": True, "cat": "管理员"},
     {"name": "解禁",     "cmd": ".解禁",       "desc": "[@某人] 解除禁言",               "fn": handle_unban,          "raw": True,  "admin": True, "cat": "管理员"},
     {"name": "踢人",     "cmd": ".踢人",       "desc": "[@某人] 踢出群成员",             "fn": handle_kick,           "raw": True,  "admin": True, "cat": "管理员"},
     {"name": "全体禁言", "cmd": ".全体禁言",    "desc": "开启全员禁言",                   "fn": _wrap_whole_ban,       "raw": True,  "admin": True, "cat": "管理员"},
     {"name": "解除全体禁言","cmd": ".解除全体禁言","desc": "关闭全员禁言",                "fn": _wrap_whole_unban,     "raw": True,  "admin": True, "cat": "管理员"},
-    {"name": "词云",     "cmd": ".词云",       "desc": "查看今日群聊词云",               "fn": handle_wordcloud,                    "admin": True, "gfeature": "wordcloud", "cat": "管理员"},
     {"name": "Dev指令",  "cmd": ".DEV.",       "desc": "调试指令（.Dev.帮助 查看详情）",  "fn": None,                              "admin": True, "cat": "管理员"},
 ]
 

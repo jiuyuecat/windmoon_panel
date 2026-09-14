@@ -41,6 +41,95 @@
         </div>
     </div>
     
+    <!-- QQ 连接 -->
+    <div class="bg-white rounded-xl shadow-sm border border-gray-100">
+        <div class="p-6 border-b border-gray-100 flex items-center justify-between flex-wrap gap-2">
+            <div class="flex items-center space-x-3">
+                <div class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary">
+                    <i class="fa fa-plug"></i>
+                </div>
+                <div>
+                    <h3 class="text-lg font-semibold text-dark">QQ 连接</h3>
+                    <p class="text-sm text-gray-500">系统层连接，所有插件共用这一条</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-2">
+                <span id="qq-badge" class="text-xs px-3 py-1 rounded-full bg-gray-100 text-gray-600">加载中</span>
+                <button id="qq-toggle-settings" class="px-3 py-1.5 text-sm rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 transition-all-300">
+                    <i class="fa fa-cog mr-1"></i>设置
+                </button>
+            </div>
+        </div>
+
+        <div class="p-6">
+            <div id="qq-summary" class="text-sm text-gray-600 space-y-1">
+                <div><span class="text-gray-400">地址：</span><span id="qq-summary-url">—</span></div>
+                <div><span class="text-gray-400">重连：</span><span id="qq-summary-reconnect">—</span></div>
+                <div id="qq-summary-error-row" class="hidden">
+                    <span class="text-gray-400">最后错误：</span>
+                    <span id="qq-summary-error" class="text-red-600 break-all"></span>
+                </div>
+            </div>
+
+            <div id="qq-settings" class="hidden mt-5 pt-5 border-t border-gray-100">
+                <div id="qq-note" class="hidden text-sm rounded-lg px-3 py-2 mb-4"></div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="space-y-1">
+                        <label class="flex items-center space-x-2 text-sm font-medium text-gray-700">
+                            <input id="qq-enabled" type="checkbox" class="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary/50">
+                            <span>启用 QQ 连接</span>
+                        </label>
+                        <p class="text-xs text-gray-500 ml-6">关掉则完全不连 QQ，面板其余功能不受影响</p>
+                    </div>
+
+                    <div class="space-y-1">
+                        <label for="qq-url" class="block text-sm font-medium text-gray-700">WebSocket 地址</label>
+                        <input id="qq-url" type="text" placeholder="ws://localhost:3002"
+                               class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary">
+                    </div>
+
+                    <div class="space-y-1">
+                        <label for="qq-token" class="block text-sm font-medium text-gray-700">访问令牌</label>
+                        <input id="qq-token" type="text" placeholder="没有就留空"
+                               class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary">
+                    </div>
+
+                    <div class="space-y-1">
+                        <label for="qq-reconnect" class="block text-sm font-medium text-gray-700">断线重连间隔（秒）</label>
+                        <input id="qq-reconnect" type="number" min="1" step="1"
+                               class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary">
+                    </div>
+
+                    <div class="space-y-1">
+                        <label for="qq-heartbeat" class="block text-sm font-medium text-gray-700">心跳间隔（秒）</label>
+                        <input id="qq-heartbeat" type="number" min="1" step="1" placeholder="留空 = 不主动 ping"
+                               class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary">
+                    </div>
+
+                    <div class="space-y-1">
+                        <label for="qq-scope" class="block text-sm font-medium text-gray-700">作用域（可选）</label>
+                        <input id="qq-scope" type="text" placeholder="留空 = 处理所有群，如 619473451,967257195"
+                               class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary">
+                        <p class="text-xs text-gray-500">
+                            只收这些群的消息。一般留空 ——
+                            某个功能在哪些群生效，去那个插件的「群聊控制」页面配。
+                        </p>
+                    </div>
+                </div>
+
+                <div class="mt-5 flex justify-end space-x-2">
+                    <button id="qq-reconnect" class="px-3 py-2 text-sm rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 transition-all-300">
+                        <i class="fa fa-refresh mr-1"></i>仅重连
+                    </button>
+                    <button id="qq-save" class="px-4 py-2 text-sm rounded-lg bg-primary text-white hover:bg-primary/90 transition-all-300">
+                        保存并重连
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- 插件列表 -->
     <div class="bg-white rounded-xl shadow-sm border border-gray-100">
         <div class="p-6 border-b border-gray-100 flex items-center justify-between">
@@ -329,6 +418,131 @@ function loadPluginData() {
     });
 }
 
+// ---- QQ 连接卡片 ----
+
+const QQ_API = '/api/admin/qq';
+
+function qqSetBadge(text, kind) {
+    const el = document.getElementById('qq-badge');
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'text-xs px-3 py-1 rounded-full ' + (
+        kind === 'ok' ? 'bg-green-100 text-green-700'
+        : kind === 'bad' ? 'bg-red-100 text-red-700'
+        : kind === 'warn' ? 'bg-amber-100 text-amber-700'
+        : 'bg-gray-100 text-gray-600');
+}
+
+function qqSetNote(text) {
+    const el = document.getElementById('qq-note');
+    if (!el) return;
+    if (!text) { el.classList.add('hidden'); return; }
+    el.className = 'text-sm rounded-lg px-3 py-2 mb-4 bg-blue-50 text-blue-700 border border-blue-200';
+    el.textContent = text;
+}
+
+function renderQq(data) {
+    const s = data.settings || {};
+
+    if (!s.enabled) qqSetBadge('未启用', 'off');
+    else if (data.connected) qqSetBadge('已连接', 'ok');
+    else if (data.running) qqSetBadge('断开重连中', 'warn');
+    else qqSetBadge('未连接', 'bad');
+
+    const text = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+    text('qq-summary-url', s.url || '—');
+    text('qq-summary-reconnect',
+        (s.reconnect_delay != null ? s.reconnect_delay + ' 秒' : '—')
+        + (data.reconnect_count ? `（已重连 ${data.reconnect_count} 次）` : ''));
+
+    const errRow = document.getElementById('qq-summary-error-row');
+    if (errRow) {
+        if (data.last_error) {
+            errRow.classList.remove('hidden');
+            text('qq-summary-error', data.last_error);
+        } else {
+            errRow.classList.add('hidden');
+        }
+    }
+
+    // 表单（用 .value，不是文本 —— 群名/令牌这类外部数据一律走 value，避免注入）
+    const val = (id, v) => { const e = document.getElementById(id); if (e) e.value = v == null ? '' : v; };
+    const en = document.getElementById('qq-enabled');
+    if (en) en.checked = !!s.enabled;
+    val('qq-url', s.url);
+    val('qq-token', s.token);
+    val('qq-reconnect', s.reconnect_delay);
+    val('qq-heartbeat', s.heartbeat == null ? '' : s.heartbeat);
+    val('qq-scope', (s.scope && s.scope.length) ? s.scope.join(',') : '');
+}
+
+function loadQqStatus() {
+    fetch(QQ_API).then(r => r.json()).then(res => {
+        if (!res.success) { qqSetBadge('读取失败', 'bad'); return; }
+        renderQq(res);
+    }).catch(() => qqSetBadge('读取失败', 'bad'));
+}
+
+function collectQq() {
+    const val = id => { const e = document.getElementById(id); return e ? e.value.trim() : ''; };
+
+    const scopeRaw = val('qq-scope');
+    let scope = [];
+    if (scopeRaw) {
+        scope = scopeRaw.split(/[,，\s]+/).filter(Boolean).map(x => parseInt(x, 10));
+        if (scope.some(n => isNaN(n))) {
+            alert('作用域里有不是数字的群号，请检查');
+            return null;
+        }
+    }
+    const hb = val('qq-heartbeat');
+    const delay = parseInt(val('qq-reconnect'), 10);
+
+    return {
+        enabled: !!(document.getElementById('qq-enabled') || {}).checked,
+        url: val('qq-url'),
+        token: val('qq-token'),
+        reconnect_delay: isNaN(delay) ? 5 : delay,
+        heartbeat: hb === '' ? null : (parseFloat(hb) || null),
+        scope: scope,
+    };
+}
+
+function saveQq() {
+    const body = collectQq();
+    if (!body) return;
+    const btn = document.getElementById('qq-save');
+    if (!btn) return;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1"></i> 保存中...';
+    fetch(QQ_API, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body),
+    }).then(r => r.json()).then(res => {
+        if (!res.success) { alert(res.message || '保存失败'); return; }
+        // 用服务端回显的那份，而不是我们提交的 —— 被规范化掉的值要能看出来
+        renderQq(res);
+        qqSetNote(res.message || '已保存');
+        // 连接是后台异步建的，稍后再刷一次状态
+        setTimeout(loadQqStatus, 1500);
+    }).catch(() => alert('保存失败')).finally(() => {
+        btn.disabled = false;
+        btn.textContent = '保存并重连';
+    });
+}
+
+function reconnectQq() {
+    const btn = document.getElementById('qq-reconnect');
+    if (!btn) return;
+    btn.disabled = true;
+    fetch(`${QQ_API}/reconnect`, {method: 'POST'})
+        .then(r => r.json())
+        .then(res => { qqSetNote(res.message || ''); setTimeout(loadQqStatus, 1500); })
+        .catch(() => alert('重连失败'))
+        .finally(() => { btn.disabled = false; });
+}
+
 function bindStaticHandlers() {
     // init last check time
     const lastCheckEl = document.getElementById('last-check');
@@ -369,6 +583,20 @@ function bindStaticHandlers() {
             if (e.target === modal) closeConfigModal();
         });
     }
+
+    // QQ 连接卡片
+    const qqToggle = document.getElementById('qq-toggle-settings');
+    if (qqToggle) {
+        qqToggle.addEventListener('click', function() {
+            const box = document.getElementById('qq-settings');
+            if (box) box.classList.toggle('hidden');
+        });
+    }
+    const qqSaveBtn = document.getElementById('qq-save');
+    if (qqSaveBtn) qqSaveBtn.addEventListener('click', saveQq);
+    const qqReconnectBtn = document.getElementById('qq-reconnect');
+    if (qqReconnectBtn) qqReconnectBtn.addEventListener('click', reconnectQq);
+    loadQqStatus();
 }
 
 // 本页是 AJAX 注入的，注入时 DOMContentLoaded 早已触发 —— 直接监听它的话回调永不执行，

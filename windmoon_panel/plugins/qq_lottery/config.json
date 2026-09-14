@@ -1,0 +1,31 @@
+{
+  "main": {
+    "name": "qq_lottery",
+    "main_file": "main",
+    "init_def": "init",
+    "main_def": "main",
+    "description": "群彩票 —— .买彩票 购票，定时开奖，中奖发奖励",
+    "use": true,
+    "load_level": 2,
+    "version": "1.0.0",
+    "author": "windmoon",
+    "priority": 100,
+    "dependencies": [],
+    "lazy": false
+  },
+  "group_control": {
+    "groups": [
+      619473451
+    ],
+    "updated_at": "2026-09-15 00:17:33"
+  },
+  "lottery": {
+    "enabled": true,
+    "msg_threshold": 30,
+    "num_count": 5,
+    "num_range": 25,
+    "draw_hour": 21,
+    "draw_interval_days": 1,
+    "max_tickets": 1
+  }
+}

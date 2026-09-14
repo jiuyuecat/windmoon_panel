@@ -64,6 +64,24 @@ class Event:
         """拦截后续（优先级更低的）监听器。"""
         self._stopped = True
 
+    def is_command(self, command: str) -> bool:
+        """
+        这条消息是不是指定命令？
+
+        比 `ev.cmd == ".封禁"` 靠谱：`ev.cmd` 是**整条消息**（`.封禁 is_xiaoliang`），
+        带参数的命令用等号比对永远匹配不上 —— 而那种「只有不带参数时才生效」的
+        bug 特别隐蔽，因为随手一测刚好是对的。
+
+        比较的是消息的第一个词，所以 `.封禁 玩家名` 认、`.封禁abc` 不认。
+        大小写不敏感（`ev.cmd` 已经是大写形式，传进来的 `command` 也会被转成大写）。
+
+        不是消息类事件（没有 cmd 字段）时返回 False。
+        """
+        cmd = self.data.get("cmd") if isinstance(self.data, dict) else None
+        if not cmd:
+            return False
+        return str(cmd).split(maxsplit=1)[0] == str(command).upper()
+
     def __getattr__(self, item: str):
         # 只在常规属性查找失败时触发。__init__ 期间访问未赋值的成员也会走到这里，
         # 所以必须用 __dict__ 判断 data 是否就绪，否则会无限递归。

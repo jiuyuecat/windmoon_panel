@@ -13,6 +13,8 @@ import os
 import yaml
 from pathlib import Path
 
+from core.jsonstore import atomic_write_text
+
 
 CONFIG_DIR = Path(__file__).parent
 
@@ -114,3 +116,129 @@ def get_logging_config() -> dict:
     path = CONFIG_DIR / "logging.yaml"
     _ensure_file(path, _DEFAULT_LOGGING)
     return _load_yaml(path)
+
+
+# =====================================================================
+# QQ 连接设置（config/qqbot.yaml）
+# =====================================================================
+# 单独一个文件，而不是塞进 config.yaml —— 因为面板上的「QQ 连接」卡片要能改它，
+# 而 yaml.safe_dump 整体回写会把 config.yaml 里的注释和排版冲掉。
+#
+# 这里的做法是：注释作为固定头，值由 yaml 序列化。每行注释都是写死的，所以
+# 面板上保存多少次都不会丢。
+
+_QQ_FILE = "qqbot.yaml"
+
+_QQ_HEADER = """# =====================================================================
+# QQ 机器人连接设置
+# =====================================================================
+# 由面板「仪表盘 → QQ 连接」卡片读写。也可以直接改这个文件。
+# 改完在面板上点「保存并重连」即可生效，不需要重启面板。
+#
+# 这是**系统层**的连接，不属于任何插件。插件通过下面的接口使用它：
+#
+#   事件回调里（跑在系统异步循环上）：
+#       await core_api.qq.send_group_msg(gid, "你好")
+#       @core_api.on("qq.group_message")
+#       async def on_msg(ev): ...
+#
+#   Flask 请求线程 / 插件同步 init() 里：
+#       core_api.qq_sync.send_group_msg(gid, "你好")
+#
+# 两者方法名一致 —— 千万别在事件回调里用 qq_sync，那会同步等待你自己正在跑的
+# 那个循环，直接死锁（真用错了会抛错而不是卡住，但还是别用错）。
+#
+# 启动顺序：面板先完成启动并开始服务，**之后**才尝试连接。连接失败只影响 QQ
+# 功能，面板和其余插件照常运行，后台按 reconnect_delay 自动重试。
+# =====================================================================
+
+"""
+
+_QQ_DEFAULTS = {
+    "enabled": False,
+    "url": "ws://localhost:3002",
+    "token": "",
+    "reconnect_delay": 5,
+    "heartbeat": None,
+    "scope": [],
+}
+
+
+def _normalize_qq(raw: dict) -> dict:
+    """
+    洗一遍 QQ 设置，保证落盘和使用的都是合法值。
+
+    非法输入一律退回默认值而不是抛异常：这份配置是面板上编辑的，宁可存成默认值
+    让人一眼看出「我填的没生效」，也不要因为一个手滑的输入让面板起不来。
+    """
+    raw = raw if isinstance(raw, dict) else {}
+    out = dict(_QQ_DEFAULTS)
+
+    out["enabled"] = bool(raw.get("enabled", _QQ_DEFAULTS["enabled"]))
+
+    url = str(raw.get("url") or "").strip()
+    out["url"] = url or _QQ_DEFAULTS["url"]
+
+    out["token"] = str(raw.get("token") or "")
+
+    try:
+        delay = float(raw.get("reconnect_delay", _QQ_DEFAULTS["reconnect_delay"]))
+        delay = max(1.0, delay)
+        # 整数就存成整数：配置文件里写 `5` 比 `5.0` 顺眼
+        out["reconnect_delay"] = int(delay) if delay.is_integer() else delay
+    except (TypeError, ValueError):
+        out["reconnect_delay"] = _QQ_DEFAULTS["reconnect_delay"]
+
+    hb = raw.get("heartbeat")
+    if hb in (None, "", 0, "0"):
+        out["heartbeat"] = None
+    else:
+        try:
+            value = max(1.0, float(hb))
+            out["heartbeat"] = int(value) if value.is_integer() else value
+        except (TypeError, ValueError):
+            out["heartbeat"] = None
+
+    scope = raw.get("scope") or []
+    if not isinstance(scope, (list, tuple, set)):
+        scope = [scope]
+    cleaned = []
+    for g in scope:
+        try:
+            gid = int(g)
+        except (TypeError, ValueError):
+            continue
+        if gid not in cleaned:
+            cleaned.append(gid)
+    out["scope"] = sorted(cleaned)
+
+    return out
+
+
+def _dump_qq(data: dict) -> str:
+    return yaml.safe_dump({"qqbot": data}, allow_unicode=True,
+                          sort_keys=False, default_flow_style=False)
+
+
+def get_qqbot_config() -> dict:
+    """
+    获取 QQ 连接设置。文件不存在会自动生成带注释的默认文件。
+
+    缺失的字段一律用默认值补齐 —— 手写的配置文件少写几行也应该能跑。
+    """
+    path = CONFIG_DIR / _QQ_FILE
+    _ensure_file(path, _QQ_HEADER + _dump_qq(_QQ_DEFAULTS))
+    section = _load_yaml(path).get("qqbot")
+    return _normalize_qq(section if isinstance(section, dict) else {})
+
+
+def save_qqbot_config(data: dict) -> dict:
+    """
+    写回 `config/qqbot.yaml`（原子写，注释头保留）。
+
+    返回**规范化之后真正落盘的内容** —— 调用方应该拿这个回显，而不是拿自己
+    传进来的那份，否则界面上会显示一个其实没存进去的值。
+    """
+    clean = _normalize_qq(data)
+    atomic_write_text(str(CONFIG_DIR / _QQ_FILE), _QQ_HEADER + _dump_qq(clean))
+    return clean

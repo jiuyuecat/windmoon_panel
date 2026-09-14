@@ -3,7 +3,7 @@ import os
 # 插件根目录 + 各功能子目录都加入 sys.path，让扁平 import（import lottery 等）在分文件夹后依旧可用。
 # main 由宿主最先加载，故此处在任何插件 import 之前完成 bootstrap。
 _BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-for _sub in ("", "core", "features", "detection", "external", "web"):
+for _sub in ("", "core", "features", "detection", "web"):
     _p = os.path.join(_BASE_DIR, _sub) if _sub else _BASE_DIR
     if _p not in sys.path:
         sys.path.insert(0, _p)
@@ -18,33 +18,25 @@ from datetime import datetime
 import configq as cfg
 import ws_client
 from handlers import (
-    handle_like, handle_hitokoto, handle_random, handle_help,
+    handle_help,
     handle_ban, handle_unban, handle_kick, handle_whole_ban,
     handle_system_status, handle_throw_bottle, handle_pick_bottle,
     handle_my_bottles, handle_delete_bottle,
-    handle_wordcloud, _get_nickname,
+    _get_nickname,
     set_bottle_sf_check, set_bottle_emb_check,
     set_logger as _set_handlers_logger,
-    handle_ban_query, handle_ban_feedback_submit,
     COMMAND_REGISTRY, cmd_help_text,
+    lottery_service,
 )
-import wordcloud_gen as wcg
-import lottery
 import feature_guard as fg
-from libertybans_service import (
-    LibertyBansDisabledError,
-    query_bans,
-    serialize_ban,
-    summarize_bans,
-)
 from utils import send_msg, delete_msg, set_group_ban
 from storage import load_data, save_data
 from bot_status import BotStatus
 from penalty import record_penalty_violation, get_penalty_records
 from web_pages import (
     _get_forbidden_words_html, _get_bottles_html, _get_quotes_html,
-    _get_wordcloud_html, _get_status_html, _get_lottery_html,
-    _get_penalty_html, _get_ban_query_html, _get_ban_feedback_html,
+    _get_status_html,
+    _get_penalty_html,
 )
 os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
 import help_image
@@ -331,18 +323,12 @@ def init(api_obj, core_api_obj):
     cfg.core_api = core_api_obj
 
     # ---- 注册功能守卫 ----
-    fg.register("赞我",    label="赞我",      icon="thumbs-up",   desc="给用户点赞10次",         error_threshold=5, window_sec=600)
-    fg.register("一言",    label="一言",      icon="quote-left",  desc="获取随机一言",           error_threshold=5, window_sec=600)
-    fg.register("随机数",  label="随机数",    icon="dice",        desc="生成随机数",             error_threshold=3, window_sec=600)
     fg.register("漂流瓶",  label="漂流瓶",    icon="ship",        desc="扔/捡漂流瓶系统",        error_threshold=5, window_sec=600)
     fg.register("语录",    label="群语录",    icon="book",        desc="随机群语录",             error_threshold=5, window_sec=600)
-    fg.register("词云",    label="词云",      icon="cloud",       desc="生成今日词云",           error_threshold=3, window_sec=600)
     fg.register("群管",    label="群管指令",  icon="gavel",       desc="禁言/解禁/踢人/全体禁言", error_threshold=5, window_sec=600)
     fg.register("违禁检测",label="违禁词检测",icon="shield",      desc="消息违禁词检测与处罚",    error_threshold=5, window_sec=600)
     fg.register("复读机",  label="复读机",    icon="copy",        desc="3人重复自动复读",        error_threshold=3, window_sec=600)
-    fg.register("彩票",    label="群彩票",    icon="ticket",      desc="群彩票系统",             error_threshold=5, window_sec=600)
-    fg.register("封禁查询",label="封禁查询",  icon="shield",      desc="LibertyBans封禁记录查询", error_threshold=5, window_sec=600)
-    fg.register("误封反馈",label="误封反馈",  icon="exclamation-circle", desc="误封反馈提交与处理",  error_threshold=5, window_sec=600)
+    fg.register("语录采集",label="语录采集",  icon="database",     desc="随机采集群消息进语录库",  error_threshold=5, window_sec=600)
     fg.load_state()
 
     # 注册违禁词管理 AJAX 页面和侧边栏
@@ -354,24 +340,12 @@ def init(api_obj, core_api_obj):
     # 注册群语录管理后台页面和侧边栏
     api_obj.register_AJAX_webpage(_get_quotes_html(), "qqbot_quotes")
     api_obj.register_sidebar("群语录管理", "fa-quote-left", "qqbot_quotes")
-    # 注册词云管理后台页面和侧边栏
-    api_obj.register_AJAX_webpage(_get_wordcloud_html(), "qqbot_wordcloud")
-    api_obj.register_sidebar("词云管理", "fa-cloud", "qqbot_wordcloud")
     # 注册处罚记录管理后台页面和侧边栏
     api_obj.register_AJAX_webpage(_get_penalty_html(), "qqbot_penalty")
     api_obj.register_sidebar("处罚记录", "fa-gavel", "qqbot_penalty")
     # 注册 QQBot 状态监控页面和侧边栏
     api_obj.register_AJAX_webpage(_get_status_html(), "qqbot_status")
     api_obj.register_sidebar("QQBot状态", "fa-heartbeat", "qqbot_status")
-    # 注册彩票管理页面和侧边栏
-    api_obj.register_AJAX_webpage(_get_lottery_html(), "qqbot_lottery")
-    api_obj.register_sidebar("彩票管理", "fa-ticket", "qqbot_lottery")
-    # 注册封禁查询页面和侧边栏
-    api_obj.register_AJAX_webpage(_get_ban_query_html(), "qqbot_ban_query")
-    api_obj.register_sidebar("封禁查询", "fa-shield", "qqbot_ban_query")
-    # 注册误封反馈管理页面和侧边栏
-    api_obj.register_AJAX_webpage(_get_ban_feedback_html(), "qqbot_ban_feedback")
-    api_obj.register_sidebar("误封反馈", "fa-exclamation-circle", "qqbot_ban_feedback")
 
     # 在 init 时迁移旧池并确保字段
     try:
@@ -387,12 +361,6 @@ def init(api_obj, core_api_obj):
         import quotes as qmod
         qmod.init_db()
         qmod.cleanup_old()
-    except Exception:
-        pass
-
-    # 启动期预热 jieba 词典，避免首条消息分词时加载词典卡顿
-    try:
-        wcg.preload_jieba()
     except Exception:
         pass
 
@@ -489,37 +457,6 @@ async def _handle_dev_cmd(client, uid, gid, text, raw):
         _bot_status.clear_errors()
         await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 🗑 错误记录已清空"))
 
-    elif cmd == ".DEV.开奖":
-        lc = lottery.get_lottery_config()
-        result = lottery.draw(lc)
-        if not result["ok"]:
-            await client.send(send_msg(gid, f"[CQ:at,qq={uid}] {result['msg']}"))
-        else:
-            drawn_nums = result["drawn_nums"]
-            nums_str = " ".join(f"[{n:02d}]" for n in drawn_nums)
-            prize_map = {"first": "🥇一等", "second": "🥈二等", "third": "🥉三等"}
-            lines = [f"[CQ:at,qq={uid}] 🎰 手动开奖\n号码: {nums_str}\n共 {result['total_tickets']} 张彩票"]
-            for key, label in prize_map.items():
-                winners = result["results"].get(key, [])
-                if winners:
-                    w_str = ", ".join(str(w["uid"]) for w in winners)
-                    lines.append(f"{label}: {w_str}")
-                else:
-                    lines.append(f"{label}: 无人中奖")
-            # 发放奖励
-            for prize_key in ["first", "second", "third"]:
-                for t in result["results"].get(prize_key, []):
-                    lottery.grant_prize(t["uid"], prize_key)
-            lottery.new_round()
-            await client.send(send_msg(gid, "\n".join(lines)))
-
-    elif cmd == ".DEV.买彩票":
-        result = lottery.dev_buy_ticket(uid, gid)
-        await client.send(send_msg(gid, f"[CQ:at,qq={uid}] {result['msg']}"))
-
-    elif cmd == ".DEV.新一期":
-        rid = lottery.new_round()
-        await client.send(send_msg(gid, f"[CQ:at,qq={uid}] ✅ 已开启第 {rid} 期彩票"))
 
     elif cmd == ".DEV.帮助":
         await client.send(send_msg(gid,
@@ -527,9 +464,6 @@ async def _handle_dev_cmd(client, uid, gid, text, raw):
             f".Dev.报错 [上下文] — 手动触发测试错误\n"
             f".Dev.状态 — 查看运行状态快照\n"
             f".Dev.清空错误 — 清空所有错误记录\n"
-            f".Dev.开奖 — 手动执行彩票开奖\n"
-            f".Dev.新一期 — 开启新一轮彩票\n"
-            f".Dev.买彩票 — 直接购买彩票(跳过消息门槛)\n"
             f".Dev.帮助 — 显示此帮助"))
 
     else:
@@ -554,18 +488,6 @@ async def ws_main():
     async def on_open():
         _bot_status.on_connect()
         logger.info("Bot连接注册成功")
-        # 刷新群名缓存（词云图标题要用）。必须 create_task：on_open 是在 _recv_loop 启动前
-        # 被 await 的，此处直接 await send_and_wait 没人读响应帧，必然超时。
-        async def _refresh_names():
-            try:
-                names = await wcg.refresh_group_names(client)
-                if names:
-                    logger.info(f"群名缓存已刷新，共 {len(names)} 个群")
-                else:
-                    logger.warning("群名缓存刷新失败或为空，词云标题将回退到群号")
-            except Exception as e:
-                logger.warning(f"群名缓存刷新异常: {type(e).__name__}: {e}")
-        asyncio.create_task(_refresh_names())
 
     async def on_message(msg):
         try:
@@ -587,13 +509,7 @@ async def ws_main():
             # 实时读取 scope，后台改群作用域即时生效（不再用启动时缓存的局部变量）
             scope_live = cfg.config.get("qqbot", {}).get("scope", [])
             if gid and (gid in scope_live or not scope_live):
-                # 按群功能开关（config.json 的 group_features，未配置即开启）
-                lottery_on = cfg.group_feature(gid, "lottery")
-                wordcloud_on = cfg.group_feature(gid, "wordcloud")
                 try:
-                    # 彩票消息计数（带反刷屏）—— 放进 try，避免其异常冒泡触发断线重连
-                    if lottery_on:
-                        lottery.count_message(uid, text)
                     # 违禁词检测
                     if fg.is_available("违禁检测"):
                         forbidden = _load_forbidden_words()
@@ -609,8 +525,9 @@ async def ws_main():
                                     triggered = True
                                     break
                         if triggered:
-                            if lottery.has_reward(uid, "forbidden_pass"):
-                                lottery.use_reward(uid, "forbidden_pass")
+                            _lsvc = lottery_service()
+                            if _lsvc and _lsvc.has_reward(uid, "forbidden_pass"):
+                                _lsvc.use_reward(uid, "forbidden_pass")
                                 logger.info(f"用户 {uid} 使用违禁词免死金牌豁免")
                             else:
                                 mid = data.get("message_id")
@@ -647,19 +564,10 @@ async def ws_main():
                     # import 放在无条件位置，避免复读机被禁用/熔断时此处 NameError 导致语录静默停采
                     import quotes as qmod
                     import random as _rnd
-                    if not text.startswith('.') and len(raw) >= 4 and _rnd.random() < 0.20:
+                    if (fg.is_available("语录采集") and not text.startswith('.')
+                            and len(raw) >= 4 and _rnd.random() < 0.20):
                         try:
                             qmod.insert_quote(uid, gid, raw)
-                        except Exception:
-                            pass
-
-                    # ---- 词云数据采集（排除指令消息；本群关了词云就连采集一起停） ----
-                    if wordcloud_on and not text.startswith('.'):
-                        try:
-                            today = datetime.now().strftime('%Y-%m-%d')
-                            words = wcg.collect_words(raw)
-                            wcg.save_words(today, words, gid)
-                            wcg.count_message(today, gid)
                         except Exception:
                             pass
 
@@ -681,10 +589,9 @@ async def ws_main():
                             else:
                                 coro = fn(client, uid, gid)
                             feature_map = {
-                                "赞我": "赞我", "一言": "一言", "随机数": "随机数",
                                 "扔漂流瓶": "漂流瓶", "捡漂流瓶": "漂流瓶",
                                 "我的漂流瓶": "漂流瓶", "删除漂流瓶": "漂流瓶",
-                                "词云": "词云", "禁言": "群管", "解禁": "群管",
+                                "禁言": "群管", "解禁": "群管",
                                 "踢人": "群管", "全体禁言": "群管", "解除全体禁言": "群管",
                             }
                             feat = feature_map.get(cmd_name)
@@ -743,18 +650,6 @@ async def ws_main():
                             except Exception as e:
                                 fg.record_error("语录", e)
                                 raise
-                    elif text in (".买彩票", ".我的彩票", ".开奖记录", ".彩票帮助"):
-                        # 按群功能开关：本群关了彩票就只回一句，不再往下走
-                        if not cfg.group_feature(gid, "lottery"):
-                            await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 本群未开启彩票功能"))
-                        elif text == ".买彩票":
-                            await _call_feature("彩票", lottery.handle_buy(client, uid, gid), client, gid, uid)
-                        elif text == ".我的彩票":
-                            await _call_feature("彩票", lottery.handle_my_tickets(client, uid, gid), client, gid, uid)
-                        elif text == ".开奖记录":
-                            await _call_feature("彩票", lottery.handle_lottery_result(client, uid, gid), client, gid, uid)
-                        else:
-                            await lottery.handle_lottery_help(client, uid, gid)
                     elif text.startswith(".DEV."):
                         if _is_admin(data):
                             await _handle_dev_cmd(client, uid, gid, text, raw)
@@ -762,20 +657,6 @@ async def ws_main():
                             await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 你没有权限使用该指令"))
                 except Exception as e:
                     await _report_error(client, gid, uid, "消息处理", e, notify_admin=False)
-
-        # 通知事件（新人入群欢迎）
-        elif post_type == "notice" and data.get("notice_type") == "group_increase":
-            gid = data.get("group_id")
-            new_uid = data.get("user_id")
-            qcfg = cfg.config.get("qqbot", {})
-            scope_live = qcfg.get("scope", [])
-            if gid and (gid in scope_live or not scope_live):
-                try:
-                    logger.info(f"群{gid}有新成员{new_uid}加入")
-                    welcome_msg = qcfg.get("welcome_message", "欢迎新成员加入！").format(uid=new_uid)
-                    await client.send(send_msg(gid, welcome_msg))
-                except Exception as e:
-                    await _report_error(client, gid, None, "入群通知", e)
 
     async def on_close():
         _bot_status.on_disconnect()
@@ -792,28 +673,5 @@ async def ws_main():
     client.on_message = on_message
     client.on_close = on_close
     client.on_error = on_error
-
-    # 启动词云每日定时任务
-    wc_cfg = qqbot_config.get("wordcloud", {})
-    if wc_cfg.get("enabled", True):
-        wc_hour = int(wc_cfg.get("hour", 21))
-        asyncio.create_task(wcg.daily_task(client, scope, hour=wc_hour))
-    # 词频缓冲定时落盘（无论词云是否启用都要跑，否则内存缓冲不落盘）
-    asyncio.create_task(wcg.flush_loop(60))
-
-    # 启动彩票定时任务
-    lt_cfg = qqbot_config.get("lottery", {})
-    lottery.load_msg_counts()  # 回灌当天消息计数，避免重启丢进度（与彩票是否启用无关）
-    if lt_cfg.get("enabled", True):
-        lottery.ensure_round()
-        asyncio.create_task(lottery.daily_draw_task(client, scope, hour=int(lt_cfg.get("draw_hour", 21))))
-        asyncio.create_task(lottery.auto_like_daily_task(client))
-
-    # 定时刷新彩票消息计数
-    async def _flush_loop():
-        while True:
-            await asyncio.sleep(300)
-            lottery.flush_msg_counts()
-    asyncio.create_task(_flush_loop())
 
     await client.run_forever()

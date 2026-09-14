@@ -1,0 +1,32 @@
+{
+  "main": {
+    "name": "qq_ban_query",
+    "main_file": "main",
+    "init_def": "init",
+    "main_def": "main",
+    "description": "封禁查询 —— .封禁 <玩家名> 查询 LibertyBans 处罚记录",
+    "use": true,
+    "load_level": 2,
+    "version": "1.0.0",
+    "author": "windmoon",
+    "priority": 100,
+    "dependencies": [],
+    "lazy": false
+  },
+  "group_control": {
+    "groups": [
+      619473451,
+      967257195
+    ],
+    "updated_at": "2026-09-15 00:17:33"
+  },
+  "libertybans": {
+    "enabled": true,
+    "host": "192.168.2.60",
+    "port": 3306,
+    "user": "qbot_bans",
+    "password": "CATserver",
+    "database": "bans",
+    "table_prefix": "libertybans_"
+  }
+}

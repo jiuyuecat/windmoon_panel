@@ -25,6 +25,7 @@ import lplugins
 # ---------- 导入 API 层 ----------
 from api import CoreAPI, MainAppAPI
 from api.state import AppState
+from api.qq_admin import register_qq_admin_routes
 
 # ---------- 导入认证核心 ----------
 from core.auth import AuthManager
@@ -37,7 +38,7 @@ from core.async_runtime import AsyncRuntime
 from core.qq_connection import QQConnection
 
 # ---------- 导入配置系统 ----------
-from config import get_config, get_server_config, get_logging_config
+from config import get_config, get_server_config, get_logging_config, get_qqbot_config
 
 # ==加载配置==
 _cfg = get_config()
@@ -778,6 +779,14 @@ class MainApplication:
 
         app.add_url_rule('/api/admin/plugins/upload', 'admin_plugin_upload', require_admin(_admin_plugin_upload), methods=['POST'])
 
+        # ---- QQ 连接管理（仪表盘上的「QQ 连接」卡片用）----
+        register_qq_admin_routes(
+            app, require_admin,
+            get_status=self.qq_status,
+            restart=self.restart_qq,
+            log=log,
+        )
+
         # ---- 管理路由结束 ----
 
         self.auth = client_auth.AuthManager(PUBLIC_KEY)
@@ -796,43 +805,80 @@ class MainApplication:
         self._start_qq()
         self._notify_panel_ready()
 
-    def _start_qq(self):
-        """按 config.yaml 的 qqbot 段启动 QQ 连接。"""
-        try:
-            qq_cfg = (get_config() or {}).get("qqbot") or {}
-        except Exception as e:
-            log.error(f"读取 qqbot 配置失败: {type(e).__name__}: {e}")
+    def _stop_qq(self):
+        """停掉当前连接（如果有）。重连前要先走这一步。"""
+        conn = self.qq_connection
+        self.qq_connection = None
+        if conn is None:
             return
-        if not isinstance(qq_cfg, dict):
-            log.warning("config.yaml 的 qqbot 配置不是字典，已忽略")
+        try:
+            conn.stop()
+            log.info("旧的 QQ 连接已停止")
+        except Exception as e:
+            log.warning(f"停止 QQ 连接出错（忽略）: {type(e).__name__}: {e}")
+        # 别让 core_api.qq 还指着一个已经停掉的连接 —— 那会让 is_connected()
+        # 之类的判断给出误导性的答案
+        try:
+            self.core_api.attach_qq(None)
+        except Exception:
+            pass
+
+    def qq_status(self) -> dict:
+        """给面板用的连接状态快照。`settings` 是配置文件里的内容。"""
+        try:
+            settings = get_qqbot_config()
+        except Exception as e:
+            log.warning(f"读取 QQ 设置失败: {type(e).__name__}: {e}")
+            settings = {}
+
+        status = dict(self.core_api.qq.status() or {})
+        status["settings"] = settings
+        status["running"] = self.qq_connection is not None
+        return status
+
+    def restart_qq(self):
+        """
+        重读配置并重连。返回 (ok, message)。
+
+        由面板「保存并重连」和「立即重连」调用 —— 改完设置不用重启面板。
+        """
+        was_enabled = self.qq_connection is not None
+        self._start_qq()
+        if self.qq_connection is None:
+            return True, ("QQ 连接已关闭（配置里 enabled 为 false）" if was_enabled
+                          else "QQ 连接未启用（config/qqbot.yaml → enabled: false）")
+        return True, "正在后台连接，稍候刷新看状态"
+
+    def _start_qq(self):
+        """按 config/qqbot.yaml 启动 QQ 连接。会先停掉已有的那个。"""
+        self._stop_qq()
+
+        try:
+            qq_cfg = get_qqbot_config()
+        except Exception as e:
+            log.error(f"读取 QQ 配置失败: {type(e).__name__}: {e}")
             return
         if not qq_cfg.get("enabled", False):
-            log.info("QQ 连接未启用（config.yaml → qqbot.enabled: false），跳过")
+            log.info("QQ 连接未启用（config/qqbot.yaml → enabled: false），跳过")
             return
         if self.runtime is None or not self.runtime.started:
             log.error("QQ 连接无法启动：系统级异步运行时不可用")
             return
 
         try:
-            raw_scope = qq_cfg.get("scope") or []
-            scope = []
-            for g in raw_scope:
-                try:
-                    scope.append(int(g))
-                except (TypeError, ValueError):
-                    log.warning(f"qqbot.scope 里的 {g!r} 不是合法群号，已忽略")
             self.qq_connection = QQConnection(
                 self.runtime, log,
                 uri=qq_cfg.get("url", "ws://localhost:3002"),
                 token=qq_cfg.get("token", "") or "",
                 reconnect_delay=float(qq_cfg.get("reconnect_delay", 5)),
-                scope=scope,
+                scope=qq_cfg.get("scope") or [],
                 bus=app_state.event_bus,
                 heartbeat=qq_cfg.get("heartbeat"),
             )
             self.core_api.attach_qq(self.qq_connection)
             self.qq_connection.start()
         except Exception as e:
+            self.qq_connection = None
             log.error(f"QQ 连接启动失败（面板继续运行）: {type(e).__name__}: {e}")
 
     def _notify_panel_ready(self):

@@ -660,9 +660,35 @@ core_api.on("qq.group_message", on_group_message, priority=50)
 | `ev.<字段名>` | 直接按名取数据，如 `ev.gid`、`ev.text` |
 | `ev.data` | 完整的字典 |
 | `ev.name` | 事件名 |
+| `ev.is_command(".封禁")` | 这条消息是不是该命令（见下） |
 | `ev.stop()` | **拦截后续（优先级更低的）监听器** |
 | `ev.stopped` | 是否已被拦截 |
 | `ev.handled_by` | 已执行过的监听器归属，排查用 |
+
+#### 判断命令用 `ev.is_command()`，不要用 `ev.cmd ==`
+
+`ev.cmd` 是**整条消息**的大写形式，不是命令名：
+
+```python
+# ❌ 错：带参数的命令永远匹配不上
+#    ".封禁 is_xiaoliang" 的 cmd 是 ".封禁 IS_XIAOLIANG"，不等于 ".封禁"
+@core_api.on("qq.group_message")
+async def on_msg(ev):
+    if ev.cmd != ".封禁":
+        return
+
+# ✅ 对
+@core_api.on("qq.group_message")
+async def on_msg(ev):
+    if not ev.is_command(".封禁"):
+        return
+```
+
+`is_command()` 比较的是消息的**第一个词**，所以 `.封禁 玩家名` 认、`.封禁abc` 不认；
+大小写不敏感。
+
+> ⚠️ 这个坑很隐蔽：只测 `.封禁`（不带参数）时 `ev.cmd == ".封禁"` 恰好成立，
+> 看起来是对的 —— 只有带参数发才会暴露。拆插件时真的踩了这一次。
 
 `stop()` 是「违禁词检测命中后拦掉复读机、语录采集、指令分发」所需的语义。
 注意它只拦得住在你**之后**执行的监听器，所以拦截器要给自己一个靠前的 `priority`。
@@ -944,6 +970,86 @@ QQ 离线时页面还会：
 - 顶部给出「QQ 未连接」的提示
 
 > 保存后需要**重载该插件**才生效 —— 插件的 config.json 是 init 时读的。
+
+\---
+
+### 10.7 插件自身信息与数据
+
+拆插件时发现每个功能插件都要做两件事：读自己的 config.json、读写自己的数据文件。
+这两个提到了系统层。
+
+> ⚠️ 下面这几个**只能在 `init()` 里调用** —— 它们依赖「当前正在加载的插件」这个
+> 上下文。插件应当在 init 里把结果存进模块级变量，之后在任何线程、任何时刻
+> （包括 Flask 请求线程里的后台页面）都用存下来的那份。
+
+```python
+_DATA = None      # 插件自己的 data/ 目录
+_CFG = {}
+
+def init(api_obj, core_api_obj):
+    global _DATA, _CFG
+    _DATA = core_api_obj.plugin_data_dir()   # 不存在会自动创建
+    _CFG = core_api_obj.plugin_config()      # 读 config.json
+```
+
+#### `core_api.plugin_data_dir()`
+
+当前插件的 `data/` 目录（绝对路径，不存在则创建）。**各插件各用各的目录**，
+不会互相踩。
+
+#### `core_api.plugin_config(section=None)`
+
+读当前插件的 `config.json`；传 `section` 就只返回那一段。
+
+注意是**加载时读一次**的 —— 改了配置要重载插件才生效。
+
+#### `core_api.load_json(path, default=None)` / `core_api.save_json(path, data)`
+
+读/写 JSON。写是**原子**的（临时文件 → fsync → rename），中途断电或进程被杀
+只会留下一个临时文件，不会把原文件截断成半个 JSON —— 插件状态文件坏了通常意味着
+用户的彩票、漂流瓶、语录全没了。
+
+读这边出错一律返回默认值：数据文件损坏时让插件带着默认值起来，比整个插件加载
+失败要好，用户至少还能进面板看到问题。
+
+```python
+data = core_api.load_json(os.path.join(_DATA, "state.json"), {"records": []})
+core_api.save_json(os.path.join(_DATA, "state.json"), data)
+```
+
+要区分「没写权限」这类原因时用 `core_api.write_json()` —— 它失败会抛异常，
+而 `save_json` 只返回 `False`。
+
+\---
+
+### 10.8 插件之间怎么互相调用
+
+首选**不要**互相调用 —— 拆插件的目的就是让它们独立。
+
+真需要共享时（比如封禁查询和误封反馈共用同一套 LibertyBans 查询层），用
+`core_api` 的全局配置：
+
+```python
+# 提供方（qq_ban_query）的 init 里
+core_api_obj.set_global_config("libertybans_service", sys.modules[__name__])
+
+# 使用方（qq_ban_feedback）的 init 里
+svc = core_api_obj.get_global_config("libertybans_service")
+if svc is None:
+    raise RuntimeError("依赖的 qq_ban_query 没有加载成功")
+```
+
+**加载顺序由 `config.json` 的 `dependencies` 保证**：
+
+```json
+{ "main": { "name": "qq_ban_feedback", "dependencies": ["qq_ban_query"] } }
+```
+
+框架会拓扑排序、先加载被依赖者；有依赖方在时单独卸载会被拒绝；级联重载会把
+整条依赖链一起重来。
+
+**取不到就抛异常、不要带着 None 跑起来** —— 带着一堆 None 的插件会在用户发命令
+时才炸，那时候已经很难定位了；init 里直接失败能立刻在日志里看到原因。
 
 \---
 

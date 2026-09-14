@@ -17,12 +17,27 @@ This is a QQ bot plugin written in Python. It connects to a go-cqhttp (or compat
 
 ## Supported Commands
 
-Commands are triggered by group messages (case-insensitive after `.`):
+Commands are triggered by group messages. The command table is `COMMAND_REGISTRY` in
+`features/handlers.py`; `main.py` dispatches from it.
 
-* `.赞我` — Sends 10 likes to the user and appends a random quote from the local library `data/hitokoto_all.json`.
-* `.一言` — Replies with a random quote from the same local library, formatted `text\n——author《source》`, without at-mentioning the caller.
-* `.随机数` — Replies with a random number between 1 and 100.
-* `.帮助` — Lists available commands.
+| Command | Notes |
+|-|-|
+| `.系统状态` | Server resource usage |
+| `.帮助` | Help text / help image |
+| `.扔漂流瓶` `.捡漂流瓶` `.我的漂流瓶` `.我的瓶子` `.删除漂流瓶` | Bottle feature |
+| `.语录` | Random quote from the group's quote DB |
+| `.禁言` `.解禁` `.踢人` `.全体禁言` `.解除全体禁言` | Group admin (admin-only) |
+| `.DEV.` | Debug commands (admin-only) |
+
+Messages that are **not** commands also flow through here: 违禁词检测与处罚 (withdraw +
+warn + mute), 复读机, and 群语录 collection. Those are toggled from the panel's
+「QQBot 状态」page (`core/feature_guard.py`).
+
+**Several features used to live here and have been extracted into their own plugins**
+(`qq_like`, `qq_hitokoto`, `qq_random`, `qq_ban_query`, `qq_ban_feedback`, `qq_welcome`,
+`qq_wordcloud`, `qq_lottery`). Don't look for them in this plugin. See
+`文件地图.md` for the full list and for how per-group enabling works now
+(the system-level 群聊控制 component, not `config.json`'s `group_features`).
 
 ## Configuration (`config.json`)
 

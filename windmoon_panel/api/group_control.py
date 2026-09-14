@@ -39,11 +39,11 @@ import html
 import json
 import logging
 import os
-import tempfile
 import threading
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
 
+from core.jsonstore import load_json as _read_json, write_json as _atomic_write_json
 from core.plugin_context import current_plugin, current_plugin_dir
 
 # 面板根目录（本文件在 api/ 下）
@@ -53,34 +53,6 @@ _DEFAULT_CACHE_PATH = os.path.join(_PANEL_ROOT, "data", "qq_group_cache.json")
 PAGE_NAME_PREFIX = "gc_"
 ROUTE_PATH = "/api/group_control/<feature>"
 CONFIG_SECTION = "group_control"
-
-
-def _atomic_write_json(path: str, data: Any) -> None:
-    """原子写 JSON：写临时文件 → fsync → rename。中途失败不会留下半个文件。"""
-    directory = os.path.dirname(path) or "."
-    os.makedirs(directory, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".gc_", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except Exception:
-        try:
-            if os.path.exists(tmp):
-                os.remove(tmp)
-        except OSError:
-            pass
-        raise
-
-
-def _read_json(path: str, default: Any) -> Any:
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return default
 
 
 class GroupControlManager:
@@ -273,6 +245,70 @@ class GroupControlManager:
         self._routes_registered = True
         self._log("info", f"群聊控制接口已注册: {ROUTE_PATH}")
 
+    def fetch_groups(self, extra_ids=()):
+        """
+        拉群列表，返回 `(rows, connected, notice)`。
+
+        `rows` 每项是 `{id, name, source}`，`source` 有三种：
+
+        - `live`        实时从 QQ 拉到的
+        - `configured`  传进来的 `extra_ids` 里有、但实时列表里没有的
+                        （群没了、QQ 离线、或者只是没拉全）
+        - `cached`      群名缓存里认识的，兜底用
+
+        顺带把拉到的群名写进缓存。**群聊控制页面和入群欢迎页面都用它** ——
+        这段「拉取 + 缓存 + 合并三路来源」的逻辑不该各写一遍。
+        """
+        extra = []
+        for g in (extra_ids or ()):
+            gid = _safe_int(g)
+            if gid is not None and gid not in extra:
+                extra.append(gid)
+
+        cached = self.cached_group_names()
+        connected = False
+        live: List[Dict[str, Any]] = []
+        notice = ""
+
+        try:
+            if self.core.qq.is_connected():
+                connected = True
+                live = self.core.qq_sync.get_group_list() or []
+                if live:
+                    self.update_cache(live)
+                    cached = self.cached_group_names()
+        except Exception as e:
+            notice = f"拉取群列表失败：{type(e).__name__}: {e}"
+            self._log("warning", f"拉取群列表失败: {e}")
+
+        rows: List[Dict[str, Any]] = []
+        seen = set()
+        for g in live:
+            gid = _safe_int(g.get("group_id"))
+            if gid is None or gid in seen:
+                continue
+            seen.add(gid)
+            rows.append({"id": gid, "name": str(g.get("group_name") or ""),
+                         "source": "live"})
+        for gid in extra:
+            if gid in seen:
+                continue
+            seen.add(gid)
+            rows.append({"id": gid, "name": cached.get(str(gid), ""),
+                         "source": "configured"})
+        for gid_str, name in sorted(cached.items(), key=lambda kv: _safe_int(kv[0]) or 0):
+            gid = _safe_int(gid_str)
+            if gid is None or gid in seen:
+                continue
+            seen.add(gid)
+            rows.append({"id": gid, "name": name, "source": "cached"})
+
+        if not connected and not live:
+            notice = notice or ("QQ 未连接，无法拉取实时群列表。"
+                                "下面是已配置的群号和缓存里认识的群，可以手动输入群号。")
+
+        return rows, connected, notice
+
     def _handle_get(self, feature: str):
         """返回该功能的白名单 + 可选群列表（离线时用缓存的名字）。"""
         import flask
@@ -286,56 +322,12 @@ class GroupControlManager:
 
         selected = self.groups_of(feature)
         selected_set = set(selected)
-        cached = self.cached_group_names()
 
-        connected = False
-        live: List[Dict[str, Any]] = []
-        notice = ""
-        try:
-            if self.core.qq.is_connected():
-                connected = True
-                live = self.core.qq_sync.get_group_list() or []
-                if live:
-                    self.update_cache(live)
-                    cached = self.cached_group_names()
-        except Exception as e:
-            notice = f"拉取群列表失败：{type(e).__name__}: {e}"
-            self._log("warning", f"群聊控制拉取群列表失败: {e}")
-
-        # 候选 = 实时群列表 ∪ 已勾选的群 ∪ 缓存里认识的群
-        rows: List[Dict[str, Any]] = []
-        seen = set()
-        for g in live:
-            gid = _safe_int(g.get("group_id"))
-            if gid is None or gid in seen:
-                continue
-            seen.add(gid)
-            rows.append({
-                'id': gid,
-                'name': str(g.get("group_name") or ""),
-                'picked': gid in selected_set,
-                'source': 'live',
-            })
-        for gid in selected:
-            if gid in seen:
-                continue
-            seen.add(gid)
-            rows.append({
-                'id': gid,
-                'name': cached.get(str(gid), ""),
-                'picked': True,
-                'source': 'configured',
-            })
-        for gid_str, name in sorted(cached.items(), key=lambda kv: _safe_int(kv[0]) or 0):
-            gid = _safe_int(gid_str)
-            if gid is None or gid in seen:
-                continue
-            seen.add(gid)
-            rows.append({'id': gid, 'name': name, 'picked': False, 'source': 'cached'})
-
-        if not connected and not live:
-            notice = notice or ("QQ 未连接，无法拉取实时群列表。"
-                                "下面是已配置的群号和缓存里认识的群，可以手动输入群号。")
+        # 拉群列表 + 缓存群名 + 合并三路来源 —— 这段和入群欢迎页面共用，
+        # 见 fetch_groups()
+        rows, connected, notice = self.fetch_groups(selected)
+        for row in rows:
+            row['picked'] = row['id'] in selected_set
 
         return flask.jsonify({
             'success': True,

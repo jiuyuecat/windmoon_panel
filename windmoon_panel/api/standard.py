@@ -52,6 +52,12 @@ class MainAppAPI:
 
         局限：`methods` 只在首次注册时生效，重载时改了不会更新。
 
+        ⚠️ **一个路径只能对应一个视图。** Flask 的 endpoint 名就是这里传的 `endpoint`
+        （也就是 URL 路径），所以对同一路径注册第二次会**顶掉第一次** —— 因为
+        「重载替换视图函数」这个机制正是按 endpoint 找的。想让同一路径同时处理
+        GET 和 POST，请注册**一个**视图并在里面按 `request.method` 分派，
+        而不是注册两个。
+
         不同插件注册同一个路径时会拒绝后注册的那个并记 error，而不是崩溃。
         """
         if methods is None:

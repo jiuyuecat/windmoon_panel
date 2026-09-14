@@ -8,14 +8,9 @@ import base64
 from datetime import datetime
 
 import configq as cfg
-import lottery
 import feature_guard as fg
-import wordcloud_gen as wcg
 from storage import load_data, save_data
 from penalty import get_penalty_records
-from libertybans_service import (
-    LibertyBansDisabledError, query_bans, serialize_ban, summarize_bans,
-)
 
 
 def register_all(api_obj, m):
@@ -289,59 +284,6 @@ def register_all(api_obj, m):
 
     api_obj.register_webpage(sf_test_api, "/qqbot_api/sf_test", methods=["POST"])
 
-    # ---- 词云 API ----
-    def wordcloud_api():
-        from flask import request, jsonify
-        import wordcloud_gen as wcg
-        import base64
-        action = request.args.get("action", "")
-
-        if action == "groups":
-            scope = cfg.config.get("qqbot", {}).get("scope", [])
-            return jsonify({"groups": scope})
-
-        if action == "generate":
-            gid = int(request.args.get("gid", 0))
-            scope = cfg.config.get("qqbot", {}).get("scope", [])
-            if scope and gid not in scope:
-                return jsonify({"success": False, "msg": "不在作用域内的群组"})
-            date_str = datetime.now().strftime('%Y-%m-%d')
-            try:
-                img_path = wcg.generate_wordcloud(date_str, gid)
-                if img_path and os.path.exists(img_path):
-                    with open(img_path, 'rb') as f:
-                        img_b64 = base64.b64encode(f.read()).decode('utf-8')
-                    return jsonify({"success": True, "image": img_b64,
-                                    "msg_count": wcg.load_msg_count(date_str, gid)})
-                return jsonify({"success": False, "msg": "暂无数据，无法生成词云"})
-            except Exception as e:
-                return jsonify({"success": False, "msg": str(e)})
-
-        if action == "test":
-            # 测试词云：内置样例词频 + 临时文件，不读不写 data/wordcloud_data/，不用先选群
-            import wordcloud_test as wct
-            try:
-                img_path = wct.generate_test_wordcloud()
-                if img_path and os.path.exists(img_path):
-                    with open(img_path, 'rb') as f:
-                        img_b64 = base64.b64encode(f.read()).decode('utf-8')
-                    wct._cleanup(img_path)
-                    return jsonify({"success": True, "image": img_b64})
-                return jsonify({"success": False, "msg": "测试词云渲染失败，检查 assets/ 下的字体文件"})
-            except Exception as e:
-                return jsonify({"success": False, "msg": str(e)})
-
-        if action == "font_metrics":
-            # 字体信息：当前字体在若干典型字号下的 bbox 和 mask_size，纯 JSON
-            import wordcloud_test as wct
-            try:
-                return jsonify(wct.font_metrics_info())
-            except Exception as e:
-                return jsonify({"font_path": None, "tests": [], "error": str(e)})
-
-        return jsonify({"success": False, "msg": "未知操作"})
-
-    api_obj.register_webpage(wordcloud_api, "/qqbot_api/wordcloud", methods=["GET"])
 
     # ---- 处罚记录 API ----
     def penalty_records_api():
@@ -396,152 +338,6 @@ def register_all(api_obj, m):
 
     api_obj.register_webpage(bot_status_clear_api, "/qqbot_api/bot_status/clear", methods=["POST"])
 
-    # ---- 彩票管理 API ----
-    def lottery_admin_api():
-        from flask import jsonify
-        data = lottery.admin_get_full_state()
-        data["rewards"] = lottery.admin_get_all_rewards()
-        return jsonify(data)
 
-    api_obj.register_webpage(lottery_admin_api, "/qqbot_api/lottery_admin", methods=["GET"])
+    
 
-    def lottery_toggle_api():
-        from flask import request, jsonify
-        try:
-            payload = request.get_json(force=True)
-            enabled = bool(payload.get("enabled", True))
-            result = lottery.set_enabled(enabled)
-            return jsonify(result)
-        except Exception as e:
-            return jsonify({"ok": False, "msg": str(e)})
-
-    api_obj.register_webpage(lottery_toggle_api, "/qqbot_api/lottery_admin/toggle", methods=["POST"])
-
-    def lottery_interval_api():
-        from flask import request, jsonify
-        try:
-            payload = request.get_json(force=True)
-            days = int(payload.get("days", 1))
-            result = lottery.set_interval(days)
-            return jsonify(result)
-        except Exception as e:
-            return jsonify({"ok": False, "msg": str(e)})
-
-    api_obj.register_webpage(lottery_interval_api, "/qqbot_api/lottery_admin/interval", methods=["POST"])
-
-    def lottery_set_nums_api():
-        from flask import request, jsonify
-        try:
-            payload = request.get_json(force=True)
-            nums = payload.get("nums", [])
-            result = lottery.admin_set_next_nums(nums)
-            return jsonify(result)
-        except Exception as e:
-            return jsonify({"ok": False, "msg": str(e)})
-
-    api_obj.register_webpage(lottery_set_nums_api, "/qqbot_api/lottery_admin/set_nums", methods=["POST"])
-
-    def lottery_clear_nums_api():
-        from flask import jsonify
-        result = lottery.admin_clear_next_nums()
-        return jsonify(result)
-
-    api_obj.register_webpage(lottery_clear_nums_api, "/qqbot_api/lottery_admin/clear_nums", methods=["POST"])
-
-    def lottery_draw_api():
-        from flask import jsonify
-        lc = lottery.get_lottery_config()
-        result = lottery.draw(lc)
-        if result.get("ok"):
-            for prize_key in ["first", "second", "third"]:
-                for t in result["results"].get(prize_key, []):
-                    lottery.grant_prize(t["uid"], prize_key)
-            lottery.new_round()
-        return jsonify(result)
-
-    api_obj.register_webpage(lottery_draw_api, "/qqbot_api/lottery_admin/draw", methods=["POST"])
-
-    def lottery_del_reward_api():
-        from flask import request, jsonify
-        try:
-            payload = request.get_json(force=True)
-            idx = int(payload.get("idx", -1))
-            result = lottery.admin_delete_reward(idx)
-            return jsonify(result)
-        except Exception as e:
-            return jsonify({"ok": False, "msg": str(e)})
-
-    api_obj.register_webpage(lottery_del_reward_api, "/qqbot_api/lottery_admin/delete_reward", methods=["POST"])
-
-    # ---- LibertyBans 封禁查询 API ----
-    def ban_query_api():
-        from flask import request, jsonify
-        if request.method != "GET":
-            return jsonify({"success": False, "msg": "仅支持 GET"})
-        name = request.args.get("name", "").strip()
-        if not name:
-            return jsonify({"success": False, "msg": "请输入玩家名"})
-        try:
-            records = query_bans(name)
-            result = [serialize_ban(r) for r in records[:50]]
-            return jsonify({
-                "success": True,
-                "records": result,
-                "stats": summarize_bans(records),
-                "truncated": len(records) > len(result),
-            })
-        except LibertyBansDisabledError:
-            return jsonify({"success": False, "msg": "LibertyBans 未启用"})
-        except Exception as e:
-            return jsonify({"success": False, "msg": f"查询失败: {e}"})
-
-    api_obj.register_webpage(ban_query_api, "/qqbot_api/ban_query", methods=["GET"])
-
-    # ---- 误封反馈 API ----
-    _BAN_FB_PATH = os.path.join(cfg.PD, "data", "ban_feedback.json")
-
-    def _load_ban_feedback():
-        if not os.path.exists(_BAN_FB_PATH):
-            return {"records": []}
-        try:
-            with open(_BAN_FB_PATH, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return {"records": []}
-
-    def _save_ban_feedback(data):
-        save_data(_BAN_FB_PATH, data)
-
-    def ban_feedback_api():
-        from flask import jsonify
-        data = _load_ban_feedback()
-        return jsonify({"records": data.get("records", [])})
-
-    api_obj.register_webpage(ban_feedback_api, "/qqbot_api/ban_feedback", methods=["GET"])
-
-    def ban_feedback_resolve_api():
-        from flask import request, jsonify
-        import time as _time
-        try:
-            payload = request.get_json(force=True)
-            fb_id = int(payload.get("id", 0))
-            result_text = payload.get("result", "").strip()
-            if not result_text:
-                return jsonify({"success": False, "msg": "请输入解决结果"})
-            data = _load_ban_feedback()
-            found = False
-            for r in data.get("records", []):
-                if r.get("id") == fb_id:
-                    r["resolved"] = True
-                    r["resolve_result"] = result_text
-                    r["resolved_at"] = int(_time.time())
-                    found = True
-                    break
-            if not found:
-                return jsonify({"success": False, "msg": "未找到该反馈记录"})
-            _save_ban_feedback(data)
-            return jsonify({"success": True, "msg": "已标记为已解决"})
-        except Exception as e:
-            return jsonify({"success": False, "msg": str(e)})
-
-    api_obj.register_webpage(ban_feedback_resolve_api, "/qqbot_api/ban_feedback/resolve", methods=["POST"])

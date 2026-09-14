@@ -15,17 +15,6 @@
       967257195,
       619473451
     ],
-    "group_features": {
-      "967257195": {
-        "lottery": false,
-        "wordcloud": false
-      },
-      "619473451": {
-        "lottery": true,
-        "wordcloud": true
-      }
-    },
-    "welcome_message": "欢迎 [CQ:at,qq={uid}] 加入群聊！请遵守群规~",
     "bottle": {
       "throw_cooldown": 180,
       "pick_cooldown": 300,
@@ -36,23 +25,11 @@
       "char_limit": 100,
       "pick_limit": 10,
       "throw_limit": 5,
-      "bottle_filter_mode": "in"
-    },
-    "wordcloud": {
-      "enabled": true,
-      "hour": 21
-    },
-    "libertybans": {
-      "enabled": true,
-      "host": "192.168.2.60",
-      "port": 3306,
-      "user": "qbot_bans",
-      "password": "CATserver",
-      "database": "bans",
-      "table_prefix": "libertybans_"
-    },
-    "lottery": {
-      "draw_interval_days": 1
+      "bottle_filter_mode": "in",
+      "vip": {
+        "cooldown_scale": 0.5,
+        "limit_scale": 2.0
+      }
     }
   }
 }

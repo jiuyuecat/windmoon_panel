@@ -1,0 +1,28 @@
+{
+  "main": {
+    "name": "qq_welcome",
+    "main_file": "main",
+    "init_def": "init",
+    "main_def": "main",
+    "description": "入群欢迎 —— 新人进群时发欢迎语，每个群可单独设置",
+    "use": true,
+    "load_level": 2,
+    "version": "1.0.0",
+    "author": "windmoon",
+    "priority": 100,
+    "dependencies": [],
+    "lazy": false
+  },
+  "welcome": {
+    "groups": {
+      "967257195": {
+        "enabled": true,
+        "message": "欢迎 [CQ:at,qq={uid}] 加入群聊！请遵守群规~"
+      },
+      "619473451": {
+        "enabled": true,
+        "message": "欢迎 [CQ:at,qq={uid}] 加入群聊！请遵守群规~"
+      }
+    }
+  }
+}
