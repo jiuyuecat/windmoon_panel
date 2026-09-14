@@ -1,0 +1,485 @@
+[32m[2026-09-15 00:00:45,788] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-15 00:00:45,791] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-15 00:00:45,794] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-15 00:00:45,873] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-15 00:00:45,873] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-15 00:00:45,873] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-15 00:00:45,874] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:00:45,876] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:00:45,876] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:00:45,876] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:00:45,877] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:00:45,877] [__main__ / INFO] > 扫描到插件: qq_lottery v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:00:45,877] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:00:45,877] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:00:45,877] [__main__ / INFO] > 扫描到插件: qq_wordcloud v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:00:45,877] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:00:45,877] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:00:45,877] [__main__ / INFO] > 开始加载普通插件(9个)...[0m
+[32m[2026-09-15 00:00:45,880] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:00:45,890] [__main__ / INFO] > LibertyBans 配置已加载: enabled=True, host=192.168.2.60[0m
+[32m[2026-09-15 00:00:45,890] [__main__ / INFO] > 全局配置项已设置: libertybans_service = <module 'plugins.qq_ban_query.main' from 'E:\\tmp\\agent\\work2\\windmoon_panel\\plugins\\qq_ban_query\\main.py'>[0m
+[32m[2026-09-15 00:00:45,891] [__main__ / INFO] > 群聊控制接口已注册: /api/group_control/<feature>[0m
+[32m[2026-09-15 00:00:45,891] [__main__ / INFO] > AJAX 页面已注册: gc_ban_query[0m
+[32m[2026-09-15 00:00:45,891] [__main__ / INFO] > 侧边栏已注册: 封禁查询群聊控制[0m
+[32m[2026-09-15 00:00:45,891] [__main__ / INFO] > 群聊控制页面已注册: 封禁查询（feature=ban_query）[0m
+[32m[2026-09-15 00:00:45,892] [__main__ / INFO] > 网页已注册: /qq_ban_query/api/query[0m
+[32m[2026-09-15 00:00:45,892] [__main__ / INFO] > AJAX 页面已注册: qq_ban_query_page[0m
+[32m[2026-09-15 00:00:45,892] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-15 00:00:45,892] [__main__ / INFO] > 插件 qq_ban_query(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:00:45,893] [__main__ / INFO] > AJAX 页面已注册: gc_hitokoto[0m
+[32m[2026-09-15 00:00:45,893] [__main__ / INFO] > 侧边栏已注册: 一言群聊控制[0m
+[32m[2026-09-15 00:00:45,893] [__main__ / INFO] > 群聊控制页面已注册: 一言（feature=hitokoto）[0m
+[32m[2026-09-15 00:00:45,893] [__main__ / INFO] > 插件 qq_hitokoto(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:00:45,893] [__main__ / INFO] > AJAX 页面已注册: gc_like[0m
+[32m[2026-09-15 00:00:45,894] [__main__ / INFO] > 侧边栏已注册: 赞我群聊控制[0m
+[32m[2026-09-15 00:00:45,894] [__main__ / INFO] > 群聊控制页面已注册: 赞我（feature=like）[0m
+[32m[2026-09-15 00:00:45,894] [__main__ / INFO] > 插件 qq_like(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:00:45,894] [__main__ / INFO] > 全局配置项已设置: lottery_rewards = <module 'plugins.qq_lottery.lottery' from 'E:\\tmp\\agent\\work2\\windmoon_panel\\plugins\\qq_lottery\\lottery.py'>[0m
+[32m[2026-09-15 00:00:45,895] [__main__ / INFO] > AJAX 页面已注册: gc_lottery[0m
+[32m[2026-09-15 00:00:45,895] [__main__ / INFO] > 侧边栏已注册: 彩票群聊控制[0m
+[32m[2026-09-15 00:00:45,895] [__main__ / INFO] > 群聊控制页面已注册: 彩票（feature=lottery）[0m
+[32m[2026-09-15 00:00:45,895] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin[0m
+[32m[2026-09-15 00:00:45,896] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/toggle[0m
+[32m[2026-09-15 00:00:45,896] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/interval[0m
+[32m[2026-09-15 00:00:45,896] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/set_nums[0m
+[32m[2026-09-15 00:00:45,896] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/clear_nums[0m
+[32m[2026-09-15 00:00:45,897] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/draw[0m
+[32m[2026-09-15 00:00:45,897] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/delete_reward[0m
+[32m[2026-09-15 00:00:45,897] [__main__ / INFO] > AJAX 页面已注册: qq_lottery_page[0m
+[32m[2026-09-15 00:00:45,897] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-15 00:00:45,897] [__main__ / INFO] > 彩票每日开奖已定在 21:00[0m
+[32m[2026-09-15 00:00:45,898] [__main__ / INFO] > 彩票每日开奖 将在 2026-09-15 21:00 执行（75554s 后）[0m
+[32m[2026-09-15 00:00:45,898] [__main__ / INFO] > 彩票自动点赞 将在 2026-09-15 10:00 执行（35954s 后）[0m
+[32m[2026-09-15 00:00:45,898] [__main__ / INFO] > 插件 qq_lottery(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:00:45,898] [__main__ / INFO] > AJAX 页面已注册: gc_random[0m
+[32m[2026-09-15 00:00:45,899] [__main__ / INFO] > 侧边栏已注册: 随机数群聊控制[0m
+[32m[2026-09-15 00:00:45,899] [__main__ / INFO] > 群聊控制页面已注册: 随机数（feature=random）[0m
+[32m[2026-09-15 00:00:45,899] [__main__ / INFO] > 插件 qq_random(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:00:45,900] [__main__ / INFO] > 网页已注册: /qq_welcome/api/groups[0m
+[32m[2026-09-15 00:00:45,900] [__main__ / INFO] > AJAX 页面已注册: qq_welcome_page[0m
+[32m[2026-09-15 00:00:45,900] [__main__ / INFO] > 侧边栏已注册: 入群欢迎[0m
+[32m[2026-09-15 00:00:45,901] [__main__ / INFO] > 插件 qq_welcome(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:00:45,922] [__main__ / INFO] > AJAX 页面已注册: gc_wordcloud[0m
+[32m[2026-09-15 00:00:45,922] [__main__ / INFO] > 侧边栏已注册: 词云群聊控制[0m
+[32m[2026-09-15 00:00:45,922] [__main__ / INFO] > 群聊控制页面已注册: 词云（feature=wordcloud）[0m
+[32m[2026-09-15 00:00:45,922] [__main__ / INFO] > 网页已注册: /qq_wordcloud/api[0m
+[32m[2026-09-15 00:00:45,922] [__main__ / INFO] > AJAX 页面已注册: qq_wordcloud_page[0m
+[32m[2026-09-15 00:00:45,923] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-15 00:00:45,923] [__main__ / INFO] > 词云每日生成已定在 21:00[0m
+[32m[2026-09-15 00:00:45,924] [__main__ / INFO] > 词云每日生成 将在 2026-09-15 21:00 执行（75554s 后）[0m
+[32m[2026-09-15 00:00:45,924] [__main__ / INFO] > 插件 qq_wordcloud(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:00:45,925] [__main__ / INFO] > AJAX 页面已注册: gc_ban_feedback[0m
+[32m[2026-09-15 00:00:45,925] [__main__ / INFO] > 侧边栏已注册: 误封反馈群聊控制[0m
+[32m[2026-09-15 00:00:45,925] [__main__ / INFO] > 群聊控制页面已注册: 误封反馈（feature=ban_feedback）[0m
+[32m[2026-09-15 00:00:45,935] [__main__ / INFO] > 网页已注册: /qq_ban_feedback/api/records[0m
+[32m[2026-09-15 00:00:45,938] [__main__ / INFO] > 网页已注册: /qq_ban_feedback/api/resolve[0m
+[32m[2026-09-15 00:00:45,939] [__main__ / INFO] > AJAX 页面已注册: qq_ban_feedback_page[0m
+[32m[2026-09-15 00:00:45,939] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-15 00:00:45,939] [__main__ / INFO] > 插件 qq_ban_feedback(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:00:45,939] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-15 00:00:45,940] [__main__ / INFO] > 插件加载完成! 共加载 9 个插件[0m
+[32m[2026-09-15 00:00:45,941] [__main__ / INFO] > 插件列表: ['_smoke_probe', 'qq_ban_query', 'qq_hitokoto', 'qq_like', 'qq_lottery', 'qq_random', 'qq_welcome', 'qq_wordcloud', 'qq_ban_feedback'][0m
+[32m[2026-09-15 00:00:45,942] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-15 00:00:46,018] [__main__ / INFO] > QQ 连接已启动，目标 ws://127.0.0.1:3002（作用域: 10001）[0m
+[32m[2026-09-15 00:00:46,174] [__main__ / INFO] > QQ 连接成功: ws://127.0.0.1:3002[0m
+[32m[2026-09-15 00:00:46,341] [__main__ / INFO] > jieba 词典预热完成[0m
+[33m[2026-09-15 00:00:46,341] [__main__ / WARNING] > jieba 预热 已结束（正常返回）[0m
+[32m[2026-09-15 00:01:54,689] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-15 00:01:54,692] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-15 00:01:54,696] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-15 00:01:54,777] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-15 00:01:54,777] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-15 00:01:54,777] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-15 00:01:54,778] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:01:54,778] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:01:54,778] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:01:54,778] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:01:54,778] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:01:54,778] [__main__ / INFO] > 扫描到插件: qq_lottery v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:01:54,778] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:01:54,779] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:01:54,779] [__main__ / INFO] > 扫描到插件: qq_wordcloud v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:01:54,779] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:01:54,779] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:01:54,779] [__main__ / INFO] > 开始加载普通插件(9个)...[0m
+[32m[2026-09-15 00:01:54,783] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:01:54,792] [__main__ / INFO] > LibertyBans 配置已加载: enabled=True, host=192.168.2.60[0m
+[32m[2026-09-15 00:01:54,792] [__main__ / INFO] > 全局配置项已设置: libertybans_service = <module 'plugins.qq_ban_query.main' from 'E:\\tmp\\agent\\work2\\windmoon_panel\\plugins\\qq_ban_query\\main.py'>[0m
+[32m[2026-09-15 00:01:54,792] [__main__ / INFO] > 群聊控制接口已注册: /api/group_control/<feature>[0m
+[32m[2026-09-15 00:01:54,793] [__main__ / INFO] > AJAX 页面已注册: gc_ban_query[0m
+[32m[2026-09-15 00:01:54,793] [__main__ / INFO] > 侧边栏已注册: 封禁查询群聊控制[0m
+[32m[2026-09-15 00:01:54,793] [__main__ / INFO] > 群聊控制页面已注册: 封禁查询（feature=ban_query）[0m
+[32m[2026-09-15 00:01:54,793] [__main__ / INFO] > 网页已注册: /qq_ban_query/api/query[0m
+[32m[2026-09-15 00:01:54,793] [__main__ / INFO] > AJAX 页面已注册: qq_ban_query_page[0m
+[32m[2026-09-15 00:01:54,793] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-15 00:01:54,793] [__main__ / INFO] > 插件 qq_ban_query(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:01:54,795] [__main__ / INFO] > AJAX 页面已注册: gc_hitokoto[0m
+[32m[2026-09-15 00:01:54,795] [__main__ / INFO] > 侧边栏已注册: 一言群聊控制[0m
+[32m[2026-09-15 00:01:54,795] [__main__ / INFO] > 群聊控制页面已注册: 一言（feature=hitokoto）[0m
+[32m[2026-09-15 00:01:54,795] [__main__ / INFO] > 插件 qq_hitokoto(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:01:54,796] [__main__ / INFO] > AJAX 页面已注册: gc_like[0m
+[32m[2026-09-15 00:01:54,796] [__main__ / INFO] > 侧边栏已注册: 赞我群聊控制[0m
+[32m[2026-09-15 00:01:54,796] [__main__ / INFO] > 群聊控制页面已注册: 赞我（feature=like）[0m
+[32m[2026-09-15 00:01:54,796] [__main__ / INFO] > 插件 qq_like(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:01:54,797] [__main__ / INFO] > 全局配置项已设置: lottery_rewards = <module 'plugins.qq_lottery.lottery' from 'E:\\tmp\\agent\\work2\\windmoon_panel\\plugins\\qq_lottery\\lottery.py'>[0m
+[32m[2026-09-15 00:01:54,797] [__main__ / INFO] > AJAX 页面已注册: gc_lottery[0m
+[32m[2026-09-15 00:01:54,797] [__main__ / INFO] > 侧边栏已注册: 彩票群聊控制[0m
+[32m[2026-09-15 00:01:54,797] [__main__ / INFO] > 群聊控制页面已注册: 彩票（feature=lottery）[0m
+[32m[2026-09-15 00:01:54,798] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin[0m
+[32m[2026-09-15 00:01:54,798] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/toggle[0m
+[32m[2026-09-15 00:01:54,799] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/interval[0m
+[32m[2026-09-15 00:01:54,799] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/set_nums[0m
+[32m[2026-09-15 00:01:54,799] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/clear_nums[0m
+[32m[2026-09-15 00:01:54,799] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/draw[0m
+[32m[2026-09-15 00:01:54,799] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/delete_reward[0m
+[32m[2026-09-15 00:01:54,800] [__main__ / INFO] > AJAX 页面已注册: qq_lottery_page[0m
+[32m[2026-09-15 00:01:54,800] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-15 00:01:54,800] [__main__ / INFO] > 彩票每日开奖 将在 2026-09-15 21:00 执行（75485s 后）[0m
+[32m[2026-09-15 00:01:54,800] [__main__ / INFO] > 彩票每日开奖已定在 21:00[0m
+[32m[2026-09-15 00:01:54,801] [__main__ / INFO] > 彩票自动点赞 将在 2026-09-15 10:00 执行（35885s 后）[0m
+[32m[2026-09-15 00:01:54,801] [__main__ / INFO] > 插件 qq_lottery(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:01:54,802] [__main__ / INFO] > AJAX 页面已注册: gc_random[0m
+[32m[2026-09-15 00:01:54,802] [__main__ / INFO] > 侧边栏已注册: 随机数群聊控制[0m
+[32m[2026-09-15 00:01:54,802] [__main__ / INFO] > 群聊控制页面已注册: 随机数（feature=random）[0m
+[32m[2026-09-15 00:01:54,802] [__main__ / INFO] > 插件 qq_random(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:01:54,803] [__main__ / INFO] > 网页已注册: /qq_welcome/api/groups[0m
+[32m[2026-09-15 00:01:54,803] [__main__ / INFO] > AJAX 页面已注册: qq_welcome_page[0m
+[32m[2026-09-15 00:01:54,804] [__main__ / INFO] > 侧边栏已注册: 入群欢迎[0m
+[32m[2026-09-15 00:01:54,804] [__main__ / INFO] > 插件 qq_welcome(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:01:54,826] [__main__ / INFO] > AJAX 页面已注册: gc_wordcloud[0m
+[32m[2026-09-15 00:01:54,826] [__main__ / INFO] > 侧边栏已注册: 词云群聊控制[0m
+[32m[2026-09-15 00:01:54,826] [__main__ / INFO] > 群聊控制页面已注册: 词云（feature=wordcloud）[0m
+[32m[2026-09-15 00:01:54,828] [__main__ / INFO] > 网页已注册: /qq_wordcloud/api[0m
+[32m[2026-09-15 00:01:54,828] [__main__ / INFO] > AJAX 页面已注册: qq_wordcloud_page[0m
+[32m[2026-09-15 00:01:54,828] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-15 00:01:54,829] [__main__ / INFO] > 词云每日生成已定在 21:00[0m
+[32m[2026-09-15 00:01:54,829] [__main__ / INFO] > 词云每日生成 将在 2026-09-15 21:00 执行（75485s 后）[0m
+[32m[2026-09-15 00:01:54,830] [__main__ / INFO] > 插件 qq_wordcloud(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:01:54,832] [__main__ / INFO] > AJAX 页面已注册: gc_ban_feedback[0m
+[32m[2026-09-15 00:01:54,832] [__main__ / INFO] > 侧边栏已注册: 误封反馈群聊控制[0m
+[32m[2026-09-15 00:01:54,832] [__main__ / INFO] > 群聊控制页面已注册: 误封反馈（feature=ban_feedback）[0m
+[32m[2026-09-15 00:01:54,842] [__main__ / INFO] > 网页已注册: /qq_ban_feedback/api/records[0m
+[32m[2026-09-15 00:01:54,843] [__main__ / INFO] > 网页已注册: /qq_ban_feedback/api/resolve[0m
+[32m[2026-09-15 00:01:54,844] [__main__ / INFO] > AJAX 页面已注册: qq_ban_feedback_page[0m
+[32m[2026-09-15 00:01:54,845] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-15 00:01:54,846] [__main__ / INFO] > 插件 qq_ban_feedback(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:01:54,846] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-15 00:01:54,847] [__main__ / INFO] > 插件加载完成! 共加载 9 个插件[0m
+[32m[2026-09-15 00:01:54,848] [__main__ / INFO] > 插件列表: ['_smoke_probe', 'qq_ban_query', 'qq_hitokoto', 'qq_like', 'qq_lottery', 'qq_random', 'qq_welcome', 'qq_wordcloud', 'qq_ban_feedback'][0m
+[32m[2026-09-15 00:01:54,848] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-15 00:01:54,918] [__main__ / INFO] > QQ 连接已启动，目标 ws://127.0.0.1:3002（作用域: 10001）[0m
+[32m[2026-09-15 00:01:55,063] [__main__ / INFO] > QQ 连接成功: ws://127.0.0.1:3002[0m
+[32m[2026-09-15 00:01:55,253] [__main__ / INFO] > jieba 词典预热完成[0m
+[33m[2026-09-15 00:01:55,254] [__main__ / WARNING] > jieba 预热 已结束（正常返回）[0m
+[32m[2026-09-15 00:02:05,355] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-15 00:02:05,358] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-15 00:02:05,361] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-15 00:02:05,447] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-15 00:02:05,448] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-15 00:02:05,448] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-15 00:02:05,448] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:02:05,449] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:02:05,449] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:02:05,450] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:02:05,450] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:02:05,450] [__main__ / INFO] > 扫描到插件: qq_lottery v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:02:05,451] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:02:05,451] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:02:05,451] [__main__ / INFO] > 扫描到插件: qq_wordcloud v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:02:05,451] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:02:05,451] [__main__ / INFO] > 开始加载普通插件(10个)...[0m
+[32m[2026-09-15 00:02:05,886] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-09-15 00:02:05,886] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-09-15 00:02:05,886] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-09-15 00:02:05,886] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-09-15 00:02:05,886] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-09-15 00:02:05,886] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-09-15 00:02:05,886] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-09-15 00:02:05,886] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-09-15 00:02:05,886] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-09-15 00:02:05,886] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-09-15 00:02:05,886] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-09-15 00:02:05,900] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-09-15 00:02:05,900] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-09-15 00:02:05,902] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-09-15 00:02:05,902] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-09-15 00:02:05,902] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-09-15 00:02:05,902] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-09-15 00:02:05,902] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-09-15 00:02:05,902] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-09-15 00:02:05,902] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-09-15 00:02:05,903] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-09-15 00:02:05,903] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-09-15 00:02:05,903] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-09-15 00:02:05,903] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[33m[2026-09-15 00:02:05,903] [__main__ / WARNING] > sensitive_filter 库未安装，智能检测不可用[0m
+[32m[2026-09-15 00:02:05,905] [__main__ / INFO] > HTML 渲染不可用 (No module named 'html2image')，尝试 PIL 兜底...[0m
+[32m[2026-09-15 00:02:06,070] [__main__ / INFO] > 帮助图片已缓存 [PIL] (184104 bytes)[0m
+[32m[2026-09-15 00:02:06,070] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-09-15 00:02:06,070] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:02:06,214] [__main__ / INFO] > 已从答题记录回灌 31 个通过用户[0m
+[32m[2026-09-15 00:02:06,214] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-09-15 00:02:06,214] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-09-15 00:02:06,214] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-09-15 00:02:06,214] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-09-15 00:02:06,215] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-09-15 00:02:06,215] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-09-15 00:02:06,215] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-09-15 00:02:06,215] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:02:06,229] [__main__ / INFO] > LibertyBans 配置已加载: enabled=True, host=192.168.2.60[0m
+[32m[2026-09-15 00:02:06,229] [__main__ / INFO] > 全局配置项已设置: libertybans_service = <module 'plugins.qq_ban_query.main' from 'E:\\tmp\\agent\\work2\\windmoon_panel\\plugins\\qq_ban_query\\main.py'>[0m
+[32m[2026-09-15 00:02:06,230] [__main__ / INFO] > 群聊控制接口已注册: /api/group_control/<feature>[0m
+[32m[2026-09-15 00:02:06,230] [__main__ / INFO] > AJAX 页面已注册: gc_ban_query[0m
+[32m[2026-09-15 00:02:06,230] [__main__ / INFO] > 侧边栏已注册: 封禁查询群聊控制[0m
+[32m[2026-09-15 00:02:06,230] [__main__ / INFO] > 群聊控制页面已注册: 封禁查询（feature=ban_query）[0m
+[32m[2026-09-15 00:02:06,230] [__main__ / INFO] > 网页已注册: /qq_ban_query/api/query[0m
+[32m[2026-09-15 00:02:06,231] [__main__ / INFO] > AJAX 页面已注册: qq_ban_query_page[0m
+[32m[2026-09-15 00:02:06,231] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-15 00:02:06,231] [__main__ / INFO] > 插件 qq_ban_query(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:02:06,231] [__main__ / INFO] > AJAX 页面已注册: gc_hitokoto[0m
+[32m[2026-09-15 00:02:06,231] [__main__ / INFO] > 侧边栏已注册: 一言群聊控制[0m
+[32m[2026-09-15 00:02:06,231] [__main__ / INFO] > 群聊控制页面已注册: 一言（feature=hitokoto）[0m
+[32m[2026-09-15 00:02:06,231] [__main__ / INFO] > 插件 qq_hitokoto(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:02:06,232] [__main__ / INFO] > AJAX 页面已注册: gc_like[0m
+[32m[2026-09-15 00:02:06,232] [__main__ / INFO] > 侧边栏已注册: 赞我群聊控制[0m
+[32m[2026-09-15 00:02:06,232] [__main__ / INFO] > 群聊控制页面已注册: 赞我（feature=like）[0m
+[32m[2026-09-15 00:02:06,232] [__main__ / INFO] > 插件 qq_like(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:02:06,233] [__main__ / INFO] > 全局配置项已设置: lottery_rewards = <module 'plugins.qq_lottery.lottery' from 'E:\\tmp\\agent\\work2\\windmoon_panel\\plugins\\qq_lottery\\lottery.py'>[0m
+[32m[2026-09-15 00:02:06,233] [__main__ / INFO] > AJAX 页面已注册: gc_lottery[0m
+[32m[2026-09-15 00:02:06,233] [__main__ / INFO] > 侧边栏已注册: 彩票群聊控制[0m
+[32m[2026-09-15 00:02:06,233] [__main__ / INFO] > 群聊控制页面已注册: 彩票（feature=lottery）[0m
+[32m[2026-09-15 00:02:06,234] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin[0m
+[32m[2026-09-15 00:02:06,234] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/toggle[0m
+[32m[2026-09-15 00:02:06,235] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/interval[0m
+[32m[2026-09-15 00:02:06,235] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/set_nums[0m
+[32m[2026-09-15 00:02:06,236] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/clear_nums[0m
+[32m[2026-09-15 00:02:06,236] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/draw[0m
+[32m[2026-09-15 00:02:06,236] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/delete_reward[0m
+[32m[2026-09-15 00:02:06,236] [__main__ / INFO] > AJAX 页面已注册: qq_lottery_page[0m
+[32m[2026-09-15 00:02:06,236] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-15 00:02:06,237] [__main__ / INFO] > 彩票每日开奖已定在 21:00[0m
+[32m[2026-09-15 00:02:06,238] [__main__ / INFO] > 彩票每日开奖 将在 2026-09-15 21:00 执行（75474s 后）[0m
+[32m[2026-09-15 00:02:06,238] [__main__ / INFO] > 插件 qq_lottery(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:02:06,238] [__main__ / INFO] > 彩票自动点赞 将在 2026-09-15 10:00 执行（35874s 后）[0m
+[32m[2026-09-15 00:02:06,239] [__main__ / INFO] > AJAX 页面已注册: gc_random[0m
+[32m[2026-09-15 00:02:06,239] [__main__ / INFO] > 侧边栏已注册: 随机数群聊控制[0m
+[32m[2026-09-15 00:02:06,240] [__main__ / INFO] > 群聊控制页面已注册: 随机数（feature=random）[0m
+[32m[2026-09-15 00:02:06,240] [__main__ / INFO] > 插件 qq_random(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:02:06,241] [__main__ / INFO] > 网页已注册: /qq_welcome/api/groups[0m
+[32m[2026-09-15 00:02:06,241] [__main__ / INFO] > AJAX 页面已注册: qq_welcome_page[0m
+[32m[2026-09-15 00:02:06,241] [__main__ / INFO] > 侧边栏已注册: 入群欢迎[0m
+[32m[2026-09-15 00:02:06,241] [__main__ / INFO] > 插件 qq_welcome(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:02:06,251] [__main__ / INFO] > AJAX 页面已注册: gc_wordcloud[0m
+[32m[2026-09-15 00:02:06,252] [__main__ / INFO] > 侧边栏已注册: 词云群聊控制[0m
+[32m[2026-09-15 00:02:06,252] [__main__ / INFO] > 群聊控制页面已注册: 词云（feature=wordcloud）[0m
+[32m[2026-09-15 00:02:06,252] [__main__ / INFO] > 网页已注册: /qq_wordcloud/api[0m
+[32m[2026-09-15 00:02:06,252] [__main__ / INFO] > AJAX 页面已注册: qq_wordcloud_page[0m
+[32m[2026-09-15 00:02:06,253] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-15 00:02:06,253] [__main__ / INFO] > 词云每日生成已定在 21:00[0m
+[32m[2026-09-15 00:02:06,253] [__main__ / INFO] > 插件 qq_wordcloud(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:02:06,254] [__main__ / INFO] > 词云每日生成 将在 2026-09-15 21:00 执行（75474s 后）[0m
+[32m[2026-09-15 00:02:06,255] [__main__ / INFO] > AJAX 页面已注册: gc_ban_feedback[0m
+[32m[2026-09-15 00:02:06,255] [__main__ / INFO] > 侧边栏已注册: 误封反馈群聊控制[0m
+[32m[2026-09-15 00:02:06,255] [__main__ / INFO] > 群聊控制页面已注册: 误封反馈（feature=ban_feedback）[0m
+[32m[2026-09-15 00:02:06,267] [__main__ / INFO] > 网页已注册: /qq_ban_feedback/api/records[0m
+[32m[2026-09-15 00:02:06,268] [__main__ / INFO] > 网页已注册: /qq_ban_feedback/api/resolve[0m
+[32m[2026-09-15 00:02:06,269] [__main__ / INFO] > AJAX 页面已注册: qq_ban_feedback_page[0m
+[32m[2026-09-15 00:02:06,269] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-15 00:02:06,269] [__main__ / INFO] > 插件 qq_ban_feedback(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:02:06,269] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-15 00:02:06,269] [__main__ / INFO] > 插件加载完成! 共加载 10 个插件[0m
+[32m[2026-09-15 00:02:06,269] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system', 'qq_ban_query', 'qq_hitokoto', 'qq_like', 'qq_lottery', 'qq_random', 'qq_welcome', 'qq_wordcloud', 'qq_ban_feedback'][0m
+[32m[2026-09-15 00:02:06,269] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-15 00:02:06,333] [__main__ / INFO] > QQ 连接已启动，目标 ws://192.168.2.90:3002（未限定作用域，处理所有群）[0m
+[32m[2026-09-15 00:02:06,648] [__main__ / INFO] > jieba 词典预热完成[0m
+[33m[2026-09-15 00:02:06,648] [__main__ / WARNING] > jieba 预热 已结束（正常返回）[0m
+[31m[2026-09-15 00:02:08,259] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[33m[2026-09-15 00:02:08,366] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-15 00:02:08,366] [__main__ / INFO] > 5s 后重连（第 1 次）[0m
+[31m[2026-09-15 00:02:10,184] [__main__ / ERROR] > Bot连接发生错误: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-15 00:02:12,304] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[33m[2026-09-15 00:02:15,432] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-15 00:02:15,432] [__main__ / INFO] > 5s 后重连（第 2 次）[0m
+[31m[2026-09-15 00:02:16,345] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-15 00:02:20,406] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[33m[2026-09-15 00:02:22,493] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-15 00:02:22,493] [__main__ / INFO] > 5s 后重连（第 3 次）[0m
+[31m[2026-09-15 00:02:24,462] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-15 00:02:28,486] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[33m[2026-09-15 00:02:29,543] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-15 00:02:29,544] [__main__ / INFO] > 5s 后重连（第 4 次）[0m
+[32m[2026-09-15 00:18:05,747] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-15 00:18:05,751] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-15 00:18:05,754] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-15 00:18:05,851] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-15 00:18:05,852] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-15 00:18:05,852] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-15 00:18:05,852] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:18:05,853] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:18:05,853] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:18:05,853] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:18:05,854] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:18:05,854] [__main__ / INFO] > 扫描到插件: qq_lottery v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:18:05,854] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:18:05,854] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:18:05,854] [__main__ / INFO] > 扫描到插件: qq_wordcloud v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:18:05,854] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:18:05,855] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:18:05,855] [__main__ / INFO] > 开始加载普通插件(9个)...[0m
+[32m[2026-09-15 00:18:05,858] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:18:05,869] [__main__ / INFO] > LibertyBans 配置已加载: enabled=True, host=192.168.2.60[0m
+[32m[2026-09-15 00:18:05,869] [__main__ / INFO] > 全局配置项已设置: libertybans_service = <module 'plugins.qq_ban_query.main' from 'E:\\tmp\\agent\\work2\\windmoon_panel\\plugins\\qq_ban_query\\main.py'>[0m
+[32m[2026-09-15 00:18:05,870] [__main__ / INFO] > 群聊控制接口已注册: /api/group_control/<feature>[0m
+[32m[2026-09-15 00:18:05,870] [__main__ / INFO] > AJAX 页面已注册: gc_ban_query[0m
+[32m[2026-09-15 00:18:05,870] [__main__ / INFO] > 侧边栏已注册: 封禁查询群聊控制[0m
+[32m[2026-09-15 00:18:05,870] [__main__ / INFO] > 群聊控制页面已注册: 封禁查询（feature=ban_query）[0m
+[32m[2026-09-15 00:18:05,872] [__main__ / INFO] > 网页已注册: /qq_ban_query/api/query[0m
+[32m[2026-09-15 00:18:05,872] [__main__ / INFO] > AJAX 页面已注册: qq_ban_query_page[0m
+[32m[2026-09-15 00:18:05,872] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-15 00:18:05,872] [__main__ / INFO] > 插件 qq_ban_query(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:18:05,872] [__main__ / INFO] > AJAX 页面已注册: gc_hitokoto[0m
+[32m[2026-09-15 00:18:05,872] [__main__ / INFO] > 侧边栏已注册: 一言群聊控制[0m
+[32m[2026-09-15 00:18:05,873] [__main__ / INFO] > 群聊控制页面已注册: 一言（feature=hitokoto）[0m
+[32m[2026-09-15 00:18:05,873] [__main__ / INFO] > 插件 qq_hitokoto(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:18:05,873] [__main__ / INFO] > AJAX 页面已注册: gc_like[0m
+[32m[2026-09-15 00:18:05,873] [__main__ / INFO] > 侧边栏已注册: 赞我群聊控制[0m
+[32m[2026-09-15 00:18:05,873] [__main__ / INFO] > 群聊控制页面已注册: 赞我（feature=like）[0m
+[32m[2026-09-15 00:18:05,873] [__main__ / INFO] > 插件 qq_like(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:18:05,874] [__main__ / INFO] > 全局配置项已设置: lottery_rewards = <module 'plugins.qq_lottery.lottery' from 'E:\\tmp\\agent\\work2\\windmoon_panel\\plugins\\qq_lottery\\lottery.py'>[0m
+[32m[2026-09-15 00:18:05,874] [__main__ / INFO] > AJAX 页面已注册: gc_lottery[0m
+[32m[2026-09-15 00:18:05,874] [__main__ / INFO] > 侧边栏已注册: 彩票群聊控制[0m
+[32m[2026-09-15 00:18:05,874] [__main__ / INFO] > 群聊控制页面已注册: 彩票（feature=lottery）[0m
+[32m[2026-09-15 00:18:05,875] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin[0m
+[32m[2026-09-15 00:18:05,875] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/toggle[0m
+[32m[2026-09-15 00:18:05,875] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/interval[0m
+[32m[2026-09-15 00:18:05,876] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/set_nums[0m
+[32m[2026-09-15 00:18:05,876] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/clear_nums[0m
+[32m[2026-09-15 00:18:05,876] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/draw[0m
+[32m[2026-09-15 00:18:05,876] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/delete_reward[0m
+[32m[2026-09-15 00:18:05,876] [__main__ / INFO] > AJAX 页面已注册: qq_lottery_page[0m
+[32m[2026-09-15 00:18:05,876] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-15 00:18:05,878] [__main__ / INFO] > 彩票每日开奖已定在 21:00[0m
+[32m[2026-09-15 00:18:05,878] [__main__ / INFO] > 彩票每日开奖 将在 2026-09-15 21:00 执行（74514s 后）[0m
+[32m[2026-09-15 00:18:05,878] [__main__ / INFO] > 彩票自动点赞 将在 2026-09-15 10:00 执行（34914s 后）[0m
+[32m[2026-09-15 00:18:05,879] [__main__ / INFO] > 插件 qq_lottery(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:18:05,880] [__main__ / INFO] > AJAX 页面已注册: gc_random[0m
+[32m[2026-09-15 00:18:05,880] [__main__ / INFO] > 侧边栏已注册: 随机数群聊控制[0m
+[32m[2026-09-15 00:18:05,880] [__main__ / INFO] > 群聊控制页面已注册: 随机数（feature=random）[0m
+[32m[2026-09-15 00:18:05,880] [__main__ / INFO] > 插件 qq_random(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:18:05,883] [__main__ / INFO] > 网页已注册: /qq_welcome/api/groups[0m
+[32m[2026-09-15 00:18:05,883] [__main__ / INFO] > AJAX 页面已注册: qq_welcome_page[0m
+[32m[2026-09-15 00:18:05,883] [__main__ / INFO] > 侧边栏已注册: 入群欢迎[0m
+[32m[2026-09-15 00:18:05,883] [__main__ / INFO] > 插件 qq_welcome(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:18:05,907] [__main__ / INFO] > AJAX 页面已注册: gc_wordcloud[0m
+[32m[2026-09-15 00:18:05,907] [__main__ / INFO] > 侧边栏已注册: 词云群聊控制[0m
+[32m[2026-09-15 00:18:05,907] [__main__ / INFO] > 群聊控制页面已注册: 词云（feature=wordcloud）[0m
+[32m[2026-09-15 00:18:05,908] [__main__ / INFO] > 网页已注册: /qq_wordcloud/api[0m
+[32m[2026-09-15 00:18:05,908] [__main__ / INFO] > AJAX 页面已注册: qq_wordcloud_page[0m
+[32m[2026-09-15 00:18:05,908] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-15 00:18:05,909] [__main__ / INFO] > 词云每日生成已定在 21:00[0m
+[32m[2026-09-15 00:18:05,909] [__main__ / INFO] > 词云每日生成 将在 2026-09-15 21:00 执行（74514s 后）[0m
+[32m[2026-09-15 00:18:05,909] [__main__ / INFO] > 插件 qq_wordcloud(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:18:05,910] [__main__ / INFO] > AJAX 页面已注册: gc_ban_feedback[0m
+[32m[2026-09-15 00:18:05,910] [__main__ / INFO] > 侧边栏已注册: 误封反馈群聊控制[0m
+[32m[2026-09-15 00:18:05,910] [__main__ / INFO] > 群聊控制页面已注册: 误封反馈（feature=ban_feedback）[0m
+[32m[2026-09-15 00:18:05,918] [__main__ / INFO] > 网页已注册: /qq_ban_feedback/api/records[0m
+[32m[2026-09-15 00:18:05,919] [__main__ / INFO] > 网页已注册: /qq_ban_feedback/api/resolve[0m
+[32m[2026-09-15 00:18:05,920] [__main__ / INFO] > AJAX 页面已注册: qq_ban_feedback_page[0m
+[32m[2026-09-15 00:18:05,921] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-15 00:18:05,922] [__main__ / INFO] > 插件 qq_ban_feedback(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:18:05,922] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-15 00:18:05,922] [__main__ / INFO] > 插件加载完成! 共加载 9 个插件[0m
+[32m[2026-09-15 00:18:05,922] [__main__ / INFO] > 插件列表: ['_smoke_probe', 'qq_ban_query', 'qq_hitokoto', 'qq_like', 'qq_lottery', 'qq_random', 'qq_welcome', 'qq_wordcloud', 'qq_ban_feedback'][0m
+[32m[2026-09-15 00:18:05,922] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-15 00:18:06,012] [__main__ / INFO] > QQ 连接已启动，目标 ws://127.0.0.1:3002（作用域: 10001）[0m
+[32m[2026-09-15 00:18:06,165] [__main__ / INFO] > QQ 连接成功: ws://127.0.0.1:3002[0m
+[32m[2026-09-15 00:18:06,349] [__main__ / INFO] > jieba 词典预热完成[0m
+[33m[2026-09-15 00:18:06,349] [__main__ / WARNING] > jieba 预热 已结束（正常返回）[0m
+[32m[2026-09-15 00:19:14,956] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-15 00:19:14,958] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-15 00:19:14,961] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-15 00:19:15,127] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-15 00:19:15,127] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-15 00:19:15,127] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-15 00:19:15,128] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:19:15,128] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:19:15,128] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:19:15,128] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:19:15,128] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:19:15,129] [__main__ / INFO] > 扫描到插件: qq_lottery v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:19:15,129] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:19:15,129] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:19:15,129] [__main__ / INFO] > 扫描到插件: qq_wordcloud v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:19:15,129] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:19:15,130] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-15 00:19:15,130] [__main__ / INFO] > 开始加载普通插件(9个)...[0m
+[32m[2026-09-15 00:19:15,134] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:19:15,146] [__main__ / INFO] > LibertyBans 配置已加载: enabled=True, host=192.168.2.60[0m
+[32m[2026-09-15 00:19:15,146] [__main__ / INFO] > 全局配置项已设置: libertybans_service = <module 'plugins.qq_ban_query.main' from 'E:\\tmp\\agent\\work2\\windmoon_panel\\plugins\\qq_ban_query\\main.py'>[0m
+[32m[2026-09-15 00:19:15,147] [__main__ / INFO] > 群聊控制接口已注册: /api/group_control/<feature>[0m
+[32m[2026-09-15 00:19:15,147] [__main__ / INFO] > AJAX 页面已注册: gc_ban_query[0m
+[32m[2026-09-15 00:19:15,147] [__main__ / INFO] > 侧边栏已注册: 封禁查询群聊控制[0m
+[32m[2026-09-15 00:19:15,147] [__main__ / INFO] > 群聊控制页面已注册: 封禁查询（feature=ban_query）[0m
+[32m[2026-09-15 00:19:15,147] [__main__ / INFO] > 网页已注册: /qq_ban_query/api/query[0m
+[32m[2026-09-15 00:19:15,148] [__main__ / INFO] > AJAX 页面已注册: qq_ban_query_page[0m
+[32m[2026-09-15 00:19:15,148] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-15 00:19:15,148] [__main__ / INFO] > 插件 qq_ban_query(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:19:15,149] [__main__ / INFO] > AJAX 页面已注册: gc_hitokoto[0m
+[32m[2026-09-15 00:19:15,149] [__main__ / INFO] > 侧边栏已注册: 一言群聊控制[0m
+[32m[2026-09-15 00:19:15,149] [__main__ / INFO] > 群聊控制页面已注册: 一言（feature=hitokoto）[0m
+[32m[2026-09-15 00:19:15,149] [__main__ / INFO] > 插件 qq_hitokoto(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:19:15,149] [__main__ / INFO] > AJAX 页面已注册: gc_like[0m
+[32m[2026-09-15 00:19:15,150] [__main__ / INFO] > 侧边栏已注册: 赞我群聊控制[0m
+[32m[2026-09-15 00:19:15,150] [__main__ / INFO] > 群聊控制页面已注册: 赞我（feature=like）[0m
+[32m[2026-09-15 00:19:15,150] [__main__ / INFO] > 插件 qq_like(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:19:15,151] [__main__ / INFO] > 全局配置项已设置: lottery_rewards = <module 'plugins.qq_lottery.lottery' from 'E:\\tmp\\agent\\work2\\windmoon_panel\\plugins\\qq_lottery\\lottery.py'>[0m
+[32m[2026-09-15 00:19:15,151] [__main__ / INFO] > AJAX 页面已注册: gc_lottery[0m
+[32m[2026-09-15 00:19:15,151] [__main__ / INFO] > 侧边栏已注册: 彩票群聊控制[0m
+[32m[2026-09-15 00:19:15,151] [__main__ / INFO] > 群聊控制页面已注册: 彩票（feature=lottery）[0m
+[32m[2026-09-15 00:19:15,152] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin[0m
+[32m[2026-09-15 00:19:15,152] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/toggle[0m
+[32m[2026-09-15 00:19:15,152] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/interval[0m
+[32m[2026-09-15 00:19:15,152] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/set_nums[0m
+[32m[2026-09-15 00:19:15,153] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/clear_nums[0m
+[32m[2026-09-15 00:19:15,153] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/draw[0m
+[32m[2026-09-15 00:19:15,154] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/delete_reward[0m
+[32m[2026-09-15 00:19:15,154] [__main__ / INFO] > AJAX 页面已注册: qq_lottery_page[0m
+[32m[2026-09-15 00:19:15,154] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-15 00:19:15,155] [__main__ / INFO] > 彩票每日开奖已定在 21:00[0m
+[32m[2026-09-15 00:19:15,155] [__main__ / INFO] > 彩票每日开奖 将在 2026-09-15 21:00 执行（74445s 后）[0m
+[32m[2026-09-15 00:19:15,155] [__main__ / INFO] > 插件 qq_lottery(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:19:15,156] [__main__ / INFO] > 彩票自动点赞 将在 2026-09-15 10:00 执行（34845s 后）[0m
+[32m[2026-09-15 00:19:15,156] [__main__ / INFO] > AJAX 页面已注册: gc_random[0m
+[32m[2026-09-15 00:19:15,156] [__main__ / INFO] > 侧边栏已注册: 随机数群聊控制[0m
+[32m[2026-09-15 00:19:15,156] [__main__ / INFO] > 群聊控制页面已注册: 随机数（feature=random）[0m
+[32m[2026-09-15 00:19:15,156] [__main__ / INFO] > 插件 qq_random(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:19:15,159] [__main__ / INFO] > 网页已注册: /qq_welcome/api/groups[0m
+[32m[2026-09-15 00:19:15,159] [__main__ / INFO] > AJAX 页面已注册: qq_welcome_page[0m
+[32m[2026-09-15 00:19:15,159] [__main__ / INFO] > 侧边栏已注册: 入群欢迎[0m
+[32m[2026-09-15 00:19:15,160] [__main__ / INFO] > 插件 qq_welcome(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:19:15,185] [__main__ / INFO] > AJAX 页面已注册: gc_wordcloud[0m
+[32m[2026-09-15 00:19:15,185] [__main__ / INFO] > 侧边栏已注册: 词云群聊控制[0m
+[32m[2026-09-15 00:19:15,185] [__main__ / INFO] > 群聊控制页面已注册: 词云（feature=wordcloud）[0m
+[32m[2026-09-15 00:19:15,186] [__main__ / INFO] > 网页已注册: /qq_wordcloud/api[0m
+[32m[2026-09-15 00:19:15,186] [__main__ / INFO] > AJAX 页面已注册: qq_wordcloud_page[0m
+[32m[2026-09-15 00:19:15,186] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-15 00:19:15,186] [__main__ / INFO] > 词云每日生成已定在 21:00[0m
+[32m[2026-09-15 00:19:15,187] [__main__ / INFO] > 词云每日生成 将在 2026-09-15 21:00 执行（74445s 后）[0m
+[32m[2026-09-15 00:19:15,187] [__main__ / INFO] > 插件 qq_wordcloud(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:19:15,188] [__main__ / INFO] > AJAX 页面已注册: gc_ban_feedback[0m
+[32m[2026-09-15 00:19:15,188] [__main__ / INFO] > 侧边栏已注册: 误封反馈群聊控制[0m
+[32m[2026-09-15 00:19:15,188] [__main__ / INFO] > 群聊控制页面已注册: 误封反馈（feature=ban_feedback）[0m
+[32m[2026-09-15 00:19:15,188] [__main__ / INFO] > 网页已注册: /qq_ban_feedback/api/records[0m
+[32m[2026-09-15 00:19:15,189] [__main__ / INFO] > 网页已注册: /qq_ban_feedback/api/resolve[0m
+[32m[2026-09-15 00:19:15,189] [__main__ / INFO] > AJAX 页面已注册: qq_ban_feedback_page[0m
+[32m[2026-09-15 00:19:15,189] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-15 00:19:15,189] [__main__ / INFO] > 插件 qq_ban_feedback(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-15 00:19:15,189] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-15 00:19:15,189] [__main__ / INFO] > 插件加载完成! 共加载 9 个插件[0m
+[32m[2026-09-15 00:19:15,189] [__main__ / INFO] > 插件列表: ['_smoke_probe', 'qq_ban_query', 'qq_hitokoto', 'qq_like', 'qq_lottery', 'qq_random', 'qq_welcome', 'qq_wordcloud', 'qq_ban_feedback'][0m
+[32m[2026-09-15 00:19:15,189] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-15 00:19:15,235] [__main__ / INFO] > QQ 连接已启动，目标 ws://127.0.0.1:3002（作用域: 10001）[0m
+[32m[2026-09-15 00:19:15,356] [__main__ / INFO] > QQ 连接成功: ws://127.0.0.1:3002[0m
+[32m[2026-09-15 00:19:15,681] [__main__ / INFO] > jieba 词典预热完成[0m
+[33m[2026-09-15 00:19:15,681] [__main__ / WARNING] > jieba 预热 已结束（正常返回）[0m

@@ -1,0 +1,1726 @@
+[32m[2026-09-14 19:08:12,432] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 19:08:12,436] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 19:08:12,516] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 19:08:12,516] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 19:08:12,516] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 19:08:12,517] [__main__ / INFO] > 扫描到插件: plugin_manager v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 19:08:12,517] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 19:08:12,517] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 19:08:12,518] [__main__ / INFO] > 开始加载普通插件(2个)...[0m
+[32m[2026-09-14 19:08:13,348] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-09-14 19:08:13,348] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-09-14 19:08:13,348] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-09-14 19:08:13,348] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-09-14 19:08:13,348] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-09-14 19:08:13,348] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-09-14 19:08:13,348] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-09-14 19:08:13,348] [__main__ / INFO] > AJAX 页面已注册: qqbot_wordcloud[0m
+[32m[2026-09-14 19:08:13,348] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-14 19:08:13,348] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-09-14 19:08:13,348] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-09-14 19:08:13,349] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-09-14 19:08:13,349] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-09-14 19:08:13,349] [__main__ / INFO] > AJAX 页面已注册: qqbot_lottery[0m
+[32m[2026-09-14 19:08:13,349] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-14 19:08:13,349] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_query[0m
+[32m[2026-09-14 19:08:13,349] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-14 19:08:13,349] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_feedback[0m
+[32m[2026-09-14 19:08:13,349] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-14 19:08:13,791] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-09-14 19:08:13,792] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-09-14 19:08:13,792] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-09-14 19:08:13,792] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-09-14 19:08:13,792] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-09-14 19:08:13,793] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-09-14 19:08:13,793] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-09-14 19:08:13,793] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-09-14 19:08:13,793] [__main__ / INFO] > 网页已注册: /qqbot_api/wordcloud[0m
+[32m[2026-09-14 19:08:13,793] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-09-14 19:08:13,794] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-09-14 19:08:13,794] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-09-14 19:08:13,794] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-09-14 19:08:13,794] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[32m[2026-09-14 19:08:13,794] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin[0m
+[32m[2026-09-14 19:08:13,795] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/toggle[0m
+[32m[2026-09-14 19:08:13,795] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/interval[0m
+[32m[2026-09-14 19:08:13,795] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/set_nums[0m
+[32m[2026-09-14 19:08:13,795] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/clear_nums[0m
+[32m[2026-09-14 19:08:13,795] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/draw[0m
+[32m[2026-09-14 19:08:13,795] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/delete_reward[0m
+[32m[2026-09-14 19:08:13,795] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_query[0m
+[32m[2026-09-14 19:08:13,797] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback[0m
+[32m[2026-09-14 19:08:13,798] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback/resolve[0m
+[33m[2026-09-14 19:08:13,798] [__main__ / WARNING] > sensitive_filter 库未安装，智能检测不可用[0m
+[32m[2026-09-14 19:08:13,800] [__main__ / INFO] > HTML 渲染不可用 (No module named 'html2image')，尝试 PIL 兜底...[0m
+[32m[2026-09-14 19:08:14,005] [__main__ / INFO] > 帮助图片已缓存 [PIL] (225085 bytes)[0m
+[32m[2026-09-14 19:08:14,006] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-09-14 19:08:14,006] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 19:08:14,580] [__main__ / INFO] > 已从答题记录回灌 31 个通过用户[0m
+[32m[2026-09-14 19:08:14,581] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-09-14 19:08:14,581] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-09-14 19:08:14,581] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-09-14 19:08:14,581] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-09-14 19:08:14,581] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-09-14 19:08:14,581] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-09-14 19:08:14,582] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-09-14 19:08:14,582] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 19:08:14,582] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 19:08:14,582] [__main__ / INFO] > 插件加载完成! 共加载 2 个插件[0m
+[32m[2026-09-14 19:08:14,582] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system'][0m
+[32m[2026-09-14 19:08:14,582] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 19:08:14,613] [__main__ / INFO] > QQ 连接未启用（config.yaml → qqbot.enabled: false），跳过[0m
+[31m[2026-09-14 19:08:16,613] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 19:08:18,170] [__main__ / ERROR] > Bot连接发生错误: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 19:08:20,669] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 19:08:24,726] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 19:08:28,755] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 19:08:32,811] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 19:08:36,860] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 19:08:40,921] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 19:08:44,960] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 19:09:17,036] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 19:09:17,041] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 19:09:17,115] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 19:09:17,115] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 19:09:17,115] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 19:09:17,116] [__main__ / INFO] > 扫描到插件: plugin_manager v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 19:09:17,116] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 19:09:17,118] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 19:09:17,118] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 19:09:17,118] [__main__ / INFO] > 开始加载普通插件(3个)...[0m
+[32m[2026-09-14 19:09:17,193] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-09-14 19:09:17,193] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-09-14 19:09:17,193] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-09-14 19:09:17,194] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-09-14 19:09:17,194] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-09-14 19:09:17,194] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-09-14 19:09:17,194] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-09-14 19:09:17,194] [__main__ / INFO] > AJAX 页面已注册: qqbot_wordcloud[0m
+[32m[2026-09-14 19:09:17,194] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-14 19:09:17,194] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-09-14 19:09:17,194] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-09-14 19:09:17,194] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-09-14 19:09:17,194] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-09-14 19:09:17,194] [__main__ / INFO] > AJAX 页面已注册: qqbot_lottery[0m
+[32m[2026-09-14 19:09:17,194] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-14 19:09:17,194] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_query[0m
+[32m[2026-09-14 19:09:17,194] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-14 19:09:17,194] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_feedback[0m
+[32m[2026-09-14 19:09:17,194] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-14 19:09:17,554] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-09-14 19:09:17,556] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-09-14 19:09:17,556] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-09-14 19:09:17,556] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-09-14 19:09:17,556] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-09-14 19:09:17,557] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-09-14 19:09:17,557] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-09-14 19:09:17,557] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-09-14 19:09:17,557] [__main__ / INFO] > 网页已注册: /qqbot_api/wordcloud[0m
+[32m[2026-09-14 19:09:17,557] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-09-14 19:09:17,557] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-09-14 19:09:17,557] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-09-14 19:09:17,557] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-09-14 19:09:17,558] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[32m[2026-09-14 19:09:17,558] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin[0m
+[32m[2026-09-14 19:09:17,558] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/toggle[0m
+[32m[2026-09-14 19:09:17,558] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/interval[0m
+[32m[2026-09-14 19:09:17,559] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/set_nums[0m
+[32m[2026-09-14 19:09:17,559] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/clear_nums[0m
+[32m[2026-09-14 19:09:17,559] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/draw[0m
+[32m[2026-09-14 19:09:17,559] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/delete_reward[0m
+[32m[2026-09-14 19:09:17,560] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_query[0m
+[32m[2026-09-14 19:09:17,560] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback[0m
+[32m[2026-09-14 19:09:17,560] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback/resolve[0m
+[33m[2026-09-14 19:09:17,560] [__main__ / WARNING] > sensitive_filter 库未安装，智能检测不可用[0m
+[32m[2026-09-14 19:09:17,562] [__main__ / INFO] > HTML 渲染不可用 (No module named 'html2image')，尝试 PIL 兜底...[0m
+[32m[2026-09-14 19:09:17,744] [__main__ / INFO] > 帮助图片已缓存 [PIL] (225085 bytes)[0m
+[32m[2026-09-14 19:09:17,744] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-09-14 19:09:17,744] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 19:09:17,871] [__main__ / INFO] > 已从答题记录回灌 31 个通过用户[0m
+[32m[2026-09-14 19:09:17,871] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-09-14 19:09:17,871] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-09-14 19:09:17,871] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-09-14 19:09:17,872] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-09-14 19:09:17,872] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-09-14 19:09:17,872] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-09-14 19:09:17,872] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-09-14 19:09:17,872] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 19:09:17,875] [__main__ / INFO] > Bot连接成功[0m
+[32m[2026-09-14 19:09:17,877] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 19:09:17,877] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 19:09:17,877] [__main__ / INFO] > 插件加载完成! 共加载 3 个插件[0m
+[32m[2026-09-14 19:09:17,877] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system', '_smoke_probe'][0m
+[32m[2026-09-14 19:09:17,877] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 19:09:17,886] [__main__ / INFO] > QQ 连接已启动，目标 ws://localhost:3002（作用域: 10001）[0m
+[32m[2026-09-14 19:09:19,818] [__main__ / INFO] > Bot连接注册成功[0m
+[33m[2026-09-14 19:09:19,819] [__main__ / WARNING] > 群名缓存刷新失败或为空，词云标题将回退到群号[0m
+[32m[2026-09-14 19:09:19,927] [__main__ / INFO] > QQ 连接成功: ws://localhost:3002[0m
+[32m[2026-09-14 19:09:56,979] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 19:09:56,983] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 19:09:57,055] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 19:09:57,055] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 19:09:57,056] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 19:09:57,056] [__main__ / INFO] > 扫描到插件: plugin_manager v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 19:09:57,057] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 19:09:57,057] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 19:09:57,057] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 19:09:57,057] [__main__ / INFO] > 开始加载普通插件(1个)...[0m
+[32m[2026-09-14 19:09:57,060] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 19:09:57,060] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 19:09:57,060] [__main__ / INFO] > 插件加载完成! 共加载 1 个插件[0m
+[32m[2026-09-14 19:09:57,060] [__main__ / INFO] > 插件列表: ['_smoke_probe'][0m
+[32m[2026-09-14 19:09:57,061] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 19:09:57,069] [__main__ / INFO] > QQ 连接已启动，目标 ws://localhost:3002（作用域: 10001）[0m
+[32m[2026-09-14 19:09:59,122] [__main__ / INFO] > QQ 连接成功: ws://localhost:3002[0m
+[32m[2026-09-14 19:12:03,753] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 19:12:03,757] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 19:12:03,848] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 19:12:03,848] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 19:12:03,848] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 19:12:03,848] [__main__ / INFO] > 扫描到插件: plugin_manager v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 19:12:03,848] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 19:12:03,849] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 19:12:03,849] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 19:12:03,849] [__main__ / INFO] > 开始加载普通插件(1个)...[0m
+[32m[2026-09-14 19:12:03,854] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 19:12:03,854] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 19:12:03,854] [__main__ / INFO] > 插件加载完成! 共加载 1 个插件[0m
+[32m[2026-09-14 19:12:03,854] [__main__ / INFO] > 插件列表: ['_smoke_probe'][0m
+[32m[2026-09-14 19:12:03,854] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 19:12:03,862] [__main__ / INFO] > QQ 连接已启动，目标 ws://localhost:3002（作用域: 10001）[0m
+[32m[2026-09-14 19:12:05,932] [__main__ / INFO] > QQ 连接成功: ws://localhost:3002[0m
+[32m[2026-09-14 20:38:32,632] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 20:38:32,637] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 20:38:32,735] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 20:38:32,735] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 20:38:32,735] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 20:38:32,735] [__main__ / INFO] > 扫描到插件: plugin_manager v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 20:38:32,735] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 20:38:32,738] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 20:38:32,738] [__main__ / INFO] > 开始加载普通插件(2个)...[0m
+[32m[2026-09-14 20:38:32,828] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-09-14 20:38:32,828] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-09-14 20:38:32,828] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-09-14 20:38:32,828] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-09-14 20:38:32,828] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-09-14 20:38:32,828] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-09-14 20:38:32,828] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-09-14 20:38:32,828] [__main__ / INFO] > AJAX 页面已注册: qqbot_wordcloud[0m
+[32m[2026-09-14 20:38:32,828] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-14 20:38:32,828] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-09-14 20:38:32,828] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-09-14 20:38:32,829] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-09-14 20:38:32,829] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-09-14 20:38:32,829] [__main__ / INFO] > AJAX 页面已注册: qqbot_lottery[0m
+[32m[2026-09-14 20:38:32,829] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-14 20:38:32,829] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_query[0m
+[32m[2026-09-14 20:38:32,829] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-14 20:38:32,829] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_feedback[0m
+[32m[2026-09-14 20:38:32,829] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-14 20:38:33,213] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-09-14 20:38:33,213] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-09-14 20:38:33,214] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-09-14 20:38:33,214] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-09-14 20:38:33,215] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-09-14 20:38:33,215] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-09-14 20:38:33,215] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-09-14 20:38:33,216] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-09-14 20:38:33,216] [__main__ / INFO] > 网页已注册: /qqbot_api/wordcloud[0m
+[32m[2026-09-14 20:38:33,216] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-09-14 20:38:33,216] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-09-14 20:38:33,217] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-09-14 20:38:33,217] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-09-14 20:38:33,217] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[32m[2026-09-14 20:38:33,217] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin[0m
+[32m[2026-09-14 20:38:33,218] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/toggle[0m
+[32m[2026-09-14 20:38:33,218] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/interval[0m
+[32m[2026-09-14 20:38:33,218] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/set_nums[0m
+[32m[2026-09-14 20:38:33,218] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/clear_nums[0m
+[32m[2026-09-14 20:38:33,219] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/draw[0m
+[32m[2026-09-14 20:38:33,220] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/delete_reward[0m
+[32m[2026-09-14 20:38:33,220] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_query[0m
+[32m[2026-09-14 20:38:33,221] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback[0m
+[32m[2026-09-14 20:38:33,221] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback/resolve[0m
+[33m[2026-09-14 20:38:33,221] [__main__ / WARNING] > sensitive_filter 库未安装，智能检测不可用[0m
+[32m[2026-09-14 20:38:33,222] [__main__ / INFO] > HTML 渲染不可用 (No module named 'html2image')，尝试 PIL 兜底...[0m
+[32m[2026-09-14 20:38:33,399] [__main__ / INFO] > 帮助图片已缓存 [PIL] (225085 bytes)[0m
+[32m[2026-09-14 20:38:33,400] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-09-14 20:38:33,400] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 20:38:33,550] [__main__ / INFO] > 已从答题记录回灌 31 个通过用户[0m
+[32m[2026-09-14 20:38:33,550] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-09-14 20:38:33,550] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-09-14 20:38:33,550] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-09-14 20:38:33,550] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-09-14 20:38:33,552] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-09-14 20:38:33,552] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-09-14 20:38:33,553] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-09-14 20:38:33,553] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 20:38:33,553] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 20:38:33,553] [__main__ / INFO] > 插件加载完成! 共加载 2 个插件[0m
+[32m[2026-09-14 20:38:33,553] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system'][0m
+[32m[2026-09-14 20:38:33,553] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 20:38:33,562] [__main__ / INFO] > QQ 连接未启用（config.yaml → qqbot.enabled: false），跳过[0m
+[31m[2026-09-14 20:38:35,587] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 20:38:37,516] [__main__ / ERROR] > Bot连接发生错误: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 20:38:39,639] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 20:38:43,709] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 20:38:47,778] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 20:38:51,841] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 20:48:05,701] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 20:48:05,704] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 20:48:05,814] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 20:48:05,814] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 20:48:05,814] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 20:48:05,814] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 20:48:05,815] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 20:48:05,815] [__main__ / INFO] > 开始加载普通插件(2个)...[0m
+[32m[2026-09-14 20:48:05,910] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-09-14 20:48:05,910] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-09-14 20:48:05,910] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-09-14 20:48:05,911] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-09-14 20:48:05,911] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-09-14 20:48:05,911] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-09-14 20:48:05,911] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-09-14 20:48:05,911] [__main__ / INFO] > AJAX 页面已注册: qqbot_wordcloud[0m
+[32m[2026-09-14 20:48:05,911] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-14 20:48:05,911] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-09-14 20:48:05,911] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-09-14 20:48:05,911] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-09-14 20:48:05,911] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-09-14 20:48:05,911] [__main__ / INFO] > AJAX 页面已注册: qqbot_lottery[0m
+[32m[2026-09-14 20:48:05,911] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-14 20:48:05,911] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_query[0m
+[32m[2026-09-14 20:48:05,911] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-14 20:48:05,911] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_feedback[0m
+[32m[2026-09-14 20:48:05,911] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-14 20:48:06,341] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-09-14 20:48:06,341] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-09-14 20:48:06,342] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-09-14 20:48:06,342] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-09-14 20:48:06,342] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-09-14 20:48:06,342] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-09-14 20:48:06,343] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-09-14 20:48:06,343] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-09-14 20:48:06,343] [__main__ / INFO] > 网页已注册: /qqbot_api/wordcloud[0m
+[32m[2026-09-14 20:48:06,343] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-09-14 20:48:06,343] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-09-14 20:48:06,343] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-09-14 20:48:06,344] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-09-14 20:48:06,344] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[32m[2026-09-14 20:48:06,345] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin[0m
+[32m[2026-09-14 20:48:06,345] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/toggle[0m
+[32m[2026-09-14 20:48:06,345] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/interval[0m
+[32m[2026-09-14 20:48:06,346] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/set_nums[0m
+[32m[2026-09-14 20:48:06,346] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/clear_nums[0m
+[32m[2026-09-14 20:48:06,346] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/draw[0m
+[32m[2026-09-14 20:48:06,346] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/delete_reward[0m
+[32m[2026-09-14 20:48:06,348] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_query[0m
+[32m[2026-09-14 20:48:06,348] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback[0m
+[32m[2026-09-14 20:48:06,348] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback/resolve[0m
+[33m[2026-09-14 20:48:06,348] [__main__ / WARNING] > sensitive_filter 库未安装，智能检测不可用[0m
+[32m[2026-09-14 20:48:06,350] [__main__ / INFO] > HTML 渲染不可用 (No module named 'html2image')，尝试 PIL 兜底...[0m
+[32m[2026-09-14 20:48:06,537] [__main__ / INFO] > 帮助图片已缓存 [PIL] (225085 bytes)[0m
+[32m[2026-09-14 20:48:06,538] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-09-14 20:48:06,538] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 20:48:06,699] [__main__ / INFO] > 已从答题记录回灌 31 个通过用户[0m
+[32m[2026-09-14 20:48:06,700] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-09-14 20:48:06,700] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-09-14 20:48:06,700] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-09-14 20:48:06,700] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-09-14 20:48:06,701] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-09-14 20:48:06,701] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-09-14 20:48:06,701] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-09-14 20:48:06,701] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 20:48:06,701] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 20:48:06,701] [__main__ / INFO] > 插件加载完成! 共加载 2 个插件[0m
+[32m[2026-09-14 20:48:06,702] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system'][0m
+[32m[2026-09-14 20:48:06,702] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 20:48:06,712] [__main__ / INFO] > QQ 连接未启用（config.yaml → qqbot.enabled: false），跳过[0m
+[31m[2026-09-14 20:48:08,727] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 20:48:10,656] [__main__ / ERROR] > Bot连接发生错误: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 20:48:12,786] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 20:48:16,845] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 20:48:20,894] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 20:48:24,942] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 20:55:34,369] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 20:55:34,374] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 20:55:34,457] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 20:55:34,458] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 20:55:34,458] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 20:55:34,458] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 20:55:34,458] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 20:55:34,458] [__main__ / INFO] > 开始加载普通插件(2个)...[0m
+[32m[2026-09-14 20:55:34,545] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-09-14 20:55:34,545] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-09-14 20:55:34,545] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-09-14 20:55:34,545] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-09-14 20:55:34,545] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-09-14 20:55:34,545] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-09-14 20:55:34,545] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-09-14 20:55:34,545] [__main__ / INFO] > AJAX 页面已注册: qqbot_wordcloud[0m
+[32m[2026-09-14 20:55:34,545] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-14 20:55:34,546] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-09-14 20:55:34,546] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-09-14 20:55:34,546] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-09-14 20:55:34,546] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-09-14 20:55:34,546] [__main__ / INFO] > AJAX 页面已注册: qqbot_lottery[0m
+[32m[2026-09-14 20:55:34,546] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-14 20:55:34,546] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_query[0m
+[32m[2026-09-14 20:55:34,546] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-14 20:55:34,546] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_feedback[0m
+[32m[2026-09-14 20:55:34,546] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-14 20:55:34,965] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-09-14 20:55:34,966] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-09-14 20:55:34,966] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-09-14 20:55:34,967] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-09-14 20:55:34,967] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-09-14 20:55:34,967] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-09-14 20:55:34,968] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-09-14 20:55:34,969] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-09-14 20:55:34,969] [__main__ / INFO] > 网页已注册: /qqbot_api/wordcloud[0m
+[32m[2026-09-14 20:55:34,970] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-09-14 20:55:34,970] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-09-14 20:55:34,971] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-09-14 20:55:34,971] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-09-14 20:55:34,972] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[32m[2026-09-14 20:55:34,972] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin[0m
+[32m[2026-09-14 20:55:34,972] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/toggle[0m
+[32m[2026-09-14 20:55:34,973] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/interval[0m
+[32m[2026-09-14 20:55:34,973] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/set_nums[0m
+[32m[2026-09-14 20:55:34,973] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/clear_nums[0m
+[32m[2026-09-14 20:55:34,974] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/draw[0m
+[32m[2026-09-14 20:55:34,974] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/delete_reward[0m
+[32m[2026-09-14 20:55:34,974] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_query[0m
+[32m[2026-09-14 20:55:34,975] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback[0m
+[32m[2026-09-14 20:55:34,975] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback/resolve[0m
+[33m[2026-09-14 20:55:34,975] [__main__ / WARNING] > sensitive_filter 库未安装，智能检测不可用[0m
+[32m[2026-09-14 20:55:34,976] [__main__ / INFO] > HTML 渲染不可用 (No module named 'html2image')，尝试 PIL 兜底...[0m
+[32m[2026-09-14 20:55:35,174] [__main__ / INFO] > 帮助图片已缓存 [PIL] (225085 bytes)[0m
+[32m[2026-09-14 20:55:35,175] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-09-14 20:55:35,175] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 20:55:35,328] [__main__ / INFO] > 已从答题记录回灌 31 个通过用户[0m
+[32m[2026-09-14 20:55:35,328] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-09-14 20:55:35,328] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-09-14 20:55:35,329] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-09-14 20:55:35,329] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-09-14 20:55:35,330] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-09-14 20:55:35,330] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-09-14 20:55:35,330] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-09-14 20:55:35,330] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 20:55:35,330] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 20:55:35,330] [__main__ / INFO] > 插件加载完成! 共加载 2 个插件[0m
+[32m[2026-09-14 20:55:35,330] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system'][0m
+[32m[2026-09-14 20:55:35,330] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 20:55:35,340] [__main__ / INFO] > QQ 连接未启用（config.yaml → qqbot.enabled: false），跳过[0m
+[31m[2026-09-14 20:55:37,366] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 20:55:39,295] [__main__ / ERROR] > Bot连接发生错误: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 20:55:41,421] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 20:55:45,478] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 20:55:49,530] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 20:55:53,583] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 21:09:33,041] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 21:09:33,046] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 21:09:33,134] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 21:09:33,134] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 21:09:33,134] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 21:09:33,134] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 21:09:33,135] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 21:09:33,135] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 21:09:33,136] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 21:09:33,136] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 21:09:33,138] [__main__ / INFO] > 开始加载普通插件(2个)...[0m
+[32m[2026-09-14 21:09:33,222] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > AJAX 页面已注册: qqbot_wordcloud[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > AJAX 页面已注册: qqbot_lottery[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_query[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_feedback[0m
+[32m[2026-09-14 21:09:33,223] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-14 21:09:33,613] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-09-14 21:09:33,614] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-09-14 21:09:33,614] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-09-14 21:09:33,614] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-09-14 21:09:33,615] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-09-14 21:09:33,615] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-09-14 21:09:33,615] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-09-14 21:09:33,616] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-09-14 21:09:33,616] [__main__ / INFO] > 网页已注册: /qqbot_api/wordcloud[0m
+[32m[2026-09-14 21:09:33,616] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-09-14 21:09:33,617] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-09-14 21:09:33,617] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-09-14 21:09:33,617] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-09-14 21:09:33,617] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[32m[2026-09-14 21:09:33,618] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin[0m
+[32m[2026-09-14 21:09:33,618] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/toggle[0m
+[32m[2026-09-14 21:09:33,618] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/interval[0m
+[32m[2026-09-14 21:09:33,618] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/set_nums[0m
+[32m[2026-09-14 21:09:33,619] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/clear_nums[0m
+[32m[2026-09-14 21:09:33,621] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/draw[0m
+[32m[2026-09-14 21:09:33,622] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/delete_reward[0m
+[32m[2026-09-14 21:09:33,622] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_query[0m
+[32m[2026-09-14 21:09:33,623] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback[0m
+[32m[2026-09-14 21:09:33,624] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback/resolve[0m
+[33m[2026-09-14 21:09:33,624] [__main__ / WARNING] > sensitive_filter 库未安装，智能检测不可用[0m
+[32m[2026-09-14 21:09:33,625] [__main__ / INFO] > HTML 渲染不可用 (No module named 'html2image')，尝试 PIL 兜底...[0m
+[32m[2026-09-14 21:09:33,803] [__main__ / INFO] > 帮助图片已缓存 [PIL] (225085 bytes)[0m
+[32m[2026-09-14 21:09:33,804] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-09-14 21:09:33,804] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 21:09:33,948] [__main__ / INFO] > 已从答题记录回灌 31 个通过用户[0m
+[32m[2026-09-14 21:09:33,948] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-09-14 21:09:33,948] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-09-14 21:09:33,949] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-09-14 21:09:33,949] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-09-14 21:09:33,949] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-09-14 21:09:33,949] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-09-14 21:09:33,950] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-09-14 21:09:33,950] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 21:09:33,950] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 21:09:33,950] [__main__ / INFO] > 插件加载完成! 共加载 2 个插件[0m
+[32m[2026-09-14 21:09:33,950] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system'][0m
+[32m[2026-09-14 21:09:33,950] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 21:09:33,960] [__main__ / INFO] > QQ 连接未启用（config.yaml → qqbot.enabled: false），跳过[0m
+[31m[2026-09-14 21:09:35,980] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 21:09:37,910] [__main__ / ERROR] > Bot连接发生错误: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 21:09:40,029] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 21:09:44,087] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 21:09:48,130] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 21:09:52,185] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 21:10:10,095] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 21:10:10,097] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 21:10:10,182] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 21:10:10,182] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 21:10:10,182] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 21:10:10,183] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 21:10:10,183] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 21:10:10,183] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 21:10:10,184] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 21:10:10,184] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 21:10:10,184] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 21:10:10,185] [__main__ / INFO] > 开始加载普通插件(1个)...[0m
+[32m[2026-09-14 21:10:10,188] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 21:10:10,188] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 21:10:10,188] [__main__ / INFO] > 插件加载完成! 共加载 1 个插件[0m
+[32m[2026-09-14 21:10:10,188] [__main__ / INFO] > 插件列表: ['_smoke_probe'][0m
+[32m[2026-09-14 21:10:10,188] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 21:10:10,197] [__main__ / INFO] > QQ 连接已启动，目标 ws://localhost:3002（作用域: 10001）[0m
+[32m[2026-09-14 21:10:12,257] [__main__ / INFO] > QQ 连接成功: ws://localhost:3002[0m
+[32m[2026-09-14 22:35:55,519] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 22:35:55,521] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 22:35:55,609] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 22:35:55,609] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 22:35:55,609] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 22:35:55,610] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:35:55,610] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:35:55,611] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:35:55,612] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:35:55,612] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:35:55,612] [__main__ / INFO] > 开始加载普通插件(2个)...[0m
+[32m[2026-09-14 22:35:55,705] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-09-14 22:35:55,705] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-09-14 22:35:55,705] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-09-14 22:35:55,705] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-09-14 22:35:55,705] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-09-14 22:35:55,706] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-09-14 22:35:55,706] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-09-14 22:35:55,706] [__main__ / INFO] > AJAX 页面已注册: qqbot_wordcloud[0m
+[32m[2026-09-14 22:35:55,706] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-14 22:35:55,706] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-09-14 22:35:55,706] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-09-14 22:35:55,706] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-09-14 22:35:55,707] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-09-14 22:35:55,707] [__main__ / INFO] > AJAX 页面已注册: qqbot_lottery[0m
+[32m[2026-09-14 22:35:55,707] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-14 22:35:55,707] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_query[0m
+[32m[2026-09-14 22:35:55,707] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-14 22:35:55,707] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_feedback[0m
+[32m[2026-09-14 22:35:55,709] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-14 22:35:56,078] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-09-14 22:35:56,078] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-09-14 22:35:56,079] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-09-14 22:35:56,079] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-09-14 22:35:56,079] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-09-14 22:35:56,080] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-09-14 22:35:56,080] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-09-14 22:35:56,081] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-09-14 22:35:56,081] [__main__ / INFO] > 网页已注册: /qqbot_api/wordcloud[0m
+[32m[2026-09-14 22:35:56,082] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-09-14 22:35:56,082] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-09-14 22:35:56,083] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-09-14 22:35:56,084] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-09-14 22:35:56,084] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[32m[2026-09-14 22:35:56,085] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin[0m
+[32m[2026-09-14 22:35:56,085] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/toggle[0m
+[32m[2026-09-14 22:35:56,086] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/interval[0m
+[32m[2026-09-14 22:35:56,087] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/set_nums[0m
+[32m[2026-09-14 22:35:56,087] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/clear_nums[0m
+[32m[2026-09-14 22:35:56,088] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/draw[0m
+[32m[2026-09-14 22:35:56,088] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/delete_reward[0m
+[32m[2026-09-14 22:35:56,089] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_query[0m
+[32m[2026-09-14 22:35:56,091] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback[0m
+[32m[2026-09-14 22:35:56,092] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback/resolve[0m
+[33m[2026-09-14 22:35:56,092] [__main__ / WARNING] > sensitive_filter 库未安装，智能检测不可用[0m
+[32m[2026-09-14 22:35:56,093] [__main__ / INFO] > HTML 渲染不可用 (No module named 'html2image')，尝试 PIL 兜底...[0m
+[32m[2026-09-14 22:35:56,283] [__main__ / INFO] > 帮助图片已缓存 [PIL] (225085 bytes)[0m
+[32m[2026-09-14 22:35:56,283] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-09-14 22:35:56,284] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 22:35:56,429] [__main__ / INFO] > 已从答题记录回灌 31 个通过用户[0m
+[32m[2026-09-14 22:35:56,430] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-09-14 22:35:56,430] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-09-14 22:35:56,430] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-09-14 22:35:56,432] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-09-14 22:35:56,433] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-09-14 22:35:56,433] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-09-14 22:35:56,434] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-09-14 22:35:56,434] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 22:35:56,434] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 22:35:56,435] [__main__ / INFO] > 插件加载完成! 共加载 2 个插件[0m
+[32m[2026-09-14 22:35:56,435] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system'][0m
+[32m[2026-09-14 22:35:56,435] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 22:35:56,444] [__main__ / INFO] > QQ 连接未启用（config.yaml → qqbot.enabled: false），跳过[0m
+[31m[2026-09-14 22:35:58,466] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:36:00,406] [__main__ / ERROR] > Bot连接发生错误: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:36:02,512] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:36:06,573] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:36:10,629] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:36:14,686] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[33m[2026-09-14 22:36:15,891] [__main__ / WARNING] > 用户 jiuyuecat API 登录失败[0m
+[31m[2026-09-14 22:36:18,747] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:36:22,800] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:36:26,850] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:36:30,913] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:36:34,961] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 22:36:37,101] [__main__ / INFO] > 用户 jiuyuecat 通过 API 登录[0m
+[32m[2026-09-14 22:36:37,608] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:36:37,608] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:36:37,609] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:36:37,609] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:36:37,610] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[31m[2026-09-14 22:36:39,021] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:36:43,073] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:36:47,125] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:36:51,162] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:36:55,205] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 22:36:56,736] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:36:56,737] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:36:56,737] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:36:56,739] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:36:56,739] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[31m[2026-09-14 22:36:59,250] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 22:37:00,398] [__main__ / INFO] > 主程序退出[0m
+[32m[2026-09-14 22:40:42,180] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 22:40:42,183] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 22:40:42,185] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 22:40:42,278] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 22:40:42,278] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 22:40:42,278] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 22:40:42,278] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:40:42,279] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:40:42,281] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:40:42,281] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:40:42,281] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:40:42,281] [__main__ / INFO] > 开始加载普通插件(2个)...[0m
+[32m[2026-09-14 22:40:42,358] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-09-14 22:40:42,358] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-09-14 22:40:42,358] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-09-14 22:40:42,358] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-09-14 22:40:42,358] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-09-14 22:40:42,358] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-09-14 22:40:42,358] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-09-14 22:40:42,358] [__main__ / INFO] > AJAX 页面已注册: qqbot_wordcloud[0m
+[32m[2026-09-14 22:40:42,358] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-14 22:40:42,358] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-09-14 22:40:42,358] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-09-14 22:40:42,358] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-09-14 22:40:42,359] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-09-14 22:40:42,359] [__main__ / INFO] > AJAX 页面已注册: qqbot_lottery[0m
+[32m[2026-09-14 22:40:42,359] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-14 22:40:42,359] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_query[0m
+[32m[2026-09-14 22:40:42,359] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-14 22:40:42,359] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_feedback[0m
+[32m[2026-09-14 22:40:42,359] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-14 22:40:42,729] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-09-14 22:40:42,729] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-09-14 22:40:42,730] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-09-14 22:40:42,731] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-09-14 22:40:42,731] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-09-14 22:40:42,731] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-09-14 22:40:42,732] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-09-14 22:40:42,732] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-09-14 22:40:42,733] [__main__ / INFO] > 网页已注册: /qqbot_api/wordcloud[0m
+[32m[2026-09-14 22:40:42,733] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-09-14 22:40:42,733] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-09-14 22:40:42,734] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-09-14 22:40:42,734] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-09-14 22:40:42,734] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[32m[2026-09-14 22:40:42,734] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin[0m
+[32m[2026-09-14 22:40:42,735] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/toggle[0m
+[32m[2026-09-14 22:40:42,735] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/interval[0m
+[32m[2026-09-14 22:40:42,735] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/set_nums[0m
+[32m[2026-09-14 22:40:42,735] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/clear_nums[0m
+[32m[2026-09-14 22:40:42,735] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/draw[0m
+[32m[2026-09-14 22:40:42,736] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/delete_reward[0m
+[32m[2026-09-14 22:40:42,736] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_query[0m
+[32m[2026-09-14 22:40:42,748] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback[0m
+[32m[2026-09-14 22:40:42,749] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback/resolve[0m
+[33m[2026-09-14 22:40:42,749] [__main__ / WARNING] > sensitive_filter 库未安装，智能检测不可用[0m
+[32m[2026-09-14 22:40:42,750] [__main__ / INFO] > HTML 渲染不可用 (No module named 'html2image')，尝试 PIL 兜底...[0m
+[32m[2026-09-14 22:40:42,922] [__main__ / INFO] > 帮助图片已缓存 [PIL] (225085 bytes)[0m
+[32m[2026-09-14 22:40:42,923] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-09-14 22:40:42,923] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 22:40:43,067] [__main__ / INFO] > 已从答题记录回灌 31 个通过用户[0m
+[32m[2026-09-14 22:40:43,067] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-09-14 22:40:43,067] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-09-14 22:40:43,068] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-09-14 22:40:43,068] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-09-14 22:40:43,068] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-09-14 22:40:43,068] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-09-14 22:40:43,068] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-09-14 22:40:43,069] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 22:40:43,069] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 22:40:43,069] [__main__ / INFO] > 插件加载完成! 共加载 2 个插件[0m
+[32m[2026-09-14 22:40:43,069] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system'][0m
+[32m[2026-09-14 22:40:43,069] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 22:40:43,079] [__main__ / INFO] > QQ 连接未启用（config/qqbot.yaml → enabled: false），跳过[0m
+[31m[2026-09-14 22:40:45,114] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:40:47,061] [__main__ / ERROR] > Bot连接发生错误: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:40:49,165] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:40:53,211] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:40:57,263] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 22:41:01,324] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 22:41:30,646] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 22:41:30,649] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 22:41:30,653] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 22:41:30,729] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 22:41:30,729] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 22:41:30,729] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 22:41:30,730] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:41:30,730] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:41:30,730] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:41:30,730] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:41:30,730] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:41:30,730] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:41:30,730] [__main__ / INFO] > 开始加载普通插件(1个)...[0m
+[32m[2026-09-14 22:41:30,736] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 22:41:30,736] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 22:41:30,736] [__main__ / INFO] > 插件加载完成! 共加载 1 个插件[0m
+[32m[2026-09-14 22:41:30,736] [__main__ / INFO] > 插件列表: ['_smoke_probe'][0m
+[32m[2026-09-14 22:41:30,736] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 22:41:30,744] [__main__ / INFO] > QQ 连接未启用（config/qqbot.yaml → enabled: false），跳过[0m
+[32m[2026-09-14 22:42:39,253] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 22:42:39,256] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 22:42:39,259] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 22:42:39,348] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 22:42:39,348] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 22:42:39,348] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 22:42:39,348] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:42:39,348] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:42:39,349] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:42:39,349] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:42:39,349] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:42:39,349] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:42:39,349] [__main__ / INFO] > 开始加载普通插件(1个)...[0m
+[32m[2026-09-14 22:42:39,353] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 22:42:39,353] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 22:42:39,353] [__main__ / INFO] > 插件加载完成! 共加载 1 个插件[0m
+[32m[2026-09-14 22:42:39,353] [__main__ / INFO] > 插件列表: ['_smoke_probe'][0m
+[32m[2026-09-14 22:42:39,353] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 22:42:39,361] [__main__ / INFO] > QQ 连接未启用（config/qqbot.yaml → enabled: false），跳过[0m
+[32m[2026-09-14 22:43:34,108] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 22:43:34,111] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 22:43:34,113] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 22:43:34,194] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 22:43:34,194] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 22:43:34,194] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 22:43:34,195] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:43:34,195] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:43:34,196] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:43:34,196] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:43:34,196] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:43:34,196] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:43:34,196] [__main__ / INFO] > 开始加载普通插件(1个)...[0m
+[32m[2026-09-14 22:43:34,199] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 22:43:34,199] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 22:43:34,200] [__main__ / INFO] > 插件加载完成! 共加载 1 个插件[0m
+[32m[2026-09-14 22:43:34,200] [__main__ / INFO] > 插件列表: ['_smoke_probe'][0m
+[32m[2026-09-14 22:43:34,200] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 22:43:34,207] [__main__ / INFO] > QQ 连接未启用（config/qqbot.yaml → enabled: false），跳过[0m
+[32m[2026-09-14 22:44:42,199] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 22:44:42,203] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 22:44:42,206] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 22:44:42,291] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 22:44:42,291] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 22:44:42,291] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 22:44:42,292] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:44:42,292] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:44:42,292] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:44:42,292] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:44:42,292] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:44:42,293] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 22:44:42,293] [__main__ / INFO] > 开始加载普通插件(1个)...[0m
+[32m[2026-09-14 22:44:42,296] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 22:44:42,297] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 22:44:42,297] [__main__ / INFO] > 插件加载完成! 共加载 1 个插件[0m
+[32m[2026-09-14 22:44:42,297] [__main__ / INFO] > 插件列表: ['_smoke_probe'][0m
+[32m[2026-09-14 22:44:42,297] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 22:44:42,306] [__main__ / INFO] > QQ 连接已启动，目标 ws://localhost:3002（作用域: 10001）[0m
+[32m[2026-09-14 22:44:44,375] [__main__ / INFO] > QQ 连接成功: ws://localhost:3002[0m
+[32m[2026-09-14 23:06:15,308] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 23:06:15,312] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 23:06:15,314] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 23:06:15,397] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 23:06:15,397] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 23:06:15,397] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 23:06:15,397] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:06:15,397] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:06:15,398] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:06:15,398] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:06:15,398] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:06:15,398] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:06:15,398] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:06:15,398] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:06:15,398] [__main__ / INFO] > 开始加载普通插件(1个)...[0m
+[32m[2026-09-14 23:06:15,401] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:06:15,402] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 23:06:15,402] [__main__ / INFO] > 插件加载完成! 共加载 1 个插件[0m
+[32m[2026-09-14 23:06:15,402] [__main__ / INFO] > 插件列表: ['_smoke_probe'][0m
+[32m[2026-09-14 23:06:15,402] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 23:06:15,412] [__main__ / INFO] > QQ 连接已启动，目标 ws://localhost:3002（作用域: 10001）[0m
+[32m[2026-09-14 23:06:17,474] [__main__ / INFO] > QQ 连接成功: ws://localhost:3002[0m
+[32m[2026-09-14 23:06:27,402] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 23:06:27,405] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 23:06:27,408] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 23:06:27,486] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 23:06:27,486] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 23:06:27,486] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 23:06:27,487] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:06:27,487] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:06:27,489] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:06:27,490] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:06:27,490] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:06:27,490] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:06:27,490] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:06:27,490] [__main__ / INFO] > 开始加载普通插件(2个)...[0m
+[32m[2026-09-14 23:06:27,586] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-09-14 23:06:27,586] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-09-14 23:06:27,586] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-09-14 23:06:27,586] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-09-14 23:06:27,586] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-09-14 23:06:27,586] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-09-14 23:06:27,586] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-09-14 23:06:27,586] [__main__ / INFO] > AJAX 页面已注册: qqbot_wordcloud[0m
+[32m[2026-09-14 23:06:27,586] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-14 23:06:27,586] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-09-14 23:06:27,586] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-09-14 23:06:27,586] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-09-14 23:06:27,587] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-09-14 23:06:27,587] [__main__ / INFO] > AJAX 页面已注册: qqbot_lottery[0m
+[32m[2026-09-14 23:06:27,587] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-14 23:06:27,587] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_query[0m
+[32m[2026-09-14 23:06:27,587] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-14 23:06:27,587] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_feedback[0m
+[32m[2026-09-14 23:06:27,587] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-14 23:06:27,961] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-09-14 23:06:27,961] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-09-14 23:06:27,961] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-09-14 23:06:27,962] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-09-14 23:06:27,962] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-09-14 23:06:27,963] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-09-14 23:06:27,963] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-09-14 23:06:27,963] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-09-14 23:06:27,964] [__main__ / INFO] > 网页已注册: /qqbot_api/wordcloud[0m
+[32m[2026-09-14 23:06:27,965] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-09-14 23:06:27,966] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-09-14 23:06:27,966] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-09-14 23:06:27,966] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-09-14 23:06:27,967] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[32m[2026-09-14 23:06:27,967] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin[0m
+[32m[2026-09-14 23:06:27,967] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/toggle[0m
+[32m[2026-09-14 23:06:27,967] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/interval[0m
+[32m[2026-09-14 23:06:27,967] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/set_nums[0m
+[32m[2026-09-14 23:06:27,968] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/clear_nums[0m
+[32m[2026-09-14 23:06:27,969] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/draw[0m
+[32m[2026-09-14 23:06:27,970] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/delete_reward[0m
+[32m[2026-09-14 23:06:27,970] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_query[0m
+[32m[2026-09-14 23:06:27,977] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback[0m
+[32m[2026-09-14 23:06:27,978] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback/resolve[0m
+[33m[2026-09-14 23:06:27,978] [__main__ / WARNING] > sensitive_filter 库未安装，智能检测不可用[0m
+[32m[2026-09-14 23:06:27,980] [__main__ / INFO] > HTML 渲染不可用 (No module named 'html2image')，尝试 PIL 兜底...[0m
+[32m[2026-09-14 23:06:28,151] [__main__ / INFO] > 帮助图片已缓存 [PIL] (225085 bytes)[0m
+[32m[2026-09-14 23:06:28,152] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-09-14 23:06:28,152] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:06:28,291] [__main__ / INFO] > 已从答题记录回灌 31 个通过用户[0m
+[32m[2026-09-14 23:06:28,291] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-09-14 23:06:28,291] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-09-14 23:06:28,292] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-09-14 23:06:28,292] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-09-14 23:06:28,292] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-09-14 23:06:28,292] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-09-14 23:06:28,293] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-09-14 23:06:28,293] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:06:28,293] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 23:06:28,293] [__main__ / INFO] > 插件加载完成! 共加载 2 个插件[0m
+[32m[2026-09-14 23:06:28,293] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system'][0m
+[32m[2026-09-14 23:06:28,293] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 23:06:28,302] [__main__ / INFO] > QQ 连接未启用（config/qqbot.yaml → enabled: false），跳过[0m
+[31m[2026-09-14 23:06:30,337] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:06:32,284] [__main__ / ERROR] > Bot连接发生错误: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:06:34,388] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:06:38,439] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:06:42,503] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:06:46,549] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:08:35,359] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 23:08:35,363] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 23:08:35,366] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 23:08:35,452] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 23:08:35,452] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 23:08:35,453] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 23:08:35,453] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:08:35,453] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:08:35,454] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:08:35,454] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:08:35,454] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:08:35,454] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:08:35,454] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:08:35,454] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:08:35,454] [__main__ / INFO] > 开始加载普通插件(1个)...[0m
+[32m[2026-09-14 23:08:35,459] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:08:35,459] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 23:08:35,459] [__main__ / INFO] > 插件加载完成! 共加载 1 个插件[0m
+[32m[2026-09-14 23:08:35,459] [__main__ / INFO] > 插件列表: ['_smoke_probe'][0m
+[32m[2026-09-14 23:08:35,459] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 23:08:35,469] [__main__ / INFO] > QQ 连接已启动，目标 ws://localhost:3002（作用域: 10001）[0m
+[32m[2026-09-14 23:08:37,529] [__main__ / INFO] > QQ 连接成功: ws://localhost:3002[0m
+[32m[2026-09-14 23:09:32,560] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 23:09:32,564] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 23:09:32,566] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 23:09:32,647] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 23:09:32,647] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 23:09:32,647] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 23:09:32,648] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:09:32,648] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:09:32,649] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:09:32,649] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:09:32,649] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:09:32,651] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:09:32,651] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:09:32,651] [__main__ / INFO] > 开始加载普通插件(2个)...[0m
+[32m[2026-09-14 23:09:32,738] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-09-14 23:09:32,739] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-09-14 23:09:32,739] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-09-14 23:09:32,739] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-09-14 23:09:32,739] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-09-14 23:09:32,739] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-09-14 23:09:32,739] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-09-14 23:09:32,739] [__main__ / INFO] > AJAX 页面已注册: qqbot_wordcloud[0m
+[32m[2026-09-14 23:09:32,739] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-14 23:09:32,740] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-09-14 23:09:32,740] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-09-14 23:09:32,740] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-09-14 23:09:32,740] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-09-14 23:09:32,740] [__main__ / INFO] > AJAX 页面已注册: qqbot_lottery[0m
+[32m[2026-09-14 23:09:32,740] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-14 23:09:32,740] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_query[0m
+[32m[2026-09-14 23:09:32,740] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-14 23:09:32,740] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_feedback[0m
+[32m[2026-09-14 23:09:32,740] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-14 23:09:33,090] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-09-14 23:09:33,091] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-09-14 23:09:33,092] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-09-14 23:09:33,093] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-09-14 23:09:33,095] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-09-14 23:09:33,095] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-09-14 23:09:33,096] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-09-14 23:09:33,097] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-09-14 23:09:33,098] [__main__ / INFO] > 网页已注册: /qqbot_api/wordcloud[0m
+[32m[2026-09-14 23:09:33,098] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-09-14 23:09:33,098] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-09-14 23:09:33,099] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-09-14 23:09:33,099] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-09-14 23:09:33,100] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[32m[2026-09-14 23:09:33,100] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin[0m
+[32m[2026-09-14 23:09:33,101] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/toggle[0m
+[32m[2026-09-14 23:09:33,101] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/interval[0m
+[32m[2026-09-14 23:09:33,101] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/set_nums[0m
+[32m[2026-09-14 23:09:33,102] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/clear_nums[0m
+[32m[2026-09-14 23:09:33,102] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/draw[0m
+[32m[2026-09-14 23:09:33,103] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/delete_reward[0m
+[32m[2026-09-14 23:09:33,103] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_query[0m
+[32m[2026-09-14 23:09:33,114] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback[0m
+[32m[2026-09-14 23:09:33,114] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback/resolve[0m
+[33m[2026-09-14 23:09:33,114] [__main__ / WARNING] > sensitive_filter 库未安装，智能检测不可用[0m
+[32m[2026-09-14 23:09:33,115] [__main__ / INFO] > HTML 渲染不可用 (No module named 'html2image')，尝试 PIL 兜底...[0m
+[32m[2026-09-14 23:09:33,287] [__main__ / INFO] > 帮助图片已缓存 [PIL] (225085 bytes)[0m
+[32m[2026-09-14 23:09:33,287] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-09-14 23:09:33,288] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:09:33,418] [__main__ / INFO] > 已从答题记录回灌 31 个通过用户[0m
+[32m[2026-09-14 23:09:33,418] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-09-14 23:09:33,419] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-09-14 23:09:33,420] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-09-14 23:09:33,420] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-09-14 23:09:33,421] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-09-14 23:09:33,421] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-09-14 23:09:33,422] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-09-14 23:09:33,422] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:09:33,422] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 23:09:33,422] [__main__ / INFO] > 插件加载完成! 共加载 2 个插件[0m
+[32m[2026-09-14 23:09:33,423] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system'][0m
+[32m[2026-09-14 23:09:33,423] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 23:09:33,430] [__main__ / INFO] > QQ 连接未启用（config/qqbot.yaml → enabled: false），跳过[0m
+[31m[2026-09-14 23:09:35,463] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:09:37,399] [__main__ / ERROR] > Bot连接发生错误: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:09:39,525] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:09:39,894] [__main__ / INFO] > 用户 jiuyuecat 通过 API 登录[0m
+[32m[2026-09-14 23:09:40,339] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:09:40,340] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:09:40,340] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:09:40,341] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:09:40,342] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:09:40,342] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:09:40,343] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[31m[2026-09-14 23:09:43,575] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:09:47,617] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:09:51,648] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:09:55,699] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:09:59,745] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:10:03,788] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:10:07,831] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:10:11,880] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:10:15,931] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:10:19,983] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:10:24,045] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:10:28,099] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:10:32,159] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:10:36,213] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:10:40,265] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:10:44,311] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:10:48,360] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:10:51,975] [__main__ / INFO] > QQ 连接设置已保存: enabled=False, url=ws://192.168.2.90:3002[0m
+[32m[2026-09-14 23:10:51,977] [__main__ / INFO] > QQ 连接未启用（config/qqbot.yaml → enabled: false），跳过[0m
+[31m[2026-09-14 23:10:52,406] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:10:55,256] [__main__ / INFO] > QQ 连接设置已保存: enabled=True, url=ws://192.168.2.90:3002[0m
+[32m[2026-09-14 23:10:55,258] [__main__ / INFO] > QQ 连接已启动，目标 ws://192.168.2.90:3002（未限定作用域，处理所有群）[0m
+[31m[2026-09-14 23:10:56,457] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[33m[2026-09-14 23:10:57,292] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:10:57,293] [__main__ / INFO] > 5s 后重连（第 1 次）[0m
+[31m[2026-09-14 23:11:00,508] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:11:02,815] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:11:02,815] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:11:02,816] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:11:02,816] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:11:02,817] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:11:02,817] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:11:02,817] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[33m[2026-09-14 23:11:04,346] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:11:04,346] [__main__ / INFO] > 5s 后重连（第 2 次）[0m
+[31m[2026-09-14 23:11:04,560] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:11:08,609] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:11:09,859] [__main__ / INFO] > QQ 连接设置已保存: enabled=False, url=ws://192.168.2.90:3002[0m
+[32m[2026-09-14 23:11:09,859] [__main__ / INFO] > 旧的 QQ 连接已停止[0m
+[32m[2026-09-14 23:11:09,862] [__main__ / INFO] > QQ 连接未启用（config/qqbot.yaml → enabled: false），跳过[0m
+[31m[2026-09-14 23:11:12,659] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:11:16,697] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:11:20,739] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:11:24,786] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:11:28,837] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:11:32,900] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:11:36,938] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:11:40,982] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:11:45,036] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:11:49,099] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:11:53,146] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:11:57,187] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:12:01,249] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:12:05,310] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:12:09,360] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:12:13,402] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:12:17,443] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:12:21,500] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:12:25,547] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:12:29,600] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:12:33,653] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:12:37,698] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:12:41,756] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:12:45,806] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:12:49,858] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:12:53,894] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:12:57,935] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:13:01,988] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:13:06,044] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:13:10,106] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:13:14,161] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:13:17,912] [__main__ / INFO] > 主程序退出[0m
+[32m[2026-09-14 23:28:09,520] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 23:28:09,523] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 23:28:09,525] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 23:28:09,619] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 23:28:09,620] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 23:28:09,620] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 23:28:09,620] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:28:09,620] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:28:09,620] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:28:09,621] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:28:09,621] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:28:09,621] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:28:09,621] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:28:09,621] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:28:09,621] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:28:09,621] [__main__ / INFO] > 开始加载普通插件(1个)...[0m
+[32m[2026-09-14 23:28:09,625] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:28:09,625] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 23:28:09,625] [__main__ / INFO] > 插件加载完成! 共加载 1 个插件[0m
+[32m[2026-09-14 23:28:09,625] [__main__ / INFO] > 插件列表: ['_smoke_probe'][0m
+[32m[2026-09-14 23:28:09,625] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 23:28:09,634] [__main__ / INFO] > QQ 连接已启动，目标 ws://192.168.2.90:3002（作用域: 10001）[0m
+[33m[2026-09-14 23:28:11,685] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:28:11,685] [__main__ / INFO] > 5s 后重连（第 1 次）[0m
+[33m[2026-09-14 23:28:18,750] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:28:18,750] [__main__ / INFO] > 5s 后重连（第 2 次）[0m
+[33m[2026-09-14 23:28:25,805] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:28:25,805] [__main__ / INFO] > 5s 后重连（第 3 次）[0m
+[33m[2026-09-14 23:28:32,862] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:28:32,862] [__main__ / INFO] > 5s 后重连（第 4 次）[0m
+[33m[2026-09-14 23:28:39,925] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:28:39,925] [__main__ / INFO] > 5s 后重连（第 5 次）[0m
+[33m[2026-09-14 23:28:46,987] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:28:46,988] [__main__ / INFO] > 5s 后重连（第 6 次）[0m
+[33m[2026-09-14 23:28:54,037] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:28:54,037] [__main__ / INFO] > 5s 后重连（第 7 次）[0m
+[32m[2026-09-14 23:29:05,911] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 23:29:05,915] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 23:29:05,918] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 23:29:06,004] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 23:29:06,004] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 23:29:06,004] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 23:29:06,004] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:29:06,004] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:29:06,005] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:29:06,005] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:29:06,005] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:29:06,005] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:29:06,006] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:29:06,006] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:29:06,006] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:29:06,006] [__main__ / INFO] > 开始加载普通插件(1个)...[0m
+[32m[2026-09-14 23:29:06,010] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:29:06,010] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 23:29:06,010] [__main__ / INFO] > 插件加载完成! 共加载 1 个插件[0m
+[32m[2026-09-14 23:29:06,010] [__main__ / INFO] > 插件列表: ['_smoke_probe'][0m
+[32m[2026-09-14 23:29:06,010] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 23:29:06,021] [__main__ / INFO] > QQ 连接已启动，目标 ws://192.168.2.90:3002（作用域: 10001）[0m
+[33m[2026-09-14 23:29:08,080] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:29:08,081] [__main__ / INFO] > 5s 后重连（第 1 次）[0m
+[33m[2026-09-14 23:29:15,131] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:29:15,131] [__main__ / INFO] > 5s 后重连（第 2 次）[0m
+[33m[2026-09-14 23:29:22,173] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:29:22,173] [__main__ / INFO] > 5s 后重连（第 3 次）[0m
+[33m[2026-09-14 23:29:29,222] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:29:29,223] [__main__ / INFO] > 5s 后重连（第 4 次）[0m
+[33m[2026-09-14 23:29:36,271] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:29:36,272] [__main__ / INFO] > 5s 后重连（第 5 次）[0m
+[33m[2026-09-14 23:29:43,329] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:29:43,329] [__main__ / INFO] > 5s 后重连（第 6 次）[0m
+[33m[2026-09-14 23:29:50,390] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:29:50,391] [__main__ / INFO] > 5s 后重连（第 7 次）[0m
+[32m[2026-09-14 23:30:37,575] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 23:30:37,579] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 23:30:37,582] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 23:30:37,655] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 23:30:37,656] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 23:30:37,656] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 23:30:37,656] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:30:37,656] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:30:37,656] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:30:37,657] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:30:37,657] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:30:37,657] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:30:37,657] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:30:37,657] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:30:37,657] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:30:37,657] [__main__ / INFO] > 开始加载普通插件(1个)...[0m
+[32m[2026-09-14 23:30:37,662] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:30:37,662] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 23:30:37,662] [__main__ / INFO] > 插件加载完成! 共加载 1 个插件[0m
+[32m[2026-09-14 23:30:37,662] [__main__ / INFO] > 插件列表: ['_smoke_probe'][0m
+[32m[2026-09-14 23:30:37,662] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 23:30:37,670] [__main__ / INFO] > QQ 连接已启动，目标 ws://127.0.0.1:3002（作用域: 10001）[0m
+[32m[2026-09-14 23:30:37,684] [__main__ / INFO] > QQ 连接成功: ws://127.0.0.1:3002[0m
+[32m[2026-09-14 23:31:07,665] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 23:31:07,667] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 23:31:07,671] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 23:31:07,756] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 23:31:07,756] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 23:31:07,756] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 23:31:07,756] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:07,757] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:07,757] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:07,757] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:07,757] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:07,757] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:07,757] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:07,757] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:07,757] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:07,757] [__main__ / INFO] > 开始加载普通插件(1个)...[0m
+[32m[2026-09-14 23:31:07,761] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:31:07,762] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 23:31:07,762] [__main__ / INFO] > 插件加载完成! 共加载 1 个插件[0m
+[32m[2026-09-14 23:31:07,762] [__main__ / INFO] > 插件列表: ['_smoke_probe'][0m
+[32m[2026-09-14 23:31:07,762] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 23:31:07,770] [__main__ / INFO] > QQ 连接已启动，目标 ws://127.0.0.1:3002（作用域: 10001）[0m
+[32m[2026-09-14 23:31:07,784] [__main__ / INFO] > QQ 连接成功: ws://127.0.0.1:3002[0m
+[32m[2026-09-14 23:31:11,692] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 23:31:11,695] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 23:31:11,699] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 23:31:11,779] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 23:31:11,779] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 23:31:11,779] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 23:31:11,779] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:11,780] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:11,780] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:11,780] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:11,781] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:11,781] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:11,781] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:11,781] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:31:11,781] [__main__ / INFO] > 开始加载普通插件(2个)...[0m
+[32m[2026-09-14 23:31:11,889] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-09-14 23:31:11,889] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-09-14 23:31:11,889] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-09-14 23:31:11,889] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-09-14 23:31:11,889] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-09-14 23:31:11,889] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-09-14 23:31:11,890] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-09-14 23:31:11,890] [__main__ / INFO] > AJAX 页面已注册: qqbot_wordcloud[0m
+[32m[2026-09-14 23:31:11,890] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-14 23:31:11,890] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-09-14 23:31:11,890] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-09-14 23:31:11,890] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-09-14 23:31:11,890] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-09-14 23:31:11,890] [__main__ / INFO] > AJAX 页面已注册: qqbot_lottery[0m
+[32m[2026-09-14 23:31:11,890] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-14 23:31:11,890] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_query[0m
+[32m[2026-09-14 23:31:11,890] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-14 23:31:11,890] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_feedback[0m
+[32m[2026-09-14 23:31:11,890] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-14 23:31:12,267] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-09-14 23:31:12,267] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-09-14 23:31:12,269] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-09-14 23:31:12,269] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-09-14 23:31:12,269] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-09-14 23:31:12,269] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-09-14 23:31:12,269] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-09-14 23:31:12,269] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-09-14 23:31:12,269] [__main__ / INFO] > 网页已注册: /qqbot_api/wordcloud[0m
+[32m[2026-09-14 23:31:12,269] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-09-14 23:31:12,271] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-09-14 23:31:12,271] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-09-14 23:31:12,271] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-09-14 23:31:12,271] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[32m[2026-09-14 23:31:12,272] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin[0m
+[32m[2026-09-14 23:31:12,272] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/toggle[0m
+[32m[2026-09-14 23:31:12,272] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/interval[0m
+[32m[2026-09-14 23:31:12,272] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/set_nums[0m
+[32m[2026-09-14 23:31:12,272] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/clear_nums[0m
+[32m[2026-09-14 23:31:12,273] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/draw[0m
+[32m[2026-09-14 23:31:12,273] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/delete_reward[0m
+[32m[2026-09-14 23:31:12,273] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_query[0m
+[32m[2026-09-14 23:31:12,274] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback[0m
+[32m[2026-09-14 23:31:12,274] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback/resolve[0m
+[33m[2026-09-14 23:31:12,274] [__main__ / WARNING] > sensitive_filter 库未安装，智能检测不可用[0m
+[32m[2026-09-14 23:31:12,275] [__main__ / INFO] > HTML 渲染不可用 (No module named 'html2image')，尝试 PIL 兜底...[0m
+[32m[2026-09-14 23:31:12,453] [__main__ / INFO] > 帮助图片已缓存 [PIL] (225085 bytes)[0m
+[32m[2026-09-14 23:31:12,453] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-09-14 23:31:12,453] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:31:12,594] [__main__ / INFO] > 已从答题记录回灌 31 个通过用户[0m
+[32m[2026-09-14 23:31:12,594] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-09-14 23:31:12,594] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-09-14 23:31:12,594] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-09-14 23:31:12,595] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-09-14 23:31:12,595] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-09-14 23:31:12,595] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-09-14 23:31:12,595] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-09-14 23:31:12,597] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:31:12,597] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 23:31:12,597] [__main__ / INFO] > 插件加载完成! 共加载 2 个插件[0m
+[32m[2026-09-14 23:31:12,597] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system'][0m
+[32m[2026-09-14 23:31:12,597] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 23:31:12,606] [__main__ / INFO] > QQ 连接未启用（config/qqbot.yaml → enabled: false），跳过[0m
+[31m[2026-09-14 23:31:14,635] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:31:16,570] [__main__ / ERROR] > Bot连接发生错误: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:31:18,689] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:31:22,738] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:31:26,776] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:31:30,815] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:38:38,516] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 23:38:38,520] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 23:38:38,523] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 23:38:38,607] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 23:38:38,607] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 23:38:38,607] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 23:38:38,608] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:38:38,608] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:38:38,608] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:38:38,608] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:38:38,608] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:38:38,609] [__main__ / INFO] > 扫描到插件: qq_lottery v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:38:38,609] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:38:38,609] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:38:38,609] [__main__ / INFO] > 扫描到插件: qq_wordcloud v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:38:38,609] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:38:38,609] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:38:38,609] [__main__ / INFO] > 开始加载普通插件(1个)...[0m
+[32m[2026-09-14 23:38:38,612] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:38:38,612] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 23:38:38,612] [__main__ / INFO] > 插件加载完成! 共加载 1 个插件[0m
+[32m[2026-09-14 23:38:38,612] [__main__ / INFO] > 插件列表: ['_smoke_probe'][0m
+[32m[2026-09-14 23:38:38,612] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 23:38:38,622] [__main__ / INFO] > QQ 连接已启动，目标 ws://127.0.0.1:3002（作用域: 10001）[0m
+[32m[2026-09-14 23:38:38,640] [__main__ / INFO] > QQ 连接成功: ws://127.0.0.1:3002[0m
+[32m[2026-09-14 23:40:24,733] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 23:40:24,736] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 23:40:24,737] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 23:40:24,817] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 23:40:24,817] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 23:40:24,817] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 23:40:24,817] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:24,818] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:24,818] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:24,818] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:24,818] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:24,818] [__main__ / INFO] > 扫描到插件: qq_lottery v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:24,818] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:24,819] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:24,819] [__main__ / INFO] > 扫描到插件: qq_wordcloud v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:24,819] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:24,819] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:24,819] [__main__ / INFO] > 开始加载普通插件(1个)...[0m
+[32m[2026-09-14 23:40:24,822] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:40:24,822] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 23:40:24,822] [__main__ / INFO] > 插件加载完成! 共加载 1 个插件[0m
+[32m[2026-09-14 23:40:24,822] [__main__ / INFO] > 插件列表: ['_smoke_probe'][0m
+[32m[2026-09-14 23:40:24,822] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 23:40:24,831] [__main__ / INFO] > QQ 连接已启动，目标 ws://127.0.0.1:3002（作用域: 10001）[0m
+[32m[2026-09-14 23:40:24,844] [__main__ / INFO] > QQ 连接成功: ws://127.0.0.1:3002[0m
+[32m[2026-09-14 23:40:28,703] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 23:40:28,707] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 23:40:28,708] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 23:40:28,790] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 23:40:28,791] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 23:40:28,791] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 23:40:28,791] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:28,791] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:28,793] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:28,794] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:28,794] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:28,794] [__main__ / INFO] > 扫描到插件: qq_lottery v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:28,794] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:28,795] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:28,795] [__main__ / INFO] > 扫描到插件: qq_wordcloud v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:28,795] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:40:28,795] [__main__ / INFO] > 开始加载普通插件(2个)...[0m
+[32m[2026-09-14 23:40:28,885] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-09-14 23:40:28,885] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-09-14 23:40:28,885] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-09-14 23:40:28,885] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-09-14 23:40:28,885] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-09-14 23:40:28,885] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-09-14 23:40:28,885] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-09-14 23:40:28,886] [__main__ / INFO] > AJAX 页面已注册: qqbot_wordcloud[0m
+[32m[2026-09-14 23:40:28,886] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-14 23:40:28,886] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-09-14 23:40:28,886] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-09-14 23:40:28,886] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-09-14 23:40:28,886] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-09-14 23:40:28,886] [__main__ / INFO] > AJAX 页面已注册: qqbot_lottery[0m
+[32m[2026-09-14 23:40:28,886] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-14 23:40:28,886] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_query[0m
+[32m[2026-09-14 23:40:28,886] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-14 23:40:28,886] [__main__ / INFO] > AJAX 页面已注册: qqbot_ban_feedback[0m
+[32m[2026-09-14 23:40:28,886] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-14 23:40:29,300] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-09-14 23:40:29,300] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-09-14 23:40:29,300] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-09-14 23:40:29,300] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-09-14 23:40:29,301] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-09-14 23:40:29,301] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-09-14 23:40:29,301] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-09-14 23:40:29,301] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-09-14 23:40:29,301] [__main__ / INFO] > 网页已注册: /qqbot_api/wordcloud[0m
+[32m[2026-09-14 23:40:29,303] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-09-14 23:40:29,303] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-09-14 23:40:29,303] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-09-14 23:40:29,303] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-09-14 23:40:29,303] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[32m[2026-09-14 23:40:29,303] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin[0m
+[32m[2026-09-14 23:40:29,303] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/toggle[0m
+[32m[2026-09-14 23:40:29,304] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/interval[0m
+[32m[2026-09-14 23:40:29,304] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/set_nums[0m
+[32m[2026-09-14 23:40:29,304] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/clear_nums[0m
+[32m[2026-09-14 23:40:29,304] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/draw[0m
+[32m[2026-09-14 23:40:29,304] [__main__ / INFO] > 网页已注册: /qqbot_api/lottery_admin/delete_reward[0m
+[32m[2026-09-14 23:40:29,304] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_query[0m
+[32m[2026-09-14 23:40:29,315] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback[0m
+[32m[2026-09-14 23:40:29,315] [__main__ / INFO] > 网页已注册: /qqbot_api/ban_feedback/resolve[0m
+[33m[2026-09-14 23:40:29,315] [__main__ / WARNING] > sensitive_filter 库未安装，智能检测不可用[0m
+[32m[2026-09-14 23:40:29,316] [__main__ / INFO] > HTML 渲染不可用 (No module named 'html2image')，尝试 PIL 兜底...[0m
+[32m[2026-09-14 23:40:29,481] [__main__ / INFO] > 帮助图片已缓存 [PIL] (225085 bytes)[0m
+[32m[2026-09-14 23:40:29,482] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-09-14 23:40:29,482] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:40:29,625] [__main__ / INFO] > 已从答题记录回灌 31 个通过用户[0m
+[32m[2026-09-14 23:40:29,625] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-09-14 23:40:29,625] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-09-14 23:40:29,625] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-09-14 23:40:29,626] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-09-14 23:40:29,626] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-09-14 23:40:29,626] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-09-14 23:40:29,626] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-09-14 23:40:29,627] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:40:29,627] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 23:40:29,627] [__main__ / INFO] > 插件加载完成! 共加载 2 个插件[0m
+[32m[2026-09-14 23:40:29,627] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system'][0m
+[32m[2026-09-14 23:40:29,627] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 23:40:29,636] [__main__ / INFO] > QQ 连接未启用（config/qqbot.yaml → enabled: false），跳过[0m
+[31m[2026-09-14 23:40:31,674] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:40:33,585] [__main__ / ERROR] > Bot连接发生错误: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:40:35,725] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:40:39,761] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:40:43,808] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:40:47,866] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:54:30,967] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 23:54:30,971] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 23:54:30,974] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 23:54:31,065] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 23:54:31,065] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 23:54:31,065] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 23:54:31,066] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:54:31,066] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:54:31,068] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:54:31,068] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:54:31,068] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:54:31,068] [__main__ / INFO] > 扫描到插件: qq_lottery v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:54:31,068] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:54:31,068] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:54:31,069] [__main__ / INFO] > 扫描到插件: qq_wordcloud v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:54:31,069] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:54:31,069] [__main__ / INFO] > 开始加载普通插件(10个)...[0m
+[32m[2026-09-14 23:54:31,547] [__main__ / INFO] > qqbot加载![0m
+[32m[2026-09-14 23:54:31,547] [__main__ / INFO] > AJAX 页面已注册: qqbot_forbidden_words[0m
+[32m[2026-09-14 23:54:31,547] [__main__ / INFO] > 侧边栏已注册: QQBot违禁词[0m
+[32m[2026-09-14 23:54:31,547] [__main__ / INFO] > AJAX 页面已注册: qqbot_bottles[0m
+[32m[2026-09-14 23:54:31,548] [__main__ / INFO] > 侧边栏已注册: 漂流瓶管理[0m
+[32m[2026-09-14 23:54:31,548] [__main__ / INFO] > AJAX 页面已注册: qqbot_quotes[0m
+[32m[2026-09-14 23:54:31,548] [__main__ / INFO] > 侧边栏已注册: 群语录管理[0m
+[32m[2026-09-14 23:54:31,548] [__main__ / INFO] > AJAX 页面已注册: qqbot_penalty[0m
+[32m[2026-09-14 23:54:31,548] [__main__ / INFO] > 侧边栏已注册: 处罚记录[0m
+[32m[2026-09-14 23:54:31,549] [__main__ / INFO] > AJAX 页面已注册: qqbot_status[0m
+[32m[2026-09-14 23:54:31,549] [__main__ / INFO] > 侧边栏已注册: QQBot状态[0m
+[32m[2026-09-14 23:54:31,564] [__main__ / INFO] > 网页已注册: /qqbot_api/bottles[0m
+[32m[2026-09-14 23:54:31,564] [__main__ / INFO] > 网页已注册: /qqbot_api/bottle_filter_mode[0m
+[32m[2026-09-14 23:54:31,564] [__main__ / INFO] > 网页已注册: /qqbot_api/quotes[0m
+[32m[2026-09-14 23:54:31,565] [__main__ / INFO] > 网页已注册: /qqbot_api/forbidden_words[0m
+[32m[2026-09-14 23:54:31,565] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_settings[0m
+[32m[2026-09-14 23:54:31,565] [__main__ / INFO] > 网页已注册: /qqbot_api/emb_feedback[0m
+[32m[2026-09-14 23:54:31,565] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_feedback[0m
+[32m[2026-09-14 23:54:31,566] [__main__ / INFO] > 网页已注册: /qqbot_api/sf_test[0m
+[32m[2026-09-14 23:54:31,566] [__main__ / INFO] > 网页已注册: /qqbot_api/penalty_records[0m
+[32m[2026-09-14 23:54:31,566] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status[0m
+[32m[2026-09-14 23:54:31,566] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/toggle[0m
+[32m[2026-09-14 23:54:31,568] [__main__ / INFO] > 网页已注册: /qqbot_api/feature/reset[0m
+[32m[2026-09-14 23:54:31,568] [__main__ / INFO] > 网页已注册: /qqbot_api/bot_status/clear[0m
+[33m[2026-09-14 23:54:31,568] [__main__ / WARNING] > sensitive_filter 库未安装，智能检测不可用[0m
+[32m[2026-09-14 23:54:31,569] [__main__ / INFO] > HTML 渲染不可用 (No module named 'html2image')，尝试 PIL 兜底...[0m
+[32m[2026-09-14 23:54:31,737] [__main__ / INFO] > 帮助图片已缓存 [PIL] (184104 bytes)[0m
+[32m[2026-09-14 23:54:31,737] [__main__ / INFO] > 插件加载完成[0m
+[32m[2026-09-14 23:54:31,738] [__main__ / INFO] > 插件 qqbot(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:54:31,937] [__main__ / INFO] > 已从答题记录回灌 31 个通过用户[0m
+[32m[2026-09-14 23:54:31,937] [__main__ / INFO] > AJAX 页面已注册: quiz_page[0m
+[32m[2026-09-14 23:54:31,937] [__main__ / INFO] > 侧边栏已注册: 答题审核[0m
+[32m[2026-09-14 23:54:31,937] [__main__ / INFO] > 网页已注册: /quiz_status[0m
+[32m[2026-09-14 23:54:31,937] [__main__ / INFO] > 网页已注册: /quiz_records[0m
+[32m[2026-09-14 23:54:31,937] [__main__ / INFO] > 网页已注册: /quiz_settings[0m
+[32m[2026-09-14 23:54:31,938] [__main__ / INFO] > QQ答题审核初始化完成[0m
+[32m[2026-09-14 23:54:31,938] [__main__ / INFO] > QQ答题审核已启动[0m
+[32m[2026-09-14 23:54:31,938] [__main__ / INFO] > 插件 quiz_system(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:54:31,952] [__main__ / INFO] > LibertyBans 配置已加载: enabled=True, host=192.168.2.60[0m
+[32m[2026-09-14 23:54:31,952] [__main__ / INFO] > 全局配置项已设置: libertybans_service = <module 'plugins.qq_ban_query.main' from 'E:\\tmp\\agent\\work2\\windmoon_panel\\plugins\\qq_ban_query\\main.py'>[0m
+[32m[2026-09-14 23:54:31,953] [__main__ / INFO] > 群聊控制接口已注册: /api/group_control/<feature>[0m
+[32m[2026-09-14 23:54:31,953] [__main__ / INFO] > AJAX 页面已注册: gc_ban_query[0m
+[32m[2026-09-14 23:54:31,953] [__main__ / INFO] > 侧边栏已注册: 封禁查询群聊控制[0m
+[32m[2026-09-14 23:54:31,953] [__main__ / INFO] > 群聊控制页面已注册: 封禁查询（feature=ban_query）[0m
+[32m[2026-09-14 23:54:31,954] [__main__ / INFO] > 网页已注册: /qq_ban_query/api/query[0m
+[32m[2026-09-14 23:54:31,954] [__main__ / INFO] > AJAX 页面已注册: qq_ban_query_page[0m
+[32m[2026-09-14 23:54:31,954] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-14 23:54:31,954] [__main__ / INFO] > 插件 qq_ban_query(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:54:31,955] [__main__ / INFO] > AJAX 页面已注册: gc_hitokoto[0m
+[32m[2026-09-14 23:54:31,956] [__main__ / INFO] > 侧边栏已注册: 一言群聊控制[0m
+[32m[2026-09-14 23:54:31,956] [__main__ / INFO] > 群聊控制页面已注册: 一言（feature=hitokoto）[0m
+[32m[2026-09-14 23:54:31,956] [__main__ / INFO] > 插件 qq_hitokoto(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:54:31,957] [__main__ / INFO] > AJAX 页面已注册: gc_like[0m
+[32m[2026-09-14 23:54:31,957] [__main__ / INFO] > 侧边栏已注册: 赞我群聊控制[0m
+[32m[2026-09-14 23:54:31,957] [__main__ / INFO] > 群聊控制页面已注册: 赞我（feature=like）[0m
+[32m[2026-09-14 23:54:31,957] [__main__ / INFO] > 插件 qq_like(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:54:31,960] [__main__ / INFO] > 全局配置项已设置: lottery_rewards = <module 'plugins.qq_lottery.lottery' from 'E:\\tmp\\agent\\work2\\windmoon_panel\\plugins\\qq_lottery\\lottery.py'>[0m
+[32m[2026-09-14 23:54:31,961] [__main__ / INFO] > AJAX 页面已注册: gc_lottery[0m
+[32m[2026-09-14 23:54:31,961] [__main__ / INFO] > 侧边栏已注册: 彩票群聊控制[0m
+[32m[2026-09-14 23:54:31,961] [__main__ / INFO] > 群聊控制页面已注册: 彩票（feature=lottery）[0m
+[32m[2026-09-14 23:54:31,962] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin[0m
+[32m[2026-09-14 23:54:31,962] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/toggle[0m
+[32m[2026-09-14 23:54:31,963] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/interval[0m
+[32m[2026-09-14 23:54:31,963] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/set_nums[0m
+[32m[2026-09-14 23:54:31,963] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/clear_nums[0m
+[32m[2026-09-14 23:54:31,963] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/draw[0m
+[32m[2026-09-14 23:54:31,965] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/delete_reward[0m
+[32m[2026-09-14 23:54:31,965] [__main__ / INFO] > AJAX 页面已注册: qq_lottery_page[0m
+[32m[2026-09-14 23:54:31,965] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-14 23:54:31,965] [__main__ / INFO] > 彩票每日开奖已定在 21:00[0m
+[32m[2026-09-14 23:54:31,965] [__main__ / INFO] > 彩票每日开奖 将在 2026-09-15 21:00 执行（75928s 后）[0m
+[32m[2026-09-14 23:54:31,965] [__main__ / INFO] > 插件 qq_lottery(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:54:31,965] [__main__ / INFO] > 彩票自动点赞 将在 2026-09-15 10:00 执行（36328s 后）[0m
+[32m[2026-09-14 23:54:31,968] [__main__ / INFO] > AJAX 页面已注册: gc_random[0m
+[32m[2026-09-14 23:54:31,968] [__main__ / INFO] > 侧边栏已注册: 随机数群聊控制[0m
+[32m[2026-09-14 23:54:31,968] [__main__ / INFO] > 群聊控制页面已注册: 随机数（feature=random）[0m
+[32m[2026-09-14 23:54:31,968] [__main__ / INFO] > 插件 qq_random(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:54:31,971] [__main__ / INFO] > 网页已注册: /qq_welcome/api/groups[0m
+[32m[2026-09-14 23:54:31,971] [__main__ / INFO] > AJAX 页面已注册: qq_welcome_page[0m
+[32m[2026-09-14 23:54:31,971] [__main__ / INFO] > 侧边栏已注册: 入群欢迎[0m
+[32m[2026-09-14 23:54:31,971] [__main__ / INFO] > 插件 qq_welcome(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:54:31,983] [__main__ / INFO] > AJAX 页面已注册: gc_wordcloud[0m
+[32m[2026-09-14 23:54:31,983] [__main__ / INFO] > 侧边栏已注册: 词云群聊控制[0m
+[32m[2026-09-14 23:54:31,983] [__main__ / INFO] > 群聊控制页面已注册: 词云（feature=wordcloud）[0m
+[32m[2026-09-14 23:54:31,984] [__main__ / INFO] > 网页已注册: /qq_wordcloud/api[0m
+[32m[2026-09-14 23:54:31,984] [__main__ / INFO] > AJAX 页面已注册: qq_wordcloud_page[0m
+[32m[2026-09-14 23:54:31,984] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-14 23:54:31,984] [__main__ / INFO] > 词云每日生成已定在 21:00[0m
+[32m[2026-09-14 23:54:31,985] [__main__ / INFO] > 词云每日生成 将在 2026-09-15 21:00 执行（75928s 后）[0m
+[32m[2026-09-14 23:54:31,985] [__main__ / INFO] > 插件 qq_wordcloud(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:54:31,991] [__main__ / INFO] > AJAX 页面已注册: gc_ban_feedback[0m
+[32m[2026-09-14 23:54:31,992] [__main__ / INFO] > 侧边栏已注册: 误封反馈群聊控制[0m
+[32m[2026-09-14 23:54:31,992] [__main__ / INFO] > 群聊控制页面已注册: 误封反馈（feature=ban_feedback）[0m
+[32m[2026-09-14 23:54:32,010] [__main__ / INFO] > 网页已注册: /qq_ban_feedback/api/records[0m
+[32m[2026-09-14 23:54:32,011] [__main__ / INFO] > 网页已注册: /qq_ban_feedback/api/resolve[0m
+[32m[2026-09-14 23:54:32,012] [__main__ / INFO] > AJAX 页面已注册: qq_ban_feedback_page[0m
+[32m[2026-09-14 23:54:32,013] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-14 23:54:32,014] [__main__ / INFO] > 插件 qq_ban_feedback(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:54:32,015] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 23:54:32,015] [__main__ / INFO] > 插件加载完成! 共加载 10 个插件[0m
+[32m[2026-09-14 23:54:32,016] [__main__ / INFO] > 插件列表: ['qqbot', 'quiz_system', 'qq_ban_query', 'qq_hitokoto', 'qq_like', 'qq_lottery', 'qq_random', 'qq_welcome', 'qq_wordcloud', 'qq_ban_feedback'][0m
+[32m[2026-09-14 23:54:32,018] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 23:54:32,089] [__main__ / INFO] > QQ 连接已启动，目标 ws://192.168.2.90:3002（未限定作用域，处理所有群）[0m
+[32m[2026-09-14 23:54:32,367] [__main__ / INFO] > jieba 词典预热完成[0m
+[33m[2026-09-14 23:54:32,367] [__main__ / WARNING] > jieba 预热 已结束（正常返回）[0m
+[31m[2026-09-14 23:54:33,978] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[33m[2026-09-14 23:54:34,120] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:54:34,120] [__main__ / INFO] > 5s 后重连（第 1 次）[0m
+[31m[2026-09-14 23:54:35,859] [__main__ / ERROR] > Bot连接发生错误: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:54:38,033] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[33m[2026-09-14 23:54:41,161] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:54:41,161] [__main__ / INFO] > 5s 后重连（第 2 次）[0m
+[31m[2026-09-14 23:54:42,079] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:54:46,134] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[33m[2026-09-14 23:54:48,201] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:54:48,201] [__main__ / INFO] > 5s 后重连（第 3 次）[0m
+[31m[2026-09-14 23:54:50,169] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[31m[2026-09-14 23:54:54,213] [__main__ / ERROR] > WebSocket错误: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[33m[2026-09-14 23:54:55,240] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:54:55,240] [__main__ / INFO] > 5s 后重连（第 4 次）[0m
+[32m[2026-09-14 23:59:06,363] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 23:59:06,366] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 23:59:06,368] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 23:59:06,450] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 23:59:06,451] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 23:59:06,451] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 23:59:06,451] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:06,452] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:06,452] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:06,452] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:06,453] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:06,453] [__main__ / INFO] > 扫描到插件: qq_lottery v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:06,453] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:06,453] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:06,453] [__main__ / INFO] > 扫描到插件: qq_wordcloud v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:06,454] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:06,454] [__main__ / INFO] > 扫描到插件: _smoke_probe v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:06,454] [__main__ / INFO] > 开始加载普通插件(9个)...[0m
+[32m[2026-09-14 23:59:06,456] [__main__ / INFO] > 插件 _smoke_probe(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:06,466] [__main__ / INFO] > LibertyBans 配置已加载: enabled=True, host=192.168.2.60[0m
+[32m[2026-09-14 23:59:06,467] [__main__ / INFO] > 全局配置项已设置: libertybans_service = <module 'plugins.qq_ban_query.main' from 'E:\\tmp\\agent\\work2\\windmoon_panel\\plugins\\qq_ban_query\\main.py'>[0m
+[32m[2026-09-14 23:59:06,468] [__main__ / INFO] > 群聊控制接口已注册: /api/group_control/<feature>[0m
+[32m[2026-09-14 23:59:06,468] [__main__ / INFO] > AJAX 页面已注册: gc_ban_query[0m
+[32m[2026-09-14 23:59:06,469] [__main__ / INFO] > 侧边栏已注册: 封禁查询群聊控制[0m
+[32m[2026-09-14 23:59:06,469] [__main__ / INFO] > 群聊控制页面已注册: 封禁查询（feature=ban_query）[0m
+[32m[2026-09-14 23:59:06,470] [__main__ / INFO] > 网页已注册: /qq_ban_query/api/query[0m
+[32m[2026-09-14 23:59:06,470] [__main__ / INFO] > AJAX 页面已注册: qq_ban_query_page[0m
+[32m[2026-09-14 23:59:06,470] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-14 23:59:06,470] [__main__ / INFO] > 插件 qq_ban_query(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:06,471] [__main__ / INFO] > AJAX 页面已注册: gc_hitokoto[0m
+[32m[2026-09-14 23:59:06,471] [__main__ / INFO] > 侧边栏已注册: 一言群聊控制[0m
+[32m[2026-09-14 23:59:06,471] [__main__ / INFO] > 群聊控制页面已注册: 一言（feature=hitokoto）[0m
+[32m[2026-09-14 23:59:06,471] [__main__ / INFO] > 插件 qq_hitokoto(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:06,471] [__main__ / INFO] > AJAX 页面已注册: gc_like[0m
+[32m[2026-09-14 23:59:06,471] [__main__ / INFO] > 侧边栏已注册: 赞我群聊控制[0m
+[32m[2026-09-14 23:59:06,471] [__main__ / INFO] > 群聊控制页面已注册: 赞我（feature=like）[0m
+[32m[2026-09-14 23:59:06,471] [__main__ / INFO] > 插件 qq_like(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:06,473] [__main__ / INFO] > 全局配置项已设置: lottery_rewards = <module 'plugins.qq_lottery.lottery' from 'E:\\tmp\\agent\\work2\\windmoon_panel\\plugins\\qq_lottery\\lottery.py'>[0m
+[32m[2026-09-14 23:59:06,473] [__main__ / INFO] > AJAX 页面已注册: gc_lottery[0m
+[32m[2026-09-14 23:59:06,473] [__main__ / INFO] > 侧边栏已注册: 彩票群聊控制[0m
+[32m[2026-09-14 23:59:06,473] [__main__ / INFO] > 群聊控制页面已注册: 彩票（feature=lottery）[0m
+[32m[2026-09-14 23:59:06,474] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin[0m
+[32m[2026-09-14 23:59:06,474] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/toggle[0m
+[32m[2026-09-14 23:59:06,475] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/interval[0m
+[32m[2026-09-14 23:59:06,475] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/set_nums[0m
+[32m[2026-09-14 23:59:06,475] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/clear_nums[0m
+[32m[2026-09-14 23:59:06,475] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/draw[0m
+[32m[2026-09-14 23:59:06,476] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/delete_reward[0m
+[32m[2026-09-14 23:59:06,476] [__main__ / INFO] > AJAX 页面已注册: qq_lottery_page[0m
+[32m[2026-09-14 23:59:06,476] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-14 23:59:06,476] [__main__ / INFO] > 彩票每日开奖已定在 21:00[0m
+[32m[2026-09-14 23:59:06,477] [__main__ / INFO] > 彩票每日开奖 将在 2026-09-15 21:00 执行（75654s 后）[0m
+[32m[2026-09-14 23:59:06,477] [__main__ / INFO] > 彩票自动点赞 将在 2026-09-15 10:00 执行（36054s 后）[0m
+[32m[2026-09-14 23:59:06,477] [__main__ / INFO] > 插件 qq_lottery(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:06,478] [__main__ / INFO] > AJAX 页面已注册: gc_random[0m
+[32m[2026-09-14 23:59:06,478] [__main__ / INFO] > 侧边栏已注册: 随机数群聊控制[0m
+[32m[2026-09-14 23:59:06,478] [__main__ / INFO] > 群聊控制页面已注册: 随机数（feature=random）[0m
+[32m[2026-09-14 23:59:06,478] [__main__ / INFO] > 插件 qq_random(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:06,479] [__main__ / INFO] > 网页已注册: /qq_welcome/api/groups[0m
+[32m[2026-09-14 23:59:06,480] [__main__ / INFO] > AJAX 页面已注册: qq_welcome_page[0m
+[32m[2026-09-14 23:59:06,480] [__main__ / INFO] > 侧边栏已注册: 入群欢迎[0m
+[32m[2026-09-14 23:59:06,480] [__main__ / INFO] > 插件 qq_welcome(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:06,501] [__main__ / INFO] > AJAX 页面已注册: gc_wordcloud[0m
+[32m[2026-09-14 23:59:06,501] [__main__ / INFO] > 侧边栏已注册: 词云群聊控制[0m
+[32m[2026-09-14 23:59:06,501] [__main__ / INFO] > 群聊控制页面已注册: 词云（feature=wordcloud）[0m
+[32m[2026-09-14 23:59:06,503] [__main__ / INFO] > 网页已注册: /qq_wordcloud/api[0m
+[32m[2026-09-14 23:59:06,503] [__main__ / INFO] > AJAX 页面已注册: qq_wordcloud_page[0m
+[32m[2026-09-14 23:59:06,503] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-14 23:59:06,503] [__main__ / INFO] > 词云每日生成已定在 21:00[0m
+[32m[2026-09-14 23:59:06,504] [__main__ / INFO] > 插件 qq_wordcloud(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:06,504] [__main__ / INFO] > 词云每日生成 将在 2026-09-15 21:00 执行（75653s 后）[0m
+[32m[2026-09-14 23:59:06,505] [__main__ / INFO] > AJAX 页面已注册: gc_ban_feedback[0m
+[32m[2026-09-14 23:59:06,505] [__main__ / INFO] > 侧边栏已注册: 误封反馈群聊控制[0m
+[32m[2026-09-14 23:59:06,505] [__main__ / INFO] > 群聊控制页面已注册: 误封反馈（feature=ban_feedback）[0m
+[32m[2026-09-14 23:59:06,505] [__main__ / INFO] > 网页已注册: /qq_ban_feedback/api/records[0m
+[32m[2026-09-14 23:59:06,506] [__main__ / INFO] > 网页已注册: /qq_ban_feedback/api/resolve[0m
+[32m[2026-09-14 23:59:06,506] [__main__ / INFO] > AJAX 页面已注册: qq_ban_feedback_page[0m
+[32m[2026-09-14 23:59:06,509] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-14 23:59:06,510] [__main__ / INFO] > 插件 qq_ban_feedback(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:06,511] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 23:59:06,512] [__main__ / INFO] > 插件加载完成! 共加载 9 个插件[0m
+[32m[2026-09-14 23:59:06,513] [__main__ / INFO] > 插件列表: ['_smoke_probe', 'qq_ban_query', 'qq_hitokoto', 'qq_like', 'qq_lottery', 'qq_random', 'qq_welcome', 'qq_wordcloud', 'qq_ban_feedback'][0m
+[32m[2026-09-14 23:59:06,514] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 23:59:06,586] [__main__ / INFO] > QQ 连接已启动，目标 ws://127.0.0.1:3002（作用域: 10001）[0m
+[32m[2026-09-14 23:59:06,725] [__main__ / INFO] > QQ 连接成功: ws://127.0.0.1:3002[0m
+[32m[2026-09-14 23:59:06,926] [__main__ / INFO] > jieba 词典预热完成[0m
+[33m[2026-09-14 23:59:06,926] [__main__ / WARNING] > jieba 预热 已结束（正常返回）[0m
+[32m[2026-09-14 23:59:16,806] [__main__ / INFO] > 主程序启动[0m
+[32m[2026-09-14 23:59:16,810] [__main__ / INFO] > 系统级异步运行时已启动[0m
+[32m[2026-09-14 23:59:16,812] [__main__ / INFO] > QQ 连接管理接口已注册: /api/admin/qq[0m
+[32m[2026-09-14 23:59:16,904] [__main__ / INFO] > 喵呜~我来啦![0m
+[32m[2026-09-14 23:59:16,904] [__main__ / INFO] > 已注册用户管理侧边栏[0m
+[32m[2026-09-14 23:59:16,905] [__main__ / INFO] > 插件系统初始化完成，开始加载插件![0m
+[32m[2026-09-14 23:59:16,905] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:16,905] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:16,907] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:16,908] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:16,908] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:16,908] [__main__ / INFO] > 扫描到插件: qq_lottery v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:16,908] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:16,908] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:16,909] [__main__ / INFO] > 扫描到插件: qq_wordcloud v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:16,909] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:16,909] [__main__ / INFO] > 开始加载普通插件(8个)...[0m
+[32m[2026-09-14 23:59:16,919] [__main__ / INFO] > LibertyBans 配置已加载: enabled=True, host=192.168.2.60[0m
+[32m[2026-09-14 23:59:16,919] [__main__ / INFO] > 全局配置项已设置: libertybans_service = <module 'plugins.qq_ban_query.main' from 'E:\\tmp\\agent\\work2\\windmoon_panel\\plugins\\qq_ban_query\\main.py'>[0m
+[32m[2026-09-14 23:59:16,919] [__main__ / INFO] > 群聊控制接口已注册: /api/group_control/<feature>[0m
+[32m[2026-09-14 23:59:16,919] [__main__ / INFO] > AJAX 页面已注册: gc_ban_query[0m
+[32m[2026-09-14 23:59:16,920] [__main__ / INFO] > 侧边栏已注册: 封禁查询群聊控制[0m
+[32m[2026-09-14 23:59:16,920] [__main__ / INFO] > 群聊控制页面已注册: 封禁查询（feature=ban_query）[0m
+[32m[2026-09-14 23:59:16,920] [__main__ / INFO] > 网页已注册: /qq_ban_query/api/query[0m
+[32m[2026-09-14 23:59:16,920] [__main__ / INFO] > AJAX 页面已注册: qq_ban_query_page[0m
+[32m[2026-09-14 23:59:16,920] [__main__ / INFO] > 侧边栏已注册: 封禁查询[0m
+[32m[2026-09-14 23:59:16,921] [__main__ / INFO] > 插件 qq_ban_query(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:16,921] [__main__ / INFO] > AJAX 页面已注册: gc_hitokoto[0m
+[32m[2026-09-14 23:59:16,921] [__main__ / INFO] > 侧边栏已注册: 一言群聊控制[0m
+[32m[2026-09-14 23:59:16,921] [__main__ / INFO] > 群聊控制页面已注册: 一言（feature=hitokoto）[0m
+[32m[2026-09-14 23:59:16,921] [__main__ / INFO] > 插件 qq_hitokoto(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:16,922] [__main__ / INFO] > AJAX 页面已注册: gc_like[0m
+[32m[2026-09-14 23:59:16,922] [__main__ / INFO] > 侧边栏已注册: 赞我群聊控制[0m
+[32m[2026-09-14 23:59:16,922] [__main__ / INFO] > 群聊控制页面已注册: 赞我（feature=like）[0m
+[32m[2026-09-14 23:59:16,922] [__main__ / INFO] > 插件 qq_like(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:16,923] [__main__ / INFO] > 全局配置项已设置: lottery_rewards = <module 'plugins.qq_lottery.lottery' from 'E:\\tmp\\agent\\work2\\windmoon_panel\\plugins\\qq_lottery\\lottery.py'>[0m
+[32m[2026-09-14 23:59:16,923] [__main__ / INFO] > AJAX 页面已注册: gc_lottery[0m
+[32m[2026-09-14 23:59:16,923] [__main__ / INFO] > 侧边栏已注册: 彩票群聊控制[0m
+[32m[2026-09-14 23:59:16,923] [__main__ / INFO] > 群聊控制页面已注册: 彩票（feature=lottery）[0m
+[32m[2026-09-14 23:59:16,925] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin[0m
+[32m[2026-09-14 23:59:16,925] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/toggle[0m
+[32m[2026-09-14 23:59:16,926] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/interval[0m
+[32m[2026-09-14 23:59:16,926] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/set_nums[0m
+[32m[2026-09-14 23:59:16,926] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/clear_nums[0m
+[32m[2026-09-14 23:59:16,926] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/draw[0m
+[32m[2026-09-14 23:59:16,927] [__main__ / INFO] > 网页已注册: /qq_lottery/api/admin/delete_reward[0m
+[32m[2026-09-14 23:59:16,927] [__main__ / INFO] > AJAX 页面已注册: qq_lottery_page[0m
+[32m[2026-09-14 23:59:16,927] [__main__ / INFO] > 侧边栏已注册: 彩票管理[0m
+[32m[2026-09-14 23:59:16,928] [__main__ / INFO] > 彩票每日开奖 将在 2026-09-15 21:00 执行（75643s 后）[0m
+[32m[2026-09-14 23:59:16,928] [__main__ / INFO] > 彩票每日开奖已定在 21:00[0m
+[32m[2026-09-14 23:59:16,928] [__main__ / INFO] > 插件 qq_lottery(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:16,928] [__main__ / INFO] > 彩票自动点赞 将在 2026-09-15 10:00 执行（36043s 后）[0m
+[32m[2026-09-14 23:59:16,928] [__main__ / INFO] > AJAX 页面已注册: gc_random[0m
+[32m[2026-09-14 23:59:16,929] [__main__ / INFO] > 侧边栏已注册: 随机数群聊控制[0m
+[32m[2026-09-14 23:59:16,929] [__main__ / INFO] > 群聊控制页面已注册: 随机数（feature=random）[0m
+[32m[2026-09-14 23:59:16,929] [__main__ / INFO] > 插件 qq_random(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:16,930] [__main__ / INFO] > 网页已注册: /qq_welcome/api/groups[0m
+[32m[2026-09-14 23:59:16,930] [__main__ / INFO] > AJAX 页面已注册: qq_welcome_page[0m
+[32m[2026-09-14 23:59:16,930] [__main__ / INFO] > 侧边栏已注册: 入群欢迎[0m
+[32m[2026-09-14 23:59:16,930] [__main__ / INFO] > 插件 qq_welcome(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:16,953] [__main__ / INFO] > AJAX 页面已注册: gc_wordcloud[0m
+[32m[2026-09-14 23:59:16,953] [__main__ / INFO] > 侧边栏已注册: 词云群聊控制[0m
+[32m[2026-09-14 23:59:16,953] [__main__ / INFO] > 群聊控制页面已注册: 词云（feature=wordcloud）[0m
+[32m[2026-09-14 23:59:16,954] [__main__ / INFO] > 网页已注册: /qq_wordcloud/api[0m
+[32m[2026-09-14 23:59:16,954] [__main__ / INFO] > AJAX 页面已注册: qq_wordcloud_page[0m
+[32m[2026-09-14 23:59:16,954] [__main__ / INFO] > 侧边栏已注册: 词云管理[0m
+[32m[2026-09-14 23:59:16,954] [__main__ / INFO] > 词云每日生成已定在 21:00[0m
+[32m[2026-09-14 23:59:16,954] [__main__ / INFO] > 插件 qq_wordcloud(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:16,955] [__main__ / INFO] > 词云每日生成 将在 2026-09-15 21:00 执行（75643s 后）[0m
+[32m[2026-09-14 23:59:16,956] [__main__ / INFO] > AJAX 页面已注册: gc_ban_feedback[0m
+[32m[2026-09-14 23:59:16,956] [__main__ / INFO] > 侧边栏已注册: 误封反馈群聊控制[0m
+[32m[2026-09-14 23:59:16,956] [__main__ / INFO] > 群聊控制页面已注册: 误封反馈（feature=ban_feedback）[0m
+[32m[2026-09-14 23:59:16,959] [__main__ / INFO] > 网页已注册: /qq_ban_feedback/api/records[0m
+[32m[2026-09-14 23:59:16,960] [__main__ / INFO] > 网页已注册: /qq_ban_feedback/api/resolve[0m
+[32m[2026-09-14 23:59:16,960] [__main__ / INFO] > AJAX 页面已注册: qq_ban_feedback_page[0m
+[32m[2026-09-14 23:59:16,960] [__main__ / INFO] > 侧边栏已注册: 误封反馈[0m
+[32m[2026-09-14 23:59:16,960] [__main__ / INFO] > 插件 qq_ban_feedback(v1.0.0) [普通(Plug)] 加载成功[0m
+[32m[2026-09-14 23:59:16,960] [__main__ / INFO] > 所有插件加载完成![0m
+[32m[2026-09-14 23:59:16,960] [__main__ / INFO] > 插件加载完成! 共加载 8 个插件[0m
+[32m[2026-09-14 23:59:16,960] [__main__ / INFO] > 插件列表: ['qq_ban_query', 'qq_hitokoto', 'qq_like', 'qq_lottery', 'qq_random', 'qq_welcome', 'qq_wordcloud', 'qq_ban_feedback'][0m
+[32m[2026-09-14 23:59:16,960] [__main__ / INFO] > 喵唔~! Flask 启动![0m
+[32m[2026-09-14 23:59:17,035] [__main__ / INFO] > QQ 连接已启动，目标 ws://192.168.2.90:3002（未限定作用域，处理所有群）[0m
+[32m[2026-09-14 23:59:17,382] [__main__ / INFO] > jieba 词典预热完成[0m
+[33m[2026-09-14 23:59:17,383] [__main__ / WARNING] > jieba 预热 已结束（正常返回）[0m
+[33m[2026-09-14 23:59:19,221] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:59:19,222] [__main__ / INFO] > 5s 后重连（第 1 次）[0m
+[32m[2026-09-14 23:59:25,193] [__main__ / INFO] > 用户 jiuyuecat 通过 API 登录[0m
+[32m[2026-09-14 23:59:25,652] [__main__ / INFO] > 扫描到插件: qqbot v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:25,652] [__main__ / INFO] > 扫描到插件: qq_ban_feedback v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:25,653] [__main__ / INFO] > 扫描到插件: qq_ban_query v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:25,653] [__main__ / INFO] > 扫描到插件: qq_hitokoto v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:25,653] [__main__ / INFO] > 扫描到插件: qq_like v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:25,655] [__main__ / INFO] > 扫描到插件: qq_lottery v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:25,656] [__main__ / INFO] > 扫描到插件: qq_random v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:25,656] [__main__ / INFO] > 扫描到插件: qq_welcome v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:25,657] [__main__ / INFO] > 扫描到插件: qq_wordcloud v1.0.0 (level=2, 立即加载)[0m
+[32m[2026-09-14 23:59:25,657] [__main__ / INFO] > 扫描到插件: quiz_system v1.0.0 (level=2, 立即加载)[0m
+[33m[2026-09-14 23:59:26,278] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:59:26,278] [__main__ / INFO] > 5s 后重连（第 2 次）[0m
+[33m[2026-09-14 23:59:33,320] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:59:33,321] [__main__ / INFO] > 5s 后重连（第 3 次）[0m
+[33m[2026-09-14 23:59:40,389] [__main__ / WARNING] > QQ 连接异常: ConnectionRefusedError: [WinError 1225] 远程计算机拒绝网络连接。[0m
+[32m[2026-09-14 23:59:40,389] [__main__ / INFO] > 5s 后重连（第 4 次）[0m
