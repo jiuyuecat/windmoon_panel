@@ -97,7 +97,7 @@
 
 <script>
     // 初始化开关按钮
-    document.addEventListener('DOMContentLoaded', function() {
+    function bindSettingsHandlers() {
         // 为开关按钮添加点击事件
         document.querySelectorAll('input[type="checkbox"][id$="-mode"], input[type="checkbox"][id$="-update"]').forEach(checkbox => {
             const label = checkbox.nextElementSibling;
@@ -115,8 +115,10 @@
         
         // 设置表单提交处理
         const settingsForm = document.getElementById('settings-form');
-        const saveButton = settingsForm.querySelector('button[type="button"]:not(:first-of-type)');
-        
+        // 选中的是「保存设置」那个：同一行里的「取消」和上面的文件夹按钮都是 :first-of-type，被排除掉了
+        const saveButton = settingsForm && settingsForm.querySelector('button[type="button"]:not(:first-of-type)');
+        if (!saveButton) return;
+
         saveButton.addEventListener('click', function() {
             // 模拟保存设置
             saveButton.innerHTML = '<i class="fa fa-spinner fa-spin mr-2"></i> 保存中...';
@@ -140,7 +142,16 @@
                 }, 3000);
             }, 1500);
         });
-    });
+    }
+
+    // 本页是 AJAX 注入的（base.html 先 innerHTML 再重建 <script>），注入时 DOMContentLoaded
+    // 早已触发，直接监听它的回调永不执行 —— 之前这些开关和「保存设置」按钮点了没反应就是这个原因。
+    // 按当前 readyState 决定立即绑还是等事件，直开和 AJAX 注入两条路径都对。
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindSettingsHandlers);
+    } else {
+        bindSettingsHandlers();
+    }
     
     // 更新开关状态
     function updateToggleState(checkbox, label, dot) {

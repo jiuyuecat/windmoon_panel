@@ -61,38 +61,58 @@
         </div>
     </div>
 
-    <!-- 配置预览模态框 -->
+    <!-- 配置编辑模态框 -->
     <div id="config-modal" class="fixed inset-0 bg-black/40 hidden items-center justify-center z-50">
         <div class="bg-white rounded-lg w-3/4 max-w-2xl p-4">
             <div class="flex items-center justify-between mb-3">
-                <h4 class="font-semibold">配置文件预览</h4>
+                <h4 class="font-semibold">配置文件 <span id="config-modal-name" class="text-gray-400 font-normal text-sm"></span></h4>
                 <button id="close-config-modal" class="text-gray-500 hover:text-gray-700"><i class="fa fa-times"></i></button>
             </div>
-            <div class="overflow-auto max-h-[60vh] border rounded p-2 bg-gray-50">
-                <pre id="config-text" class="whitespace-pre-wrap text-sm text-gray-800"></pre>
+            <textarea id="config-text" spellcheck="false"
+                      class="w-full h-[60vh] border rounded p-2 bg-gray-50 text-sm font-mono text-gray-800 resize-none focus:outline-none focus:ring-2 focus:ring-primary/40"></textarea>
+            <div class="flex items-center justify-between mt-3">
+                <span id="config-hint" class="text-xs text-gray-500"></span>
+                <div class="flex items-center space-x-2">
+                    <button id="close-config-modal-2" class="px-3 py-1.5 text-sm rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 transition-all-300">取消</button>
+                    <button id="save-config-btn" class="px-3 py-1.5 text-sm rounded-lg bg-primary text-white hover:bg-primary/90 transition-all-300">保存</button>
+                </div>
             </div>
         </div>
     </div>
 </div>
 
 <script>
+// 本页是通过 AJAX 注入的（base.html 先 innerHTML 再重建 <script>），同一会话里会被执行多次。
+// 包成 IIFE 有两个必要原因：
+//   1. 顶层的 const/let 在全局词法环境里只能声明一次，二次注入会直接 SyntaxError，
+//      整段脚本连末尾的 loadPluginData() 都不跑（插件列表变空）——已用 vm 实测确认；
+//   2. 挂在 document 上的监听器不会随页面内容一起被替换，得自己控制注册次数。
+(function() {
 const ADMIN_PLUGINS_URL = '/api/admin/plugins';
 const PUBLIC_PLUGINS_URL = '/api/plugins';
+// 插件名 -> 插件数据。菜单的点击处理器要查 dependents 来提示会牵连谁，
+// 而它拿不到渲染时的闭包，所以在这里存一份。
+const pluginCache = {};
 
 function renderPluginCard(plugin, isAdmin) {
     const pluginCard = document.createElement('div');
     pluginCard.className = 'bg-gray-50 rounded-lg p-4 hover:shadow-md transition-all-300 border border-gray-100';
     const enabledBadge = isAdmin ? (plugin.enabled ? '<span class="text-xs px-2 py-1 rounded-full bg-green-100 text-green-700">已启用</span>' : '<span class="text-xs px-2 py-1 rounded-full bg-red-100 text-red-700">已禁用</span>') : '';
+    const dependents = plugin.dependents || [];
+    const dependentsHint = dependents.length
+        ? `<p class="text-xs text-amber-600 mt-1"><i class="fa fa-sitemap mr-1"></i>被 ${dependents.join('、')} 依赖</p>`
+        : '';
     const cogHtml = isAdmin ? `
         <div class="relative inline-block">
             <button class="plugin-cog-btn p-2 text-gray-400 hover:text-primary transition-all-300" data-name="${plugin.name}">
                 <i class="fa fa-cog"></i>
             </button>
-            <div class="plugin-menu hidden absolute right-0 mt-2 w-44 bg-white border rounded shadow z-50 text-sm" data-for="${plugin.name}">
+            <div class="plugin-menu hidden absolute right-0 mt-2 w-48 bg-white border rounded shadow z-50 text-sm" data-for="${plugin.name}">
                 <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="load">加载</button>
                 <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="unload">卸载</button>
                 <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="toggle">${plugin.enabled ? '禁用' : '启用'}</button>
-                <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="reload">重载</button>
+                <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="reload" data-cascade="false">重载</button>
+                <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="reload" data-cascade="true">级联重载${dependents.length ? ` (${dependents.length})` : ''}</button>
                 <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="config">配置文件</button>
             </div>
         </div>` : '';
@@ -106,6 +126,7 @@ function renderPluginCard(plugin, isAdmin) {
                 <div>
                     <h4 class="font-medium text-dark">${plugin.name}</h4>
                     <p class="text-sm text-gray-500">${plugin.description || '无描述信息'}</p>
+                    ${dependentsHint}
                 </div>
             </div>
             <div class="flex items-center space-x-3">
@@ -145,17 +166,32 @@ function bindMenuHandlers() {
                     .then(r => r.json())
                     .then(res => {
                         if (res.success) {
-                            document.getElementById('config-text').textContent = res.config;
-                            document.getElementById('config-modal').classList.remove('hidden');
-                            document.getElementById('config-modal').classList.add('flex');
+                            openConfigModal(name, res.config);
                         } else {
                             alert(res.message || '读取配置失败');
                         }
                     })
                     .catch(() => alert('读取配置失败'));
             } else {
-                if (!confirm(`确认对插件 ${name} 执行 ${action} 操作？`)) return;
-                fetch(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/${action}`, {method: 'POST'})
+                const cascade = this.dataset.cascade === 'true';
+                // 确认框里说清楚会牵连谁，别让人点完才发现一堆插件被重载了
+                const dependents = (pluginCache[name] || {}).dependents || [];
+                let what = action;
+                if (action === 'reload') {
+                    what = cascade ? '级联重载' : '重载';
+                    if (cascade && dependents.length) {
+                        what += `（会连带重载: ${dependents.join('、')}）`;
+                    }
+                }
+                if (!confirm(`确认对插件 ${name} 执行「${what}」？`)) return;
+
+                const init = {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                };
+                if (action === 'reload') init.body = JSON.stringify({cascade});
+
+                fetch(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/${action}`, init)
                     .then(r => r.json())
                     .then(res => {
                         alert(res.message || (res.success ? '操作成功' : '操作失败'));
@@ -167,9 +203,77 @@ function bindMenuHandlers() {
     });
 
     // click outside to close menus
-    document.addEventListener('click', function() {
-        document.querySelectorAll('.plugin-menu').forEach(m => m.classList.add('hidden'));
-    });
+    // 这个监听挂在 document 上（不是页面内容里），而 document 在 AJAX 换页时不会被替换，
+    // 每次刷新列表都重绑就会越堆越多 —— 所以只注册一次。
+    if (!window._wmpPluginMenuCloserBound) {
+        window._wmpPluginMenuCloserBound = true;
+        document.addEventListener('click', function() {
+            document.querySelectorAll('.plugin-menu').forEach(m => m.classList.add('hidden'));
+        });
+    }
+}
+
+// ---- 配置弹窗 ----
+
+function showConfigModal() {
+    const modal = document.getElementById('config-modal');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+
+function openConfigModal(name, text) {
+    const modal = document.getElementById('config-modal');
+    modal.dataset.plugin = name;
+    document.getElementById('config-modal-name').textContent = name;
+    document.getElementById('config-text').value = text;
+    document.getElementById('config-hint').textContent = '保存后需重载插件才生效；JSON 不合法会被拒绝';
+    showConfigModal();
+}
+
+function closeConfigModal() {
+    const modal = document.getElementById('config-modal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+}
+
+function saveConfig() {
+    const modal = document.getElementById('config-modal');
+    const name = modal.dataset.plugin;
+    if (!name) return;
+
+    const text = document.getElementById('config-text').value;
+    // 先在本地过一遍，免得把语法错误直接写进配置文件
+    try {
+        JSON.parse(text);
+    } catch (e) {
+        alert('JSON 格式不合法，未保存：\n' + e.message);
+        return;
+    }
+
+    const btn = document.getElementById('save-config-btn');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1"></i> 保存中...';
+    fetch(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/config`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({config: text})
+    })
+        .then(r => r.json())
+        .then(res => {
+            if (res.success) {
+                closeConfigModal();
+                alert(res.message || '已保存');
+                loadPluginData();
+            } else {
+                alert(res.message || '保存失败');
+            }
+        })
+        .catch(() => alert('保存失败'))
+        .finally(() => {
+            btn.disabled = false;
+            btn.textContent = '保存';
+        });
 }
 
 function loadPluginData() {
@@ -185,6 +289,9 @@ function loadPluginData() {
         const data = obj.data || {plugins: []};
         const plugins = data.plugins || [];
         document.getElementById('plugin-count').textContent = plugins.length;
+
+        Object.keys(pluginCache).forEach(k => delete pluginCache[k]);
+        plugins.forEach(p => { pluginCache[p.name] = p; });
 
         const pluginList = document.getElementById('plugin-list');
         if (plugins.length === 0) {
@@ -222,37 +329,57 @@ function loadPluginData() {
     });
 }
 
-document.addEventListener('DOMContentLoaded', function() {
+function bindStaticHandlers() {
     // init last check time
     const lastCheckEl = document.getElementById('last-check');
     if (lastCheckEl) lastCheckEl.textContent = new Date().toLocaleTimeString();
 
-    loadPluginData();
-
     // upload handling
     const uploadBtn = document.getElementById('upload-plugin-btn');
     const fileInput = document.getElementById('plugin-file-input');
-    uploadBtn.addEventListener('click', () => fileInput.click());
-    fileInput.addEventListener('change', function() {
-        const file = this.files[0];
-        if (!file) return;
-        if (!confirm(`确认上传插件文件: ${file.name} ?`)) return;
-        const fd = new FormData();
-        fd.append('file', file);
-        fetch('/api/admin/plugins/upload', {method: 'POST', body: fd})
-            .then(r => r.json())
-            .then(res => {
-                alert(res.message || (res.success ? '上传成功' : '上传失败'));
-                loadPluginData();
-            })
-            .catch(() => alert('上传失败'));
-    });
+    if (uploadBtn && fileInput) {
+        uploadBtn.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', function() {
+            const file = this.files[0];
+            if (!file) return;
+            if (!confirm(`确认上传插件文件: ${file.name} ?`)) return;
+            const fd = new FormData();
+            fd.append('file', file);
+            fetch('/api/admin/plugins/upload', {method: 'POST', body: fd})
+                .then(r => r.json())
+                .then(res => {
+                    alert(res.message || (res.success ? '上传成功' : '上传失败'));
+                    loadPluginData();
+                })
+                .catch(() => alert('上传失败'));
+        });
+    }
 
-    // close config modal
-    document.getElementById('close-config-modal').addEventListener('click', function() {
-        document.getElementById('config-modal').classList.add('hidden');
-        document.getElementById('config-modal').classList.remove('flex');
-    });
-});
+    // 配置弹窗：✕ / 取消 / 保存 / 点遮罩关闭
+    const closeBtn = document.getElementById('close-config-modal');
+    if (closeBtn) closeBtn.addEventListener('click', closeConfigModal);
+    const cancelBtn = document.getElementById('close-config-modal-2');
+    if (cancelBtn) cancelBtn.addEventListener('click', closeConfigModal);
+    const saveBtn = document.getElementById('save-config-btn');
+    if (saveBtn) saveBtn.addEventListener('click', saveConfig);
+    const modal = document.getElementById('config-modal');
+    if (modal) {
+        // 点遮罩也能关（只在点到遮罩自身时才关，点内容不关）
+        modal.addEventListener('click', function(e) {
+            if (e.target === modal) closeConfigModal();
+        });
+    }
+}
+
+// 本页是 AJAX 注入的，注入时 DOMContentLoaded 早已触发 —— 直接监听它的话回调永不执行，
+// 这正是之前「✕ 点了关不掉、上传按钮没反应」的原因。按当前 readyState 决定立即绑还是等事件，
+// 这样直开和 AJAX 注入两条路径都对。
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindStaticHandlers);
+} else {
+    bindStaticHandlers();
+}
+
 loadPluginData();
+})();
 </script>

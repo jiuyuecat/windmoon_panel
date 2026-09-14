@@ -16,6 +16,7 @@
 7. [插件生命周期与依赖](#7-插件生命周期与依赖)
 8. [高级功能](#8-高级功能)
 9. [常见问题](#9-常见问题)
+10. [系统层：事件、QQ 与异步任务](#10-系统层事件qq-与异步任务)
 
 \---
 
@@ -347,26 +348,33 @@ conn = core\\\_api.get\\\_global\\\_config("db\\\_connection")
 
 ### 6.2 事件系统
 
-#### `register\\\_event\\\_listener(event\\\_name, listener\\\_func)`
-
-注册事件监听器。
+事件系统已迁到 [第 10 章](#10-系统层事件qq-与异步任务)，这里只留一句结论：
 
 ```python
-def on\\\_user\\\_login(username):
-    core\\\_api.show\\\_log(f"用户 {username} 登录了")
+# 订阅
+@core_api.on("qq.group_message")
+async def on_group_message(ev):
+    if ev.text == ".你好":
+        await core_api.qq.send_group_msg(ev.gid, "你好呀~")
 
-core\\\_api.register\\\_event\\\_listener("user\\\_login", on\\\_user\\\_login)
+# 广播（必须 await）
+await core_api.emit("my_plugin.something_happened", foo=1)
 ```
 
-#### `trigger\\\_event(event\\\_name, \\\*\\\*event\\\_data)`
-
-触发事件。
-
-```python
-core\\\_api.trigger\\\_event("user\\\_login", username="admin")
-```
-
-\---
+> ⚠️ **v2.0.0 及更早的教程在这里写过一对 `register_event_listener` /
+> `trigger_event` 接口。那一对已在 v2.1.0 删除，不要再用。**
+>
+> 删它的原因不是「过时」，是它**从来就是个空壳**：有定义、有文档、有示例，
+> 但全代码库**零调用** —— 没有任何地方触发过任何事件，也没有任何插件注册过
+> 监听器。教程里唯一承诺过的 `panel_ready` 也从未被触发过，照文档写插件的人
+> 根本收不到。
+>
+> 更关键的是它**不支持 async 监听器**：同步 `for` 循环直接调用 `async def`，
+> 只会拿到一个没被 await 的协程对象，函数体不执行 —— 不报错、不崩溃，插件
+> 静默装死。留着它，将来照老教程写插件的人就会踩这个坑。
+>
+> `on()` / `emit()` 是它的完整超集：async 监听器、优先级、`ev.stop()` 拦截、
+> 按插件归属自动注销。
 
 ### 6.3 系统资源
 
@@ -506,11 +514,11 @@ result = core\\\_api.execute\\\_system\\\_command("ls -la")
 
 ### 8.1 热重载 (Hot Reload)
 
-Next-Gen 版本支持运行时重新加载插件，无需重启面板。
+支持运行时重新加载插件，无需重启面板。
 
 ```python
 # 在另一个插件或主程序中调用
-controller.reload\\\_plugin("my\\\_plugin")
+controller.reload_plugin("my_plugin")
 ```
 
 行为：
@@ -520,11 +528,27 @@ controller.reload\\\_plugin("my\\\_plugin")
 3. 重新加载模块
 4. 执行 `init` 和 `main`
 
-**级联重载**：如果插件 A 依赖插件 B，重载 B 时会自动重载 A。
+面板上的入口在 **仪表盘 → 已加载插件 → 齿轮菜单**，有「重载」和「级联重载」两项。
+插件卡片上会标出「被 X、Y 依赖」，确认框里也会写明会连带重载哪些插件。
+
+#### 级联重载
+
+如果插件 A 依赖插件 B，重载 B 时**必须**把 A 也一起重载 —— 否则 A 手里还攥着已被
+卸载的旧模块的函数对象，会出现「重载了却还是老行为」这种极难排查的问题。
 
 ```python
-controller.reload\\\_plugin("database\\\_lib", cascade=True)
+controller.reload_plugin("database_lib", cascade=True)   # 默认就是 True
 ```
+
+- `cascade=True`（默认）：连带重载**全部**依赖它的插件，**含间接依赖**
+  （C→B→A，重载 A 时 C 也会一起重来）。
+- `cascade=False`：只重载它自己。**若确有插件依赖它，会被拒绝**并记 error ——
+  与其留下拿着旧模块的依赖方，不如明确报错。
+
+> ⚠️ **v2.1.0 之前这个功能是坏的。** `reload_plugin` 第一步调 `unload_plugin`，
+> 而卸载在「有插件依赖它」时会拒绝，于是级联那段分支**永远执行不到** ——
+> `cascade=True` 实际是个空操作。现在改为先把依赖链按「最下游优先」整体卸掉、
+> 再按「最上游优先」装回来。
 
 ### 8.2 单插件卸载
 
@@ -586,6 +610,343 @@ p = controller.get\\\_plugin("my\\\_plugin")
 
 \---
 
+## 10\. 系统层：事件、QQ 与异步任务
+
+这一章是 v2.1.0 新增的。它把三件原本每个插件都要自己造一遍的东西提到了面板系统层：
+
+| 组件 | 位置 | 作用 |
+|---|---|---|
+| 异步运行时 | `core/async_runtime.py` | 面板共用的**一个**事件循环 |
+| 事件总线 | `core/event_bus.py` | 系统层 → 插件的事件分发 |
+| QQ 连接 | `core/qq_connection.py` | OneBot 11 连接，所有插件共用 |
+
+在此之前，`plugins/qqbot` 和 `plugins/quiz_system` 各自起了一条线程、一个事件循环、
+一套 WebSocket 客户端，连着**同一个** NapCat。现在这些统一由系统层提供。
+
+\---
+
+### 10.1 事件系统（新）
+
+#### `core_api.on(event_name, listener=None, priority=100, owner=None)`
+
+订阅事件。可以当装饰器用：
+
+```python
+@core_api.on("qq.group_message")
+async def on_group_message(ev):
+    if ev.text == ".你好":
+        await core_api.qq.send_group_msg(ev.gid, "你好呀~")
+```
+
+也可以直接传函数：
+
+```python
+core_api.on("qq.group_message", on_group_message, priority=50)
+```
+
+| 参数 | 说明 |
+|---|---|
+| `priority` | 数值**越小越先执行**。系统层用 0，普通插件用默认 100，拦截器（违禁词检测这类）建议 50 |
+| `owner` | 归属插件名。**默认自动填**当前正在加载的插件，插件卸载时会自动摘除它注册的全部监听器 |
+
+#### `async core_api.emit(event_name, **data)`
+
+广播事件，返回事件对象。**必须 await。**
+
+#### 事件对象 `Event`
+
+| 成员 | 说明 |
+|---|---|
+| `ev.<字段名>` | 直接按名取数据，如 `ev.gid`、`ev.text` |
+| `ev.data` | 完整的字典 |
+| `ev.name` | 事件名 |
+| `ev.stop()` | **拦截后续（优先级更低的）监听器** |
+| `ev.stopped` | 是否已被拦截 |
+| `ev.handled_by` | 已执行过的监听器归属，排查用 |
+
+`stop()` 是「违禁词检测命中后拦掉复读机、语录采集、指令分发」所需的语义。
+注意它只拦得住在你**之后**执行的监听器，所以拦截器要给自己一个靠前的 `priority`。
+
+#### 三条保证
+
+1. **`async` 监听器真的会被 await** —— 这是新接口存在的首要理由。
+2. **一个监听器抛错不影响其他监听器** —— 只记日志，继续派发。否则一个插件的 bug
+   会把整条消息链上所有插件一起打断。
+3. **串行、按优先级** —— 不并发，因为并发就丢了上面的拦截语义。代价见 10.4 的
+   「回调里不许有重活」。
+
+#### `core_api.off(event_name, listener=None, owner=None)`
+
+退订，返回摘掉的个数。插件卸载时框架会自动按 `owner` 清理，一般不用手动调。
+
+\---
+
+### 10.2 QQ 接口
+
+接口分成两个对象，**方法名完全一致**，但用在不同的地方：
+
+| 对象 | 用在哪 | 调用方式 |
+|---|---|---|
+| `core_api.qq` | 事件回调里（跑在系统异步循环上） | `await core_api.qq.send_group_msg(...)` |
+| `core_api.qq_sync` | Flask 请求线程、插件的同步 `init()` | `core_api.qq_sync.send_group_msg(...)` |
+
+> ⚠️ **千万别在事件回调里用 `qq_sync`** —— 那会同步等待你自己正在跑的那个循环，
+> 直接死锁。真用错了会抛错而不是卡住，但还是别用错。
+
+#### 出站方法
+
+```python
+await core_api.qq.send_group_msg(gid, message)                  # 发群消息（不等响应）
+await core_api.qq.send_group_msg_and_wait(gid, message, timeout=5.0)  # 等响应，超时返回 None
+await core_api.qq.send_private_msg(uid, message)
+await core_api.qq.delete_msg(message_id)
+await core_api.qq.send_like(uid, times=1)                       # times 自动钳到 1..10
+await core_api.qq.set_group_ban(gid, uid, duration=600)         # duration 秒
+await core_api.qq.set_group_whole_ban(gid, enable=True)
+await core_api.qq.kick(gid, uid, reject_add_request=False)
+await core_api.qq.get_group_list()                              # -> list[dict]
+await core_api.qq.get_group_member_info(gid, uid)               # -> dict | None
+await core_api.qq.get_group_info(gid)                           # -> dict | None
+await core_api.qq.get_login_info()                              # -> dict | None
+```
+
+#### 状态
+
+```python
+core_api.qq.is_connected()          # 同步，两侧都能调
+core_api.qq.in_scope(gid)           # 该群是否在连接层作用域内
+core_api.qq.status()                # {"connected": ..., "uri": ..., "last_error": ...}
+```
+
+#### 未连接时怎么办
+
+**明确失败，不静默排队。** 调出站接口会抛 `QQNotConnected`。想做「连不上就先跳过」
+的插件自己先判断：
+
+```python
+if core_api.qq.is_connected():
+    await core_api.qq.send_group_msg(gid, "...")
+```
+
+> `plugins/qqbot/core/utils.py` 里有一套同源的 action 构造和点赞重试，那份暂时保留，
+> 等 qqbot 迁移过来后再删。
+
+#### 系统广播的 QQ 事件
+
+| 事件名 | 字段 | 何时触发 |
+|---|---|---|
+| `qq.connected` | `conn` | 连接建立 / 重连成功。**每次重连都会再触发**，监听器要保证幂等 |
+| `qq.disconnected` | `conn` | 连接断开 |
+| `qq.group_message` | `gid` `uid` `raw` `text` `cmd` `message_id` `sender` `data` `conn` | 收到群消息（已按作用域过滤） |
+| `qq.group_increase` | `gid` `uid` `data` `conn` | 群成员增加 |
+| `qq.raw` | `data` `conn` | 所有原始事件，未过滤，调试用 |
+
+`raw` 是原始文本，`text` 是 `raw.strip()`，`cmd` 是 `text.upper()`（现有插件都按大写
+匹配命令，用它省得每个插件各写一遍 `.upper()`）。
+
+`qq.connected` 在**接收循环已经跑起来之后**才广播，所以在它里面调
+`send_group_msg_and_wait` / `get_group_list` 这类要响应的接口是安全的。
+
+\---
+
+### 10.3 异步任务
+
+插件的 `init()` 是**同步调用**的，自己没有事件循环。需要后台工作就用这几个接口，
+它们会投递到系统循环上执行：
+
+#### `core_api.run_task(coro, what="插件任务")`
+
+跑一个协程，不等结果。用于常驻循环、一次性后台工作。
+
+```python
+async def my_loop():
+    while True:
+        await asyncio.sleep(60)
+        ...
+
+core_api.run_task(my_loop())
+```
+
+协程里抛的异常会**记进日志**（不记的话会被静默吞掉，表现为「任务莫名停了」）。
+
+#### `async core_api.run_blocking(fn, *args, **kwargs)`
+
+把**同步阻塞**函数丢到线程池：
+
+```python
+words = await core_api.run_blocking(jieba.lcut, text)
+```
+
+#### `core_api.schedule_daily(hour, fn, minute=0, name=...)`
+
+每天定点跑一次。`fn` 可以是普通函数或协程函数。
+
+```python
+core_api.schedule_daily(21, generate_daily_report, name="每日报表")
+```
+
+#### `core_api.schedule_every(seconds, fn, name=..., run_immediately=False)`
+
+每 N 秒跑一次，用于落盘、刷新缓存这类常驻循环。
+
+#### `core_api.call_in_loop(coro, timeout=10.0)`
+
+**非循环线程**里同步等一个协程的结果（Flask 请求线程里用）。在事件回调里调用会抛错
+而不是死锁 —— 那里请直接 `await`。
+
+#### `core_api.is_loop_thread()`
+
+当前线程是不是系统异步循环线程。
+
+\---
+
+### 10.4 规则与坑
+
+#### 回调里不许有同步重活
+
+所有插件**共享同一个事件循环**。任何一个插件在回调里做同步重活，其他所有插件都会
+排队等它。这是硬性要求，不是优化建议：
+
+```python
+# ❌ 错：每条消息一次同步分词，卡住全部插件
+@core_api.on("qq.group_message")
+async def on_msg(ev):
+    words = jieba.lcut(ev.text)
+
+# ✅ 对
+@core_api.on("qq.group_message")
+async def on_msg(ev):
+    words = await core_api.run_blocking(jieba.lcut, ev.text)
+```
+
+#### 热重载不会留下重复监听器
+
+框架会给每个监听器打上归属插件的标记，`unload_plugin` 时按归属摘干净。所以
+「重载一次插件，每条消息被处理两遍、彩票计数翻倍」这类 bug 不会发生。
+
+前提是插件通过 `core_api.on()` 订阅 —— 绕开框架自己往 `state.event_bus` 里塞监听器
+就没有这个保护。
+
+#### 事件是跨插件的，命名注意别撞
+
+`qq.group_message` 这类系统事件由框架定义。插件自定义事件建议加前缀，比如
+`qq_lottery.round_started`，避免和其他插件撞名。
+
+\---
+
+### 10.5 配置
+
+QQ 连接配在 `config/config.yaml`：
+
+```yaml
+qqbot:
+  enabled: false                          # 默认关闭
+  url: "ws://localhost:3002"
+  token: ""
+  reconnect_delay: 5                      # 断线重连间隔（秒）
+  heartbeat: null                         # 心跳间隔（秒），null 表示不主动 ping
+  scope: []                               # 只处理这些群；留空 [] = 不限定，处理所有群
+```
+
+#### 启动顺序（重要）
+
+```
+1. 建 Flask app、注册路由
+2. 启动系统级异步运行时          ← 之后插件就能用 run_task / schedule_daily
+3. 加载插件                      ← 插件在此注册事件监听器
+4. 面板开始服务（端口已绑定，UI 可访问）
+5. 【此时才尝试连接 QQ】          ← 失败只影响 QQ，面板已在服务
+6. 消息进来 → 广播给监听器
+```
+
+两条刻意为之的保证：
+
+- **QQ 连接失败绝不会让面板起不来。** `websockets` 的导入被推迟到
+  `QQConnection.start()` 内部（不是模块顶层），所以库缺失或版本不兼容只让 QQ 连不上，
+  面板照常运行、照常能开 UI 去修它。
+- **插件注册监听器（第 3 步）天然早于第一条消息（第 6 步）**，不存在「连接好了但
+  监听器还没挂上」导致丢消息的窗口。将来如需改成「先连再加载插件」会打破这一点。
+
+> 目前 `plugins/qqbot` 仍在使用它**自己**的连接（`plugins/qqbot/config.json` 里那份
+> 配置）。两边同时启用会多开一条到 NapCat 的 WebSocket，功能上不冲突，但在 qqbot
+> 迁移过来之前属于重复连接 —— 所以 `enabled` 默认给的是 `false`。
+
+\---
+
+### 10.6 群聊控制组件
+
+系统层提供的通用组件：每个功能插件**一行注册**，就得到一个「选择哪些群启用本功能」
+的页面。不用每个插件各写一遍界面。
+
+#### 注册（在插件的 `init()` 里）
+
+```python
+core_api.register_group_control(
+    "lottery",               # feature 标识：写配置、读配置都用它
+    "彩票",                   # 标题（侧边栏会叫「彩票群聊控制」）
+    "选择哪些群启用彩票功能",  # 页面副标题
+    "fa-ticket",             # 侧边栏图标
+)
+```
+
+它自动建好三样：AJAX 页面、侧边栏项、`GET/POST /api/group_control/<feature>`
+两个接口（都挂了管理员校验）。
+
+> 只能在插件的 `init()` 里调用 —— 组件要靠「当前正在加载的插件」才知道该写进
+> 哪份 config.json。
+
+#### 读取
+
+```python
+if core_api.group_control.is_enabled("lottery", gid):
+    ...
+
+core_api.group_control.groups_of("lottery")             # -> [619473451]
+core_api.group_control.enabled_groups("lottery", gids)  # 从 gids 里筛出启用的
+```
+
+#### 语义：空列表 = 全都不生效
+
+⚠️ 这是**白名单**，不是黑名单。**没勾任何群 = 本功能在所有群都不跑**，新装的插件
+默认就是空的。想让某功能在所有群生效，就显式把群都勾上。
+
+> 为什么不反过来（空 = 全部生效）：那样新群加入后会被静默纳入，机器人可能在你
+> 没预期的地方开口。白名单出错时是「少干活」，黑名单出错时是「多干活」，
+> 前者的代价小得多。
+
+#### 存在哪
+
+写回**插件自己的** `config.json`：
+
+```json
+{
+  "main": { ... },
+  "group_control": {
+    "groups": [619473451],
+    "updated_at": "2026-09-14 21:00:00"
+  }
+}
+```
+
+这样「一个功能有哪些群启用」属于这个功能自己的配置，面板核心不需要知道
+「lottery」「wordcloud」这些功能名字 —— 否则你每加一个功能插件都得回头改核心。
+
+#### 群列表与离线
+
+页面上的群列表通过 QQ 连接实时拉取，拉到的群名会缓存到面板级的
+`data/qq_group_cache.json`。所以 **QQ 离线时页面照样显示「619473451（风月小镇）」**
+而不是一串数字。
+
+QQ 离线时页面还会：
+
+- 显示已配置的群号，并标注「已配置，但不在群列表里」
+- 允许手动输入群号添加
+- 顶部给出「QQ 未连接」的提示
+
+> 保存后需要**重载该插件**才生效 —— 插件的 config.json 是 init 时读的。
+
+\---
+
 ## 附录：完整示例插件
 
 ```python
@@ -615,10 +976,10 @@ def main(api, core\\\_api):
     # 注册侧边栏
     api.register\\\_sidebar("演示插件", "fa-rocket", "demo\\\_page")
 
-    # 注册事件监听
-    def on\\\_panel\\\_ready():
-        api.show\\\_log("面板已完全启动！", "info")
-    core\\\_api.register\\\_event\\\_listener("panel\\\_ready", on\\\_panel\\\_ready)
+    # 订阅事件（新接口：支持 async、优先级、ev.stop() 拦截）
+    @core_api.on("panel_ready")
+    async def on_panel_ready(ev):
+        api.show_log("面板已完全启动！", "info")
 
 def unload():
     """卸载时清理"""
@@ -644,4 +1005,3 @@ def unload():
   }
 }
 ```
-

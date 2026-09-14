@@ -23,6 +23,8 @@ from typing import Dict, List, Optional, Callable, Any
 from collections import deque
 from enum import Enum
 
+from core.plugin_context import loading_plugin
+
 
 class LoadLevel(Enum):
     """插件加载层级"""
@@ -291,6 +293,22 @@ class PluginController:
             plugin.error_info = f"模块导入失败: {e}"
             return False
 
+    def _call_hook(self, func: Callable, plugin: "Plugin") -> None:
+        """
+        带插件上下文地调用插件钩子，并兼容新旧两种签名。
+
+        上下文的作用：CoreAPI 用它给插件注册的事件监听器打上归属标记（卸载时
+        才能按插件名一次性摘干净），系统组件用它找到该插件自己的 config.json。
+        """
+        with loading_plugin(plugin.name, plugin.plugin_dir):
+            try:
+                func(self.main_api, self.core_api)
+            except TypeError as te:
+                if "positional argument" in str(te) or "takes" in str(te):
+                    func(self.main_api)
+                else:
+                    raise
+
     def _execute_init(self, plugin: Plugin) -> bool:
         """执行插件初始化函数"""
         init_def = plugin.config.init_def
@@ -305,13 +323,7 @@ class PluginController:
 
         try:
             func = getattr(plugin.module, init_def)
-            try:
-                func(self.main_api, self.core_api)
-            except TypeError as te:
-                if "positional argument" in str(te) or "takes" in str(te):
-                    func(self.main_api)
-                else:
-                    raise
+            self._call_hook(func, plugin)
             plugin.initialized = True
             return True
         except Exception as e:
@@ -332,13 +344,7 @@ class PluginController:
 
         try:
             func = getattr(plugin.module, main_def)
-            try:
-                func(self.main_api, self.core_api)
-            except TypeError as te:
-                if "positional argument" in str(te) or "takes" in str(te):
-                    func(self.main_api)
-                else:
-                    raise
+            self._call_hook(func, plugin)
             plugin.main_executed = True
             return True
         except Exception as e:
@@ -403,16 +409,32 @@ class PluginController:
                 self.log.warning(f"插件 {name} 初始化成功，但主函数执行失败")
             elif main_ok:
                 self.log.warning(f"插件 {name} 初始化失败，但主函数执行成功")
+            else:
+                self.log.error(f"插件 {name} 初始化和主函数都失败了")
 
             plugin._load_time = time.time()
             self.plugin_list.append(plugin)
             self.plugin_map[name] = plugin
-            return True
+            # 返回值反映 init/main 是否真的跑成功。以前这里无条件 return True，
+            # 于是 init 抛异常的插件在界面上照样显示「加载成功」—— 页面没注册、
+            # 监听器没挂上，用户却以为一切正常。plugin_manager 那个「从来没工作过
+            # 但一直显示正常」的坑就是这么埋下的。
+            # 注意：插件仍留在 plugin_map 里（可以查看状态、重试），只是如实返回失败。
+            return bool(init_ok and main_ok)
 
     def unload_plugin(self, name: str) -> bool:
         """
         卸载单个插件。
-        若其他插件依赖此插件，则拒绝卸载。
+        若其他插件依赖此插件，则拒绝卸载 —— 依赖方手里会留下已被卸载模块的
+        函数对象，行为诡异且难查。要重载这种情况请走 `reload_plugin(cascade=True)`，
+        它会先把依赖方一起卸干净再按顺序装回来。
+        """
+        return self._unload_plugin(name, force=False)
+
+    def _unload_plugin(self, name: str, force: bool = False) -> bool:
+        """
+        卸载实现。`force=True` 跳过反向依赖检查，仅供 `reload_plugin` 的级联
+        流程使用 —— 那里是先卸下游再卸上游，检查会误伤自己。
         """
         with self._lock:
             plugin = self.plugin_map.get(name)
@@ -421,22 +443,32 @@ class PluginController:
                 return False
 
             # 检查反向依赖
-            dependents = [
-                p.name for p in self.plugin_list if name in p.config.dependencies
-            ]
-            if dependents:
-                self.log.error(
-                    f"无法卸载插件 {name}，以下插件依赖它: {dependents}"
-                )
-                return False
+            if not force:
+                dependents = [
+                    p.name for p in self.plugin_list if name in p.config.dependencies
+                ]
+                if dependents:
+                    self.log.error(
+                        f"无法卸载插件 {name}，以下插件依赖它: {dependents}"
+                    )
+                    return False
 
             # 调用插件卸载钩子（如果有）
             if plugin.module and hasattr(plugin.module, "unload"):
                 try:
-                    getattr(plugin.module, "unload")()
+                    with loading_plugin(name, plugin.plugin_dir):
+                        getattr(plugin.module, "unload")()
                     self.log.info(f"插件 {name} 卸载钩子已调用")
                 except Exception as e:
                     self.log.warning(f"插件 {name} 卸载钩子执行出错: {e}")
+
+            # 摘掉该插件注册过的事件监听器。
+            # 不做的话，热重载后旧监听器还挂在总线上，每条消息会被处理两遍 ——
+            # 比如 qq_lottery 重载一次，彩票消息计数就翻倍，且不报任何错。
+            self._unregister_plugin_listeners(name)
+
+            # 摘掉它注册的页面/侧边栏/路由视图，避免死链接和重复的侧边栏项
+            self._cleanup_plugin_ui(name)
 
             # 从 sys.modules 移除，确保下次 import 重新加载
             prefix = f"plugins.{plugin.config.plugin_dir_name}"
@@ -451,6 +483,89 @@ class PluginController:
             self.log.info(f"插件 {name} 已卸载")
             return True
 
+    def _collect_dependents(self, name: str):
+        """
+        收集**全部**（含间接）依赖 `name` 的已加载插件，返回 (卸载顺序, 加载顺序)。
+
+        直接依赖和间接依赖都要管：C 依赖 B、B 依赖 A，只重载 A 而不动 C 的话，
+        C 手里那份 B 已经是旧模块了。
+
+        卸载顺序：最下游优先（C, B）；加载顺序：最上游优先（B, C）。
+        顺序反了会在加载时踩到「依赖未加载」的检查。
+        """
+        children: Dict[str, List[str]] = {}
+        for p in self.plugin_list:
+            for dep in p.config.dependencies:
+                children.setdefault(dep, []).append(p.name)
+
+        levels: List[List[str]] = []
+        frontier = [name]
+        seen = {name}
+        while frontier:
+            nxt: List[str] = []
+            for n in frontier:
+                for child in children.get(n, []):
+                    if child not in seen:
+                        seen.add(child)
+                        nxt.append(child)
+            if not nxt:
+                break
+            levels.append(nxt)
+            frontier = nxt
+
+        unload_order = [x for level in reversed(levels) for x in level]
+        load_order = [x for level in levels for x in level]
+        return unload_order, load_order
+
+    def _unregister_plugin_listeners(self, name: str) -> int:
+        """
+        摘掉指定插件注册过的事件监听器。
+
+        core_api 可能根本没接上（框架可以脱离 CoreAPI 单独用），所以这里全部
+        做防御性判断，失败也只记日志 —— 清理是「尽力而为」，不该让卸载流程本身
+        因为清理失败而中断。
+        """
+        bus = getattr(self.core_api, "bus", None)
+        if bus is None:
+            return 0
+        try:
+            removed = bus.unregister(owner=name)
+        except Exception as e:
+            self.log.warning(f"清理插件 {name} 的事件监听器出错: {e}")
+            return 0
+        if removed:
+            self.log.info(f"已摘除插件 {name} 的 {removed} 个事件监听器")
+        return removed
+
+    def _cleanup_plugin_ui(self, name: str) -> None:
+        """
+        摘掉插件注册的 AJAX 页面、侧边栏项，并把它的路由置为「已卸载」。
+
+        不做的话有两个后果：
+        1. 卸载后侧边栏留着死链接，点进去是一片空白或 500；
+        2. 重载时插件重新 register_sidebar，侧边栏项**越堆越多**（重载 3 次
+           就有 3 个一模一样的菜单项）。
+
+        同样做防御性判断：main_api 可能没接上，清理是尽力而为，不该中断卸载。
+        """
+        cleaner = getattr(self.main_api, "cleanup_plugin", None)
+        if callable(cleaner):
+            try:
+                cleaner(name)
+            except Exception as e:
+                self.log.warning(f"清理插件 {name} 的界面注册物料出错: {e}")
+
+        # 群聊控制组件的注册记录（页面/侧边栏已由上面的 cleanup_plugin 摘掉，
+        # 这里清掉 feature 记录，免得卸载后那个 feature 还能被访问到）
+        gc = getattr(self.core_api, "group_control", None)
+        if gc is not None and hasattr(gc, "unregister_plugin"):
+            try:
+                removed = gc.unregister_plugin(name)
+                if removed:
+                    self.log.info(f"已摘除插件 {name} 的 {removed} 个群聊控制注册")
+            except Exception as e:
+                self.log.warning(f"清理插件 {name} 的群聊控制注册出错: {e}")
+
     # =====================================================================
     # 4. 热重载
     # =====================================================================
@@ -458,45 +573,64 @@ class PluginController:
     def reload_plugin(self, name: str, cascade: bool = True) -> bool:
         """
         热重载指定插件。
-        cascade=True 时，会级联重载所有依赖它的插件。
+
+        `cascade=True`（默认）时，连带重载**全部**依赖它的插件（含间接依赖）。
+        不级联的话，依赖方手里还攥着已被卸载的旧模块的函数对象，会出现
+        「重载了却还是老行为」这种极难排查的问题。
+
+        顺序很关键：先按「最下游优先」把整条依赖链卸掉，再按「最上游优先」
+        装回来。早期实现是直接 `unload_plugin(name)`，而卸载在「有插件依赖它」
+        时会拒绝 —— 于是级联分支永远执行不到，`cascade=True` 实际是个空操作。
+        现在由本方法自己保证顺序，卸载时绕开那道检查（force=True）。
+
+        `cascade=False` 且确实有依赖方时**拒绝执行**，而不是悄悄留下拿着旧模块
+        的依赖方。
         """
         with self._lock:
             if name not in self.plugin_map:
                 self.log.error(f"插件 {name} 未加载，无法重载")
                 return False
 
-            current = self.plugin_map[name]
-            was_lazy = current.config.lazy
+            was_lazy = self.plugin_map[name].config.lazy
 
-            # 记录依赖者
-            dependents = [
-                p.name for p in self.plugin_list if name in p.config.dependencies
-            ]
+            if cascade:
+                unload_order, load_order = self._collect_dependents(name)
+            else:
+                unload_order, load_order = [], []
+                dependents = [
+                    p.name for p in self.plugin_list if name in p.config.dependencies
+                ]
+                if dependents:
+                    self.log.error(
+                        f"插件 {name} 被 {dependents} 依赖，非级联重载会让它们"
+                        f"继续持有旧模块。请改用级联重载（cascade=True）"
+                    )
+                    return False
 
-            self.log.info(f"开始热重载插件 {name}...")
+            self.log.info(
+                f"开始热重载插件 {name}..."
+                + (f"（级联 {len(load_order)} 个: {load_order}）" if load_order else "")
+            )
 
-            # 卸载
-            if not self.unload_plugin(name):
+            # 卸载：先下游后上游，否则会被「有插件依赖它」挡住
+            for dep_name in unload_order:
+                self._unload_plugin(dep_name, force=True)
+            if not self._unload_plugin(name, force=True):
                 self.log.error(f"插件 {name} 卸载失败，热重载中止")
                 return False
 
             # 重新扫描（config 可能已变更）
             self.scan_plugins()
 
-            # 重载
+            # 加载：先上游后下游，否则会被「依赖未加载」挡住
             if not self.load_plugin(name):
                 self.log.error(f"插件 {name} 重新加载失败")
                 return False
-
-            # 处理懒加载：如果之前不是懒加载，现在也不应该是
             if not was_lazy:
                 self.lazy_load(name)
-
-            # 级联重载依赖者
-            if cascade and dependents:
-                self.log.info(f"级联重载依赖 {name} 的插件: {dependents}")
-                for dep_name in dependents:
-                    self.reload_plugin(dep_name, cascade=True)
+            for dep_name in load_order:
+                if not self.load_plugin(dep_name):
+                    self.log.error(f"级联重载时插件 {dep_name} 加载失败")
 
             self.log.info(f"插件 {name} 热重载完成")
             return True

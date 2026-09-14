@@ -30,6 +30,12 @@ from api.state import AppState
 from core.auth import AuthManager
 from core.invite import InviteManager
 
+# ---------- 导入系统级异步运行时与 QQ 连接 ----------
+# 只用到标准库，模块级导入是安全的。真正的重量级依赖（websockets）由
+# QQConnection.start() 内部延迟导入 —— 它出问题只会让 QQ 连不上，不会让面板起不来。
+from core.async_runtime import AsyncRuntime
+from core.qq_connection import QQConnection
+
 # ---------- 导入配置系统 ----------
 from config import get_config, get_server_config, get_logging_config
 
@@ -513,10 +519,24 @@ def handle_404(error):
 # WSGI 启动辅助
 # =====================================================================
 
-def wsgi_run(host="0.0.0.0", port=56789, app=None):
+def wsgi_run(host="0.0.0.0", port=56789, app=None, after_listen=None):
+    """
+    启动 WSGI 服务器。
+
+    `after_listen` 在**端口已经绑定、面板已经就绪**之后、进入阻塞服务循环之前
+    调用。用来做「面板起来了再连 QQ」这件事 —— 连接失败不会影响面板，因为
+    此时面板的监听套接字已经建好，且连接本身跑在独立的 daemon 线程上。
+    """
     if not app:
         raise Exception("错误: Flask 实例传参错误")
     server = pywsgi.WSGIServer((host, int(port)), app)
+    if after_listen is not None:
+        try:
+            after_listen()
+        except Exception as e:
+            # 这里绝不能往上抛：面板已经具备服务能力，不该因为一个可选组件启动失败
+            # 而退回「什么都用不了」的状态。
+            log.error(f"启动后置任务失败（面板继续运行）: {type(e).__name__}: {e}")
     server.serve_forever()
 
 # =====================================================================
@@ -527,6 +547,26 @@ class MainApplication:
     def __init__(self):
         self.api = MainAppAPI(app, log, app_state)
         self.core_api = CoreAPI(app, log, app_state)
+        # 系统组件（群聊控制等）要用这两个：一个注册页面/侧边栏，一个给接口挂权限
+        self.core_api.attach_main_api(self.api)
+        self.core_api.attach_admin_guard(require_admin)
+
+        # ---- 系统级异步运行时 ----
+        # 先于插件加载启动，这样插件在 init() 里就能用 core_api.run_task() /
+        # schedule_daily() 起自己的后台工作。只依赖标准库，起不来属于环境异常，
+        # 但即便如此也降级运行（插件用不了异步功能，面板照常服务）。
+        self.runtime = None
+        try:
+            self.runtime = AsyncRuntime(log)
+            self.runtime.start()
+            self.core_api.attach_runtime(self.runtime)
+            log.info("系统级异步运行时已启动")
+        except Exception as e:
+            log.error(f"系统级异步运行时启动失败（面板继续运行，插件将无法使用"
+                      f"定时任务与 QQ 功能）: {type(e).__name__}: {e}")
+
+        self.qq_connection = None
+
         self.plugin_controller = lplugins.PluginController(
             log,
             main_api=self.api,
@@ -537,6 +577,16 @@ class MainApplication:
         # ---- 管理路由：插件管理 (需要管理员权限) ----
         def _admin_plugins_list():
             configs = self.plugin_controller.scan_plugins()
+
+            # 谁依赖我 —— 界面上用来提示「重载/卸载会牵连哪些插件」。
+            # 按全部配置算（不只是已加载的）：一个被禁用的插件依赖我，
+            # 我重载它照样会被牵连（它下次加载拿到的会是我的新模块）。
+            dependents: dict = {name: [] for name in configs}
+            for name, cfg in configs.items():
+                for dep in cfg.dependencies:
+                    if dep in dependents:
+                        dependents[dep].append(name)
+
             items = []
             for name, cfg in configs.items():
                 status = self.plugin_controller.get_plugin_status(name)
@@ -549,6 +599,7 @@ class MainApplication:
                     'version': cfg.version,
                     'author': cfg.author,
                     'dependencies': cfg.dependencies,
+                    'dependents': dependents.get(name, []),
                     'plugin_dir': cfg.plugin_dir_name,
                 })
             return flask.jsonify({'success': True, 'plugins': items})
@@ -572,9 +623,29 @@ class MainApplication:
         app.add_url_rule('/api/admin/plugins/<name>/unload', 'admin_plugin_unload', require_admin(_admin_plugin_unload), methods=['POST'])
 
         def _admin_plugin_reload(name):
-            ok = self.plugin_controller.reload_plugin(name)
+            """
+            重载插件。
+
+            `cascade` 默认 **true**：被别的插件依赖时，连带重载那些依赖方。
+            不级联的话，依赖方手里还攥着已被卸载的旧模块的函数对象，会出现
+            「重载了却还是老行为」这种极难排查的情况。
+            传 cascade=false 可以只重载它自己。
+            """
+            payload = flask.request.get_json(silent=True) or {}
+            raw = payload.get('cascade', flask.request.args.get('cascade', True))
+            cascade = str(raw).lower() not in ('false', '0', 'no', 'off')
+
+            dependents = [
+                p.name for p in self.plugin_controller.get_plugin_list()
+                if name in p.config.dependencies
+            ]
+            ok = self.plugin_controller.reload_plugin(name, cascade=cascade)
             if ok:
-                return flask.jsonify({'success': True, 'message': f'插件 {name} 重载成功'})
+                msg = f'插件 {name} 重载成功'
+                if cascade and dependents:
+                    msg += f'（已级联重载: {", ".join(dependents)}）'
+                return flask.jsonify({'success': True, 'message': msg,
+                                      'cascade': cascade, 'dependents': dependents})
             return flask.jsonify({'success': False, 'message': f'插件 {name} 重载失败'}), 500
 
         app.add_url_rule('/api/admin/plugins/<name>/reload', 'admin_plugin_reload', require_admin(_admin_plugin_reload), methods=['POST'])
@@ -629,6 +700,48 @@ class MainApplication:
 
         app.add_url_rule('/api/admin/plugins/<name>/config', 'admin_plugin_config', require_admin(_admin_plugin_config), methods=['GET'])
 
+        def _admin_plugin_config_save(name):
+            configs = self.plugin_controller.scan_plugins()
+            cfg = configs.get(name)
+            if not cfg:
+                return flask.jsonify({'success': False, 'message': '未找到该插件'}), 404
+            cfg_path = os.path.join(self.plugin_controller.plugin_dir, cfg.plugin_dir_name, 'config.json')
+            if not os.path.exists(cfg_path):
+                return flask.jsonify({'success': False, 'message': '配置文件不存在'}), 404
+
+            body = flask.request.get_json(silent=True) or {}
+            content = body.get('config')
+            if not isinstance(content, str) or not content.strip():
+                return flask.jsonify({'success': False, 'message': '内容为空'}), 400
+            try:
+                parsed = json.loads(content)
+            except json.JSONDecodeError as e:
+                return flask.jsonify({'success': False, 'message': f'JSON 格式不合法: {e}'}), 400
+            if not isinstance(parsed, dict):
+                return flask.jsonify({'success': False, 'message': '配置必须是一个 JSON 对象'}), 400
+
+            try:
+                # 先写临时文件再替换：写一半失败也不会把配置留成半截
+                tmp_path = cfg_path + '.tmp'
+                with open(tmp_path, 'w', encoding='utf-8') as f:
+                    json.dump(parsed, f, ensure_ascii=False, indent=2)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp_path, cfg_path)
+                # 让内存里的扫描结果跟上，否则紧接着点「加载」读到的还是旧配置
+                self.plugin_controller.scan_plugins()
+                log.info(f'插件 {name} 的配置文件已更新')
+                return flask.jsonify({'success': True, 'message': f'插件 {name} 的配置已保存，重载插件后生效'})
+            except PermissionError:
+                # 典型场景：配置文件属主不是面板进程用户（比如用 sudo 改过这个文件）
+                log.error(f'保存插件 {name} 配置失败: 没有写权限 {cfg_path}')
+                return flask.jsonify({'success': False, 'message': '没有写权限，请检查该文件的属主/权限'}), 500
+            except Exception as e:
+                log.error(f'保存插件 {name} 配置失败: {e}')
+                return flask.jsonify({'success': False, 'message': f'保存失败: {e}'}), 500
+
+        app.add_url_rule('/api/admin/plugins/<name>/config', 'admin_plugin_config_save', require_admin(_admin_plugin_config_save), methods=['POST'])
+
         def _admin_plugin_upload():
             if 'file' not in request.files:
                 return flask.jsonify({'success': False, 'message': '未提交文件'}), 400
@@ -668,6 +781,74 @@ class MainApplication:
         # ---- 管理路由结束 ----
 
         self.auth = client_auth.AuthManager(PUBLIC_KEY)
+
+    # =================================================================
+    # 启动后置：面板已经能服务了，再碰需要联网 / 第三方库的东西
+    # =================================================================
+
+    def _on_panel_listening(self):
+        """
+        由 wsgi_run 在端口绑定之后调用（见该函数的 after_listen 说明）。
+
+        这里是「面板先起来，QQ 后连」这条约定的落地点：此方法内部的一切失败都
+        只影响 QQ 功能，面板已经在服务了。
+        """
+        self._start_qq()
+        self._notify_panel_ready()
+
+    def _start_qq(self):
+        """按 config.yaml 的 qqbot 段启动 QQ 连接。"""
+        try:
+            qq_cfg = (get_config() or {}).get("qqbot") or {}
+        except Exception as e:
+            log.error(f"读取 qqbot 配置失败: {type(e).__name__}: {e}")
+            return
+        if not isinstance(qq_cfg, dict):
+            log.warning("config.yaml 的 qqbot 配置不是字典，已忽略")
+            return
+        if not qq_cfg.get("enabled", False):
+            log.info("QQ 连接未启用（config.yaml → qqbot.enabled: false），跳过")
+            return
+        if self.runtime is None or not self.runtime.started:
+            log.error("QQ 连接无法启动：系统级异步运行时不可用")
+            return
+
+        try:
+            raw_scope = qq_cfg.get("scope") or []
+            scope = []
+            for g in raw_scope:
+                try:
+                    scope.append(int(g))
+                except (TypeError, ValueError):
+                    log.warning(f"qqbot.scope 里的 {g!r} 不是合法群号，已忽略")
+            self.qq_connection = QQConnection(
+                self.runtime, log,
+                uri=qq_cfg.get("url", "ws://localhost:3002"),
+                token=qq_cfg.get("token", "") or "",
+                reconnect_delay=float(qq_cfg.get("reconnect_delay", 5)),
+                scope=scope,
+                bus=app_state.event_bus,
+                heartbeat=qq_cfg.get("heartbeat"),
+            )
+            self.core_api.attach_qq(self.qq_connection)
+            self.qq_connection.start()
+        except Exception as e:
+            log.error(f"QQ 连接启动失败（面板继续运行）: {type(e).__name__}: {e}")
+
+    def _notify_panel_ready(self):
+        """
+        广播 panel_ready 事件。
+
+        API 教程 6.2 节演示过这个事件，但此前代码里**没有任何地方触发它** ——
+        照教程写的插件注册了监听器也永远收不到。借这次改造补上。
+        """
+        if self.runtime is None or not self.runtime.started:
+            return
+        try:
+            self.runtime.call(self.core_api.emit("panel_ready"), timeout=5.0,
+                              what="广播 panel_ready")
+        except Exception as e:
+            log.warning(f"广播 panel_ready 失败: {type(e).__name__}: {e}")
 
     def run(self):
         log.info("喵呜~我来啦!")
@@ -724,7 +905,10 @@ class MainApplication:
         log.info("喵唔~! Flask 启动!")
 
         try:
-            wsgi_run(host=SERVER_HOST, port=SERVER_PORT, app=app)
+            # after_listen: 端口绑定之后、进入阻塞服务循环之前执行 ——
+            # 「面板先起来，QQ 后连」就落在这里。
+            wsgi_run(host=SERVER_HOST, port=SERVER_PORT, app=app,
+                     after_listen=self._on_panel_listening)
         except KeyboardInterrupt:
             log.info("主程序退出")
 

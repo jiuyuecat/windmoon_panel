@@ -6,7 +6,12 @@ AppState 模块 - 管理应用共享状态
 便于测试、多实例和代码分离。
 """
 
-from typing import Dict, List, Any, Callable, Optional
+from typing import Dict, List, Any, Optional
+
+from core.event_bus import EventBus
+# 实现已挪到 core/plugin_context.py（让框架层不必反向依赖 api 层），
+# 这里重新导出，保持 `from api.state import current_plugin` 这种写法可用。
+from core.plugin_context import current_plugin, set_loading_plugin  # noqa: F401
 
 
 class AppState:
@@ -20,13 +25,20 @@ class AppState:
         # 全局配置
         self.global_config: Dict[str, Any] = {}
 
-        # 事件监听
-        self.event_listeners: Dict[str, List[Callable]] = {}
+        # 事件总线：支持 async 监听器、优先级、事件拦截、按插件注销。
+        # 插件通过 core_api.on() 订阅，系统层通过 emit() 广播。
+        self.event_bus = EventBus()
 
         # AJAX 页面
         self.ajax_webpages: Dict[str, str] = {
             'test_page': '<p>测试页面</p>',
         }
+
+        # 插件注册物料的归属登记，插件卸载/重载时按此清理。
+        # 没有它会有两个后果：卸载后侧边栏留着死链接；重载时重复注册导致
+        # Flask 抛 "View function mapping is overwriting an existing endpoint"。
+        self.ajax_page_owners: Dict[str, str] = {}      # ajax 页面名 -> 插件名
+        self.web_endpoint_owners: Dict[str, str] = {}   # URL 路径(endpoint) -> 插件名
 
         # 侧边栏
         self.sidebar_data: Dict[str, List[Dict]] = {
@@ -47,16 +59,6 @@ class AppState:
             'description': description
         })
         self.plugins_num = len(self.plugins_data['plugins'])
-
-    def register_event_listener(self, event_name: str, listener: Callable):
-        if event_name not in self.event_listeners:
-            self.event_listeners[event_name] = []
-        self.event_listeners[event_name].append(listener)
-
-    def trigger_event(self, event_name: str, **kwargs):
-        listeners = self.event_listeners.get(event_name, [])
-        for listener in listeners:
-            listener(**kwargs)
 
     def set_global(self, key: str, value: Any):
         self.global_config[key] = value

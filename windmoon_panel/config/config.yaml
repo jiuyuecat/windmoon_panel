@@ -29,3 +29,36 @@ auth:
 
 # 插件目录
 plugin_dir: "plugins"
+
+# =====================================================================
+# QQ 机器人连接（OneBot 11 / NapCat 正向 WebSocket）
+# =====================================================================
+# 这是**系统层**的连接，不属于任何插件。插件通过以下接口使用它：
+#
+#   插件的事件回调里（跑在系统异步循环上）：
+#       await core_api.qq.send_group_msg(gid, "你好")
+#       @core_api.on("qq.group_message")
+#       async def on_msg(ev): ...
+#
+#   Flask 请求线程 / 插件同步 init() 里：
+#       core_api.qq_sync.send_group_msg(gid, "你好")
+#
+# 两者方法名一致，但千万不要在事件回调里用 qq_sync —— 那会同步等待同一个
+# 事件循环，直接死锁。真用错了会抛错而不是卡住。
+#
+# 启动顺序：面板先完成启动并开始服务，**之后**才尝试连接。连接失败只影响 QQ
+# 功能，面板和其余插件照常运行，后台按 reconnect_delay 自动重试。
+#
+# 注意：目前 plugins/qqbot 插件仍在使用它**自己**的连接（config.json 里那份
+# 配置）。两边同时启用会多开一条到 NapCat 的 WebSocket，功能上不冲突，但在
+# qqbot 迁移过来之前属于重复连接。所以这里默认关闭。
+qqbot:
+  enabled: false
+  url: "ws://localhost:3002"
+  token: ""
+  # 断线后重连间隔（秒）
+  reconnect_delay: 5
+  # 心跳间隔（秒）。留空表示不主动 ping。
+  heartbeat: null
+  # 作用域：只处理这些群的消息。留空 [] 表示不限定，处理所有群。
+  scope: []
