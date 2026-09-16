@@ -133,9 +133,7 @@ def init(api_obj, core_api_obj):
     wcg.set_core(core_api_obj)
     cfg = core_api_obj.plugin_config("wordcloud")
 
-    core_api_obj.register_group_control(
-        FEATURE, "词云", "选择哪些群启用词云统计与 .词云", "fa-cloud")
-
+    # 群聊控制已嵌入词云管理页（web/page.py），不再生成独立页面
     _register_page(api_obj)
     core_api_obj.run_task(_preload(), what="jieba 预热")
 

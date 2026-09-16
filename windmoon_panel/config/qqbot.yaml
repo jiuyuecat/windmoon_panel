@@ -22,9 +22,9 @@
 # =====================================================================
 
 qqbot:
-  enabled: true
-  url: ws://192.168.2.90:3002
-  token: ''
+  enabled: false
+  url: ws://127.0.0.1:3001
+  token: jiuyuecat123456
   reconnect_delay: 5
   heartbeat: null
   scope: []

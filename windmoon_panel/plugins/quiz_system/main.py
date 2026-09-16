@@ -77,21 +77,61 @@ def load_review_group():
             pass
     return result
 
-def is_valid_trigger(data, text):
-    """判断这条私聊是否允许触发答题：
-    1) 文本恰为「开始答题」；或
-    2) 由审核群发起的临时会话——sub_type 为 group/group_temp，且来源群号在
-       config.json 的 quiz.review_group（审核群，不是入群目标群 quiz.group）里。
-    来源群号识别不出来（未上报 / 为 0）时不放行，具体字段值见日志。"""
-    if text == "开始答题":
-        return True
-    if data.get("sub_type") in ("group", "group_temp"):
-        src = data.get("sender", {}).get("group_id") or data.get("group_id")
-        try:
-            return int(src) in load_review_group()
-        except (ValueError, TypeError):
-            return False
-    return False
+
+def _to_int(v):
+    """能转成 int 就转，否则 None。"""
+    try:
+        return int(v)
+    except (ValueError, TypeError):
+        return None
+
+
+def _source_gid(data):
+    """从一条私聊事件里找出「来源群号」。
+
+    **这里有两个坑，都踩过**：
+
+    1) `ev.data` **不是原始 OneBot 报文**，而是事件总线 emit 时的 kwargs 字典。
+       原始报文被塞在 `ev.data["data"]` 里。所以 `ev.data.get("group_id")` 永远
+       是 None —— group_id 只在原始报文那一层。`sub_type` 能拿到只是因为它恰好
+       也是 kwargs 之一，一度让人以为整个 ev.data 就是报文。
+
+    2) OneBot 11 只规定了 `sub_type` 是 group/group_temp，**没有规定来源群号放在
+       哪个字段**。各实现（NapCat / go-cqhttp / Lagrange）有的塞 `sender.group_id`，
+       有的塞顶层 `group_id`，有的干脆不填。
+
+    所以：先把两处字典的已知字段名都试一遍；还找不到，就在里面扫一遍，
+    看哪个值**恰好等于**配置的审核群号。第 3 步限定了「必须等于我们自己配的群号」，
+    私聊事件又很小，误判成别的群的可能性极低。
+    """
+    if not isinstance(data, dict):
+        return 0
+
+    raw = data.get("data")
+    raw = raw if isinstance(raw, dict) else {}
+    sender = data.get("sender") if isinstance(data.get("sender"), dict) else {}
+    raw_sender = raw.get("sender") if isinstance(raw.get("sender"), dict) else {}
+
+    dicts = [sender, raw_sender, data, raw]
+    for src in dicts:
+        for key in ("group_id", "source_group", "from_group",
+                    "temp_source", "temp_source_group", "group"):
+            gid = _to_int(src.get(key))
+            if gid:
+                return gid
+
+    review = load_review_group()
+    if not review:
+        return 0
+    for src in dicts:
+        for key, val in src.items():
+            if isinstance(val, (dict, list)):
+                continue
+            gid = _to_int(val)
+            if gid and gid in review:
+                return gid
+    return 0
+
 
 def load_questions():
     with open(os.path.join(PLUGIN_DIR, "questions.json"), "r", encoding="utf-8") as f:
@@ -698,6 +738,7 @@ def init(api_obj, coreapi_obj=None):
     #
     # 这里用 `on(名字, 函数)` 而不是装饰器，因为处理函数定义在模块层（体积大，
     # 塞进 init 会看不清）—— 模块层的装饰器会在 import 时就执行，那时没有插件上下文。
+    # 触发条件（审核群临时会话 / 好友 / 黑名单）在 _on_private_message 内部判断。
     _core.on("qq.private_message", _on_private_message)
     _core.on("qq.group_request", _on_group_request)
 
@@ -860,16 +901,42 @@ async def _on_private_message(ev):
         await _core.qq.send_private_msg(uid, get_msg("start", count=len(que_list), score=pass_score) + "\n\n" + build_question(q, 1))
 
     else:
-        # 仅允许「审核群临时会话」或发送「开始答题」触发答题，其余私聊忽略
-        if not is_valid_trigger(data, text):
-            logger.info(
-                f"用户 {uid} 私聊未满足答题触发条件，忽略 | sub_type={data.get('sub_type')} "
-                f"来源群={data.get('sender', {}).get('group_id') or data.get('group_id')} "
-                f"审核群={sorted(load_review_group())}"
-            )
+        # ── 三级触发判断 ─────────────────────────────────────────────
+        # 黑名单已在外层拦截（load_ignore_qq），这里只有非黑名单用户才进得来。
+        #
+        # NapCat 不同版本对临时会话的 sub_type 取值不统一：
+        #   "group" / "group_temp"  →  审核群临时会话（非好友，点 bot 头像私聊）
+        #   "friend"                →  好友私聊
+        # 这两者由同一个字段推导，互斥 —— 所以「既是临时会话又是好友」不存在，
+        # 不需要额外降级分支。
+        sub = ev.data.get("sub_type", "")
+
+        if sub in ("group", "group_temp"):
+            src_gid = _source_gid(ev.data)
+            if src_gid in load_review_group():
+                # 审核群来的临时会话：任何消息都触发
+                pre_qq.add(uid)
+                await _core.qq.send_private_msg(uid, get_msg("welcome"))
+                return
+
+        # ── 好友私聊：仅「开始答题」触发 ────────────────────────────
+        if text == "开始答题":
+            pre_qq.add(uid)
+            await _core.qq.send_private_msg(uid, get_msg("welcome"))
             return
-        pre_qq.add(uid)
-        await _core.qq.send_private_msg(uid, get_msg("welcome"))
+
+        # ── 其余：忽略 ────────────────────────────────────────────
+        # 把整条报文打出来：来源群号到底在哪个字段是随实现变的，
+        # 猜字段不如直接看一条真实报文。
+        try:
+            _raw_dump = json.dumps(ev.data, ensure_ascii=False)
+        except Exception:
+            _raw_dump = repr(ev.data)
+        logger.info(
+            f"私聊未满足触发条件，忽略 | sub_type={sub} "
+            f"来源群={_source_gid(ev.data)} 审核群={sorted(load_review_group())}\n"
+            f"   原始报文: {_raw_dump}")
+        return
 
 async def _on_group_request(ev):
     """入群申请：通过答题的人直接放行，其余留给管理员手工处理。

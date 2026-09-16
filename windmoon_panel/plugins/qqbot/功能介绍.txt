@@ -23,4 +23,5 @@
   - 违禁词管理、漂流瓶管理、群语录管理、词云管理、处罚记录、QQBot 状态监控、彩票管理、封禁查询、误封反馈
 
   基础设施
-  - ws_client(重连 WebSocket)、storage(原子写+迁移)、configq(配置)、recorder(交互日志)、feature_guard(功能守卫/熔断)、bot_status(运行状态/错误记录)
+  - QQ 收发走面板系统层的连接(core/qq_connection.py, config/qqbot.yaml),插件不再自带 WebSocket
+  - storage(原子写+迁移)、configq(配置)、recorder(交互日志)、feature_guard(功能守卫/熔断)、bot_status(运行状态/错误记录)

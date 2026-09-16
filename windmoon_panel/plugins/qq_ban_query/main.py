@@ -145,9 +145,7 @@ def init(api_obj, core_api_obj):
     import sys
     core_api_obj.set_global_config(SERVICE_KEY, sys.modules[__name__])
 
-    core_api_obj.register_group_control(
-        FEATURE, "封禁查询", "选择哪些群启用 .封禁", "fa-shield")
-
+    # 群聊控制已嵌入封禁查询管理页（web/page.py），不再生成独立页面
     _register_page(api_obj)
 
     @core_api_obj.on("qq.group_message")

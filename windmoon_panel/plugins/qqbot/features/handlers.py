@@ -503,8 +503,16 @@ async def _wrap_whole_ban(client, uid, gid, raw):
 async def _wrap_whole_unban(client, uid, gid, raw):
     await handle_whole_ban(client, uid, gid, enable=False)
 
-async def _wrap_system_status(client, uid, gid, raw):
+async def _wrap_system_status(client, uid, gid, raw=None):
+    """`.系统状态`。
+
+    注册表里 `raw` 没置位，main.py 就按 `fn(client, uid, gid)` 三个参数调，
+    所以这里必须能少收一个 —— 原签名是四个必填参数，那条路径必然 TypeError
+    （这个 bug 从抽取前就在，调试时才发现）。直接调四个参数的
+    `handle_system_status(client, uid, gid, core_api=...)` 仍然可以。
+    """
     await handle_system_status(client, uid, gid, core_api=cfg.core_api)
+
 
 # ---- 指令注册表 ----
 

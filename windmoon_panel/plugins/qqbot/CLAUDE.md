@@ -8,9 +8,9 @@ This is a QQ bot plugin written in Python. It connects to a go-cqhttp (or compat
 
 ## Architecture
 
-* **Plugin Entry Point**: `main.py` exposes `init(api\_obj, core\_api\_obj)` and `main(api, core\_api)` which the host application calls. It spawns a daemon thread that runs an asyncio event loop for the WebSocket client.
-* **WebSocket Client** (`ws\_client.py`): A reusable WebSocket client built on `websockets` with auto-reconnect, optional Bearer token auth, and async callback hooks (`on\_open`, `on\_message`, `on\_close`, `on\_error`).
-* **Message Handlers** (`handlers.py`): Contains async handler functions for each bot command. Each handler receives the `WSClient` instance, user ID (`uid`), and group ID (`gid`).
+* **Plugin Entry Point**: `main.py` exposes `init(api\_obj, core\_api\_obj)` and `main(api, core\_api)` which the host application calls. `init()` builds the `_CoreQQClient` adapter and registers listeners; `main()` only logs (there is no background thread anymore).
+* **QQ Connection**: owned by the panel, not this plugin (`core/qq_connection.py` in the host, configured by `config/qqbot.yaml`). Inbound group messages arrive as the `qq.group_message` event and are routed by `_on_group_message`. Outbound calls in `features/` still look like `await client.send(send_msg(gid, "..."))` — `_CoreQQClient` translates them to `QQConnection.call_api()` so those ~50 call sites never had to change.
+* **Message Handlers** (`handlers.py`): Contains async handler functions for each bot command. Each handler receives the same `client` object (the adapter, which mimics the old `WSClient`), user ID (`uid`), and group ID (`gid`).
 * **Utilities** (`utils.py`): Helper functions `send\_msg(group\_id, msg)` and `send\_like(user\_id, times)` that return go-cqhttp API action dicts.
 * **Recorder** (`recorder.py`): Simple append-only logger that writes user interactions to `record.txt`.
 * **Configuration** (`core/configq.py`): Loads `config.json` at runtime into a global `config` dict and extracts `Welcome\_Message`.
@@ -34,7 +34,7 @@ warn + mute), 复读机, and 群语录 collection. Those are toggled from the pa
 「QQBot 状态」page (`core/feature_guard.py`).
 
 **Several features used to live here and have been extracted into their own plugins**
-(`qq_like`, `qq_hitokoto`, `qq_random`, `qq_ban_query`, `qq_ban_feedback`, `qq_welcome`,
+(`qq_like`, `qq_hitokoto`, `qq_ban_query`, `qq_ban_feedback`, `qq_welcome`,
 `qq_wordcloud`, `qq_lottery`). Don't look for them in this plugin. See
 `文件地图.md` for the full list and for how per-group enabling works now
 (the system-level 群聊控制 component, not `config.json`'s `group_features`).
@@ -45,30 +45,28 @@ warn + mute), 复读机, and 群语录 collection. Those are toggled from the pa
 {
   "main": { ... },
   "qqbot": {
-    "url": "ws://localhost:8080",
-    "token": "",
-    "retry\_delay": 5000,
-    "scope": \[619473451, 967257195]
+    "bottle": { ... }
   }
 }
 ```
 
-* `url`: WebSocket endpoint of the go-cqhttp server.
-* `token`: Optional Bearer token for authentication.
-* `retry\_delay`: Reconnection delay in milliseconds (passed to `WSClient` as seconds).
-* `scope`: List of group IDs the bot listens to. If empty, it listens to all groups.
+The connection section (`url` / `token` / `retry_delay` / `scope`) is **gone** as of
+2026-09-16 — the plugin no longer connects to anything itself. All QQ traffic goes
+through the panel's system-level connection, configured once in `config/qqbot.yaml`
+(`url`, `token`, `reconnect_delay`, `heartbeat`, `scope`). Per-group enabling is the
+system-level 群聊控制 whitelist (`group_control` section, editable from the panel),
+not `config.json`'s `scope`.
 
 ## Key Files
 
 |File|Purpose|
 |-|-|
-|`main.py`|Plugin lifecycle (`init`, `main`) and message routing|
-|`ws\_client.py`|Reusable WebSocket client with reconnect logic|
-|`handlers.py`|Command implementations|
-|`utils.py`|go-cqhttp action builders (`send\_msg`, `send\_like`)|
+|`main.py`|Plugin lifecycle (`init`, `main`), `_CoreQQClient` adapter, and `_on_group_message` routing|
+|`core/utils.py`|OneBot action builders (`send\_msg`, `set\_group\_ban`, `send\_like`, …)|
+|`features/handlers.py`|Command implementations|
 |`core/configq.py`|Config loader and global `Welcome\_Message`|
-|`recorder.py`|Interaction logging to `record.txt`|
-|`config.json`|Runtime configuration|
+|`core/recorder.py`|Interaction logging to `record.txt`|
+|`config.json`|Runtime configuration (bottle tuning, group whitelist)|
 
 ## Notes for Development
 
@@ -77,5 +75,5 @@ warn + mute), 复读机, and 群语录 collection. Those are toggled from the pa
 * The bot uses CQ codes (e.g., `\[CQ:at,qq={uid}]`) for at-mentions.
 * No test suite, build system, or package manager files (e.g., `requirements.txt`, `pyproject.toml`) are present.
 * **Optional dependency — `wordcloud`.** `features/wordcloud\_gen.py` renders the word cloud body with the `wordcloud` library when it is importable (tight packing, the layout users expect), and silently falls back to a built-in pure-Pillow rectangle/spiral layout when it is not. Install with `pip install wordcloud` (pulls in `matplotlib`; needs a C compiler only if no wheel exists for the platform). The fallback logs one warning per process, so a missing library never breaks the daily word cloud. Everything else — collection, tokenizing, stop words, frequency storage — is ours and does not involve the library.
-* To add a new command: add a handler in `handlers.py`, import it in `main.py`, and add a routing branch in `ws\_main()` inside `main.py`.
+* To add a new command: add a handler in `handlers.py`, add an entry to `COMMAND_REGISTRY`, and (if it needs custom routing) a branch in `_on_group_message()` inside `main.py`. Reviewers of the registry-driven path need not touch `main.py`.
 

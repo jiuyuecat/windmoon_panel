@@ -8,13 +8,6 @@
     "use": true
   },
   "qqbot": {
-    "url": "ws://localhost:3002",
-    "token": "",
-    "retry_delay": 5000,
-    "scope": [
-      967257195,
-      619473451
-    ],
     "bottle": {
       "throw_cooldown": 180,
       "pick_cooldown": 300,

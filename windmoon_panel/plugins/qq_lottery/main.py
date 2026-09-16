@@ -182,8 +182,9 @@ def init(api_obj, core_api_obj):
     # 把奖励接口暴露出去：违禁检测查「免死金牌」、漂流瓶查「漂流瓶VIP」都从这里取
     core_api_obj.set_global_config(REWARDS_KEY, lottery)
 
-    core_api_obj.register_group_control(
-        FEATURE, "彩票", "选择哪些群启用彩票", "fa-ticket")
+    # 群聊控制不再用 register_group_control() 生成独立页面，
+    # 而是嵌入了 web/page.py 的彩票管理页里（调 /api/group_control/lottery 这个系统级 API）。
+    # 这样侧边栏只有一个「彩票管理」入口，群勾选直接在管理页里操作。
 
     _register_page(api_obj)
 

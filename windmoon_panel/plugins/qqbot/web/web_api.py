@@ -338,6 +338,27 @@ def register_all(api_obj, m):
 
     api_obj.register_webpage(bot_status_clear_api, "/qqbot_api/bot_status/clear", methods=["POST"])
 
+    # ---- 子页面 AJAX 端点（QQBot 管理页展开折叠区域时调用）----
+    from pages.forbidden_words import _get_forbidden_words_html
+    from pages.bottles import _get_bottles_html
+    from pages.quotes import _get_quotes_html
+    from pages.status import _get_status_html
+    from pages.penalty import _get_penalty_html
 
-    
+    _page_map = {
+        "forbidden_words": _get_forbidden_words_html,
+        "bottles": _get_bottles_html,
+        "quotes": _get_quotes_html,
+        "status": _get_status_html,
+        "penalty": _get_penalty_html,
+    }
+
+    def sub_page(feature):
+        from flask import Response
+        fn = _page_map.get(feature)
+        if not fn:
+            return Response("未知功能: " + feature, status=404)
+        return Response(fn(), content_type="text/html; charset=utf-8")
+
+    api_obj.register_webpage(sub_page, "/qqbot/api/page/<feature>", methods=["GET"])
 

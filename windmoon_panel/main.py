@@ -577,7 +577,11 @@ class MainApplication:
 
         # ---- 管理路由：插件管理 (需要管理员权限) ----
         def _admin_plugins_list():
-            configs = self.plugin_controller.scan_plugins()
+            # 用缓存的扫描结果，不每次重新扫目录 —— 首次调用或热重载后会刷新。
+            # 手动改了 config.json 想立刻生效的话，调一次 /api/admin/plugins/reload。
+            configs = self.plugin_controller._scanned_configs
+            if not configs:
+                configs = self.plugin_controller.scan_plugins()
 
             # 谁依赖我 —— 界面上用来提示「重载/卸载会牵连哪些插件」。
             # 按全部配置算（不只是已加载的）：一个被禁用的插件依赖我，

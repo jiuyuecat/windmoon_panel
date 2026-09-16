@@ -3,6 +3,11 @@
 def get_html():
     return '''
 <style>
+.gc-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 12px; border-radius: 6px; cursor: pointer;
+}
+.gc-row:hover { background: #f9fafb; }
 .lt-wrap {
     background: #fff;
     border-radius: 12px;
@@ -369,6 +374,28 @@ def get_html():
             <span class="lt-slider"></span>
         </label>
     </div>
+    <!-- 群聊控制 -->
+    <div class="lt-toggle-row" id="lt-gc-row" style="flex-direction:column;align-items:stretch;gap:14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+            <div class="lt-toggle-label">
+                <span class="lt-toggle-title"><i class="fa fa-users" style="margin-right:6px;"></i>启用的群</span>
+                <span class="lt-toggle-desc" id="lt-gc-desc">未勾选任何群 = 本功能在所有群都不生效</span>
+            </div>
+            <div style="display:flex;gap:6px;">
+                <button class="lt-btn lt-btn-ghost lt-btn-sm" id="lt-gc-refresh"><i class="fa fa-refresh"></i></button>
+                <button class="lt-btn lt-btn-primary lt-btn-sm" id="lt-gc-save"><i class="fa fa-check"></i> 保存</button>
+            </div>
+        </div>
+        <div id="lt-gc-notice" style="display:none;" class="text-sm rounded-lg px-3 py-2"></div>
+        <div id="lt-gc-list" style="max-height:240px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px;padding:8px;">
+            <div style="text-align:center;padding:16px;color:#9ca3af;font-size:13px;">加载中...</div>
+        </div>
+        <div style="display:flex;gap:8px;">
+            <input id="lt-gc-manual" type="text" inputmode="numeric" placeholder="手动添加群号"
+                   style="flex:1;padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;outline:none;" />
+            <button class="lt-btn lt-btn-ghost lt-btn-sm" id="lt-gc-add"><i class="fa fa-plus"></i> 添加</button>
+        </div>
+    </div>
     <!-- 开奖间隔 -->
     <div class="lt-toggle-row" id="lt-interval-row">
         <div class="lt-toggle-label">
@@ -403,6 +430,7 @@ def get_html():
     var DEL_REWARD_API = '/qq_lottery/api/admin/delete_reward';
     var TOGGLE_API = '/qq_lottery/api/admin/toggle';
     var INTERVAL_API = '/qq_lottery/api/admin/interval';
+    var GC_API = '/api/group_control/lottery';
     var stateData = null;
     var editing = false;
     var editNums = [];
@@ -425,6 +453,56 @@ def get_html():
         var d = document.createElement('div');
         d.appendChild(document.createTextNode(s));
         return d.innerHTML;
+    }
+
+    /* ---- 群聊控制 ---- */
+    var gcRows = [];
+    function gcRender() {
+        var list = document.getElementById('lt-gc-list');
+        if (!list) return;
+        if (!gcRows.length) {
+            list.innerHTML = '<div style="text-align:center;padding:16px;color:#9ca3af;font-size:13px;">没有可选的群。请用下面的输入框手动添加群号。</div>';
+            return;
+        }
+        var h = '';
+        for (var i = 0; i < gcRows.length; i++) {
+            var r = gcRows[i];
+            var name = r.name ? '（' + escHtml(r.name) + '）' : '';
+            var tail = '';
+            if (r.source === 'configured') tail = ' <span style="font-size:11px;color:#d97706;margin-left:4px;">已配置但不在群列表</span>';
+            else if (r.source === 'cached') tail = ' <span style="font-size:11px;color:#9ca3af;margin-left:4px;">来自缓存</span>';
+            h += '<label class="gc-row">';
+            h += '<input type="checkbox" class="gc-cb" data-gid="' + r.id + '"' + (r.picked ? ' checked' : '') + ' style="width:16px;height:16px;" />';
+            h += '<span style="font-size:13px;">' + escHtml(r.id) + name + tail + '</span></label>';
+        }
+        list.innerHTML = h;
+    }
+    function gcLoad() {
+        var notice = document.getElementById('lt-gc-notice');
+        if (notice) { notice.style.display = 'none'; }
+        fetch(GC_API).then(function(r){ return r.json(); }).then(function(d) {
+            if (!d.success) { showToast(d.message || '群列表加载失败', 'error'); return; }
+            gcRows = d.groups || [];
+            gcRender();
+            if (d.notice) {
+                if (notice) { notice.style.display = 'block'; notice.textContent = d.notice; notice.style.background = '#fef3c7'; notice.style.color = '#92400e'; notice.style.borderRadius = '6px'; }
+            }
+        }).catch(function(e) { showToast('群列表加载失败: ' + e, 'error'); });
+    }
+    function gcSave() {
+        var cbs = document.querySelectorAll('.gc-cb');
+        var groups = [];
+        for (var i = 0; i < cbs.length; i++) { if (cbs[i].checked) groups.push(parseInt(cbs[i].dataset.gid)); }
+        var tip = groups.length ? '确认让彩票在这 ' + groups.length + ' 个群生效？' : '确认保存为空？彩票将在所有群都不生效。';
+        if (!confirm(tip)) return;
+        fetch(GC_API, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({groups: groups})
+        }).then(function(r){ return r.json(); }).then(function(d) {
+            showToast(d.message || (d.success ? '已保存' : '保存失败'), d.success ? 'success' : 'error');
+            if (d.success) gcLoad();
+        }).catch(function(e) { showToast('保存失败: ' + e, 'error'); });
     }
 
     /* ---- 号码区 ---- */
@@ -715,6 +793,20 @@ def get_html():
     });
 
     loadState();
+    gcLoad();
+
+    document.getElementById('lt-gc-refresh').addEventListener('click', function(){ gcLoad(); showToast('已刷新群列表', 'success'); });
+    document.getElementById('lt-gc-save').addEventListener('click', function(){ gcSave(); });
+    document.getElementById('lt-gc-add').addEventListener('click', function(){
+        var input = document.getElementById('lt-gc-manual');
+        var gid = parseInt(input.value);
+        if (isNaN(gid) || gid <= 0) { showToast('请输入有效的群号', 'error'); return; }
+        var exists = false;
+        for (var i = 0; i < gcRows.length; i++) { if (gcRows[i].id === gid) { exists = true; gcRows[i].picked = true; break; } }
+        if (!exists) gcRows.push({id: gid, name: '', source: 'configured', picked: true});
+        gcRender();
+        input.value = '';
+    });
 })();
 </script>
 '''

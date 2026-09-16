@@ -3,6 +3,11 @@
 def get_html():
     return '''
 <style>
+.gc-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 12px; border-radius: 6px; cursor: pointer;
+}
+.gc-row:hover { background: #f9fafb; }
 .bq-wrap {
     background: #fff;
     border-radius: 12px;
@@ -250,6 +255,28 @@ def get_html():
         <input class="bq-search-input" id="bq-search" type="text" placeholder="输入玩家名查询封禁记录..." />
         <button class="bq-btn bq-btn-primary" id="bq-query-btn"><i class="fa fa-search"></i> 查询</button>
     </div>
+    <!-- 群聊控制 -->
+    <div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px 24px;margin-bottom:20px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+            <div>
+                <div style="font-size:15px;font-weight:600;color:#1f2937;"><i class="fa fa-users" style="margin-right:6px;"></i>启用的群</div>
+                <div style="font-size:12px;color:#9ca3af;margin-top:2px;">未勾选任何群 = 本功能在所有群都不生效</div>
+            </div>
+            <div style="display:flex;gap:6px;">
+                <button class="bq-btn" style="background:#f3f4f6;color:#4b5563;border:1px solid #e5e7eb;padding:6px 14px;font-size:12px;border-radius:6px;" id="bq-gc-refresh"><i class="fa fa-refresh"></i></button>
+                <button class="bq-btn bq-btn-primary" style="padding:6px 14px;font-size:12px;border-radius:6px;" id="bq-gc-save"><i class="fa fa-check"></i> 保存</button>
+            </div>
+        </div>
+        <div id="bq-gc-notice" style="display:none;" class="text-sm rounded-lg px-3 py-2 mb-3"></div>
+        <div id="bq-gc-list" style="max-height:200px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px;padding:8px;">
+            <div style="text-align:center;padding:16px;color:#9ca3af;font-size:13px;">加载中...</div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px;">
+            <input id="bq-gc-manual" type="text" inputmode="numeric" placeholder="手动添加群号"
+                   style="flex:1;padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;outline:none;" />
+            <button class="bq-btn" style="background:#f3f4f6;color:#4b5563;border:1px solid #e5e7eb;padding:6px 14px;font-size:12px;border-radius:6px;" id="bq-gc-add"><i class="fa fa-plus"></i> 添加</button>
+        </div>
+    </div>
     <div id="bq-result">
         <div class="bq-placeholder"><i class="fa fa-search"></i><p>输入玩家名开始查询</p></div>
     </div>
@@ -258,6 +285,7 @@ def get_html():
 <script>
 (function(){
     var API = '/qq_ban_query/api/query';
+    var GC_API = '/api/group_control/ban_query';
     var toastTimer = null;
 
     function showToast(msg, type) {
@@ -347,6 +375,67 @@ def get_html():
 
     document.getElementById('bq-query-btn').addEventListener('click', doQuery);
     document.getElementById('bq-search').addEventListener('keydown', function(e){ if (e.key === 'Enter') doQuery(); });
+
+    /* ---- 群聊控制 ---- */
+    var gcRows = [];
+    function gcRender() {
+        var list = document.getElementById('bq-gc-list');
+        if (!list) return;
+        if (!gcRows.length) {
+            list.innerHTML = '<div style="text-align:center;padding:16px;color:#9ca3af;font-size:13px;">没有可选的群。请用下面的输入框手动添加群号。</div>';
+            return;
+        }
+        var h = '';
+        for (var i = 0; i < gcRows.length; i++) {
+            var r = gcRows[i];
+            var name = r.name ? '（' + escHtml(r.name) + '）' : '';
+            var tail = '';
+            if (r.source === 'configured') tail = ' <span style="font-size:11px;color:#d97706;margin-left:4px;">已配置但不在群列表</span>';
+            else if (r.source === 'cached') tail = ' <span style="font-size:11px;color:#9ca3af;margin-left:4px;">来自缓存</span>';
+            h += '<label class="gc-row">';
+            h += '<input type="checkbox" class="gc-cb" data-gid="' + r.id + '"' + (r.picked ? ' checked' : '') + ' style="width:16px;height:16px;" />';
+            h += '<span style="font-size:13px;">' + escHtml(r.id) + name + tail + '</span></label>';
+        }
+        list.innerHTML = h;
+    }
+    function gcLoad() {
+        var notice = document.getElementById('bq-gc-notice');
+        if (notice) notice.style.display = 'none';
+        fetch(GC_API).then(function(r){ return r.json(); }).then(function(d) {
+            if (!d.success) { showToast(d.message || '群列表加载失败', 'error'); return; }
+            gcRows = d.groups || [];
+            gcRender();
+            if (d.notice && notice) { notice.style.display = 'block'; notice.textContent = d.notice; notice.style.background = '#fef3c7'; notice.style.color = '#92400e'; notice.style.borderRadius = '6px'; }
+        }).catch(function(e) { showToast('群列表加载失败: ' + e, 'error'); });
+    }
+    function gcSave() {
+        var cbs = document.querySelectorAll('.gc-cb');
+        var groups = [];
+        for (var i = 0; i < cbs.length; i++) { if (cbs[i].checked) groups.push(parseInt(cbs[i].dataset.gid)); }
+        var tip = groups.length ? '确认让封禁查询在这 ' + groups.length + ' 个群生效？' : '确认保存为空？封禁查询将在所有群都不生效。';
+        if (!confirm(tip)) return;
+        fetch(GC_API, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({groups: groups})
+        }).then(function(r){ return r.json(); }).then(function(d) {
+            showToast(d.message || (d.success ? '已保存' : '保存失败'), d.success ? 'success' : 'error');
+            if (d.success) gcLoad();
+        }).catch(function(e) { showToast('保存失败: ' + e, 'error'); });
+    }
+    gcLoad();
+    document.getElementById('bq-gc-refresh').addEventListener('click', function(){ gcLoad(); showToast('已刷新群列表', 'success'); });
+    document.getElementById('bq-gc-save').addEventListener('click', function(){ gcSave(); });
+    document.getElementById('bq-gc-add').addEventListener('click', function(){
+        var input = document.getElementById('bq-gc-manual');
+        var gid = parseInt(input.value);
+        if (isNaN(gid) || gid <= 0) { showToast('请输入有效的群号', 'error'); return; }
+        var exists = false;
+        for (var i = 0; i < gcRows.length; i++) { if (gcRows[i].id === gid) { exists = true; gcRows[i].picked = true; break; } }
+        if (!exists) gcRows.push({id: gid, name: '', source: 'configured', picked: true});
+        gcRender();
+        input.value = '';
+    });
 })();
 </script>
 '''
