@@ -7,8 +7,13 @@
 
 插件侧用法：
 
-    # init() 里
+    # init() 里（会额外建一个独立的「彩票群聊控制」侧边栏页面）
     api.register_group_control("lottery", "彩票", "选择哪些群启用彩票功能", "fa-ticket")
+
+    # 自己的管理页里已经嵌了群勾选 UI 的，加 page=False —— 只登记 feature，
+    # 不建独立页面，免得侧边栏重复；页面那块照常调 /api/group_control/<feature>
+    api.register_group_control("lottery", "彩票", "选择哪些群启用彩票功能", "fa-ticket",
+                               page=False)
 
     # 判断某群是否启用
     if core_api.group_control.is_enabled("lottery", gid):
@@ -75,10 +80,16 @@ class GroupControlManager:
     # =================================================================
 
     def register(self, feature: str, title: str,
-                 description: str = "", icon: str = "fa-users") -> bool:
+                 description: str = "", icon: str = "fa-users",
+                 page: bool = True) -> bool:
         """
         注册一个群聊控制页面。只能在插件的 `init()` 里调用 —— 它需要知道是哪个
         插件、该写进哪份 config.json。
+
+        `page=False` 时**只登记 feature**（读写接口、`groups_of()` /
+        `is_enabled()` 照常可用），不建独立的 AJAX 页面和侧边栏项。自己的管理页里
+        嵌一块群勾选 UI、调 `/api/group_control/<feature>` 的插件用这个 ——
+        否则侧边栏会多出一个和插件自己的页面重复的入口。
         """
         plugin_name = current_plugin()
         plugin_dir = current_plugin_dir()
@@ -98,6 +109,10 @@ class GroupControlManager:
             if feature in self._features:
                 # 热重载时同名的重复注册是正常路径，覆盖即可
                 self._log("info", f"群聊控制 {feature!r} 重复注册（插件重载），已覆盖")
+            # 键必须齐 —— _handle_get/_handle_post 直接取。历史上 qqbot 是手写
+            # `_features["qqbot"] = {...}` 绕过本方法的，漏了 description，
+            # 结果一个「描述没填」把 GET 打成 500（`KeyError: 'description'`）。
+            # 收口在这里，让绕过注册的写法也拿到一份完整的元信息。
             self._features[feature] = {
                 "feature": feature,
                 "title": title,
@@ -105,9 +120,16 @@ class GroupControlManager:
                 "icon": icon,
                 "plugin": plugin_name,
                 "config_path": config_path,
+                "page": page,
             }
 
+        # 接口是共享的，只注册一次。放在建页面**之前** —— 接口才是真正干活的，
+        # 页面建失败（比如侧边栏注册出错）不该把接口一起带下水。
         self._ensure_routes()
+
+        if not page:
+            self._log("info", f"群聊控制已注册（不建独立页面）: {title}（feature={feature}）")
+            return True
 
         page_name = PAGE_NAME_PREFIX + feature
         try:
@@ -333,8 +355,10 @@ class GroupControlManager:
             'success': True,
             'feature': feature,
             'title': meta['title'],
-            'description': meta['description'],
-            'plugin': meta['plugin'],
+            # 手写 _features[...] 绕过 register() 的插件（qqbot 就是这么干的）没有
+            # 这两个键，取之前先兜底 —— 否则一个「描述没填」把整个接口打成 500
+            'description': meta.get('description', ''),
+            'plugin': meta.get('plugin', ''),
             'groups': rows,
             'selected': selected,
             'connected': connected,
@@ -376,7 +400,13 @@ class GroupControlManager:
             }), 400
         groups = sorted({_safe_int(x) for x in raw})
 
-        config_path = meta['config_path']
+        config_path = meta.get('config_path')
+        if not config_path:
+            # 手写 _features[...] 的插件可能没填 config_path，写回去时才发现就太晚了
+            return flask.jsonify({
+                'success': False,
+                'message': f'功能 {feature} 没登记 config_path，无法保存'
+            }), 500
         try:
             data = _read_json(config_path, None)
             if not isinstance(data, dict):
@@ -401,7 +431,7 @@ class GroupControlManager:
             return flask.jsonify({'success': False, 'message': f'写入失败: {e}'}), 500
 
         self._log("info",
-                  f"群聊控制 {meta['plugin']}/{feature} 已更新，"
+                  f"群聊控制 {meta.get('plugin', '?')}/{feature} 已更新，"
                   f"启用群: {groups if groups else '（空，全不生效）'}")
         msg = (f'已保存，{len(groups)} 个群启用本功能'
                if groups else '已保存。未勾选任何群 —— 本功能当前在所有群都不生效')

@@ -27,6 +27,7 @@ class UserState:
         self.pass_score = pass_score
         self.answers = []
         self.multi_selected = []
+        self.last_pts = 0   # 上一题得分，得分行与下一题同一条消息发出
 
     def remaining_max(self) -> int:
         return sum(questions[self.que_list[i]]["score"] for i in range(self.que_idx + 1, len(self.que_list)))
@@ -186,6 +187,16 @@ def build_question(q: dict, num: int) -> str:
     if q["multi"]:
         text += messages.get("multi_hint", "(多选题，可直接输入如AB，或逐个选择后发送'确定'提交)")
     return text
+
+async def _send_first_question(uid, state):
+    """首题：发题不单独发「本题得分: 0分」那种零分行 —— 还没答题，那行是噪音。
+    改成把开始语和第一题拼在一条消息里，后面每题仍是「得分行 + 题目」两段式。"""
+    q = questions[state.que_list[0]]
+    await _core.qq.send_private_msg(
+        uid,
+        get_msg("start", count=len(state.que_list), score=state.pass_score)
+        + "\n\n" + build_question(q, 1))
+
 
 def calc_multi_score(q: dict, selected: list) -> int:
     correct = [i for i, c in enumerate(q["choices"]) if c["correct"]]
@@ -635,8 +646,7 @@ def get_page_html():
         'welcome': '欢迎消息',
         'start': '开始答题 (变量: {count}题数, {score}及格分)',
         'already_passed': '已通过提示',
-        'score_hint': '得分提示 (变量: {score})',
-        'current_score': '当前得分 (变量: {score})',
+        'score_line': '得分提示 (变量: {score}本题得分, {total}当前得分)',
         'multi_hint': '多选题提示',
         'multi_selected': '已选提示 (变量: {selected})',
         'invalid_option': '无效选项提示',
@@ -845,7 +855,7 @@ async def _on_private_message(ev):
                 ans_str = "".join(chr(65 + i) for i in sorted(state.multi_selected)) or "无"
                 state.answers.append((q["title"], ans_str, pts))
                 state.score += pts
-                await _core.qq.send_private_msg(uid, get_msg("score_hint", score=pts))
+                state.last_pts = pts
                 state.multi_selected = []
                 await next_or_finish(uid, state)
             else:
@@ -866,7 +876,7 @@ async def _on_private_message(ev):
                     ans_str = "".join(chr(65 + i) for i in sorted(selected))
                     state.answers.append((q["title"], ans_str, pts))
                     state.score += pts
-                    await _core.qq.send_private_msg(uid, get_msg("score_hint", score=pts))
+                    state.last_pts = pts
                     state.multi_selected = []
                     await next_or_finish(uid, state)
                 else:
@@ -884,7 +894,7 @@ async def _on_private_message(ev):
             pts = calc_single_score(q, idx)
             state.answers.append((q["title"], text, pts))
             state.score += pts
-            await _core.qq.send_private_msg(uid, get_msg("score_hint", score=pts))
+            state.last_pts = pts
             await next_or_finish(uid, state)
 
     elif uid in pre_qq:
@@ -897,8 +907,8 @@ async def _on_private_message(ev):
         que_list = random_questions(min(que_count, len(questions)))
         state = UserState(que_list, pass_score)
         users[uid] = state
-        q = questions[que_list[0]]
-        await _core.qq.send_private_msg(uid, get_msg("start", count=len(que_list), score=pass_score) + "\n\n" + build_question(q, 1))
+        # 开始语和第一题拼在一条里发（首题没有上一题得分，不再单发一条零分行）
+        await _send_first_question(uid, state)
 
     else:
         # ── 三级触发判断 ─────────────────────────────────────────────
@@ -953,6 +963,8 @@ async def _on_group_request(ev):
         logger.info(f"拒绝入群(等待操作): {uid}")
 
 async def next_or_finish(uid, state: UserState):
+    # 得分行（本题得分 + 当前得分）与下一题写在同一条消息里；
+    # 提前通过/提前失败/答完这三条出路没有下一题，得分行改由 finish() 补在结论消息前面。
     if state.already_passed():
         await finish(uid, state, True, "提前达到及格分")
         return
@@ -967,7 +979,10 @@ async def next_or_finish(uid, state: UserState):
         await finish(uid, state, passed, "答题完成")
     else:
         q = questions[state.que_list[state.que_idx]]
-        await _core.qq.send_private_msg(uid, get_msg("current_score", score=state.score) + "\n\n" + build_question(q, state.que_idx + 1))
+        await _core.qq.send_private_msg(
+            uid,
+            get_msg("score_line", score=state.last_pts, total=state.score)
+            + "\n\n" + build_question(q, state.que_idx + 1))
 
 async def finish(uid, state: UserState, passed: bool, reason: str):
     recorder = get_recorder()
@@ -977,16 +992,21 @@ async def finish(uid, state: UserState, passed: bool, reason: str):
     except Exception as e:
         logger.warning(f"写入答题记录失败: {e}")
 
+    # 得分行+结论合成一条，和后面对题的消息保持同一个形状
+    score_line = get_msg("score_line", score=state.last_pts, total=state.score)
+
     if passed:
         pass_qq.add(uid)
         if reason == "提前达到及格分":
-            await _core.qq.send_private_msg(uid, get_msg("pass_early", score=state.score, group=_quiz_conf().get("group", 0)))
+            msg = get_msg("pass_early", score=state.score, group=_quiz_conf().get("group", 0))
         else:
-            await _core.qq.send_private_msg(uid, get_msg("pass_complete", score=state.score, group=_quiz_conf().get("group", 0)))
+            msg = get_msg("pass_complete", score=state.score, group=_quiz_conf().get("group", 0))
     else:
         if reason == "分数不足无法通过":
-            await _core.qq.send_private_msg(uid, get_msg("fail_early", score=state.score))
+            msg = get_msg("fail_early", score=state.score)
         else:
-            await _core.qq.send_private_msg(uid, get_msg("fail_complete", score=state.score))
+            msg = get_msg("fail_complete", score=state.score)
+
+    await _core.qq.send_private_msg(uid, score_line + "\n\n" + msg)
 
     del users[uid]

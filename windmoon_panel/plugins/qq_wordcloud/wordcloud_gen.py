@@ -113,11 +113,37 @@ def collect_words(text: str) -> list:
 
 
 def preload_jieba():
-    """启动期加载 jieba 词典，把首次分词的 ~1s 加载挪到启动阶段。"""
+    """
+    启动期加载 jieba 词典，把首次分词的那 ~0.8s 挪到启动阶段。
+
+    缓存目录显式指到本插件自己的 `data/cache/`。默认情况下 jieba 会把算好的前缀
+    词典 dump 到 `tempfile.gettempdir()`（Linux 上是 `/tmp`），那里有两个问题：
+
+    1. 文件名固定（`jieba.cache`），又是共享目录。**换个用户跑就撞属主** ——
+       `/tmp` 带 sticky 位，只有文件属主能覆盖它，于是 `os.rename` 被拒，
+       每次启动都在日志里刷一段 `Dump cache file failed` 的 traceback。
+    2. `/tmp` 可能被 systemd-tmpfiles 或重启清掉。清了只是退化成重算，
+       但落在那儿本来也没什么意义 —— 这是**本插件自己的**缓存。
+
+    放到插件目录下，属主天然就是跑面板的用户，上面两条都不存在。
+    """
+    cache_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "cache")
+    try:
+        os.makedirs(cache_dir, exist_ok=True)
+        # 两个旋钮一起设：tmp_dir 换目录，cache_file 换成不含路径的固定名
+        jieba.dt.tmp_dir = cache_dir
+        jieba.dt.cache_file = "jieba.cache"
+    except Exception as e:
+        # 目录建不出来（比如没写权限）不该拦住插件加载 —— 退回默认的 /tmp 继续跑，
+        # 顶多是启动时多算一次 + 日志里有那行 traceback，功能不受影响。
+        logger.warning(f"jieba 缓存目录不可用，退回默认临时目录: {type(e).__name__}: {e}")
+
     try:
         jieba.initialize()
-    except Exception:
-        pass
+    except Exception as e:
+        # 原先这里是 `except: pass`，把问题全吞了 —— 于是只有 jieba 自己打到 stderr
+        # 的那行 traceback 能看出端倪。记一条日志，至少面板日志里有据可查。
+        logger.warning(f"jieba 词典预热失败（首次分词会慢一点）: {type(e).__name__}: {e}")
 
 
 # ---- 词频内存缓冲 + 批量落盘 ----
@@ -568,6 +594,14 @@ async def generate_daily(gid_list: list = None):
     """
     跑一轮每日词云：刷群名 → 逐个群生成并推送 → 清空当天词频。
 
+    `gid_list` 省略 / 为 None 时表示**所有启用了词云的群**。定时任务就是这么调的
+    （`schedule_daily(hour, generate_daily)`，框架直接调函数、传不了参数）。
+
+    ⚠️ 这里以前写的是 `gid_list or []` —— `None or []` 是 `[]`，于是
+    `enabled_groups(FEATURE, [])` 筛出来永远是空列表，**每日任务从没真正生成过
+    任何一张图**，但 `clear_words(today)` 照跑不误，把当天的词频白清一遍。
+    证据：`data/wordcloud_data/` 里 09-13 之后再没有自动生成的 png。
+
     单轮异常不往外抛（否则一次失败就会让定时任务整个停掉）。
     """
     if _core is None:
@@ -575,7 +609,10 @@ async def generate_daily(gid_list: list = None):
     try:
         # 按群功能开关：本群关了词云就不生成也不推送。每次都重筛一遍，
         # 且不覆盖 gid_list 本身——否则以后重新开启的群再也回不来。
-        targets = _core.group_control.enabled_groups("wordcloud", gid_list or [])
+        targets = _core.group_control.enabled_groups("wordcloud", gid_list)
+        if not targets:
+            logger.info("词云每日生成：没有启用词云的群，跳过（不清词频）")
+            return
         today = datetime.now().strftime('%Y-%m-%d')
         # 图上标题要用群名，发之前先刷一遍
         try:
@@ -591,12 +628,19 @@ async def generate_daily(gid_list: list = None):
                 if img_path and os.path.exists(img_path):
                     abs_path = os.path.abspath(img_path).replace('\\', '/')
                     n = load_msg_count(today, gid)
-                    await _core.qq.send_group_msg(gid, f"今日词云生成成功，共统计了{n}条消息:")
-                    await asyncio.sleep(0.5)
-                    await _core.qq.send_group_msg(gid, f"[CQ:image,file=file:///{abs_path}]")
+                    logger.info(f"词云每日生成：群 {gid} 已发送，共 {n} 条消息")
+                    # 这几行和 main.py 的 _send_today_wordcloud() 必须保持一致 ——
+                    # `.词云` 命令发的就是这些，两边不同步就会出现「手动发的和
+                    # 定时发的不一样」
+                    await _core.qq.send_group_msg(
+                        gid,
+                        f"今日词云生成成功，共统计了{n}条消息[CQ:image,file=file:///{abs_path}]")
+                else:
+                    logger.info(f"词云每日生成：群 {gid} 今天没有数据，跳过")
             except Exception as e:
                 logger.warning(f"生成/发送群 {gid} 词云失败: {e}", exc_info=True)
         clear_words(today)
+        logger.info(f"词云每日生成完成，已清空 {today} 的词频（{len(targets)} 个群）")
     except Exception as e:
         logger.error(f"每日词云任务异常，跳过本轮: {e}", exc_info=True)
 

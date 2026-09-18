@@ -21,10 +21,9 @@
     },
     "messages": {
         "welcome": "欢迎来到风月小镇~请你准备好后再次发送消息开始入镇答题吧!",
-        "start": "开始答题！共{count}题，{score}分即可顺利入镇~不用担心,答题不限次数,你一天答114514次都可以！",
+        "start": "开始答题！\n共{count}题，{score}分即可顺利进服~\n不用担心，答题不限次数\n你一天答114514次都可以！",
         "already_passed": "您已通过答题，可直接申请入群啦~",
-        "score_hint": "本题得分: {score}分，加油喵~",
-        "current_score": "当前得分: {score}分",
+        "score_line": "本题得分: {score}分，当前得分: {total}分",
         "multi_hint": "(多选题，请依次输入选项如AB，输入完成后发送'确定'提交)",
         "multi_selected": "已选: {selected}，继续选择或发送'确定'提交",
         "invalid_option": "请输入A/B/C/D",

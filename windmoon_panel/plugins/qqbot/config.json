@@ -24,5 +24,11 @@
         "limit_scale": 2.0
       }
     }
+  },
+  "group_control": {
+    "groups": [
+      619473451
+    ],
+    "updated_at": "2026-09-17 22:12:17"
   }
 }

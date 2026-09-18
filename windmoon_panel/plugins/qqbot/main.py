@@ -429,10 +429,13 @@ def init(api_obj, core_api_obj):
     fg.register("语录采集",label="语录采集",  icon="database",     desc="随机采集群消息进语录库",  error_threshold=5, window_sec=600)
     fg.load_state()
 
-    # 注册群聊控制（只注册白名单逻辑，不生成独立页面 —— UI 嵌入了 QQBot管理页）
-    core_api_obj.group_control._features["qqbot"] = {
-        "feature": "qqbot", "title": "QQBot", "plugin": "qqbot",
-        "config_path": os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")}
+    # 注册群聊控制（只注册白名单逻辑，不生成独立页面 —— UI 嵌入了 QQBot管理页）。
+    # 走常规入口而不是手写 `_features[...] = {...}`：手写的版本能读，但绕过了
+    # _ensure_routes()（接口能不能用取决于有没有别的插件先注册过）和元信息校验
+    # （漏了 description，一个键就把 GET 打成 500）。
+    core_api_obj.register_group_control(
+        "qqbot", "QQBot", "选择哪些群启用 QQBot", "fa-robot", page=False
+    )
 
     # QQBot 管理主页 —— 5 个子页面折叠进一个页面
     from web_pages import _get_management_html

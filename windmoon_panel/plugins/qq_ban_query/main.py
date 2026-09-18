@@ -145,7 +145,13 @@ def init(api_obj, core_api_obj):
     import sys
     core_api_obj.set_global_config(SERVICE_KEY, sys.modules[__name__])
 
-    # 群聊控制已嵌入封禁查询管理页（web/page.py），不再生成独立页面
+    # 群聊控制已嵌入封禁查询管理页（web/page.py），不再生成独立页面 ——
+    # 但 feature 仍然要登记，页面里那个「启用的群」块调的就是
+    # /api/group_control/ban_query，不登记就一律 404「未注册的群聊控制功能」。
+    core_api_obj.register_group_control(
+        FEATURE, "封禁查询", "选择哪些群启用封禁查询", "fa-shield", page=False
+    )
+
     _register_page(api_obj)
 
     @core_api_obj.on("qq.group_message")

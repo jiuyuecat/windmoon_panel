@@ -185,6 +185,11 @@ def init(api_obj, core_api_obj):
     # 群聊控制不再用 register_group_control() 生成独立页面，
     # 而是嵌入了 web/page.py 的彩票管理页里（调 /api/group_control/lottery 这个系统级 API）。
     # 这样侧边栏只有一个「彩票管理」入口，群勾选直接在管理页里操作。
+    # 但 feature 仍然要登记 —— 登记的是「有没有 lottery 这个功能」，
+    # 不登记的话读写接口一律 404「未注册的群聊控制功能: lottery」。
+    core_api_obj.register_group_control(
+        FEATURE, "彩票", "选择哪些群启用彩票", "fa-ticket", page=False
+    )
 
     _register_page(api_obj)
 

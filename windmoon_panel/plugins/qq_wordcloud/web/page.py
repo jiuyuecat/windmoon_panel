@@ -150,6 +150,23 @@ def get_html():
         <button class="wc-btn wc-btn-ghost" id="wc-test-btn"><i class="fa fa-flask"></i> 生成测试词云</button>
         <button class="wc-btn wc-btn-ghost" id="wc-fm-btn"><i class="fa fa-font"></i> 字体信息</button>
     </div>
+    <!-- 每日生成时间 -->
+    <div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px 24px;margin-bottom:20px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+            <div>
+                <div style="font-size:15px;font-weight:600;color:#1f2937;"><i class="fa fa-clock" style="margin-right:6px;"></i>每日生成时间</div>
+                <div style="font-size:12px;color:#9ca3af;margin-top:2px;" id="wc-sched-desc">每天定点自动生成并发送到已启用的群</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+                <input type="number" id="wc-sched-hour" min="0" max="23" value="21"
+                       style="width:64px;height:36px;padding:0 8px;border:1px solid #d1d5db;border-radius:6px;font-size:15px;text-align:center;outline:none;" />
+                <span style="font-size:15px;color:#6b7280;">:</span>
+                <input type="number" id="wc-sched-minute" min="0" max="59" value="0"
+                       style="width:64px;height:36px;padding:0 8px;border:1px solid #d1d5db;border-radius:6px;font-size:15px;text-align:center;outline:none;" />
+                <button class="wc-btn wc-btn-primary" style="padding:6px 14px;font-size:12px;border-radius:6px;" id="wc-sched-save">保存</button>
+            </div>
+        </div>
+    </div>
     <!-- 群聊控制 -->
     <div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px 24px;margin-bottom:20px;">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
@@ -196,11 +213,16 @@ def get_html():
             var sel = document.getElementById('wc-gid-select');
             var current = sel.value;
             sel.innerHTML = '<option value="">选择群组...</option>';
+            // 已启用的群，每项 {id, name}；群名拿不到就只显示群号
             var groups = d.groups || [];
             for (var i = 0; i < groups.length; i++) {
+                var g = groups[i];
+                // 兼容旧的裸群号数组
+                var gid = (g && typeof g === 'object') ? g.id : g;
+                var gname = (g && typeof g === 'object') ? g.name : '';
                 var opt = document.createElement('option');
-                opt.value = groups[i];
-                opt.innerText = groups[i];
+                opt.value = gid;
+                opt.innerText = gname ? (gid + '（' + gname + '）') : gid;
                 sel.appendChild(opt);
             }
             if (current) sel.value = current;
@@ -300,6 +322,16 @@ def get_html():
 
     /* ---- 群聊控制 ---- */
     var gcRows = [];
+
+    // 群名是 QQ 返回的外部数据，拼 innerHTML 前必须转义。
+    // 这个名字是抄 ban_query / ban_feedback / lottery 那几份页面来的 —— 它们各自
+    // 定义了 escHtml，而本文件当时漏了，于是点刷新就 ReferenceError。
+    function escHtml(s) {
+        var d = document.createElement('div');
+        d.textContent = (s == null ? '' : String(s));
+        return d.innerHTML;
+    }
+
     function gcRender() {
         var list = document.getElementById('wc-gc-list');
         if (!list) return;
@@ -345,6 +377,41 @@ def get_html():
             if (d.success) gcLoad();
         }).catch(function(e) { showToast('保存失败: ' + e, 'error'); });
     }
+    /* ---- 每日生成时间 ---- */
+    function loadSchedule() {
+        fetch(API + '?action=schedule').then(function(r){ return r.json(); }).then(function(d) {
+            if (!d.success) { showToast(d.msg || '读取生成时间失败', 'error'); return; }
+            document.getElementById('wc-sched-hour').value = d.hour;
+            document.getElementById('wc-sched-minute').value = d.minute;
+            var desc = document.getElementById('wc-sched-desc');
+            var pad = function(n){ return (n < 10 ? '0' : '') + n; };
+            var txt = d.enabled ? ('每天 ' + pad(d.hour) + ':' + pad(d.minute) + ' 自动生成并发送到已启用的群')
+                                : '自动生成已关闭（config 里 enabled=false）';
+            if (d.last_run) txt += ' ｜ 上次执行: ' + d.last_run;
+            desc.innerText = txt;
+        }).catch(function(e){ showToast('读取生成时间失败: ' + e, 'error'); });
+    }
+    function saveSchedule() {
+        var hour = parseInt(document.getElementById('wc-sched-hour').value, 10);
+        var minute = parseInt(document.getElementById('wc-sched-minute').value, 10);
+        if (isNaN(hour) || hour < 0 || hour > 23) { showToast('小时要在 0-23 之间', 'error'); return; }
+        if (isNaN(minute) || minute < 0 || minute > 59) { showToast('分钟要在 0-59 之间', 'error'); return; }
+        var btn = document.getElementById('wc-sched-save');
+        btn.disabled = true;
+        fetch(API + '?action=schedule', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({hour: hour, minute: minute})
+        }).then(function(r){ return r.json(); }).then(function(d) {
+            showToast(d.msg || (d.success ? '已保存' : '保存失败'), d.success ? 'success' : 'error');
+            if (d.success) loadSchedule();
+        }).catch(function(e) { showToast('保存失败: ' + e, 'error'); }).finally(function(){
+            btn.disabled = false;
+        });
+    }
+    loadSchedule();
+    document.getElementById('wc-sched-save').addEventListener('click', saveSchedule);
+
     gcLoad();
     document.getElementById('wc-gc-refresh').addEventListener('click', function(){ gcLoad(); showToast('已刷新群列表', 'success'); });
     document.getElementById('wc-gc-save').addEventListener('click', function(){ gcSave(); });

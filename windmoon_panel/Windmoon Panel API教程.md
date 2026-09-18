@@ -361,8 +361,8 @@ async def on_group_message(ev):
 await core_api.emit("my_plugin.something_happened", foo=1)
 ```
 
-> ⚠️ **v2.0.0 及更早的教程在这里写过一对 `register_event_listener` /
-> `trigger_event` 接口。那一对已在 v2.1.0 删除，不要再用。**
+> ⚠️ **v3.0.0 及更早的教程在这里写过一对 `register_event_listener` /
+> `trigger_event` 接口。那一对已在 v3.1.0 删除，不要再用。**
 >
 > 删它的原因不是「过时」，是它**从来就是个空壳**：有定义、有文档、有示例，
 > 但全代码库**零调用** —— 没有任何地方触发过任何事件，也没有任何插件注册过
@@ -545,7 +545,7 @@ controller.reload_plugin("database_lib", cascade=True)   # 默认就是 True
 - `cascade=False`：只重载它自己。**若确有插件依赖它，会被拒绝**并记 error ——
   与其留下拿着旧模块的依赖方，不如明确报错。
 
-> ⚠️ **v2.1.0 之前这个功能是坏的。** `reload_plugin` 第一步调 `unload_plugin`，
+> ⚠️ **v3.1.0 之前这个功能是坏的。** `reload_plugin` 第一步调 `unload_plugin`，
 > 而卸载在「有插件依赖它」时会拒绝，于是级联那段分支**永远执行不到** ——
 > `cascade=True` 实际是个空操作。现在改为先把依赖链按「最下游优先」整体卸掉、
 > 再按「最上游优先」装回来。
@@ -612,7 +612,7 @@ p = controller.get\\\_plugin("my\\\_plugin")
 
 ## 10\. 系统层：事件、QQ 与异步任务
 
-这一章是 v2.1.0 新增的。它把三件原本每个插件都要自己造一遍的东西提到了面板系统层：
+这一章是 v3.1.0 新增的。它把三件原本每个插件都要自己造一遍的东西提到了面板系统层：
 
 | 组件 | 位置 | 作用 |
 |---|---|---|
@@ -924,11 +924,32 @@ core_api.register_group_control(
     "彩票",                   # 标题（侧边栏会叫「彩票群聊控制」）
     "选择哪些群启用彩票功能",  # 页面副标题
     "fa-ticket",             # 侧边栏图标
+    page=True,               # 可选，默认 True；False = 只登记，不建独立页面
 )
 ```
 
 它自动建好三样：AJAX 页面、侧边栏项、`GET/POST /api/group_control/<feature>`
 两个接口（都挂了管理员校验）。
+
+**自己的管理页里已经嵌了群勾选 UI 的**（页面那块直接调
+`/api/group_control/<feature>`），加 `page=False`：
+
+```python
+core_api.register_group_control(
+    FEATURE, "词云", "选择哪些群启用词云", "fa-cloud",
+    page=False,      # 只登记 feature，不建独立页面和侧边栏
+)
+```
+
+`page=False` 时接口、`groups_of()` / `is_enabled()` 照常可用，只是侧边栏不会多出
+一个和插件自己的页面重复的入口。
+
+> ⚠️ **「不建独立页面」≠「不用注册」。** 组件是按 feature 名查表的，
+> `_features` 里没有这个名字，接口一律 404
+> `未注册的群聊控制功能: xxx`。`qq_wordcloud` 和 `qq_lottery` 都踩过这个坑：
+> 它们把 `register_group_control()` 整个删掉，改成页面里调接口，结果自己的
+> 「词云管理 / 彩票管理」页面上那个群勾选块，点一次刷新报一次 404。
+> 正确做法是留着注册、加 `page=False`。
 
 > 只能在插件的 `init()` 里调用 —— 组件要靠「当前正在加载的插件」才知道该写进
 > 哪份 config.json。

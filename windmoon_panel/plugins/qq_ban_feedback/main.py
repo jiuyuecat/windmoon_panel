@@ -164,7 +164,13 @@ def init(api_obj, core_api_obj):
     _snapshot_ban = svc.snapshot_ban
     _LibertyBansDisabledError = svc.LibertyBansDisabledError
 
-    # 群聊控制已嵌入误封反馈管理页（web/page.py），不再生成独立页面
+    # 群聊控制已嵌入误封反馈管理页（web/page.py），不再生成独立页面 ——
+    # 但 feature 仍然要登记，页面里那个「启用的群」块调的就是
+    # /api/group_control/ban_feedback，不登记就一律 404「未注册的群聊控制功能」。
+    core_api_obj.register_group_control(
+        FEATURE, "误封反馈", "选择哪些群启用误封反馈", "fa-exclamation-circle", page=False
+    )
+
     _register_page(api_obj)
 
     @core_api_obj.on("qq.group_message")

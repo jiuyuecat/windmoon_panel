@@ -85,7 +85,8 @@ class CoreAPI:
     # ==================================================================
 
     def register_group_control(self, feature: str, title: str,
-                               description: str = "", icon: str = "fa-users") -> bool:
+                               description: str = "", icon: str = "fa-users",
+                               page: bool = True) -> bool:
         """
         注册一个「群聊控制」页面：自动建好 AJAX 页面、侧边栏项和读写接口，
         页面上可以拉取群列表 → 勾选 → 保存。
@@ -94,6 +95,9 @@ class CoreAPI:
 
         **只能在插件的 init() 里调用**（需要知道写进哪份 config.json）。
         白名单存在该插件自己的 config.json 的 `group_control` 段。
+
+        `page=False`：只登记 feature，不建独立页面和侧边栏 —— 插件自己的管理页里
+        已经嵌了群勾选 UI 时用这个（那个 UI 照常调 `/api/group_control/<feature>`）。
 
         判断某群是否启用：
 
@@ -106,7 +110,7 @@ class CoreAPI:
             raise RuntimeError(
                 "register_group_control 不可用：CoreAPI 尚未接上 MainAppAPI"
             )
-        return self.group_control.register(feature, title, description, icon)
+        return self.group_control.register(feature, title, description, icon, page)
 
     # ==================================================================
     # 插件自身信息与数据
