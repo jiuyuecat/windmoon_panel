@@ -11,6 +11,19 @@ from datetime import datetime, timedelta
 from PIL import Image, ImageDraw, ImageFont
 import jieba
 
+# ---- 面板日志 ----
+# 原来这里是 `logging.getLogger(__name__)`（= plugins.qq_wordcloud.wordcloud_gen）。
+# 面板只给**它自己的** `__main__` logger 挂了 handler（main.py 的日志初始化），
+# 而模块级 logger 既不是它的子 logger，root 上也没 handler —— 于是本文件里
+# 所有 logger.xxx() 全是**写了等于扔掉**：INFO 一条都到不了面板，WARNING 会走
+# lastResort 漏到 stderr 变成一行裸文本。
+#
+# 这不是理论问题：每日任务的「群 x 已发送，共 N 条消息」「已清空 x 的词频」
+# 正是排查「每日任务到底跑没跑」最需要的信息，而它们全在下游丢了。
+#
+# 走和 qqbot 一样的路子（features/handlers.py 的 set_logger）：init() 时把
+# api.get_Logger() 注入进来。注入前退回模块级 logger，独立跑（测试脚本）时
+# 有最后兜底。
 logger = logging.getLogger(__name__)
 
 # 由插件 init() 注入。本模块只做词云的采集/统计/渲染，不自己去够全局状态 ——
@@ -22,8 +35,125 @@ def set_core(core_api) -> None:
     global _core
     _core = core_api
 
+
+def set_logger(lg) -> None:
+    """把面板的日志对象接过来，本模块所有 logger.xxx() 就能落地了。
+
+    传 None 会被忽略（保持模块级 logger），免得某个调用点传了个空的把日志全静音。
+    """
+    global logger
+    if lg is not None:
+        logger = lg
+
+
+class _PromoteToInfo(logging.Filter):
+    """把低于 INFO 的记录抬成 INFO 级 —— jieba 那四行才有机会露面。
+
+    这是整件事最容易踩空的一步。jieba 的预热输出**四行全是 `logger.debug()`**：
+
+        Building prefix dict from the default dictionary ...
+        Loading model from cache ...
+        Loading model cost ... seconds.
+        Prefix dict has been built successfully.
+
+    而面板的 handler（main.py 的 `to_cmd` / `to_file`）都是 **INFO 级**的。
+    logger 的级别闸门和 handler 的级别闸门是两道独立的关卡：把 jieba 的 handler
+    换成面板的，只解决了「往哪输出」，这四行到了 handler 门口照样被 INFO 那道
+    关卡拦下 —— 表现就是**什么都不显示**，比原来还安静。
+
+    handler 是面板全局共用的，不能为了 jieba 把它的级别调低；所以只能在记录
+    **离开 logger、还没进 handler** 的时候把级别抬起来。filter 正好卡在这个位置。
+
+    只改这一条 record 的 levelno（它到此为止，`propagate=False`），不影响别人。
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.levelno < logging.INFO:
+            record.levelno = logging.INFO
+            record.levelname = "INFO"
+        return True
+
+
+def _honor_panel_logging():
+    """把 jieba 自己的日志接进面板的格式与级别（幂等，可反复调用）。
+
+    `jieba` 在 `jieba/__init__.py` 里自建了一个 logger（`jieba.default_logger`，
+    名字就是 `jieba`），并且**写死挂了一个 `StreamHandler(sys.stderr)`**、
+    默认级别 DEBUG。它那四行预热输出因此从来不走面板的 formatter，直接以裸文本
+    的形式插进面板 stdout 的日志中间，看着像「乱入」的报错：
+
+        [16:57:59,439] [__main__ / INFO] > 插件 qq_wordcloud(v1.0.0) 加载成功
+        Building prefix dict from the default dictionary ...      ← 没有前缀
+        Loading model from cache /mnt/box/.../jieba.cache         ← 没有前缀
+        ...
+
+    这里把那个 stderr handler 摘掉，改成**直接复用面板的 handler**（同一个对象，
+    于是 formatter / 彩色 / 文件日志全都自动一致），再挂上 `_PromoteToInfo`
+    把 debug 抬进 INFO。之后那四行就长这样：
+
+        [16:57:59,441] [jieba / INFO] > Building prefix dict from the default dictionary ...
+
+    面板级别调高（`config/logging.yaml` 的 level，比如 WARNING）时会自动跟着变安静
+    —— 记录被抬到 INFO 后仍过不了 WARNING 级的 handler，正是想要的效果。
+    """
+    try:
+        panel_handlers = [h for h in getattr(logger, "handlers", []) or [] if h is not None]
+        if not panel_handlers:
+            # 没接上面板（比如独立跑测试脚本），保持 jieba 原本的 stderr 输出 ——
+            # 为了格式统一反而把它弄哑了才是本末倒置。
+            return
+
+        # `jieba` 有两个自建 logger：主 logger，以及 `_compat` 里那个（Paddle
+        # 相关，只在装了 Paddle 时才出声）。两个都接，免得留个尾巴。
+        targets = [jieba.default_logger]
+        compat = getattr(getattr(jieba, "_compat", None), "default_logger", None)
+        if compat is not None and compat is not jieba.default_logger:
+            targets.append(compat)
+
+        for jl in targets:
+            # 先全摘再全挂：Python 的 logging 不会给 handler 去重，插件重载一次
+            # 就多一份，日志会成倍重复。这样写天然幂等。
+            for h in list(jl.handlers):
+                jl.removeHandler(h)
+            for h in panel_handlers:
+                jl.addHandler(h)
+            # 面板已经把 handler 直接挂上去了，再往 root 传一份只会重复输出
+            jl.propagate = False
+            if not any(isinstance(f, _PromoteToInfo) for f in jl.filters):
+                jl.addFilter(_PromoteToInfo())
+            # 级别必须留在 DEBUG：四行走的是 debug()，logger 这道闸门得先放行，
+            # 才轮得到上面的 filter 把它抬成 INFO。设成 INFO 反而把它们挡死。
+            # 「最终显不显示」由面板 handler 的级别决定，不在这里操心。
+            jl.setLevel(logging.DEBUG)
+    except Exception as e:
+        # 接日志失败不该拦住词典预热 —— 顶多回到原来那种裸 stderr 输出
+        logger.warning(f"jieba 日志接入面板失败（仍按原样输出）: {type(e).__name__}: {e}")
+
+
 # 本文件就在插件根目录（原来是 features/ 下，上溯两级才是插件根）
-DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "wordcloud_data")
+PLUGIN_ROOT = os.path.dirname(os.path.abspath(__file__))
+
+# 数据分两块放，别再混在一起：
+#   data/{日期}.json            词频 + 消息条数（**必须留**，丢了当天统计就归零）
+#   data/group_names.json       群名缓存
+#   data/block_words.json       屏蔽词（页面上维护，**运行时配置**，见下）
+#   data/cache/jieba.cache      jieba 词典缓存（可丢，重算一遍就行）
+#   data/wordcloud_picture/     渲染出来的 png（**可以随便删**，删了重新生成）
+#
+# 原来这些都塞在 data/wordcloud_data/ 里，json 和 png 肩并肩 —— 部署时想
+# 「只带必须的数据、别覆盖产物」，根本分不出来哪个是哪个。分开之后一眼可辨。
+#
+# ⚠️ `block_words.json` 是**运行时配置**，已加进项目 `.gitignore`（和 cache/ 同类）。
+# 它是「这个群不想在词云上看到什么词」，纯属本机状态，进 git 只会被快照里那份
+# 带上去、盖掉线上真在用的词表。看到它「不在仓库里」是**故意的**，不是漏提交。
+DATA_DIR = os.path.join(PLUGIN_ROOT, "data")
+PICTURE_DIR = os.path.join(DATA_DIR, "wordcloud_picture")
+BLOCK_WORDS_PATH = os.path.join(DATA_DIR, "block_words.json")
+
+# 单个群的屏蔽词条数上限。过滤是 O(词数 × 屏蔽词数)，日文件里几千个不同的词，
+# 屏蔽词上千的话单次渲染要多花秒级。正常使用几十个足够，这个界碰不到；
+# 真碰上了宁可明确报错，也别让它悄悄变慢。
+BLOCK_WORDS_MAX = 500
 
 # 停用词
 STOP_WORDS = set([
@@ -67,10 +197,17 @@ _COLORS = [
 
 
 def _ensure_dir():
+    """建 data/（日文件直接放在这里）。"""
     os.makedirs(DATA_DIR, exist_ok=True)
 
 
+def _ensure_picture_dir():
+    """建 data/wordcloud_picture/（png 放这里，按需创建）。"""
+    os.makedirs(PICTURE_DIR, exist_ok=True)
+
+
 def _word_path(date_str: str) -> str:
+    """日文件路径：data/{日期}.json。**直接放在 data/ 下**，不再套一层。"""
     return os.path.join(DATA_DIR, f"{date_str}.json")
 
 
@@ -112,6 +249,96 @@ def collect_words(text: str) -> list:
     return result
 
 
+# ---------- 屏蔽词 ----------
+# 页面上维护、按群分开存。**只在上图前过滤**（见 _apply_block_words 的说明），
+# 采集端一行不改 —— 这样新加的词立刻对今天的图生效，不用等第二天。
+#
+# 刻意**不做 mtime 缓存**。qqbot 的违禁词（plugins/qqbot/main.py:218）用 mtime 门控
+# 加内存缓存，但那个写法自己也有个坑：_save_* 不更新缓存，同一 mtime 精度内可能读到
+# 旧值。而这里读盘只发生在生成图时（每天每群一次 + 手动点几次），读一个几百字节的
+# JSON 完全无感 —— 直接读盘就没有陈旧缓存，也没有跨线程锁要操心。
+
+
+def _read_block_store() -> dict:
+    """读屏蔽词文件，返回归一化后的 {gid_str: [词...]}。
+
+    文件不存在 / 坏 JSON / 结构不对 —— 一律返回空字典，不抛异常
+    （照 core/jsonstore.load_json 的降级思路：状态文件坏了不该让插件起不来）。
+    """
+    try:
+        with open(BLOCK_WORDS_PATH, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    groups = data.get("groups")
+    if not isinstance(groups, dict):
+        return {}
+    out = {}
+    for gid_key, words in groups.items():
+        if isinstance(words, list):
+            out[str(gid_key)] = [w for w in words if isinstance(w, str) and w.strip()]
+    return out
+
+
+def load_block_words(gid: int) -> list:
+    """取某个群的屏蔽词。没配过 / 文件坏了都返回空列表。"""
+    return _read_block_store().get(str(gid), [])
+
+
+def save_block_words(gid: int, words: list) -> None:
+    """写入某个群的屏蔽词（整表覆盖）。**失败时抛异常**，由调用方决定怎么回报。
+
+    读-改-写整份文件：别的群的词原样保留。用 core_api 的原子写 —— 写一半失败
+    不会把文件截成半个，也不会波及其它群。
+    """
+    store = _read_block_store()
+    gid_key = str(gid)
+    cleaned = []
+    for w in words or []:
+        if not isinstance(w, str):
+            continue
+        w = w.strip()
+        # 去重（大小写不敏感，和 collect_words 里查 STOP_WORDS 的口径一致）
+        if w and w.lower() not in {x.lower() for x in cleaned}:
+            cleaned.append(w)
+    if cleaned:
+        store[gid_key] = cleaned
+    else:
+        # 清空 = 把这个群从文件里摘掉，而不是留一个空数组。
+        # 文件里只留真正配过词的群，人工看的时候少一层噪音。
+        store.pop(gid_key, None)
+
+    _ensure_dir()
+    if _core is not None:
+        _core.write_json(BLOCK_WORDS_PATH, {"groups": store})
+    else:
+        # 独立跑（测试脚本 / 预加载阶段）时 _core 还没注入，自己原子写一遍。
+        # 底下这几行和 flush_pending 的写法一致，别改其中一处忘了另一处。
+        tmp = BLOCK_WORDS_PATH + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump({"groups": store}, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, BLOCK_WORDS_PATH)
+
+
+def _apply_block_words(freq: dict, gid: int) -> dict:
+    """按该群的屏蔽词过滤词频。**包含匹配**：词里含屏蔽词就整条丢掉。
+
+    比如屏蔽「哈哈」，`哈哈哈`、`哈哈笑` 都会被滤掉。大小写不敏感
+    （照 collect_words 里 `w.lower() in STOP_WORDS or w in STOP_WORDS` 的口径）。
+
+    没配屏蔽词就直接原样返回 —— 那是绝大多数群的情况，别白跑一遍 O(n*m)。
+    """
+    blocked = load_block_words(gid)
+    if not blocked:
+        return freq
+    low = [b.lower() for b in blocked]
+    return {w: c for w, c in freq.items() if not any(b in w.lower() for b in low)}
+
+
 def preload_jieba():
     """
     启动期加载 jieba 词典，把首次分词的那 ~0.8s 挪到启动阶段。
@@ -126,8 +353,16 @@ def preload_jieba():
        但落在那儿本来也没什么意义 —— 这是**本插件自己的**缓存。
 
     放到插件目录下，属主天然就是跑面板的用户，上面两条都不存在。
+
+    日志也一并接进面板：jieba 自己带一个 StreamHandler(sys.stderr)
+    （`jieba.__init__` 里写死的），它那四行 DEBUG 默认直接打到 stderr，和面板
+    stdout 的 `[时间] [__main__ / INFO] > ...` 混在一起看，像是「乱入」的报错。
+    这里把那个 handler 摘掉，四行就改走面板这套 Formatter 与级别。
     """
+    _honor_panel_logging()
+
     cache_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "cache")
+
     try:
         os.makedirs(cache_dir, exist_ok=True)
         # 两个旋钮一起设：tmp_dir 换目录，cache_file 换成不含路径的固定名
@@ -312,7 +547,7 @@ def clear_words(date_str: str, gid: int = 0):
 # ---------- 群名缓存 ----------
 # 图上标题用群名。群消息事件本身不带群名，只能调 get_group_list 拿；
 # 而后台 Web 线程里没有事件循环、没法 await，所以拿到就落盘，渲染时同步读文件。
-_NAMES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "group_names.json")
+_NAMES_PATH = os.path.join(DATA_DIR, "group_names.json")
 _names_cache = None      # (mtime, {gid_str: name})
 
 
@@ -361,7 +596,7 @@ async def refresh_group_names() -> dict:
             names[str(gid)] = name
     if not names:
         return {}
-    os.makedirs(os.path.dirname(_NAMES_PATH), exist_ok=True)
+    _ensure_dir()
     tmp = _NAMES_PATH + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(names, f, ensure_ascii=False, indent=2)
@@ -542,8 +777,8 @@ def generate_wordcloud(date_str: str, gid: int = 0, words: dict = None, out_path
     """渲染词云图，返回图片路径；没数据/没字体/一个词都放不下时返回 None。
     词条排布优先交给 wordcloud 库（紧密），库不可用时回落到内置的 Pillow 矩形排布；
     标题和生成时间两种情况都由 _draw_caption 画。
-    words 传了就直接用这份词频（不读 data/wordcloud_data/，给测试词云用）；
-    out_path 传了就存到指定路径（不落在 data/wordcloud_data/ 里）；
+    words 传了就直接用这份词频（不读 data/ 下的日文件，给测试词云用）；
+    out_path 传了就存到指定路径（不落在 data/wordcloud_picture/ 里）；
     title 传了就用它当图上标题，默认取群名（`data/group_names.json`），
     群名还没缓存到就退成「群 619473451」；
     seed 传了就固定随机版式（只给测试词云用，生产留 None 才有每天的变化）。"""
@@ -553,6 +788,10 @@ def generate_wordcloud(date_str: str, gid: int = 0, words: dict = None, out_path
         freq = load_words(date_str, gid)
     else:
         freq = dict(words)
+
+    # 屏蔽词在**这里**滤，位置很关键 —— 必须在下面按词频取前 _MAX_WORDS 名之前。
+    # 反过来的话，一个高频屏蔽词会白占掉一个名额，图上就只剩 39 个词了。
+    freq = _apply_block_words(freq, gid)
     if not freq:
         return None
 
@@ -583,9 +822,10 @@ def generate_wordcloud(date_str: str, gid: int = 0, words: dict = None, out_path
         if _render_pillow(draw, freq, W, y_top, y_bottom, font_path, rng) == 0:
             return None
 
-    _ensure_dir()
-    suffix = f"_g{gid}" if gid else ""
-    img_path = out_path or os.path.join(DATA_DIR, f"wc_{date_str}{suffix}.png")
+    _ensure_picture_dir()
+    # 文件名 {日期}_{群号}.png。目录名（wordcloud_picture/）已经说明这是什么了，
+    # 不需要再加 `wc_` 前缀；生产路径的三个调用点都必传真实群号，也不用 `if gid` 兜底。
+    img_path = out_path or os.path.join(PICTURE_DIR, f"{date_str}_{gid}.png")
     img.save(img_path, 'PNG')
     return img_path
 
@@ -600,7 +840,7 @@ async def generate_daily(gid_list: list = None):
     ⚠️ 这里以前写的是 `gid_list or []` —— `None or []` 是 `[]`，于是
     `enabled_groups(FEATURE, [])` 筛出来永远是空列表，**每日任务从没真正生成过
     任何一张图**，但 `clear_words(today)` 照跑不误，把当天的词频白清一遍。
-    证据：`data/wordcloud_data/` 里 09-13 之后再没有自动生成的 png。
+    证据：`data/wordcloud_picture/` 里 09-13 之后再没有自动生成的 png。
 
     单轮异常不往外抛（否则一次失败就会让定时任务整个停掉）。
     """

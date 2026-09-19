@@ -11,8 +11,12 @@
 数据、字体、页面都跟着本插件走：
 
     assets/zt.TTF              11.7MB 字体，_find_font() 第一优先
-    data/wordcloud_data/       词频 json + 渲染出来的 png
+    data/{日期}.json           词频 + 消息条数（丢不得，当天统计靠它）
+    data/wordcloud_picture/    渲染出来的 png（可以随便删，重新生成就有）
     data/group_names.json      群名缓存（图上标题要用）
+
+json 和 png 刻意分开放：部署时只想带必须的数据、不想拿旧产物覆盖线上，
+一眼就能分出哪个是哪个。
 """
 
 import json
@@ -160,6 +164,24 @@ def _record_run():
         pass
 
 
+def _block_hit(gid: int) -> dict:
+    """拿今天的词频跑一遍屏蔽词，回一个 {total, blocked} 给页面显示。
+
+    页面上「当前会滤掉 12 / 1234 个词」就是它。加这个词的理由：屏蔽词是**生成图时**
+    才起作用的，如果只能靠「生成一张图、肉眼看少没少」来验证，加错了词根本发现不了。
+    真实词频就在这里，顺手算一下，成本可以忽略。
+
+    任何一步出问题都返回 0，不往外抛 —— 这是个纯展示用的辅助信息，不该让接口挂掉。
+    """
+    try:
+        today = datetime.now().strftime('%Y-%m-%d')
+        freq = wcg.load_words(today, gid)
+        total = len(freq)
+        return {"total": total, "blocked": total - len(wcg._apply_block_words(freq, gid))}
+    except Exception:
+        return {"total": 0, "blocked": 0}
+
+
 def _register_page(api_obj):
     import base64
     from flask import request, jsonify
@@ -233,8 +255,45 @@ def _register_page(api_obj):
             except Exception as e:
                 return jsonify({"success": False, "msg": str(e)})
 
+        if action == "block_words":
+            # 按群的屏蔽词。GET 读、POST 整表覆盖（和 qqbot 的违禁词接口一个口径）。
+            # gid 走 query（前端把 action 和 gid 都放 URL 上，POST 的 body 只装 words，
+            # 和 schedule 那个调用保持一致）。
+            try:
+                gid = int(request.args.get("gid", 0))
+            except (TypeError, ValueError):
+                return jsonify({"success": False, "msg": "群号不合法"})
+            if gid <= 0:
+                return jsonify({"success": False, "msg": "群号不合法"})
+
+            if request.method == "POST":
+                payload = request.get_json(silent=True) or {}
+                words = payload.get("words")
+                if not isinstance(words, list):
+                    return jsonify({"success": False, "msg": "words 必须是数组"})
+                if len(words) > wcg.BLOCK_WORDS_MAX:
+                    return jsonify({"success": False,
+                                    "msg": f"屏蔽词最多 {wcg.BLOCK_WORDS_MAX} 个"
+                                           f"（收到 {len(words)} 个）"})
+                try:
+                    # save_block_words 自己会 strip / 丢空 / 去重（大小写不敏感）
+                    wcg.save_block_words(gid, words)
+                except Exception as e:
+                    return jsonify({"success": False,
+                                    "msg": f"写入失败（检查文件属主/权限）: "
+                                           f"{type(e).__name__}: {e}"})
+                saved = wcg.load_block_words(gid)
+                return jsonify({"success": True, "gid": gid, "words": saved,
+                                "hit": _block_hit(gid),
+                                "msg": f"已保存 {len(saved)} 个屏蔽词"})
+
+            return jsonify({"success": True, "gid": gid,
+                            "words": wcg.load_block_words(gid),
+                            "hit": _block_hit(gid),
+                            "max": wcg.BLOCK_WORDS_MAX})
+
         if action == "test":
-            # 测试词云：内置样例词频 + 临时文件，不读不写 data/wordcloud_data/
+            # 测试词云：内置样例词频 + 临时文件，不读不写 data/ 里的日文件和 png
             from . import wordcloud_test as wct
             try:
                 img_path = wct.generate_test_wordcloud()
@@ -266,7 +325,14 @@ def _register_page(api_obj):
 
 
 async def _preload():
-    """后台预热 jieba 词典，别卡住插件加载（首条消息到达时已经热好了）。"""
+    """后台预热 jieba 词典，别卡住插件加载（首条消息到达时已经热好了）。
+
+    ⚠️ 本任务干完就正常返回，框架会给它记一条
+    `[__main__ / WARNING] > jieba 预热 已结束（正常返回）` —— 看着像出错，
+    其实是误报：`AsyncRuntime._on_task_done()` 是照着「run_task 提交的都是常驻
+    循环」写的，正常返回被当成循环意外退出。预热本来就是一次性的，**不用管
+    这条 WARNING**。（2026-09-19 用户看过日志后决定先记录、不改框架行为。）
+    """
     try:
         await _core.run_blocking(wcg.preload_jieba)
         _info("jieba 词典预热完成")
@@ -281,6 +347,10 @@ def init(api_obj, core_api_obj):
     _plugin_api = api_obj
 
     wcg.set_core(core_api_obj)
+    # 把面板日志也喂给 wordcloud_gen —— 它自己 `logging.getLogger(__name__)`
+    # 是够不到面板 handler 的（详见那边 set_logger 的注释）。没有这一步，
+    # 每日任务的 INFO 日志（「群 x 已发送」「已清空词频」）全都到不了面板。
+    wcg.set_logger(_log)
     cfg = core_api_obj.plugin_config("wordcloud")
 
     # 群聊控制已嵌入词云管理页（web/page.py），不再生成独立页面 ——

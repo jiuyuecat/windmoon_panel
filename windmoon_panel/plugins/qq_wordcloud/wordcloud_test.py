@@ -35,7 +35,8 @@ SAMPLE_WORDS = {
 def generate_test_wordcloud(words: dict = None) -> str | None:
     """用样例词频渲染一张测试词云，图片落在系统临时目录。
 
-    与真实词云的区别：不读也不写 data/wordcloud_data/，不碰任何群的真实词频，
+    与真实词云的区别：不读也不写 `data/` 下的日文件和 `data/wordcloud_picture/`，
+    不碰任何群的真实词频，因此不必先选群、也不会污染当天数据。
     因此不必先选群、也不会污染当天数据。返回临时图片路径（调用方读完自行删除），
     渲染失败返回 None。
     """

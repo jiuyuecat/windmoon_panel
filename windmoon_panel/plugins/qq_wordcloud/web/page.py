@@ -189,6 +189,28 @@ def get_html():
             <button class="wc-btn wc-btn-ghost" style="padding:6px 14px;font-size:12px;border-radius:6px;" id="wc-gc-add"><i class="fa fa-plus"></i> 添加</button>
         </div>
     </div>
+    <!-- 屏蔽词 -->
+    <div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px 24px;margin-bottom:20px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+            <div>
+                <div style="font-size:15px;font-weight:600;color:#1f2937;"><i class="fa fa-filter" style="margin-right:6px;"></i>屏蔽词</div>
+                <div style="font-size:12px;color:#9ca3af;margin-top:2px;" id="wc-block-desc">按群配置，词里含屏蔽词就整个滤掉</div>
+            </div>
+            <div style="display:flex;gap:6px;">
+                <button class="wc-btn wc-btn-ghost" style="padding:6px 14px;font-size:12px;border-radius:6px;" id="wc-block-reset"><i class="fa fa-undo"></i> 重置</button>
+                <button class="wc-btn wc-btn-primary" style="padding:6px 14px;font-size:12px;border-radius:6px;" id="wc-block-save"><i class="fa fa-check"></i> 保存</button>
+            </div>
+        </div>
+        <div id="wc-block-body">
+            <div style="text-align:center;padding:16px;color:#9ca3af;font-size:13px;">请先在上方选择一个群</div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px;">
+            <input id="wc-block-input" type="text" placeholder="输入屏蔽词，回车或点添加"
+                   style="flex:1;padding:6px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;outline:none;" />
+            <button class="wc-btn wc-btn-ghost" style="padding:6px 14px;font-size:12px;border-radius:6px;" id="wc-block-add"><i class="fa fa-plus"></i> 添加</button>
+        </div>
+        <div id="wc-block-status" style="font-size:12px;color:#9ca3af;margin-top:8px;"></div>
+    </div>
     <div class="wc-preview" id="wc-preview">
         <div class="wc-empty"><i class="fa fa-cloud"></i>选择群组后点击生成</div>
     </div>
@@ -228,6 +250,155 @@ def get_html():
             if (current) sel.value = current;
         }).catch(function(e){ showToast('加载群组失败: ' + e, 'error'); });
     }
+
+    /* ---- 屏蔽词 ---- */
+    // 按群配置，跟随顶部那个「选择群组」下拉框。**点保存才写盘**，所以本地有一份
+    // 可能和服务器不一致的副本，dirty 标记就是用来提示这件事的。
+    var blockWords = [];      // 当前群的屏蔽词（本地副本）
+    var blockDirty = false;   // 相对服务器有未保存的修改
+    var blockGid = null;      // 这份数据属于哪个群
+
+    function blockSetStatus(text, kind) {
+        var el = document.getElementById('wc-block-status');
+        if (!el) return;
+        el.innerText = text || '';
+        el.style.color = kind === 'warn' ? '#d97706' : '#9ca3af';
+    }
+
+    function blockRender() {
+        var body = document.getElementById('wc-block-body');
+        if (!body) return;
+        if (blockGid === null) {
+            body.innerHTML = '<div style="text-align:center;padding:16px;color:#9ca3af;font-size:13px;">请先在上方选择一个群</div>';
+            return;
+        }
+        if (!blockWords.length) {
+            body.innerHTML = '<div style="text-align:center;padding:16px;color:#9ca3af;font-size:13px;">该群暂无屏蔽词</div>';
+            return;
+        }
+        var h = '<div style="display:flex;flex-wrap:wrap;gap:8px;border:1px solid #e5e7eb;border-radius:8px;padding:8px;max-height:200px;overflow:auto;">';
+        for (var i = 0; i < blockWords.length; i++) {
+            h += '<span style="display:inline-flex;align-items:center;gap:6px;background:#f3f4f6;'
+               + 'border:1px solid #e5e7eb;border-radius:999px;padding:4px 6px 4px 12px;font-size:13px;">'
+               + escHtml(blockWords[i])
+               + '<button data-act="del-block" data-idx="' + i + '" title="移除" '
+               + 'style="border:none;background:transparent;color:#9ca3af;cursor:pointer;font-size:14px;'
+               + 'line-height:1;padding:2px 4px;">&times;</button></span>';
+        }
+        h += '</div>';
+        body.innerHTML = h;
+    }
+
+    function blockMarkDirty() {
+        blockDirty = true;
+        blockSetStatus('⚠ 有未保存的修改', 'warn');
+    }
+
+    function blockLoad() {
+        var sel = document.getElementById('wc-gid-select');
+        var gid = sel ? sel.value : '';
+        blockGid = gid ? parseInt(gid, 10) : null;
+        blockWords = [];
+        blockDirty = false;
+        if (blockGid === null) {
+            blockRender();
+            blockSetStatus('按群配置，先在顶部选一个群', null);
+            return;
+        }
+        var name = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].innerText : '';
+        document.getElementById('wc-block-desc').innerText =
+            '当前群：' + name + ' ｜ 词里含屏蔽词就整个滤掉（不分大小写）';
+        blockRender();
+        blockSetStatus('加载中...', null);
+        fetch(API + '?action=block_words&gid=' + blockGid)
+        .then(function(r){ return r.json(); }).then(function(d) {
+            if (blockGid === null) return;       // 期间又切群了，这次结果作废
+            if (!d.success) { blockSetStatus(d.msg || '加载失败', 'warn'); return; }
+            blockWords = d.words || [];
+            blockRender();
+            blockShowHit(d.hit);
+        }).catch(function(e) { blockSetStatus('加载失败: ' + e, 'warn'); });
+    }
+
+    function blockShowHit(hit) {
+        if (!hit) { blockSetStatus('', null); return; }
+        blockSetStatus('今天该群共 ' + hit.total + ' 个词，其中 ' + hit.blocked + ' 个会被滤掉', null);
+    }
+
+    function blockAdd() {
+        if (blockGid === null) { showToast('请先选择一个群', 'error'); return; }
+        var input = document.getElementById('wc-block-input');
+        var val = (input.value || '').trim();
+        if (!val) { showToast('请输入屏蔽词', 'error'); return; }
+        // 去重按大小写不敏感，和 qqbot 违禁词页的口径一致
+        for (var i = 0; i < blockWords.length; i++) {
+            if (blockWords[i].toUpperCase() === val.toUpperCase()) {
+                showToast('该屏蔽词已存在', 'error');
+                return;
+            }
+        }
+        blockWords.push(val);
+        input.value = '';
+        blockRender();
+        blockMarkDirty();
+    }
+
+    function blockDel(idx) {
+        if (idx < 0 || idx >= blockWords.length) return;
+        blockWords.splice(idx, 1);
+        blockRender();
+        blockMarkDirty();
+    }
+
+    function blockSave() {
+        if (blockGid === null) { showToast('请先选择一个群', 'error'); return; }
+        if (!blockDirty) { showToast('没有需要保存的修改', 'error'); return; }
+        var btn = document.getElementById('wc-block-save');
+        var gid = blockGid;
+        btn.disabled = true;
+        fetch(API + '?action=block_words&gid=' + gid, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({words: blockWords})
+        }).then(function(r){ return r.json(); }).then(function(d) {
+            if (!d.success) { showToast(d.msg || '保存失败', 'error'); return; }
+            // 服务端会 strip / 去重，以它返回的为准
+            if (blockGid === gid) {
+                blockWords = d.words || [];
+                blockDirty = false;
+                blockRender();
+                blockShowHit(d.hit);
+            }
+            showToast(d.msg || '已保存', 'success');
+        }).catch(function(e) { showToast('保存失败: ' + e, 'error'); }).finally(function(){
+            btn.disabled = false;
+        });
+    }
+
+    document.getElementById('wc-block-add').addEventListener('click', blockAdd);
+    document.getElementById('wc-block-save').addEventListener('click', blockSave);
+    document.getElementById('wc-block-reset').addEventListener('click', function(){
+        if (blockDirty && !confirm('放弃未保存的修改？')) return;
+        blockLoad();
+        showToast('已还原为服务器上的配置', 'success');
+    });
+    document.getElementById('wc-block-input').addEventListener('keydown', function(e){
+        if (e.key === 'Enter') blockAdd();
+    });
+    // 词条的 × 用事件委托（列表是 innerHTML 重建的，逐个绑定会被销毁）
+    document.getElementById('wc-block-body').addEventListener('click', function(e){
+        var btn = e.target.closest ? e.target.closest('[data-act="del-block"]') : null;
+        if (!btn) return;
+        blockDel(parseInt(btn.getAttribute('data-idx'), 10));
+    });
+    // 切群时拦一下未保存的修改
+    document.getElementById('wc-gid-select').addEventListener('change', function(){
+        if (blockDirty && !confirm('当前群的屏蔽词有未保存的修改，确定切换吗？')) {
+            this.value = blockGid === null ? '' : String(blockGid);
+            return;
+        }
+        blockLoad();
+    });
 
     function generate() {
         var gid = document.getElementById('wc-gid-select').value;
@@ -319,6 +490,7 @@ def get_html():
     });
 
     loadGroups();
+    blockLoad();   // 首次进页面时下拉框还没选项 → 走「请先选群」分支
 
     /* ---- 群聊控制 ---- */
     var gcRows = [];

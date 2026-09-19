@@ -1,3 +1,12 @@
 __pycache__/
 *.pyc
 logs/
+
+# 运行时配置：面板上维护、因机器而异，不该被部署时的文件覆盖带上去。
+# 目前只有词云屏蔽词（面板「词云管理」页上配，按群分开）。
+plugins/qq_wordcloud/data/block_words.json
+
+# jieba 词典缓存（约 9MB）。能随时重算（实测冷启动 0.37s），没必要进仓库；
+# 更要紧的是：它一旦随部署盖到线上，文件属主可能变成部署用的账号，
+# jieba 就写不回去了 —— 那正是当初把缓存从 /tmp 挪到插件目录要修的问题。
+plugins/qq_wordcloud/data/cache/
