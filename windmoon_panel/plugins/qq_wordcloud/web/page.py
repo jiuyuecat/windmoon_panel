@@ -414,7 +414,7 @@ def get_html():
             btn.disabled = false;
             if (d.success && d.image) {
                 preview.innerHTML = '<img src="data:image/png;base64,' + d.image + '" alt="词云" />';
-                showToast('词云已生成，共统计了 ' + (d.msg_count || 0) + ' 条消息', 'success');
+                showToast('今日词云共统计了 ' + (d.msg_count || 0) + ' 条消息', 'success');
             } else {
                 preview.innerHTML = '<div class="wc-empty"><i class="fa fa-inbox"></i>' + (d.msg || '暂无数据，无法生成词云') + '</div>';
             }

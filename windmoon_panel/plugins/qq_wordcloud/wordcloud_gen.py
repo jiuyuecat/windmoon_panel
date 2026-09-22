@@ -138,6 +138,7 @@ PLUGIN_ROOT = os.path.dirname(os.path.abspath(__file__))
 #   data/group_names.json       群名缓存
 #   data/block_words.json       屏蔽词（页面上维护，**运行时配置**，见下）
 #   data/cache/jieba.cache      jieba 词典缓存（可丢，重算一遍就行）
+#   data/hitokoto_all.json      一言库（静态数据，跟插件走；丢了词云文案就没有每日一言）
 #   data/wordcloud_picture/     渲染出来的 png（**可以随便删**，删了重新生成）
 #
 # 原来这些都塞在 data/wordcloud_data/ 里，json 和 png 肩并肩 —— 部署时想
@@ -149,6 +150,9 @@ PLUGIN_ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(PLUGIN_ROOT, "data")
 PICTURE_DIR = os.path.join(DATA_DIR, "wordcloud_picture")
 BLOCK_WORDS_PATH = os.path.join(DATA_DIR, "block_words.json")
+# 一言库（11021 条 / 约 5MB）。和 qq_hitokoto 插件里那份是同一个文件的拷贝，
+# 各插件各用各的 —— 谁卸载了都不影响另一个，也不引入跨插件依赖。
+HITOKOTO_PATH = os.path.join(DATA_DIR, "hitokoto_all.json")
 
 # 单个群的屏蔽词条数上限。过滤是 O(词数 × 屏蔽词数)，日文件里几千个不同的词，
 # 屏蔽词上千的话单次渲染要多花秒级。正常使用几十个足够，这个界碰不到；
@@ -183,6 +187,9 @@ _CQ_CODE_RE = re.compile(r'\[CQ:[^\]]+\]')
 _URL_RE = re.compile(r'https?://\S+')
 # 纯数字/单字符
 _NUM_RE = re.compile(r'^\d+$')
+# 日文件名：{YYYY-MM-DD}.json。清理历史文件时只认这个形状的**文件名**，
+# 不靠解析日期 —— 免得哪天格式变了、或者目录里混进别的 json 被误删。
+_DAY_FILE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}\.json$')
 
 # 词云配色池。只留对白底对比度够的颜色——词条字号很大，
 # 淡粉/淡紫/淡绿/浅青那几个（#fabed4 #dcbeff #aaffc3 #ffd8b1 #e6beff #bfef45 #42d4f4）
@@ -543,6 +550,46 @@ def clear_words(date_str: str, gid: int = 0):
         pass
 
 
+def cleanup_old_day_files(keep_date: str = None) -> int:
+    """删掉 `data/` 下**非当前日期**的日文件，返回删了几个。
+
+    为什么需要它：`clear_words(today)` 在每日任务收尾时把当天文件删掉，但
+    **任务跑完之后群里再说一句话，那份文件立刻又会被建出来**（采集照旧，
+    `flush_pending` 只要看到内存缓冲里有东西就写盘），而它已经没有任何读取方 ——
+    第二天任务清的是第二天的文件，昨天这份再没人碰。于是一天攒一份残片，
+    永久留在 `data/` 里。
+
+    所以清理必须发生在「当天数据已经没用」之后：每日任务收尾时顺手把**除今天
+    以外**的日文件全删掉。**不碰今天那份** —— 刚发出的图背后就是它，
+    而且 21:00 之后当天的消息还在继续统计。
+
+    只按 `data/` 这一层的文件名匹配 `{YYYY-MM-DD}.json`，绝不递归、绝不按
+    内容猜（`block_words.json` / `group_names.json` / `hitokoto_all.json`
+    和 `cache/`、`wordcloud_picture/` 都天然不会被匹配到）。
+    删不掉就跳过、不抛异常：这是个收尾工作，不该因为它让每日任务报错。
+    """
+    today = keep_date or datetime.now().strftime('%Y-%m-%d')
+    removed = 0
+    try:
+        names = os.listdir(DATA_DIR)
+    except OSError as e:
+        logger.warning(f"清理历史词频文件失败（列目录）: {type(e).__name__}: {e}")
+        return 0
+    for name in names:
+        if not _DAY_FILE_RE.match(name) or name == f"{today}.json":
+            continue
+        path = os.path.join(DATA_DIR, name)
+        try:
+            if os.path.isfile(path):
+                os.remove(path)
+                removed += 1
+        except OSError as e:
+            logger.warning(f"清理历史词频文件 {name} 失败: {type(e).__name__}: {e}")
+    if removed:
+        logger.info(f"已清理 {removed} 个历史词频文件（保留 {today}.json）")
+    return removed
+
+
 
 # ---------- 群名缓存 ----------
 # 图上标题用群名。群消息事件本身不带群名，只能调 get_group_list 拿；
@@ -830,6 +877,84 @@ def generate_wordcloud(date_str: str, gid: int = 0, words: dict = None, out_path
     return img_path
 
 
+# ---------- 每日一言（推送文案用） ----------
+# 照 qq_hitokoto 的做法按 mtime 缓存：5MB 的库只在首次或文件变更时读盘，
+# 之后 pick 就是一次 random.choice。读不出来的**也缓存**（哨兵 mtime=0）并
+# logger.warning 一条 —— 不静默省略（否则文案少两行没人知道为什么），
+# 但也不每次发送都去撞一遍读盘；文件补上/修好后 mtime 一变自然重载。
+_hitokoto_cache = {"mtime": None, "items": []}
+
+
+def _load_hitokoto_items() -> list:
+    """读一言库，返回 [(类别, 出处, 作者, 正文), ...]；任何异常都降级成空列表。"""
+    try:
+        mtime = os.path.getmtime(HITOKOTO_PATH)
+    except OSError:
+        if _hitokoto_cache["mtime"] != 0:
+            logger.warning(f"一言库不存在: {HITOKOTO_PATH}，词云文案将省略「每日一言」")
+        _hitokoto_cache["mtime"] = 0
+        _hitokoto_cache["items"] = []
+        return []
+    if _hitokoto_cache["mtime"] == mtime:
+        return _hitokoto_cache["items"]
+
+    items = []
+    try:
+        with open(HITOKOTO_PATH, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        for it in (raw if isinstance(raw, list) else []):
+            text = (it.get("hitokoto") or "").strip()
+            if text:
+                items.append((
+                    (it.get("category_name") or "").strip(),
+                    (it.get("from") or "").strip(),
+                    (it.get("from_who") or "").strip(),
+                    text,
+                ))
+        if not items:
+            logger.warning(f"一言库没有可用条目: {HITOKOTO_PATH}，词云文案将省略「每日一言」")
+    except Exception as e:
+        logger.warning(f"一言库加载失败，词云文案将省略「每日一言」: {type(e).__name__}: {e}")
+        items = []
+    _hitokoto_cache["mtime"] = mtime
+    _hitokoto_cache["items"] = items
+    return items
+
+
+def pick_hitokoto() -> str:
+    """随机取一条一言，拼成两行：`每日一言：{类别}类：{出处}` + 正文。
+
+    库为空/读不出来返回空串，调用方据此把这两行整个省略。缺哪个省哪个、
+    不硬填占位词：缺出处（全库 6 条）用作者顶上，出处作者都缺就只留到
+    「{类别}类」为止 —— 和 qq_hitokoto 的 pick_one 同一个口径。
+    """
+    items = _load_hitokoto_items()
+    if not items:
+        return ""
+    cat, src, who, text = random.choice(items)
+    line = "每日一言"
+    if cat:
+        line += f"：{cat}类"
+    source = src or who
+    if source:
+        line += f"：{source}"
+    return f"{line}\n{text}"
+
+
+def build_push_message(n: int, abs_path: str) -> str:
+    """词云推送的完整消息（文案 + 图片 CQ 码）。
+
+    `.词云` 手动发和每日定时发**都走这一个函数**：以前两处各写一遍 f-string、
+    靠注释互相提醒「必须保持一致」，现在从源头上发不出两种文案了。
+    一言库读不出来时只保留第一行，词云照发（警告已在加载时记过）。
+    """
+    text = f"今日词云共统计了{n}条消息"
+    quote = pick_hitokoto()
+    if quote:
+        text += "\n" + quote
+    return f"{text}[CQ:image,file=file:///{abs_path}]"
+
+
 async def generate_daily(gid_list: list = None):
     """
     跑一轮每日词云：刷群名 → 逐个群生成并推送 → 清空当天词频。
@@ -868,18 +993,22 @@ async def generate_daily(gid_list: list = None):
                 if img_path and os.path.exists(img_path):
                     abs_path = os.path.abspath(img_path).replace('\\', '/')
                     n = load_msg_count(today, gid)
+                    # 文案（含每日一言）+ 图片码统一走 build_push_message ——
+                    # `.词云` 手动发的也是它，两边不可能再发得不一样。
+                    # 一言库首读 5MB 是同步活，丢线程池。
+                    msg = await _core.run_blocking(build_push_message, n, abs_path)
+                    await _core.qq.send_group_msg(gid, msg)
                     logger.info(f"词云每日生成：群 {gid} 已发送，共 {n} 条消息")
-                    # 这几行和 main.py 的 _send_today_wordcloud() 必须保持一致 ——
-                    # `.词云` 命令发的就是这些，两边不同步就会出现「手动发的和
-                    # 定时发的不一样」
-                    await _core.qq.send_group_msg(
-                        gid,
-                        f"今日词云生成成功，共统计了{n}条消息[CQ:image,file=file:///{abs_path}]")
                 else:
                     logger.info(f"词云每日生成：群 {gid} 今天没有数据，跳过")
             except Exception as e:
                 logger.warning(f"生成/发送群 {gid} 词云失败: {e}", exc_info=True)
         clear_words(today)
+        # 顺手清掉往天的日文件。不清的话，21:00 之后群里再来一句话就会把今天的
+        # 文件重新建出来，而它此后没有任何读取方，只会一天攒一份残片（见
+        # cleanup_old_day_files 的 docstring）。放在 clear_words 之后：今天这份
+        # 已经删了，这里的 exclude 只是兜底（万一 clear_words 抛异常没删掉）。
+        cleanup_old_day_files(keep_date=today)
         logger.info(f"词云每日生成完成，已清空 {today} 的词频（{len(targets)} 个群）")
     except Exception as e:
         logger.error(f"每日词云任务异常，跳过本轮: {e}", exc_info=True)

@@ -50,8 +50,10 @@ def _is_admin(ev) -> bool:
 async def _send_today_wordcloud(gid):
     """生成并推送本群今日词云，返回是否真的发出去了。
 
-    和 `wordcloud_gen.generate_daily()` 的推送方式严格对齐：**同一句文案、同样
-    把文字和图片拼在一条消息里发**，所以 `.词云` 发出来的和每天定点那条一字不差。
+    文案走 `wcg.build_push_message()`，和 `wordcloud_gen.generate_daily()` 是
+    **同一个函数** —— `.词云` 发出来的和每天定点那条天然一字不差（以前是两处
+    各写一遍 f-string、靠注释提醒同步，现在从源头上不可能发得不一样）。
+    同样把文字和图片拼在一条消息里发。
 
     刻意**不碰词频数据**（不发 `clear_words`）—— 那是每日任务收尾时干的
     （见 generate_daily 的 docstring）。手动把图发出去，但今天的词不能清，
@@ -66,9 +68,10 @@ async def _send_today_wordcloud(gid):
     abs_path = os.path.abspath(img_path).replace('\\', '/')
     n = wcg.load_msg_count(today, gid)
     # 文字和图片拼成同一条消息——分成两条发会出现「先一句话、再一张图」，
-    # 图片和它的说明被打散在两屏里
-    await _core.qq.send_group_msg(
-        gid, f"今日词云生成成功，共统计了{n}条消息[CQ:image,file=file:///{abs_path}]")
+    # 图片和它的说明被打散在两屏里。文案走共享函数（见 build_push_message），
+    # 一言库首读 5MB 是同步活，丢线程池（和上面渲染同一个道理）。
+    msg = await _core.run_blocking(wcg.build_push_message, n, abs_path)
+    await _core.qq.send_group_msg(gid, msg)
     return True
 
 
@@ -413,6 +416,15 @@ def init(api_obj, core_api_obj):
     except (TypeError, ValueError):
         interval = 60
     core_api_obj.schedule_every(interval, wcg.flush_pending, name="词频落盘")
+
+    # 启动时清一遍往天的日文件。清理本身挂了每日任务里也有（收尾时调），
+    # 但那条只在「有启用词云的群」时才会走到 —— 一个群都没开、或者任务本身就
+    # 没启用时，残片会一直攒着。这里补一刀，保证每次重载/重启都能收敛。
+    # 同步列一下目录，很快，不丢线程池。
+    try:
+        wcg.cleanup_old_day_files()
+    except Exception as e:
+        _warn(f"启动清理历史词频文件失败: {type(e).__name__}: {e}")
 
     # 连上后刷一遍群名缓存（词云图标题要用）
     @core_api_obj.on("qq.connected")
