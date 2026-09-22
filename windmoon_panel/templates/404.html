@@ -8,9 +8,8 @@
 </div>
 
 <script>
-    document.addEventListener('DOMContentLoaded', function() {
-        document.getElementById('go-home').addEventListener('click', function() {
-            loadContent('dashboard');
-        });
+    // 片段经AJAX注入，此时DOMContentLoaded早已触发，需直接绑定
+    document.getElementById('go-home').addEventListener('click', function() {
+        navigateTo('dashboard');
     });
 </script>

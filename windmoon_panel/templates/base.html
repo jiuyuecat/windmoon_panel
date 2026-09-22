@@ -188,23 +188,20 @@
                         menuItem.className = `flex items-center px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-all-300 group`;
                         menuItem.dataset.page = item.page;
                         
-                        // 点击事件 - 加载对应页面
+                        // 点击事件 - 通过hash导航到对应页面
                         menuItem.addEventListener('click', function(e) {
                             e.preventDefault();
-                            const page = this.dataset.page;
-                            loadContent(page);
-
-                            // 更新活动状态
-                            setActiveMenuItem(page);
+                            navigateTo(this.dataset.page);
                         });
                         
                         menuItem.innerHTML = `
                             <i class="${item.icon} w-5 h-5 mr-3 text-gray-500 group-hover:text-primary transition-all-300"></i>
                             <span>${item.name}</span>
                         `;
-                        
+
                         sidebarNav.appendChild(menuItem);
                     });
+                    return data.menu;
                 })
                 .catch(error => {
                     console.error('加载侧边栏失败:', error);
@@ -313,12 +310,50 @@
         // 打开页面时默认展示的页面
         const DEFAULT_PAGE = 'dashboard';
 
+        // 从 URL hash 解析页面名（如 #/settings → settings），无 hash 返回 null
+        function getPageFromHash() {
+            try {
+                return decodeURIComponent(location.hash.replace(/^#\/?/, '')) || null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        // 统一导航入口：侧边栏点击与 hash 变化（刷新/前进/后退）都走这里
+        function navigateTo(page, options) {
+            const updateHash = !options || options.updateHash !== false;
+            if (updateHash) {
+                const target = '#/' + page;
+                if (location.hash === target) {
+                    // hash 未变化不会触发 hashchange，直接加载
+                    loadContent(page);
+                    setActiveMenuItem(page);
+                } else {
+                    // 交给 hashchange 统一处理，避免重复加载
+                    location.hash = target;
+                }
+                return;
+            }
+            loadContent(page);
+            setActiveMenuItem(page);
+        }
+
+        // 浏览器前进/后退/手动改hash时同步页面
+        window.addEventListener('hashchange', function() {
+            navigateTo(getPageFromHash() || DEFAULT_PAGE, { updateHash: false });
+        });
+
         // 页面加载完成后初始化
         document.addEventListener('DOMContentLoaded', function() {
-            // 加载侧边栏（加载完成后默认展示仪表盘）
-            loadSidebar().then(() => {
-                loadContent(DEFAULT_PAGE);
-                setActiveMenuItem(DEFAULT_PAGE);
+            // 加载侧边栏，随后根据 hash 恢复当前页面（刷新后不再跳回首页）
+            loadSidebar().then(menu => {
+                const hashPage = getPageFromHash();
+                const valid = hashPage && Array.isArray(menu) && menu.some(item => item.page === hashPage);
+                if (hashPage && !valid) {
+                    // 清掉无效 hash，避免刷新反复落到404
+                    history.replaceState(null, '', location.pathname + location.search);
+                }
+                navigateTo(valid ? hashPage : DEFAULT_PAGE, { updateHash: !!valid });
             });
             // 加载用户信息
             loadUserInfo();
