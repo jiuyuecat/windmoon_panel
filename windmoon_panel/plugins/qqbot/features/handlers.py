@@ -492,9 +492,6 @@ async def handle_delete_bottle(client, uid: int, gid: int, raw_message: str):
     await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 已删除漂流瓶 #{idx}「{text_preview}」"))
 
 
-# ---------- LibertyBans 封禁查询 ----------
-
-
 # ---- 指令包装（适配注册表统一签名） ----
 
 async def _wrap_whole_ban(client, uid, gid, raw):
@@ -529,7 +526,6 @@ COMMAND_REGISTRY = [
     # -- 语录 --
     {"name": "语录",     "cmd": ".语录",       "desc": "随机一条群语录",                "fn": None,                            "cat": "语录"},
     # -- 彩票 --
-    # -- 查询 --
     # -- 管理员 --
     {"name": "禁言",     "cmd": ".禁言",       "desc": "[@某人] [分钟] 禁言指定成员",    "fn": handle_ban,            "raw": True,  "admin": True, "cat": "管理员"},
     {"name": "解禁",     "cmd": ".解禁",       "desc": "[@某人] 解除禁言",               "fn": handle_unban,          "raw": True,  "admin": True, "cat": "管理员"},

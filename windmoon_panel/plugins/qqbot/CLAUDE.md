@@ -34,8 +34,9 @@ warn + mute), 复读机, and 群语录 collection. Those are toggled from the pa
 「QQBot 状态」page (`core/feature_guard.py`).
 
 **Several features used to live here and have been extracted into their own plugins**
-(`qq_like`, `qq_hitokoto`, `qq_ban_query`, `qq_ban_feedback`, `qq_welcome`,
-`qq_wordcloud`, `qq_lottery`). Don't look for them in this plugin. See
+(`qq_like`, `qq_hitokoto`, `qq_welcome`, `qq_wordcloud`, `qq_lottery`; two more —
+`qq_ban_query` / `qq_ban_feedback` — were extracted, then deleted entirely on
+2026-09-24 as no longer needed). Don't look for them in this plugin. See
 `文件地图.md` for the full list and for how per-group enabling works now
 (the system-level 群聊控制 component, not `config.json`'s `group_features`).
 

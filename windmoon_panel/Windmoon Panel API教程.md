@@ -1074,7 +1074,8 @@ core_api.save_json(os.path.join(_DATA, "state.json"), data)
 
 首选**不要**互相调用 —— 拆插件的目的就是让它们独立。
 
-真需要共享时（比如封禁查询和误封反馈共用同一套 LibertyBans 查询层），用
+真需要共享时（历史上是封禁查询和误封反馈共用同一套 LibertyBans 查询层 ——
+这两个插件已于 2026-09-24 删除，这里保留例子讲机制），用
 `core_api` 的全局配置：
 
 ```python
