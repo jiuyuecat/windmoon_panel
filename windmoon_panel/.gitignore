@@ -1,10 +1,45 @@
 __pycache__/
 *.pyc
+
+# =====================================================================
+# 运行时数据与密钥 —— 只在线上那份活着，永不进仓库，update.py 也永不碰
+#
+# 为什么排除：这些文件会被面板/插件在运行期改写或追加。「服务器打快照 →
+# 拉到本地改 → push → 服务器拉取」这条流程里，任意一次拉取都会把它们按
+# 快照时的旧样子回写，把快照之后新产生的数据冲掉。所以一律排除。
+#
+# 注意：.gitignore 里 # 只在一行开头才是注释，别写行尾注释。
+# =====================================================================
+
+# 日志
 logs/
 
-# 运行时配置：面板上维护、因机器而异，不该被部署时的文件覆盖带上去。
-# 目前只有词云屏蔽词（面板「词云管理」页上配，按群分开）。
-plugins/qq_wordcloud/data/block_words.json
+# 部署脚本（update.py）的产物
+_backup/
+.deploy_manifest.json
+
+# 面板级运行时数据
+# data/auth.yaml          面板账号表，改密码/加用户时写入
+# data/invites.yaml       邀请码，用一次改一次
+# data/qq_group_cache.json  群号 → 群名缓存
+# config/qqbot.yaml       QQ 连接地址与 token
+data/auth.yaml
+data/invites.yaml
+data/qq_group_cache.json
+config/qqbot.yaml
+
+# 许可证签发私钥。本仓库公开过，按已泄露处理；既然不用许可证了就直接排除。
+# 注意：它已进过 git 历史，排除只能挡住以后，历史里那份要靠改写历史才能清。
+tools/private_key.pem
+
+# 插件 data/ 下的一切：运行时记录、词云历史图、缓存（含 block_words.json、cache/）
+plugins/*/data/*
+# 上面一条的两个例外：静态只读、能跟着仓库走的一言库
+!plugins/qq_hitokoto/data/hitokoto_all.json
+!plugins/qq_wordcloud/data/hitokoto_all.json
+
+# 题库：靠运行时积累
+plugins/quiz_system/questions.json
 
 # jieba 词典缓存（约 9MB）。能随时重算（实测冷启动 0.37s），没必要进仓库；
 # 更要紧的是：它一旦随部署盖到线上，文件属主可能变成部署用的账号，
