@@ -57,6 +57,9 @@ _bot_status = BotStatus()
 _forbidden_lock = threading.Lock()
 _quotes_lock = threading.Lock()
 
+# ---- 复读机追踪 ---- gid -> {"text": str, "users": set, "done": bool}
+_repeater_tracker = {}
+
 
 async def _check_forbidden(uid, gid, raw, message_id):
     """违禁词检测 + 处罚。返回 True 表示命中（调用方据此中断本条的后续处理）。
