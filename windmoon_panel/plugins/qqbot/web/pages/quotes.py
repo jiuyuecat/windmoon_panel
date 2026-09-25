@@ -192,6 +192,49 @@ def _get_quotes_html():
 .ql-toast.show { transform: translateX(0); }
 .ql-toast-success { background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; }
 .ql-toast-error { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
+
+/* ---- 语录设置（总开关 + 采集开关） ---- */
+.ql-settings {
+    margin-top: 24px;
+    border-top: 1px solid #f3f4f6;
+    padding-top: 8px;
+}
+.ql-settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 0;
+    border-bottom: 1px solid #f9fafb;
+}
+.ql-settings-row:last-child { border-bottom: none; }
+.ql-settings-label { display: flex; flex-direction: column; gap: 3px; }
+.ql-settings-title { font-size: 14px; font-weight: 600; color: #374151; }
+.ql-settings-desc { font-size: 12px; color: #9ca3af; line-height: 1.5; }
+.ql-settings-ctl { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.ql-settings-state { font-size: 13px; color: #6b7280; }
+.ql-switch { position: relative; display: inline-block; width: 46px; height: 24px; cursor: pointer; }
+.ql-switch input { display: none; }
+.ql-slider {
+    position: absolute;
+    inset: 0;
+    background: #d1d5db;
+    border-radius: 24px;
+    transition: background 0.2s;
+}
+.ql-slider::before {
+    content: "";
+    position: absolute;
+    height: 18px;
+    width: 18px;
+    left: 3px;
+    top: 3px;
+    background: #fff;
+    border-radius: 50%;
+    transition: transform 0.2s;
+}
+.ql-switch input:checked + .ql-slider { background: #8b5cf6; }
+.ql-switch input:checked + .ql-slider::before { transform: translateX(22px); }
 </style>
 <div class="ql-wrap">
     <div class="ql-header">
@@ -207,16 +250,48 @@ def _get_quotes_html():
     </div>
     <div class="ql-list" id="ql-list"></div>
     <div class="ql-pagination" id="ql-pagination"></div>
+
+    <!-- 语录设置：总开关 + 采集开关 -->
+    <div class="ql-settings">
+        <div class="ql-settings-row">
+            <div class="ql-settings-label">
+                <span class="ql-settings-title">群语录</span>
+                <span class="ql-settings-desc">关闭后 .语录 不响应，同时也不再采集新语录</span>
+            </div>
+            <div class="ql-settings-ctl">
+                <span class="ql-settings-state" id="ql-enabled-label">已启用</span>
+                <label class="ql-switch">
+                    <input type="checkbox" id="ql-enabled" checked />
+                    <span class="ql-slider"></span>
+                </label>
+            </div>
+        </div>
+        <div class="ql-settings-row">
+            <div class="ql-settings-label">
+                <span class="ql-settings-title">自动采集</span>
+                <span class="ql-settings-desc">群里有人说话时随机收进语录库（每人每天最多 10 条）。关掉只停止收集，已有的语录仍能被 .语录 抽出来</span>
+            </div>
+            <div class="ql-settings-ctl">
+                <span class="ql-settings-state" id="ql-collect-label">采集中</span>
+                <label class="ql-switch">
+                    <input type="checkbox" id="ql-collect" checked />
+                    <span class="ql-slider"></span>
+                </label>
+            </div>
+        </div>
+    </div>
 </div>
 <div class="ql-toast" id="ql-toast"></div>
 <script>
 (function(){
     var API = '/qqbot_api/quotes';
+    var SET_API = '/qqbot_api/quotes_settings';
     var allQuotes = [];
     var currentPage = 1;
     var totalQuotes = 0;
     var toastTimer = null;
     var searchQuery = '';
+    var settings = { enabled: true, collect: true };
 
     function showToast(msg, type) {
         var el = document.getElementById('ql-toast');
@@ -330,7 +405,51 @@ def _get_quotes_html():
     var refreshBtn = document.getElementById('ql-refresh');
     if (refreshBtn) refreshBtn.addEventListener('click', function(){ loadQuotes(1); });
 
+    /* ---- 语录设置（总开关 + 采集开关） ---- */
+    function loadSettings() {
+        fetch(SET_API).then(function(r){ return r.json(); }).then(function(d){
+            settings.enabled = !!d.enabled;
+            settings.collect = !!d.collect;
+            renderSettings();
+        }).catch(function(e){ showToast('设置加载失败: ' + e, 'error'); });
+    }
+
+    function renderSettings() {
+        document.getElementById('ql-enabled').checked = settings.enabled;
+        document.getElementById('ql-collect').checked = settings.collect;
+        document.getElementById('ql-enabled-label').innerText = settings.enabled ? '已启用' : '已关闭';
+        document.getElementById('ql-collect-label').innerText = settings.enabled
+            ? (settings.collect ? '采集中' : '已停止')
+            : '（总开关已关）';
+        // 总开关关掉时，采集开关没有意义 —— 置灰
+        document.getElementById('ql-collect').disabled = !settings.enabled;
+    }
+
+    function saveSettings(msg) {
+        fetch(SET_API, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(settings)
+        }).then(function(r){ return r.json(); }).then(function(d){
+            showToast(d.success === false ? (d.msg || '保存失败') : (msg || '设置已保存'),
+                      d.success === false ? 'error' : 'success');
+        }).catch(function(e){ showToast('保存失败: ' + e, 'error'); });
+    }
+
+    document.getElementById('ql-enabled').addEventListener('change', function(){
+        settings.enabled = this.checked;
+        renderSettings();
+        saveSettings(settings.enabled ? '群语录已开启' : '群语录已关闭');
+    });
+
+    document.getElementById('ql-collect').addEventListener('change', function(){
+        settings.collect = this.checked;
+        renderSettings();
+        saveSettings(settings.collect ? '已开始采集' : '已停止采集');
+    });
+
     loadQuotes(1);
+    loadSettings();
 })();
 </script>
 '''

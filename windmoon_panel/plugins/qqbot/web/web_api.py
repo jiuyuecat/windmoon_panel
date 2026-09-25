@@ -1,6 +1,5 @@
 # 后台 Web API 层（由 main.py 抽离，C3）：所有 /qqbot_api/* 接口在此定义与注册。
-# 只在插件内部分层，不涉及框架核心。检测相关的可变状态（_sf_instance/_emb_instance）
-# 仍在 main 模块，故通过传入的 main 模块对象 m 访问，避免重复 import 产生第二份状态。
+# 只在插件内部分层，不涉及框架核心。
 import os
 import json
 import time
@@ -21,15 +20,9 @@ def register_all(api_obj, m):
     _save_forbidden_words = m._save_forbidden_words
     _load_sf_config = m._load_sf_config
     _save_sf_config = m._save_sf_config
-    _build_sf_instance = m._build_sf_instance
-    _build_emb_instance = m._build_emb_instance
-    _sf_check = m._sf_check
-    _sf_available = m._sf_available
+    _load_quotes_config = m._load_quotes_config
+    _save_quotes_config = m._save_quotes_config
     _bot_status = m._bot_status
-    _EMB_STATE_PATH = m._EMB_STATE_PATH
-    _SF_STATE_PATH = m._SF_STATE_PATH
-    # 注意：m._sf_instance / m._emb_instance 会被 _build_* 重新赋值，
-    # 故处理函数里一律走 m.xxx 实时读取，不在此绑定局部。
 
     def bottles_api():
         from flask import request, jsonify
@@ -120,11 +113,11 @@ def register_all(api_obj, m):
             full_cfg = {}
         bottle_cfg = full_cfg.setdefault("qqbot", {}).setdefault("bottle", {})
         if request.method == "GET":
-            return jsonify({"mode": bottle_cfg.get("bottle_filter_mode", "in")})
+            return jsonify({"mode": bottle_cfg.get("bottle_filter_mode", "keyword")})
         try:
             payload = request.get_json(force=True)
-            mode = payload.get("mode", "in")
-            if mode not in ("in", "sf", "embedding", "off"):
+            mode = payload.get("mode", "keyword")
+            if mode not in ("keyword", "full", "off"):
                 return jsonify({"success": False, "msg": "无效的模式"})
             bottle_cfg["bottle_filter_mode"] = mode
             tmp = cfg_path + ".tmp"
@@ -183,107 +176,57 @@ def register_all(api_obj, m):
 
     api_obj.register_webpage(forbidden_api, "/qqbot_api/forbidden_words", methods=["GET", "POST"])
 
-    # ---- sensitive_filter 设置 API ----
-    def sf_settings_api():
+    # ---- 违禁检测设置 API（总开关 + 匹配模式）----
+    # 存 data/sf_config.json（运行时数据，更新不覆盖），面板「违禁词管理」页读写。
+    def forbidden_settings_api():
         from flask import request, jsonify
         if request.method == "GET":
-            cfg_data = _load_sf_config()
-            cfg_data["available"] = _sf_available
-            cfg_data["sf_active"] = m._sf_instance is not None
-            cfg_data["emb_active"] = m._emb_instance is not None
-            return jsonify(cfg_data)
-        elif request.method == "POST":
-            try:
-                payload = request.get_json(force=True)
-                merged = _load_sf_config()
-                for k in ("active_mode", "enabled", "use_llm", "llm_api_key", "llm_base_url",
-                           "llm_model", "llm_gray_low", "llm_gray_high", "embedding_threshold"):
-                    if k in payload:
-                        merged[k] = payload[k]
-                # 互斥：切换模式时同步 enabled 字段
-                if merged.get("active_mode") == "sf":
-                    merged["enabled"] = True
-                elif merged.get("active_mode") == "embedding":
-                    merged["enabled"] = False
-                _save_sf_config(merged)
-                _build_sf_instance()
-                _build_emb_instance()
-                return jsonify({"success": True, "msg": "设置已保存",
-                                "sf_active": m._sf_instance is not None,
-                                "emb_active": m._emb_instance is not None})
-            except Exception as e:
-                return jsonify({"success": False, "msg": str(e)})
-        return jsonify({"success": False, "msg": "不支持的方法"})
-
-    api_obj.register_webpage(sf_settings_api, "/qqbot_api/sf_settings", methods=["GET", "POST"])
-
-    # ---- embedding 反馈 API ----
-    def emb_feedback_api():
-        from flask import request, jsonify
-        if request.method != "POST":
-            return jsonify({"success": False, "msg": "仅支持 POST"})
-        if m._emb_instance is None:
-            return jsonify({"success": False, "msg": "Embedding 检测未启用"})
+            c = _load_sf_config()
+            return jsonify({
+                "enabled": bool(c.get("enabled", True)),
+                "mode": "full" if c.get("mode") == "full" else "keyword",
+            })
         try:
             payload = request.get_json(force=True)
-            text = payload.get("text", "")
-            word = payload.get("word", "")
-            result = payload.get("result", "FP")
-            if not text:
-                return jsonify({"success": False, "msg": "请输入检测文本"})
-            m._emb_instance.feedback(text, word, result)
-            m._emb_instance.export_state(_EMB_STATE_PATH)
-            return jsonify({"success": True, "msg": "反馈已提交"})
+            c = _load_sf_config()
+            if "enabled" in payload:
+                c["enabled"] = bool(payload["enabled"])
+            if "mode" in payload:
+                mode = payload["mode"]
+                if mode not in ("keyword", "full"):
+                    return jsonify({"success": False, "msg": "无效的匹配模式"})
+                c["mode"] = mode
+            _save_sf_config({"enabled": bool(c.get("enabled", True)),
+                             "mode": "full" if c.get("mode") == "full" else "keyword"})
+            return jsonify({"success": True, "msg": "设置已保存"})
         except Exception as e:
             return jsonify({"success": False, "msg": str(e)})
 
-    api_obj.register_webpage(emb_feedback_api, "/qqbot_api/emb_feedback", methods=["POST"])
+    api_obj.register_webpage(forbidden_settings_api, "/qqbot_api/forbidden_settings",
+                             methods=["GET", "POST"])
 
-    # ---- sensitive_filter 反馈 API ----
-    def sf_feedback_api():
+    # ---- 语录设置 API（总开关 + 采集开关）----
+    # 存 data/quotes_config.json。原来是「语录」/「语录采集」两个功能守卫，合并成一个。
+    def quotes_settings_api():
         from flask import request, jsonify
-        if request.method != "POST":
-            return jsonify({"success": False, "msg": "仅支持 POST"})
-        if m._sf_instance is None:
-            return jsonify({"success": False, "msg": "sensitive_filter 未启用"})
+        if request.method == "GET":
+            c = _load_quotes_config()
+            return jsonify({"enabled": bool(c.get("enabled", True)),
+                            "collect": bool(c.get("collect", True))})
         try:
             payload = request.get_json(force=True)
-            text = payload.get("text", "")
-            word = payload.get("word", "")
-            methods = payload.get("methods", [])
-            result = payload.get("result", "FP")
-            actual = payload.get("actual", True)
-            if not text:
-                return jsonify({"success": False, "msg": "请输入检测文本"})
-            m._sf_instance.feedback(text, word, methods, result, actual=actual)
-            m._sf_instance.export_state(_SF_STATE_PATH)
-            return jsonify({"success": True, "msg": "反馈已提交，模型已更新"})
+            c = _load_quotes_config()
+            if "enabled" in payload:
+                c["enabled"] = bool(payload["enabled"])
+            if "collect" in payload:
+                c["collect"] = bool(payload["collect"])
+            _save_quotes_config(c)
+            return jsonify({"success": True, "msg": "设置已保存"})
         except Exception as e:
             return jsonify({"success": False, "msg": str(e)})
 
-    api_obj.register_webpage(sf_feedback_api, "/qqbot_api/sf_feedback", methods=["POST"])
-
-    # ---- 检测测试 API（双模式） ----
-    def sf_test_api():
-        from flask import request, jsonify
-        if request.method != "POST":
-            return jsonify({"success": False, "msg": "仅支持 POST"})
-        try:
-            payload = request.get_json(force=True)
-            text = payload.get("text", "")
-            if not text:
-                return jsonify({"success": False, "msg": "请输入测试文本"})
-            result = _sf_check(text)
-            if result is None:
-                return jsonify({"success": False, "msg": "检测引擎未启用"})
-            if result.get("mode") == "sf" and m._sf_instance is not None:
-                result["report"] = m._sf_instance.explain(text)
-            return jsonify(result)
-        except Exception as e:
-            return jsonify({"success": False, "msg": str(e)})
-
-    api_obj.register_webpage(sf_test_api, "/qqbot_api/sf_test", methods=["POST"])
-
+    api_obj.register_webpage(quotes_settings_api, "/qqbot_api/quotes_settings",
+                             methods=["GET", "POST"])
 
     # ---- 处罚记录 API ----
     def penalty_records_api():
@@ -303,7 +246,11 @@ def register_all(api_obj, m):
     def bot_status_api():
         from flask import jsonify
         data = _bot_status.to_dict()
-        data["features"] = fg.get_all()
+        # 只有「漂流瓶 / 群管 / 复读机」还是功能守卫。「违禁检测」的开关归
+        # 「违禁词管理」页、「语录」/「语录采集」合并后归「群语录管理」页，
+        # 都不在这里出现 —— 免得同一个开关两处能改、说法还可能不一致。
+        _HIDDEN = {"违禁检测", "语录", "语录采集"}
+        data["features"] = [f for f in fg.get_all() if f["name"] not in _HIDDEN]
         return jsonify(data)
 
     api_obj.register_webpage(bot_status_api, "/qqbot_api/bot_status", methods=["GET"])

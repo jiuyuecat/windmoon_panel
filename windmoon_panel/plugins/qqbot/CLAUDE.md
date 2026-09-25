@@ -30,8 +30,15 @@ Commands are triggered by group messages. The command table is `COMMAND_REGISTRY
 | `.DEV.` | Debug commands (admin-only) |
 
 Messages that are **not** commands also flow through here: 违禁词检测与处罚 (withdraw +
-warn + mute), 复读机, and 群语录 collection. Those are toggled from the panel's
-「QQBot 状态」page (`core/feature_guard.py`).
+warn + mute), 复读机, and 群语录 collection. 复读机 is toggled from the panel's
+「QQBot 状态」page (`core/feature_guard.py`); the other two have their **own** switches
+on their own pages, stored under `data/` (runtime state — never overwritten by a deploy):
+
+- 违禁词检测 → 「违禁词管理」page, `data/sf_config.json` (`{"enabled": …, "mode": "keyword"|"full"}`)
+- 群语录 + 自动采集 → 「群语录管理」page, `data/quotes_config.json` (`{"enabled": …, "collect": …}`)
+
+Neither is a feature guard any more, so the status page won't list them; the detection
+logic reads the config directly (`_detect_and_record_locked`, `_load_quotes_config`).
 
 **Several features used to live here and have been extracted into their own plugins**
 (`qq_like`, `qq_hitokoto`, `qq_welcome`, `qq_wordcloud`, `qq_lottery`; two more —

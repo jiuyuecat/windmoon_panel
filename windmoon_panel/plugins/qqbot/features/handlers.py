@@ -20,18 +20,6 @@ import configq as cfg
 _nickname_cache = {}   # "gid_uid" -> (name, timestamp)
 _NICKNAME_CACHE_TTL = 300  # 5分钟
 
-# ---- 漂流瓶违禁词检测（由 main.py 注入） ----
-_bottle_sf_check = None   # fn(text) -> {"hit": bool, ...} or None
-_bottle_emb_check = None  # fn(text) -> {"hit": bool, ...} or None
-
-def set_bottle_sf_check(fn):
-    global _bottle_sf_check
-    _bottle_sf_check = fn
-
-def set_bottle_emb_check(fn):
-    global _bottle_emb_check
-    _bottle_emb_check = fn
-
 
 # ---- 面板日志（由 main.py 注入）----
 # 不能用 logging.getLogger(__name__)：面板只给它自己的 `__main__` logger 挂了
@@ -253,28 +241,25 @@ async def handle_throw_bottle(client, uid: int, gid: int, raw_message: str):
         await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 去除@后内容为空，请重新输入"))
         return
 
-    # 违禁词检测（独立模式）
+    # 违禁词检测（漂流瓶自己一档设置，独立于群消息那档）
+    #   keyword = 内容里出现违禁词就算（子串包含）
+    #   full    = 整条内容完全等于违禁词才算
+    #   off     = 不检测
     bottle_cfg_inner = cfg.config.get("qqbot", {}).get("bottle", {})
-    filter_mode = bottle_cfg_inner.get("bottle_filter_mode", "in")
-    if filter_mode == "sf" and _bottle_sf_check:
-        result = _bottle_sf_check(content)
-        if result and result.get("hit"):
-            await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 漂流瓶内容含有违禁词，请修改"))
-            return
-    elif filter_mode == "embedding" and _bottle_emb_check:
-        result = _bottle_emb_check(content)
-        if result and result.get("hit"):
-            await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 漂流瓶内容含有违禁词，请修改"))
-            return
-    elif filter_mode != "off":
-        # 默认 in 模式：加载违禁词列表做子串匹配
+    filter_mode = bottle_cfg_inner.get("bottle_filter_mode", "keyword")
+    if filter_mode != "off":
         fw_path = os.path.join(cfg.PD, "data", "forbidden_words.json")
         if os.path.exists(fw_path):
             try:
                 with open(fw_path, "r", encoding="utf-8") as f:
                     fw_data = json.load(f)
+                haystack = content.upper()
                 for w in fw_data.get("words", []):
-                    if w.upper() in content.upper():
+                    if not w:
+                        continue
+                    hit = (w.upper() == haystack) if filter_mode == "full" \
+                        else (w.upper() in haystack)
+                    if hit:
                         await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 漂流瓶内容含有违禁词，请修改"))
                         return
             except Exception:

@@ -3,7 +3,7 @@ import os
 # 插件根目录 + 各功能子目录都加入 sys.path，让扁平 import（import lottery 等）在分文件夹后依旧可用。
 # main 由宿主最先加载，故此处在任何插件 import 之前完成 bootstrap。
 _BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-for _sub in ("", "core", "features", "detection", "web"):
+for _sub in ("", "core", "features", "web"):
     _p = os.path.join(_BASE_DIR, _sub) if _sub else _BASE_DIR
     if _p not in sys.path:
         sys.path.insert(0, _p)
@@ -21,7 +21,6 @@ from handlers import (
     handle_system_status, handle_throw_bottle, handle_pick_bottle,
     handle_my_bottles, handle_delete_bottle,
     _get_nickname,
-    set_bottle_sf_check, set_bottle_emb_check,
     set_logger as _set_handlers_logger,
     COMMAND_REGISTRY, cmd_help_text,
     lottery_service,
@@ -39,17 +38,13 @@ from web_pages import (
 os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
 import help_image
 
-# ---- sensitive_filter 延迟导入 ----
-_sf_available = False
-_SensitiveWordFilter = None
-try:
-    from sensitive_filter import SensitiveWordFilter as _SensitiveWordFilter
-    _sf_available = True
-except ImportError:
-    pass
+# CQ 码（@某人、表情等）。违禁词比对前先剥掉 —— 否则「@某某 妈妈」这种消息
+# 在 full（整条相等）模式下永远匹配不上。
+_CQ_RE = re.compile(r"\[CQ:[^\]]+\]")
 
-# ---- embedding 检测器导入 ----
-from embedding_detector import EmbeddingDetector
+
+def _strip_cq(text: str) -> str:
+    return _CQ_RE.sub("", text).strip()
 
 api = set()
 core_api = set()
@@ -68,21 +63,20 @@ async def _check_forbidden(uid, gid, raw, message_id):
 
     分两半，因为中间那条线不能踩：
 
-    - **检测和落盘是同步重活**（读违禁词表、拼音/拆字/AC 自动机匹配、embedding
-      的 bge 模型推理、处罚记录的读改写），丢 `run_blocking` 到线程池 ——
-      事件循环是所有插件共享的，堵在这里等于堵住所有插件的消息。
+    - **检测和落盘是同步重活**（读违禁词表、子串/全量比对、处罚记录的读改写），
+      丢 `run_blocking` 到线程池 —— 事件循环是所有插件共享的，堵在这里等于堵住
+      所有插件的消息。
     - **发消息必须在事件循环上**（`call_api` 要 await 那条 WebSocket）。线程池
       里没有 running loop，`await` 直接炸。所以线程池只算出「该怎么罚」，
       发消息回到循环上做。
+
+    总开关是 `config.json → qqbot.forbidden.enabled`（面板「违禁词管理」页上那个
+    开关），`_detect_and_record_locked` 里会先查它，关了就直接当没命中。
     """
-    if not fg.is_available("违禁检测"):
-        return False
     try:
-        verdict = await core_api.run_blocking(
-            _detect_and_record, uid, gid, raw)
+        verdict = await core_api.run_blocking(_detect_and_record, uid, gid, raw)
     except Exception as e:
-        # 违禁检测不该因为自己炸了就把群消息整条吃掉 —— 记「违禁检测」名下后放行
-        fg.record_error("违禁检测", e)
+        # 违禁检测不该因为自己炸了就把群消息整条吃掉 —— 记一笔后放行
         logger.warning(f"违禁词检测/处罚记录失败: {type(e).__name__}: {e}")
         return False
 
@@ -119,31 +113,65 @@ def _detect_and_record(uid, gid, raw):
     `{"exempt": bool, "action": str, "cnt": int, "dur": int, "hits": int}`。
 
     **整段串行**（`_forbidden_lock`）。合并循环之前，这条路径跑在 qqbot 自己的接收
-    循环里，天然串行；丢进线程池之后多条消息会并发进来。两件事都要靠这把锁：
+    循环里，天然串行；丢进线程池之后多条消息会并发进来。
 
-    1. `record_penalty_violation` 是「读整个 json → 改 → 写回」，两次并发就是
-       经典的丢更新 —— 一个人连刷两条，计数只会 +1，禁言时长跟着算错。
-    2. 检测器实例（sensitive_filter / embedding 的 bge 模型）不是为多线程写的，
-       并发进去可能撞出诡异结果。
-
-    锁放在线程池**里**而不是拿到循环上去 acquire，所以仍然不挡别的插件。
+    `record_penalty_violation` 是「读整个 json → 改 → 写回」，两次并发就是经典的
+    丢更新 —— 一个人连刷两条，计数只会 +1，禁言时长跟着算错。锁放在线程池**里**
+    而不是拿到循环上去 acquire，所以仍然不挡别的插件。
     """
     with _forbidden_lock:
         return _detect_and_record_locked(uid, gid, raw)
 
 
+def _forbidden_cfg():
+    """违禁检测的判定设置（`_load_sf_config` 的规整版，供检测逻辑直接用）。
+
+    放 data/ 而不是 config.json：config.json 是仓库跟踪的配置文件，每次更新都会
+    按仓库版覆盖 —— 面板上改的开关会被静默翻回去。data/ 下是本机运行时数据，
+    更新不碰。
+    """
+    c = _load_sf_config()
+    return {
+        "enabled": bool(c.get("enabled", True)),
+        "mode": "full" if c.get("mode") == "full" else "keyword",
+    }
+
+
 def _detect_and_record_locked(uid, gid, raw):
-    sf_result = _sf_check(raw)
-    hits = len((sf_result or {}).get("details", [])) or 1
-    if sf_result and sf_result.get("hit"):
-        logger.info(f"违禁词检测命中: {sf_result.get('details', [])}")
+    """违禁词判定：拿消息原文去比对违禁词表。
+
+    两种匹配模式，由 `config.json → qqbot.forbidden.mode` 决定：
+
+    - `keyword`（默认）：**子串包含** —— 只要消息里出现违禁词就算命中。
+      「妈妈」命中「妈妈好」「好妈妈」。
+    - `full`：**整条消息完全相等** —— 去 CQ 码、去首尾空白后一字不差才算。
+      「妈妈」只命中「妈妈」，不命中「妈妈好」。
+
+    大小写不敏感（两边都 upper）；CQ 码（@某人、表情）先剥掉再比，
+    否则「@某某 妈妈」在 full 模式下永远不相等。
+    """
+    conf = _forbidden_cfg()
+    if not conf["enabled"]:
+        return None
+
+    forbidden = _load_forbidden_words()
+    if not forbidden:
+        return None
+
+    # 去 CQ 码 + 首尾空白；keyword 模式在 upper 后的原文里找子串
+    cleaned = _strip_cq(raw)
+    mode = conf["mode"]
+    haystack = cleaned.upper()
+    if mode == "full":
+        hit_words = [w for w in forbidden if w and w.upper() == haystack]
     else:
-        forbidden = _load_forbidden_words()
-        if not forbidden:
-            return None
-        raw_upper = raw.upper()
-        if not any(word.upper() in raw_upper for word in forbidden):
-            return None
+        hit_words = [w for w in forbidden if w and w.upper() in haystack]
+
+    if not hit_words:
+        return None
+
+    hits = len(hit_words)
+    logger.info(f"违禁词检测命中（{mode}）: {hit_words}")
 
     _lsvc = lottery_service()
     if _lsvc and _lsvc.has_reward(uid, "forbidden_pass"):
@@ -236,39 +264,35 @@ def _save_forbidden_words(words):
     save_data(_FW_PATH, {"words": words})
 
 
-# ---- sensitive_filter 配置持久化与实例管理 ----
+# ---- 违禁检测设置（总开关 + 匹配模式）----
+# 路径沿用历史的 sf_config.json（内容已改成 {"enabled":…, "mode":…}）——
+# 不改文件名是为了让线上那份旧文件原地平滑过渡，且面板/接口的注释不用改。
 _SF_CFG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "sf_config.json")
-_SF_STATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "sf_state.json")
-_EMB_STATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "emb_state.json")
-_sf_instance = None
-_emb_instance = None
 
-# sf_config.json 的内存缓存（mtime 门控）
+# 内存缓存（mtime 门控）：文件没变就不读盘，避免每条消息读一次 JSON
 _sfcfg_cache = {"mtime": None, "data": {}}
 
-# ---- 复读机追踪 ----
-_repeater_tracker = {}  # gid -> {"text": str, "users": set, "done": bool}
 
-def _default_sf_config():
-    return {
-        "active_mode": "none",
-        "enabled": False,
-        "use_llm": False,
-        "llm_api_key": "",
-        "llm_base_url": "",
-        "llm_model": "gpt-3.5-turbo",
-        "llm_gray_low": 0.30,
-        "llm_gray_high": 0.70,
-        "embedding_threshold": 0.70,
-    }
+# ---- 违禁检测设置（总开关 + 匹配模式）----
+# 路径沿用历史的 sf_config.json（内容已改成 {"enabled":…, "mode":…}）——
+# 不改文件名是为了让线上那份旧文件原地平滑过渡，且面板/接口的注释不用改。
+_SF_CFG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "sf_config.json")
+
+# 内存缓存（mtime 门控）：文件没变就不读盘，避免每条消息读一次 JSON
+_sfcfg_cache = {"mtime": None, "data": {}}
+
 
 def _load_sf_config():
-    cfg_data = _default_sf_config()
+    """违禁检测设置：`data/sf_config.json`（面板「违禁词管理」页读写）。
+
+    - `enabled`（默认 True）：总开关。
+    - `mode`（默认 keyword）：`keyword` = 子串包含；`full` = 整条消息完全相等。
+    """
+    cfg_data = {"enabled": True, "mode": "keyword"}
     try:
         m = os.path.getmtime(_SF_CFG_PATH)
     except OSError:
         return cfg_data
-    # 仅当文件 mtime 变化时才重新读盘解析，避免每条消息都读 sf_config.json
     if _sfcfg_cache["mtime"] != m:
         try:
             with open(_SF_CFG_PATH, "r", encoding="utf-8") as f:
@@ -276,125 +300,51 @@ def _load_sf_config():
             _sfcfg_cache["mtime"] = m
         except Exception:
             _sfcfg_cache["data"] = {}
-    cfg_data.update(_sfcfg_cache["data"])
+    cfg_data.update(_sfcfg_cache["data"] or {})
     return cfg_data
 
+
 def _save_sf_config(data):
-    save_data(_SF_CFG_PATH, data)
+    save_data(_SF_CFG_PATH, {
+        "enabled": bool(data.get("enabled", True)),
+        "mode": "full" if data.get("mode") == "full" else "keyword",
+    })
 
-def _build_sf_instance():
-    global _sf_instance
-    _log = lambda lvl, msg: getattr(logger, lvl)(msg) if logger and not isinstance(logger, set) else None
-    if not _sf_available:
-        _sf_instance = None
-        _log("warning", "sensitive_filter 库未安装，智能检测不可用")
-        return
-    sf_cfg = _load_sf_config()
-    if sf_cfg.get("active_mode") != "sf":
-        _sf_instance = None
-        _log("info", "sensitive_filter 非活跃模式，跳过初始化")
-        return
+
+# ---- 语录设置（总开关 + 采集开关）----
+# 「群语录」和「语录采集」原来是两个独立的功能守卫，但它们是同一条管道的两端
+# （一个往库里写、一个从库里读），拆开只会让人搞混谁管谁。合并成 data/quotes_config.json。
+_QUOTES_CFG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "quotes_config.json")
+_quotescfg_cache = {"mtime": None, "data": {}}
+
+
+def _load_quotes_config():
+    """语录设置。
+
+    - `enabled`（默认 True）：总开关。关掉后 `.语录` 不响应，也不再采集。
+    - `collect`（默认 True）：只控制采集（往库里写）。总开关关着时它无意义。
+    """
+    cfg_data = {"enabled": True, "collect": True}
     try:
-        kwargs = dict(max_gap=3, prob_threshold=0.55, use_bayesian=True, use_rl=True)
-        if sf_cfg.get("use_llm"):
-            kwargs["use_llm"] = True
-            kwargs["llm_api_key"] = sf_cfg.get("llm_api_key", "") or None
-            kwargs["llm_base_url"] = sf_cfg.get("llm_base_url", "") or None
-            kwargs["llm_model"] = sf_cfg.get("llm_model", "gpt-3.5-turbo")
-            kwargs["llm_gray_low"] = float(sf_cfg.get("llm_gray_low", 0.30))
-            kwargs["llm_gray_high"] = float(sf_cfg.get("llm_gray_high", 0.70))
-        f = _SensitiveWordFilter(**kwargs)
-        words = _load_forbidden_words()
-        for w in words:
-            f.add_word(w)
-        f.finalize()
-        if os.path.exists(_SF_STATE_PATH):
-            try:
-                f.import_state(_SF_STATE_PATH)
-            except Exception:
-                pass
-        _sf_instance = f
-        _log("info", f"sensitive_filter 实例已创建: {f!r}, 注册违禁词 {len(words)} 个")
-    except Exception as e:
-        _sf_instance = None
-        _log("error", f"sensitive_filter 初始化失败: {e}")
-
-def _build_emb_instance():
-    global _emb_instance
-    _log = lambda lvl, msg: getattr(logger, lvl)(msg) if logger and not isinstance(logger, set) else None
-    sf_cfg = _load_sf_config()
-    if sf_cfg.get("active_mode") != "embedding":
-        _emb_instance = None
-        return
-    try:
-        threshold = float(sf_cfg.get("embedding_threshold", 0.75))
-        d = EmbeddingDetector(threshold=threshold)
-        words = _load_forbidden_words()
-        d.rebuild(words, _EMB_STATE_PATH)
-        d.warmup()  # 启动期预加载 bge 模型，避免首条消息触发时同步下载/加载卡住事件循环
-        _emb_instance = d
-        _log("info", f"EmbeddingDetector 实例已创建: {d!r}, 注册违禁词 {len(words)} 个")
-    except Exception as e:
-        _emb_instance = None
-        _log("error", f"EmbeddingDetector 初始化失败: {e}")
-
-def _sf_check(text):
-    sf_cfg = _load_sf_config()
-    mode = sf_cfg.get("active_mode", "none")
-
-    if mode == "embedding" and _emb_instance is not None:
+        m = os.path.getmtime(_QUOTES_CFG_PATH)
+    except OSError:
+        return cfg_data
+    if _quotescfg_cache["mtime"] != m:
         try:
-            hit, details = _emb_instance.check(text)
-            return {"hit": hit, "details": [
-                {"word": d["word"], "probability": d["similarity"],
-                 "start": 0, "end": 0} for d in details
-            ], "explanations": [], "mode": "embedding"}
-        except Exception as e:
-            if logger and not isinstance(logger, set):
-                logger.warning(f"embedding check error: {e}")
-            return None
+            with open(_QUOTES_CFG_PATH, "r", encoding="utf-8") as f:
+                _quotescfg_cache["data"] = json.load(f)
+            _quotescfg_cache["mtime"] = m
+        except Exception:
+            _quotescfg_cache["data"] = {}
+    cfg_data.update(_quotescfg_cache["data"] or {})
+    return cfg_data
 
-    if mode == "sf" and _sf_instance is not None:
-        try:
-            hit, details, exps = _sf_instance.check(text)
-            if not details:
-                return {"hit": False, "details": [], "explanations": []}
-            HIGH_CONF_METHODS = {'精确匹配', '拼音匹配', '拆字检测', 'AC自动机', 'pinyin', 'exact', 'component'}
-            safe_details = []
-            for d in details:
-                methods = set(d.methods) if d.methods else set()
-                prob = d.probability
-                if prob >= 0.75:
-                    safe_details.append(d)
-                elif methods & HIGH_CONF_METHODS:
-                    safe_details.append(d)
-                elif len(methods) >= 2 and prob >= 0.40:
-                    safe_details.append(d)
-            safe_hit = len(safe_details) > 0
-            return {"hit": safe_hit, "details": [
-                {"word": d.word, "probability": round(d.probability, 4),
-                 "start": int(d.start), "end": int(d.end)} for d in safe_details
-            ], "explanations": _sf_serialize(exps), "mode": "sf"}
-        except Exception as e:
-            if logger and not isinstance(logger, set):
-                logger.warning(f"sf check error: {e}")
-            return None
 
-    return None
-
-def _sf_serialize(obj):
-    import numpy as _np
-    if isinstance(obj, dict):
-        return {k: _sf_serialize(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [_sf_serialize(v) for v in obj]
-    if isinstance(obj, (_np.integer,)):
-        return int(obj)
-    if isinstance(obj, (_np.floating,)):
-        return float(obj)
-    if isinstance(obj, _np.ndarray):
-        return obj.tolist()
-    return obj
+def _save_quotes_config(data):
+    save_data(_QUOTES_CFG_PATH, {
+        "enabled": bool(data.get("enabled", True)),
+        "collect": bool(data.get("collect", True)),
+    })
 
 
 def init(api_obj, core_api_obj):
@@ -422,11 +372,8 @@ def init(api_obj, core_api_obj):
 
     # ---- 注册功能守卫 ----
     fg.register("漂流瓶",  label="漂流瓶",    icon="ship",        desc="扔/捡漂流瓶系统",        error_threshold=5, window_sec=600)
-    fg.register("语录",    label="群语录",    icon="book",        desc="随机群语录",             error_threshold=5, window_sec=600)
     fg.register("群管",    label="群管指令",  icon="gavel",       desc="禁言/解禁/踢人/全体禁言", error_threshold=5, window_sec=600)
-    fg.register("违禁检测",label="违禁词检测",icon="shield",      desc="消息违禁词检测与处罚",    error_threshold=5, window_sec=600)
     fg.register("复读机",  label="复读机",    icon="copy",        desc="3人重复自动复读",        error_threshold=3, window_sec=600)
-    fg.register("语录采集",label="语录采集",  icon="database",     desc="随机采集群消息进语录库",  error_threshold=5, window_sec=600)
     fg.load_state()
 
     # 注册群聊控制（只注册白名单逻辑，不生成独立页面 —— UI 嵌入了 QQBot管理页）。
@@ -464,44 +411,8 @@ def init(api_obj, core_api_obj):
     import web_api as _web_api
     _web_api.register_all(api_obj, sys.modules[__name__])
 
-    # 初始化检测实例
-    _build_sf_instance()
-    _build_emb_instance()
-
     # 渲染帮助图片（启动时一次性生成，缓存到内存）
     help_image.init_help_image(COMMAND_REGISTRY, logger)
-
-    # 注入漂流瓶违禁词检测函数（独立于主模式）
-    def _bottle_sf_check(text):
-        if _sf_instance is None:
-            return None
-        try:
-            hit, details, exps = _sf_instance.check(text)
-            if not details:
-                return {"hit": False}
-            HIGH_CONF_METHODS = {'精确匹配', '拼音匹配', '拆字检测', 'AC自动机', 'pinyin', 'exact', 'component'}
-            for d in details:
-                if d.probability >= 0.75:
-                    return {"hit": True}
-                if set(d.methods or []) & HIGH_CONF_METHODS:
-                    return {"hit": True}
-                if len(set(d.methods or [])) >= 2 and d.probability >= 0.40:
-                    return {"hit": True}
-            return {"hit": False}
-        except Exception:
-            return None
-
-    def _bottle_emb_check(text):
-        if _emb_instance is None:
-            return None
-        try:
-            hit, details = _emb_instance.check(text)
-            return {"hit": hit}
-        except Exception:
-            return None
-
-    set_bottle_sf_check(_bottle_sf_check)
-    set_bottle_emb_check(_bottle_emb_check)
 
 
 # ---------------------------------------------------------------------
@@ -649,7 +560,8 @@ async def _on_group_message(ev):
         # ---- 群语录随机采集（20% 概率，排除指令消息） ----
         # import 放在无条件位置，避免复读机被禁用/熔断时此处 NameError 导致语录静默停采
         import random as _rnd
-        if (fg.is_available("语录采集") and not text.startswith('.')
+        _qconf = _load_quotes_config()
+        if (_qconf["enabled"] and _qconf["collect"] and not text.startswith('.')
                 and len(raw) >= 4 and _rnd.random() < 0.20):
             # SQLite 写是同步阻塞的，同样丢线程池；失败无所谓，静默跳过
             try:
@@ -696,11 +608,9 @@ async def _on_group_message(ev):
             await client.send(send_msg(gid, f"[CQ:at,qq={uid}] {cmd_help_text()}"))
         elif text.startswith(".语录"):
             logger.info(f"收到语录消息，用户ID: {uid}")
-            if not fg.is_available("语录"):
+            if not _load_quotes_config()["enabled"]:
                 await client.send(send_msg(gid, f"[CQ:at,qq={uid}] 该功能暂时不可用"))
             else:
-                g = fg.get("语录")
-                if g: g.record_call()
                 try:
                     bottles_path = os.path.join(cfg.PD, "data", "bottles.json")
                     _now = int(time.time())
@@ -738,7 +648,7 @@ async def _on_group_message(ev):
                         except Exception:
                             pass
                 except Exception as e:
-                    fg.record_error("语录", e)
+                    logger.warning(f"语录查询失败: {type(e).__name__}: {e}")
                     raise
         elif text.startswith(".DEV."):
             if _is_admin(data):

@@ -5,7 +5,8 @@
     "init_def": "init",
     "main_def": "main",
     "description": "全能QQbot插件",
-    "use": true
+    "use": true,
+    "version": "1.0.9"
   },
   "qqbot": {
     "bottle": {
@@ -18,7 +19,7 @@
       "char_limit": 100,
       "pick_limit": 10,
       "throw_limit": 5,
-      "bottle_filter_mode": "in",
+      "bottle_filter_mode": "keyword",
       "vip": {
         "cooldown_scale": 0.5,
         "limit_scale": 2.0

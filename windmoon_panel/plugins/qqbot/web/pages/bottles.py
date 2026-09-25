@@ -328,9 +328,8 @@ def _get_bottles_html():
         <button class="bp-btn bp-btn-primary" id="bp-refresh"><i class="fa fa-refresh"></i> 刷新</button>
         <button class="bp-btn bp-btn-success" id="bp-add-new"><i class="fa fa-plus"></i> 新增</button>
         <select id="bp-filter-mode" class="bp-filter-select" title="漂流瓶违禁词检测模式">
-            <option value="in">检测: 关键词匹配</option>
-            <option value="sf">检测: sensitive_filter</option>
-            <option value="embedding">检测: Embedding</option>
+            <option value="keyword">检测: 关键词匹配</option>
+            <option value="full">检测: 全量匹配</option>
             <option value="off">检测: 关闭</option>
         </select>
     </div>
@@ -554,7 +553,7 @@ def _get_bottles_html():
     var filterSelect = document.getElementById('bp-filter-mode');
     if (filterSelect) {
         fetch('/qqbot_api/bottle_filter_mode').then(function(r){ return r.json(); }).then(function(d){
-            filterSelect.value = d.mode || 'in';
+            filterSelect.value = d.mode || 'keyword';
         }).catch(function(){});
         filterSelect.addEventListener('change', function(){
             fetch('/qqbot_api/bottle_filter_mode', {
