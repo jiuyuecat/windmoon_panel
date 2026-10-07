@@ -23,10 +23,12 @@ _backup/
 # data/invites.yaml       邀请码，用一次改一次
 # data/qq_group_cache.json  群号 → 群名缓存
 # config/qqbot.yaml       QQ 连接地址与 token
+# config/layout.yaml      侧边栏布局，在「面板设置 → 布局管理」里改
 data/auth.yaml
 data/invites.yaml
 data/qq_group_cache.json
 config/qqbot.yaml
+config/layout.yaml
 
 # 许可证签发私钥。本仓库公开过，按已泄露处理；既然不用许可证了就直接排除。
 # 注意：它已进过 git 历史，排除只能挡住以后，历史里那份要靠改写历史才能清。

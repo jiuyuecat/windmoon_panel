@@ -84,7 +84,7 @@ def random_quote(uid, gid=None):
         conn.close()
 
 
-def list_quotes(uid=None, gid=None, page=1, per_page=20):
+def list_quotes(uid=None, gid=None, page=1, per_page=20, q=None):
     conn = _conn()
     try:
         where, params = [], []
@@ -94,6 +94,11 @@ def list_quotes(uid=None, gid=None, page=1, per_page=20):
         if gid:
             where.append("gid=?")
             params.append(gid)
+        # 内容搜索。以前面板是在**当前这一页**里做前端过滤的，而分页又是服务端做的，
+        # 结果就是「搜索只能搜到本页 20 条」—— 看着能用，其实搜不全。放到 SQL 里才对。
+        if q:
+            where.append("content LIKE ?")
+            params.append(f"%{q}%")
         clause = (" WHERE " + " AND ".join(where)) if where else ""
         cur = conn.execute(f"SELECT COUNT(*) FROM quotes{clause}", params)
         total = cur.fetchone()[0]

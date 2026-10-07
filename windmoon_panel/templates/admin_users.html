@@ -1,286 +1,251 @@
-<div class="p-6 max-w-7xl mx-auto">
-    <h2 class="text-2xl font-bold text-gray-800 mb-6 flex items-center gap-2">
-        <i class="fa fa-users text-indigo-500"></i> 用户管理
-    </h2>
+<div class="page-head">
+  <div>
+    <h1>用户与邀请码</h1>
+    <p>管理后台账号与注册邀请码</p>
+  </div>
+</div>
 
-    <!-- 用户列表 -->
-    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mb-8">
-        <div class="px-6 py-4 border-b border-gray-100 bg-gray-50 flex items-center justify-between">
-            <h3 class="font-semibold text-gray-700">注册用户</h3>
-            <span id="userCount" class="text-sm text-gray-500">加载中...</span>
-        </div>
-        <div class="overflow-x-auto">
-            <table class="w-full text-sm text-left">
-                <thead class="bg-gray-50 text-gray-600 uppercase text-xs font-semibold">
-                    <tr>
-                        <th class="px-6 py-3">用户名</th>
-                        <th class="px-6 py-3">角色</th>
-                        <th class="px-6 py-3">注册时间</th>
-                        <th class="px-6 py-3 text-right">操作</th>
-                    </tr>
-                </thead>
-                <tbody id="userTableBody" class="divide-y divide-gray-100">
-                    <!-- JS 填充 -->
-                </tbody>
-            </table>
-        </div>
-    </div>
+<!-- ===== 用户 ===== -->
+<div class="card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-users"></use></svg>
+    <div><h3>注册用户</h3><p id="user-count">加载中…</p></div>
+  </div>
+  <div class="card-body tight">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>用户名</th><th>角色</th><th>注册时间</th><th class="right">操作</th>
+        </tr>
+      </thead>
+      <tbody id="user-body"></tbody>
+    </table>
+  </div>
+</div>
 
-    <!-- 邀请码管理 -->
-    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-        <div class="px-6 py-4 border-b border-gray-100 bg-gray-50 flex items-center justify-between flex-wrap gap-3">
-            <h3 class="font-semibold text-gray-700">邀请码管理</h3>
-            <div class="flex gap-2">
-                <select id="inviteMaxUses" class="text-sm border border-gray-300 rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-indigo-500 outline-none">
-                    <option value="1">一次性</option>
-                    <option value="5">可用5次</option>
-                    <option value="10">可用10次</option>
-                    <option value="">无限次</option>
-                </select>
-                <select id="inviteExpire" class="text-sm border border-gray-300 rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-indigo-500 outline-none">
-                    <option value="1">1天后过期</option>
-                    <option value="7">7天后过期</option>
-                    <option value="30">30天后过期</option>
-                    <option value="">永不过期</option>
-                </select>
-                <input id="inviteNote" type="text" placeholder="备注（可选）" class="text-sm border border-gray-300 rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-indigo-500 outline-none w-32">
-                <button onclick="generateInvite()" class="bg-indigo-500 hover:bg-indigo-600 text-white text-sm px-4 py-1.5 rounded-lg transition flex items-center gap-1">
-                    <i class="fa fa-plus"></i> 生成
-                </button>
-            </div>
-        </div>
-        <div class="overflow-x-auto">
-            <table class="w-full text-sm text-left">
-                <thead class="bg-gray-50 text-gray-600 uppercase text-xs font-semibold">
-                    <tr>
-                        <th class="px-6 py-3">邀请码</th>
-                        <th class="px-6 py-3">备注</th>
-                        <th class="px-6 py-3">使用次数</th>
-                        <th class="px-6 py-3">过期时间</th>
-                        <th class="px-6 py-3">状态</th>
-                        <th class="px-6 py-3 text-right">操作</th>
-                    </tr>
-                </thead>
-                <tbody id="inviteTableBody" class="divide-y divide-gray-100">
-                    <!-- JS 填充 -->
-                </tbody>
-            </table>
-        </div>
+<!-- ===== 邀请码 ===== -->
+<div class="card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-ticket"></use></svg>
+    <div><h3>邀请码</h3><p id="invite-count">加载中…</p></div>
+    <div class="actions">
+      <select class="select select--sm" id="invite-uses" style="width:auto">
+        <option value="1">一次性</option>
+        <option value="5">可用 5 次</option>
+        <option value="10">可用 10 次</option>
+        <option value="">无限次</option>
+      </select>
+      <select class="select select--sm" id="invite-expire" style="width:auto">
+        <option value="1">1 天后过期</option>
+        <option value="7" selected>7 天后过期</option>
+        <option value="30">30 天后过期</option>
+        <option value="">永不过期</option>
+      </select>
+      <input class="input input--sm" id="invite-note" placeholder="备注（可选）" style="width:140px">
+      <button class="btn btn--sm btn--primary" id="invite-create" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-plus"></use></svg>生成
+      </button>
     </div>
+  </div>
+  <div class="card-body tight">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>邀请码</th><th>备注</th><th>使用</th><th>过期时间</th>
+          <th>状态</th><th class="right">操作</th>
+        </tr>
+      </thead>
+      <tbody id="invite-body"></tbody>
+    </table>
+  </div>
 </div>
 
 <script>
-(async function() {
-    await loadUsers();
-    await loadInvites();
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ==================== 用户 ==================== */
+
+  function renderUsers(users) {
+    var body = $('user-body');
+    var names = Object.keys(users);
+    $('user-count').textContent = '共 ' + names.length + ' 位';
+
+    if (!names.length) {
+      body.innerHTML = '<tr><td colspan="4">' +
+        '<div class="empty empty--sm"><b>暂无用户</b></div></td></tr>';
+      return;
+    }
+    body.innerHTML = names.map(function (name) {
+      var u = users[name];
+      var isAdmin = u.role === 'admin';
+      // 注意：用户名是外部数据，属性位置也要转义，否则名字里带引号就能注入
+      var safe = WM.esc(name);
+      return '<tr>' +
+        '<td><b>' + safe + '</b></td>' +
+        '<td>' + (isAdmin ? '<span class="badge badge--danger">管理员</span>'
+                          : '<span class="badge badge--info">用户</span>') + '</td>' +
+        '<td class="muted">' + WM.esc((u.created_at || '').slice(0, 10) || '–') + '</td>' +
+        '<td class="right nowrap">' +
+          '<button class="btn btn--sm" data-role="' + safe + '" data-next="' +
+            (isAdmin ? 'user' : 'admin') + '" type="button">设为' +
+            (isAdmin ? '用户' : '管理员') + '</button> ' +
+          '<button class="btn btn--sm btn--danger-ghost" data-del="' + safe + '" type="button">删除</button>' +
+        '</td></tr>';
+    }).join('');
+  }
+
+  function loadUsers() {
+    WM.loadingInto($('user-body'), '加载用户...');
+    WM.fetchJSON('/api/admin/users').then(function (res) {
+      if (!res.ok) { WM.errorInto($('user-body'), res.message); return; }
+      renderUsers(res.data.users || {});
+    });
+  }
+
+  /* ==================== 邀请码 ==================== */
+
+  function inviteStatus(inv) {
+    var used = inv.used_count || 0;
+    var expired = inv.expires_at ? new Date(inv.expires_at) < new Date() : false;
+    if (!inv.active) return '<span class="badge">已禁用</span>';
+    if (expired) return '<span class="badge badge--danger">已过期</span>';
+    if (inv.max_uses && used >= inv.max_uses) return '<span class="badge badge--warn">已用完</span>';
+    return '<span class="badge badge--ok">有效</span>';
+  }
+
+  function renderInvites(invites) {
+    var body = $('invite-body');
+    var codes = Object.keys(invites);
+    $('invite-count').textContent = codes.length + ' 个';
+
+    if (!codes.length) {
+      body.innerHTML = '<tr><td colspan="6">' +
+        '<div class="empty empty--sm"><b>暂无邀请码</b>' +
+        '<p>用右上角的表单生成一个</p></div></td></tr>';
+      return;
+    }
+    body.innerHTML = codes.map(function (code) {
+      var inv = invites[code];
+      var safe = WM.esc(code);
+      var used = inv.used_count || 0;
+      var max = (inv.max_uses === null || inv.max_uses === undefined) ? '∞' : inv.max_uses;
+      return '<tr>' +
+        '<td><code>' + safe + '</code></td>' +
+        '<td class="muted">' + WM.esc(inv.note || '–') + '</td>' +
+        '<td>' + used + ' / ' + max + '</td>' +
+        '<td class="muted">' + (inv.expires_at ? WM.esc(String(inv.expires_at).slice(0, 10)) : '永不过期') + '</td>' +
+        '<td>' + inviteStatus(inv) + '</td>' +
+        '<td class="right nowrap">' +
+          '<button class="btn btn--sm" data-copy="' + safe + '" type="button">复制</button> ' +
+          '<button class="btn btn--sm" data-toggle="' + safe + '" type="button">' +
+            (inv.active ? '禁用' : '启用') + '</button> ' +
+          '<button class="btn btn--sm btn--danger-ghost" data-del-invite="' + safe + '" type="button">删除</button>' +
+        '</td></tr>';
+    }).join('');
+  }
+
+  function loadInvites() {
+    WM.loadingInto($('invite-body'), '加载邀请码...');
+    WM.fetchJSON('/api/admin/invites').then(function (res) {
+      if (!res.ok) { WM.errorInto($('invite-body'), res.message); return; }
+      renderInvites(res.data.invites || {});
+    });
+  }
+
+  /* ==================== 事件（用委托，列表重绘后不用重绑） ==================== */
+
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('button');
+    if (!t) return;
+
+    if (t.dataset.role) {
+      var next = t.dataset.next;
+      WM.confirm({
+        title: '修改角色',
+        body: '确定把「' + t.dataset.role + '」设为' + (next === 'admin' ? '管理员' : '普通用户') + '？',
+      }).then(function (yes) {
+        if (!yes) return;
+        WM.fetchJSON('/api/admin/users/' + encodeURIComponent(t.dataset.role) + '/role',
+          { method: 'PUT', body: { role: next } }).then(function (res) {
+            WM.toast(res.message || (res.ok ? '已修改' : '修改失败'), res.ok ? 'ok' : 'danger');
+            if (res.ok) loadUsers();
+          });
+      });
+      return;
+    }
+
+    if (t.dataset.del) {
+      WM.confirm({
+        title: '删除用户', danger: true, okText: '删除',
+        body: '确定删除用户「' + t.dataset.del + '」？此操作不可撤销。',
+      }).then(function (yes) {
+        if (!yes) return;
+        WM.fetchJSON('/api/admin/users/' + encodeURIComponent(t.dataset.del), { method: 'DELETE' })
+          .then(function (res) {
+            WM.toast(res.message || (res.ok ? '已删除' : '删除失败'), res.ok ? 'ok' : 'danger');
+            if (res.ok) loadUsers();
+          });
+      });
+      return;
+    }
+
+    if (t.dataset.copy) {
+      WM.copy(t.dataset.copy).then(function (ok) {
+        WM.toast(ok ? '邀请码已复制' : '复制失败，请手动选中', ok ? 'ok' : 'danger');
+      });
+      return;
+    }
+
+    if (t.dataset.toggle) {
+      WM.fetchJSON('/api/admin/invites/' + encodeURIComponent(t.dataset.toggle) + '/toggle',
+        { method: 'POST' }).then(function (res) {
+          WM.toast(res.message || (res.ok ? '已更新' : '操作失败'), res.ok ? 'ok' : 'danger');
+          if (res.ok) loadInvites();
+        });
+      return;
+    }
+
+    if (t.dataset.delInvite) {
+      WM.confirm({
+        title: '删除邀请码', danger: true, okText: '删除',
+        body: '确定删除邀请码「' + t.dataset.delInvite + '」？',
+      }).then(function (yes) {
+        if (!yes) return;
+        WM.fetchJSON('/api/admin/invites/' + encodeURIComponent(t.dataset.delInvite), { method: 'DELETE' })
+          .then(function (res) {
+            WM.toast(res.message || (res.ok ? '已删除' : '删除失败'), res.ok ? 'ok' : 'danger');
+            if (res.ok) loadInvites();
+          });
+      });
+      return;
+    }
+  });
+
+  var createBtn = $('invite-create');
+  if (createBtn) createBtn.addEventListener('click', function () {
+    var uses = $('invite-uses').value;
+    var expire = $('invite-expire').value;
+    var note = $('invite-note').value.trim();
+    var restore = WM.busy(createBtn, '生成中...');
+    WM.fetchJSON('/api/admin/invites', {
+      method: 'POST',
+      body: {
+        max_uses: uses === '' ? null : parseInt(uses, 10),
+        expires_days: expire === '' ? null : parseInt(expire, 10),
+        note: note,
+      },
+    }).then(function (res) {
+      restore();
+      if (!res.ok) { WM.toast(res.message || '生成失败', 'danger'); return; }
+      WM.toast('邀请码已生成：' + (res.data.code || ''));
+      $('invite-note').value = '';
+      loadInvites();
+    });
+  });
+
+  loadUsers();
+  loadInvites();
 })();
-
-async function loadUsers() {
-    try {
-        const res = await fetch('/api/admin/users');
-        const data = await res.json();
-        const tbody = document.getElementById('userTableBody');
-        const countEl = document.getElementById('userCount');
-
-        if (!data.success) {
-            tbody.innerHTML = `<tr><td colspan="4" class="px-6 py-4 text-center text-red-500">${data.message}</td></tr>`;
-            return;
-        }
-
-        const users = data.users || {};
-        const userNames = Object.keys(users);
-        countEl.textContent = `共 ${userNames.length} 位用户`;
-
-        if (userNames.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="4" class="px-6 py-4 text-center text-gray-400">暂无用户</td></tr>';
-            return;
-        }
-
-        tbody.innerHTML = userNames.map(name => {
-            const u = users[name];
-            const roleBadge = u.role === 'admin'
-                ? '<span class="bg-red-100 text-red-700 px-2 py-0.5 rounded text-xs font-medium">管理员</span>'
-                : '<span class="bg-blue-100 text-blue-700 px-2 py-0.5 rounded text-xs font-medium">用户</span>';
-            return `
-                <tr class="hover:bg-gray-50 transition">
-                    <td class="px-6 py-3 font-medium text-gray-800">${name}</td>
-                    <td class="px-6 py-3">${roleBadge}</td>
-                    <td class="px-6 py-3 text-gray-500">${u.created_at || '-'}</td>
-                    <td class="px-6 py-3 text-right">
-                        <button onclick="changeRole('${name}', '${u.role === 'admin' ? 'user' : 'admin'}')"
-                            class="text-indigo-500 hover:text-indigo-700 text-xs mr-3 transition">
-                            设为${u.role === 'admin' ? '用户' : '管理员'}
-                        </button>
-                        <button onclick="deleteUser('${name}')"
-                            class="text-red-500 hover:text-red-700 text-xs transition">
-                            删除
-                        </button>
-                    </td>
-                </tr>
-            `;
-        }).join('');
-    } catch (e) {
-        document.getElementById('userTableBody').innerHTML = `<tr><td colspan="4" class="px-6 py-4 text-center text-red-500">加载失败: ${e.message}</td></tr>`;
-    }
-}
-
-async function deleteUser(username) {
-    if (!confirm(`确定要删除用户 "${username}" 吗？`)) return;
-    try {
-        const res = await fetch(`/api/admin/users/${encodeURIComponent(username)}`, {method: 'DELETE'});
-        const data = await res.json();
-        if (data.success) {
-            showToast('删除成功');
-            await loadUsers();
-        } else {
-            showToast(data.message || '删除失败', 'error');
-        }
-    } catch (e) {
-        showToast('网络错误', 'error');
-    }
-}
-
-async function changeRole(username, newRole) {
-    try {
-        const res = await fetch(`/api/admin/users/${encodeURIComponent(username)}/role`, {
-            method: 'PUT',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({role: newRole})
-        });
-        const data = await res.json();
-        if (data.success) {
-            showToast('角色修改成功');
-            await loadUsers();
-        } else {
-            showToast(data.message || '修改失败', 'error');
-        }
-    } catch (e) {
-        showToast('网络错误', 'error');
-    }
-}
-
-async function loadInvites() {
-    try {
-        const res = await fetch('/api/admin/invites');
-        const data = await res.json();
-        const tbody = document.getElementById('inviteTableBody');
-
-        if (!data.success) {
-            tbody.innerHTML = `<tr><td colspan="6" class="px-6 py-4 text-center text-red-500">${data.message}</td></tr>`;
-            return;
-        }
-
-        const invites = data.invites || {};
-        const codes = Object.keys(invites);
-
-        if (codes.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" class="px-6 py-4 text-center text-gray-400">暂无邀请码</td></tr>';
-            return;
-        }
-
-        tbody.innerHTML = codes.map(code => {
-            const inv = invites[code];
-            const used = inv.used_count || 0;
-            const max = inv.max_uses !== null ? inv.max_uses : '无限';
-            const expired = inv.expires_at ? new Date(inv.expires_at) < new Date() : false;
-            const status = !inv.active ? '<span class="bg-gray-100 text-gray-600 px-2 py-0.5 rounded text-xs">已禁用</span>'
-                         : expired ? '<span class="bg-red-100 text-red-600 px-2 py-0.5 rounded text-xs">已过期</span>'
-                         : used >= (inv.max_uses || Infinity) ? '<span class="bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded text-xs">已用完</span>'
-                         : '<span class="bg-green-100 text-green-700 px-2 py-0.5 rounded text-xs">有效</span>';
-            return `
-                <tr class="hover:bg-gray-50 transition">
-                    <td class="px-6 py-3 font-mono text-xs text-gray-700 select-all">${code}</td>
-                    <td class="px-6 py-3 text-gray-500">${inv.note || '-'}</td>
-                    <td class="px-6 py-3 text-gray-600">${used} / ${max}</td>
-                    <td class="px-6 py-3 text-gray-500 text-xs">${inv.expires_at ? inv.expires_at.split('T')[0] : '永不过期'}</td>
-                    <td class="px-6 py-3">${status}</td>
-                    <td class="px-6 py-3 text-right">
-                        <button onclick="copyInvite('${code}')" class="text-indigo-500 hover:text-indigo-700 text-xs mr-3 transition">复制</button>
-                        <button onclick="toggleInvite('${code}')" class="text-yellow-500 hover:text-yellow-700 text-xs mr-3 transition">${inv.active ? '禁用' : '启用'}</button>
-                        <button onclick="deleteInvite('${code}')" class="text-red-500 hover:text-red-700 text-xs transition">删除</button>
-                    </td>
-                </tr>
-            `;
-        }).join('');
-    } catch (e) {
-        document.getElementById('inviteTableBody').innerHTML = `<tr><td colspan="6" class="px-6 py-4 text-center text-red-500">加载失败: ${e.message}</td></tr>`;
-    }
-}
-
-async function generateInvite() {
-    const maxUses = document.getElementById('inviteMaxUses').value;
-    const expire = document.getElementById('inviteExpire').value;
-    const note = document.getElementById('inviteNote').value;
-
-    try {
-        const res = await fetch('/api/admin/invites', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({
-                max_uses: maxUses === '' ? null : parseInt(maxUses),
-                expires_days: expire === '' ? null : parseInt(expire),
-                note: note
-            })
-        });
-        const data = await res.json();
-        if (data.success) {
-            showToast(`邀请码生成成功: ${data.code}`);
-            await loadInvites();
-        } else {
-            showToast(data.message || '生成失败', 'error');
-        }
-    } catch (e) {
-        showToast('网络错误', 'error');
-    }
-}
-
-async function toggleInvite(code) {
-    try {
-        const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}/toggle`, {method: 'POST'});
-        const data = await res.json();
-        if (data.success) {
-            showToast('状态已更新');
-            await loadInvites();
-        } else {
-            showToast(data.message || '操作失败', 'error');
-        }
-    } catch (e) {
-        showToast('网络错误', 'error');
-    }
-}
-
-async function deleteInvite(code) {
-    if (!confirm(`确定要删除邀请码 "${code}" 吗？`)) return;
-    try {
-        const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}`, {method: 'DELETE'});
-        const data = await res.json();
-        if (data.success) {
-            showToast('删除成功');
-            await loadInvites();
-        } else {
-            showToast(data.message || '删除失败', 'error');
-        }
-    } catch (e) {
-        showToast('网络错误', 'error');
-    }
-}
-
-function copyInvite(code) {
-    navigator.clipboard.writeText(code).then(() => showToast('邀请码已复制'));
-}
-
-function showToast(msg, type = 'success') {
-    // 复用或创建 toast 元素
-    let toast = document.getElementById('admin-toast');
-    if (!toast) {
-        toast = document.createElement('div');
-        toast.id = 'admin-toast';
-        toast.className = 'fixed bottom-6 right-6 px-4 py-2 rounded-lg shadow-lg text-white text-sm z-50 transition-opacity duration-300';
-        document.body.appendChild(toast);
-    }
-    toast.className = `fixed bottom-6 right-6 px-4 py-2 rounded-lg shadow-lg text-white text-sm z-50 transition-opacity duration-300 ${type === 'error' ? 'bg-red-500' : 'bg-green-500'}`;
-    toast.textContent = msg;
-    toast.style.opacity = '1';
-    setTimeout(() => { toast.style.opacity = '0'; }, 2500);
-}
 </script>

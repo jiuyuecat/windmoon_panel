@@ -1,0 +1,24 @@
+{
+  "main": {
+    "name": "mc_bridge",
+    "main_file": "main",
+    "init_def": "init",
+    "main_def": "main",
+    "description": "MC 服务器桥 —— 接收 Minecraft 服务器上报的状态与玩家工单，转发到 QQ 群",
+    "use": true,
+    "load_level": 2,
+    "version": "1.0.0",
+    "author": "windmoon",
+    "priority": 90,
+    "dependencies": [],
+    "lazy": false
+  },
+  "bridge": {
+    "forward_enabled": true,
+    "forward_group": 967257195,
+    "notify_online": true,
+    "notify_offline": true,
+    "offline_after_seconds": 90,
+    "ticket_template": "收到服务器内反馈：\n时间：{time}\nID/QQ：{player}\n服务器：{server}\n问题：{issue}"
+  }
+}

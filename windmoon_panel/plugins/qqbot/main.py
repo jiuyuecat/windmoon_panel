@@ -350,6 +350,22 @@ def _save_quotes_config(data):
     })
 
 
+def _feature_health():
+    """给面板 /api/health 用的功能熔断结论。"""
+    try:
+        tripped = [f for f in fg.get_all() if f.get("circuit_open")]
+    except Exception as e:
+        return {"level": "warn", "text": f"读取功能状态失败: {e}"}
+    if not tripped:
+        return {"level": "ok", "text": "正常"}
+    names = "、".join((f.get("label") or f.get("name") or "?") for f in tripped[:3])
+    if len(tripped) > 3:
+        names += " 等"
+    return {"level": "danger",
+            "text": f"{len(tripped)} 个功能已熔断：{names}",
+            "page": "qqbot_management"}
+
+
 def init(api_obj, core_api_obj):
     global api, core_api, logger, _client
     api = api_obj
@@ -378,6 +394,11 @@ def init(api_obj, core_api_obj):
     fg.register("群管",    label="群管指令",  icon="gavel",       desc="禁言/解禁/踢人/全体禁言", error_threshold=5, window_sec=600)
     fg.register("复读机",  label="复读机",    icon="copy",        desc="3人重复自动复读",        error_threshold=3, window_sec=600)
     fg.load_state()
+
+    # 把功能熔断状态注册成一项健康检查：有功能被熔断时，仪表盘「系统状态」卡变红，
+    # 点进去直接跳到本页处理。不注册的话那张卡只能靠 main.py 自己猜，看不到熔断。
+    core_api_obj.register_health_check("qqbot_features", _feature_health,
+                                       label="QQBot 功能")
 
     # 注册群聊控制（只注册白名单逻辑，不生成独立页面 —— UI 嵌入了 QQBot管理页）。
     # 走常规入口而不是手写 `_features[...] = {...}`：手写的版本能读，但绕过了

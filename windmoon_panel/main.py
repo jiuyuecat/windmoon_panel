@@ -38,7 +38,10 @@ from core.async_runtime import AsyncRuntime
 from core.qq_connection import QQConnection
 
 # ---------- 导入配置系统 ----------
-from config import get_config, get_server_config, get_logging_config, get_qqbot_config
+from config import (
+    get_config, get_server_config, get_logging_config, get_qqbot_config,
+    get_layout_config, save_layout_config,
+)
 
 # ==加载配置==
 _cfg = get_config()
@@ -316,7 +319,9 @@ def load_page(page_name):
 @app.route('/api/sidebar')
 @require_auth
 def get_sidebar():
-    return jsonify(app_state.sidebar_data)
+    # 分组、组内顺序、显示/隐藏都在服务端算好（见 build_sidebar_items），
+    # 前端只管照着渲染 —— 布局是存在服务端的，不能让每个浏览器各算各的。
+    return jsonify({'groups': build_sidebar_items()})
 
 
 @app.route('/api/plugins')
@@ -335,6 +340,67 @@ def api_user():
         'username': username,
         'role': session.get('role', 'user')
     })
+
+
+@app.route('/api/system')
+@require_auth
+def api_system():
+    """
+    面板所在机器的资源快照。只读，给仪表盘和「系统信息」页用。
+
+    有意**不走** `CoreAPI.get_system_resources()`：那边是 `psutil.cpu_percent(interval=1)`，
+    会阻塞整整一秒（它是给 `.系统状态` 命令那种不着急的场景写的）。网页每刷一次
+    卡一秒不能接受。这里传 `interval=None` —— 拿的是「距上次调用以来的平均占用」，
+    首次调用返回 0.0，之后再问就是正常值。
+    """
+    import platform
+    import time as _time
+
+    try:
+        import psutil
+    except ImportError as e:
+        return jsonify({'success': False, 'message': f'缺少 psutil: {e}'}), 500
+
+    try:
+        mem = psutil.virtual_memory()
+        try:
+            disk = psutil.disk_usage(os.path.abspath(os.sep))
+        except Exception:
+            disk = None
+        try:
+            uptime = int(_time.time() - psutil.boot_time())
+        except Exception:
+            uptime = None
+        try:
+            load = os.getloadavg() if hasattr(os, 'getloadavg') else None
+        except Exception:
+            load = None
+
+        return jsonify({
+            'success': True,
+            'platform': platform.system(),
+            'platform_version': platform.release(),
+            'python_version': platform.python_version(),
+            'cpu_count': psutil.cpu_count(logical=True),
+            'cpu_percent': psutil.cpu_percent(interval=None),
+            'load_avg': round(load[0], 2) if load else None,
+            'memory_total': mem.total,
+            'memory_used': mem.used,
+            'memory_percent': mem.percent,
+            'disk_total': disk.total if disk else None,
+            'disk_used': disk.used if disk else None,
+            'disk_percent': disk.percent if disk else None,
+            'uptime': uptime,
+            'panel': {
+                'name': PANEL_NAME,
+                'version': PANEL_VERSION,
+                'author': PANEL_AUTHOR,
+            },
+            'plugin_dir': os.path.abspath(PLUGIN_DIR),
+        })
+    except Exception as e:
+        log.error(f"读取系统资源失败: {type(e).__name__}: {e}")
+        return jsonify({'success': False, 'message': f'读取失败: {type(e).__name__}: {e}'}), 500
 
 
 # ---- AJAX 接口（公开） ----
@@ -514,6 +580,97 @@ def handle_404(error):
     if request.is_json or request.path.startswith('/api/'):
         return jsonify({'success': False, 'message': '接口不存在'}), 404
     return render_template('404.html'), 404
+
+
+# =====================================================================
+# 侧边栏布局
+# =====================================================================
+# 分组是固定的三个，布局管理只能调**组内顺序**和**显示/隐藏**。
+# 这里（而不是前端 JS）持有分组定义：布局要存服务端，两边必须用同一份，
+# 分开写迟早会不一致。
+
+SIDEBAR_GROUPS = [
+    {"key": "main",   "label": "主菜单"},
+    {"key": "admin",  "label": "系统管理"},
+    {"key": "plugin", "label": "插件与功能"},
+]
+
+# 面板自带页面归哪个组。按 page 名判断而不是注册顺序 —— 插件加载顺序不保证。
+SIDEBAR_BUILTIN_GROUP = {
+    "dashboard": "main",
+    "admin_users": "admin",
+    "settings": "admin",
+}
+
+# 这几个页面不允许隐藏：藏了就再也点不回来，只能去改配置文件
+SIDEBAR_REQUIRED = {"dashboard", "settings"}
+
+
+def _sidebar_group_of(item) -> str:
+    return SIDEBAR_BUILTIN_GROUP.get(item.get("page"), "plugin")
+
+
+def build_sidebar_items():
+    """
+    把扁平的 `sidebar_data['menu']` 按分组排好序，并带上显示/隐藏标记。
+
+    返回 `[{key, label, items: [{name, icon, page, hidden, required}]}]`，
+    空分组直接跳过（否则侧边栏会留一个光秃秃的组标题）。
+
+    排序是**稳定的**：只按存下来的顺序排，没存过的（比如新装的插件）保持
+    注册顺序、排在后面。所以装个新插件不会把你调好的顺序打乱。
+    """
+    menu = app_state.sidebar_data.get("menu") or []
+    layout = get_layout_config()
+    hidden = set(layout.get("hidden") or [])
+    order = layout.get("order") or {}
+
+    buckets = {g["key"]: [] for g in SIDEBAR_GROUPS}
+    for item in menu:
+        page = item.get("page")
+        if not page:
+            continue
+        buckets.setdefault(_sidebar_group_of(item), []).append(item)
+
+    groups = []
+    for group in SIDEBAR_GROUPS:
+        items = buckets.get(group["key"]) or []
+        if not items:
+            continue
+        rank = {page: i for i, page in enumerate(order.get(group["key"]) or [])}
+        items = sorted(items, key=lambda it: rank.get(it.get("page"), len(rank)))
+        groups.append({
+            "key": group["key"],
+            "label": group["label"],
+            "items": [{
+                "name": it.get("name"),
+                "icon": it.get("icon") or "fa-cube",
+                "page": it.get("page"),
+                "hidden": it.get("page") in hidden,
+                "required": it.get("page") in SIDEBAR_REQUIRED,
+            } for it in items],
+        })
+    return groups
+
+
+# =====================================================================
+# 健康检查辅助
+# =====================================================================
+
+def _resource_item(key, label, percent, page="settings"):
+    """把「用了百分之几」翻成一档健康结论。阈值和系统信息页的进度条配色一致。"""
+    try:
+        percent = float(percent)
+    except (TypeError, ValueError):
+        return {"key": key, "label": label, "level": "info", "text": "读不到", "page": page}
+    if percent >= 90:
+        return {"key": key, "label": label, "level": "danger",
+                "text": f"已用 {percent:.0f}%", "page": page}
+    if percent >= 80:
+        return {"key": key, "label": label, "level": "warn",
+                "text": f"已用 {percent:.0f}%", "page": page}
+    return {"key": key, "label": label, "level": "ok",
+            "text": f"已用 {percent:.0f}%", "page": page}
 
 
 # =====================================================================
@@ -783,6 +940,73 @@ class MainApplication:
 
         app.add_url_rule('/api/admin/plugins/upload', 'admin_plugin_upload', require_admin(_admin_plugin_upload), methods=['POST'])
 
+        # ---- 健康检查（仪表盘「系统状态」卡用）----
+        app.add_url_rule('/api/health', 'api_health',
+                         require_auth(self.build_health), methods=['GET'])
+
+        # ---- 侧边栏布局（「面板设置 → 布局管理」用）----
+        def _admin_layout_get():
+            return flask.jsonify({
+                'success': True,
+                'groups': build_sidebar_items(),
+                'required': sorted(SIDEBAR_REQUIRED),
+            })
+
+        def _admin_layout_save():
+            body = flask.request.get_json(silent=True) or {}
+            known = {it['page']
+                     for group in build_sidebar_items()
+                     for it in group['items']}
+
+            # 只接受真实存在的页面名 —— 别让一个手滑的请求把垃圾写进配置文件，
+            # 那会让侧边栏下次渲染时冒出一个点不开的条目。
+            raw_order = body.get('order')
+            clean_order = {}
+            if isinstance(raw_order, dict):
+                for group_key, pages in raw_order.items():
+                    if not isinstance(pages, list):
+                        continue
+                    picked = []
+                    for page in pages:
+                        page = str(page or '').strip()
+                        if page in known and page not in picked:
+                            picked.append(page)
+                    if picked:
+                        clean_order[str(group_key)] = picked
+
+            raw_hidden = body.get('hidden')
+            clean_hidden = []
+            if isinstance(raw_hidden, list):
+                for page in raw_hidden:
+                    page = str(page or '').strip()
+                    # 必须存在的页面不允许隐藏，藏了就再没有入口能把它放出来
+                    if page in known and page not in SIDEBAR_REQUIRED and page not in clean_hidden:
+                        clean_hidden.append(page)
+
+            saved = save_layout_config({'order': clean_order, 'hidden': clean_hidden})
+            log.info(f"侧边栏布局已更新: 隐藏 {len(saved['hidden'])} 个")
+            return flask.jsonify({
+                'success': True,
+                'message': '布局已保存',
+                'groups': build_sidebar_items(),
+            })
+
+        def _admin_layout_reset():
+            save_layout_config({'order': {}, 'hidden': []})
+            log.info("侧边栏布局已恢复默认")
+            return flask.jsonify({
+                'success': True,
+                'message': '已恢复默认布局',
+                'groups': build_sidebar_items(),
+            })
+
+        app.add_url_rule('/api/admin/layout', 'admin_layout_get',
+                         require_admin(_admin_layout_get), methods=['GET'])
+        app.add_url_rule('/api/admin/layout', 'admin_layout_save',
+                         require_admin(_admin_layout_save), methods=['POST'])
+        app.add_url_rule('/api/admin/layout/reset', 'admin_layout_reset',
+                         require_admin(_admin_layout_reset), methods=['POST'])
+
         # ---- QQ 连接管理（仪表盘上的「QQ 连接」卡片用）----
         register_qq_admin_routes(
             app, require_admin,
@@ -839,6 +1063,100 @@ class MainApplication:
         status["settings"] = settings
         status["running"] = self.qq_connection is not None
         return status
+
+    def build_health(self):
+        """
+        汇总一次体检：内置项（QQ 连接 / 磁盘 / 内存 / 插件加载）+ 插件注册的检查。
+
+        每项给出 level（ok / info / warn / danger），总体取最严重的一档。
+        仪表盘「系统状态」卡显示的就是这里的结论 —— 之前这张卡恒显示「正常」，
+        是写死的，QQ 断了也是绿的。现在它来自真实判断。
+        """
+        items = []
+
+        # ---- QQ 连接 ----
+        try:
+            status = self.qq_status() or {}
+            settings = status.get("settings") or {}
+            enabled = bool(settings.get("enabled"))
+            connected = bool(status.get("connected"))
+            running = bool(status.get("running"))
+            if not enabled:
+                items.append({"key": "qq", "label": "QQ 连接", "level": "info",
+                              "text": "未启用", "page": "dashboard"})
+            elif connected:
+                items.append({"key": "qq", "label": "QQ 连接", "level": "ok",
+                              "text": "已连接", "page": "dashboard"})
+            elif running:
+                items.append({"key": "qq", "label": "QQ 连接", "level": "warn",
+                              "text": "断开重连中", "page": "qqbot_management"})
+            else:
+                items.append({"key": "qq", "label": "QQ 连接", "level": "danger",
+                              "text": "未连接", "page": "qqbot_management"})
+        except Exception as e:
+            items.append({"key": "qq", "label": "QQ 连接", "level": "warn",
+                          "text": f"状态读取失败: {e}", "page": "dashboard"})
+
+        # ---- 磁盘 / 内存 ----
+        try:
+            import psutil
+            try:
+                items.append(_resource_item("disk", "磁盘",
+                                            psutil.disk_usage(os.path.abspath(os.sep)).percent))
+            except Exception:
+                pass
+            items.append(_resource_item("memory", "内存", psutil.virtual_memory().percent))
+        except Exception:
+            pass
+
+        # ---- 插件加载 ----
+        try:
+            failing = []
+            for cfg in (self.plugin_controller._scanned_configs or {}).values():
+                if not cfg.enabled:
+                    continue
+                if not self.plugin_controller.is_loaded(cfg.name):
+                    failing.append(cfg.name)
+            if failing:
+                shown = "、".join(failing[:3]) + ("…" if len(failing) > 3 else "")
+                items.append({"key": "plugins", "label": "插件", "level": "warn",
+                              "text": f"{len(failing)} 个未加载：{shown}", "page": "dashboard"})
+            else:
+                items.append({"key": "plugins", "label": "插件", "level": "ok",
+                              "text": "全部正常", "page": "dashboard"})
+        except Exception:
+            pass
+
+        # ---- 插件注册的检查 ----
+        for name, check in (app_state.health_checks or {}).items():
+            label = check.get("label") or name
+            try:
+                result = check["fn"]()
+                if not isinstance(result, dict):
+                    result = {}
+                items.append({
+                    "key": name,
+                    "label": label,
+                    "level": result.get("level", "ok"),
+                    "text": result.get("text", "正常"),
+                    "page": result.get("page", "qqbot_management"),
+                })
+            except Exception as e:
+                items.append({"key": name, "label": label, "level": "warn",
+                              "text": f"检查出错: {e}", "page": "qqbot_management"})
+
+        rank = {"ok": 0, "info": 1, "warn": 2, "danger": 3}
+        worst = "ok"
+        for item in items:
+            if rank.get(item.get("level"), 0) > rank.get(worst, 0):
+                worst = item["level"]
+
+        return jsonify({
+            "success": True,
+            "level": worst,
+            "summary": {"ok": "正常", "info": "正常", "warn": "注意", "danger": "异常"}[worst],
+            "items": items,
+        })
 
     def restart_qq(self):
         """
@@ -930,13 +1248,20 @@ class MainApplication:
             os.makedirs(PLUGIN_DIR)
             log.info(f"插件目录 {PLUGIN_DIR} 不存在，已创建")
 
-        # ---- 自动注册用户管理侧边栏 ----
+        # ---- 自动注册面板自带的侧边栏 ----
+        # 这两个页面由本文件的路由提供（见 load_page 的 templates_map），不属于任何插件，
+        # 所以要在这里手动登记，否则侧边栏里根本点不到。
         app_state.sidebar_data['menu'].append({
             'name': '用户管理',
             'icon': 'fa-users',
             'page': 'admin_users'
         })
-        log.info("已注册用户管理侧边栏")
+        app_state.sidebar_data['menu'].append({
+            'name': '面板设置',
+            'icon': 'fa-cog',
+            'page': 'settings'
+        })
+        log.info("已注册用户管理 / 面板设置侧边栏")
 
         log.info("插件系统初始化完成，开始加载插件!")
         self.plugin_controller.plugins_loads()

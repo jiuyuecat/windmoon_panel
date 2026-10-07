@@ -116,13 +116,19 @@ class MainAppAPI:
         指向已卸载插件旧代码的路由要好：调用方拿到的是明确的「插件已卸载」，
         而不是一个行为诡异的旧响应。
         """
-        result = {'ajax_pages': 0, 'sidebar': 0, 'routes': 0}
+        result = {'ajax_pages': 0, 'sidebar': 0, 'routes': 0, 'health_checks': 0}
 
         for page_name, owner in list(self.state.ajax_page_owners.items()):
             if owner == name:
                 self.state.ajax_webpages.pop(page_name, None)
                 self.state.ajax_page_owners.pop(page_name, None)
                 result['ajax_pages'] += 1
+
+        # 摘掉它注册的健康检查，否则仪表盘会一直显示一个已经卸载的插件的结论
+        for check_name, check in list(self.state.health_checks.items()):
+            if check.get('owner') == name:
+                self.state.health_checks.pop(check_name, None)
+                result['health_checks'] += 1
 
         menu = self.state.sidebar_data['menu']
         kept = [item for item in menu if item.get('owner') != name]

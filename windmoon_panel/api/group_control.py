@@ -442,199 +442,36 @@ class GroupControlManager:
     # =================================================================
 
     def build_page(self, feature: str) -> str:
+        """
+        生成群聊控制页面的 HTML 片段。
+
+        页面本身只剩个壳 —— 拉群列表、勾选、手动加群号、保存全在
+        `static/js/windmoon.js` 的 `WM.groupControl()` 里，和 qqbot 管理页、
+        彩票页、词云页共用同一份实现（这几处以前各自抄了一遍）。
+        """
         meta = self._features.get(feature, {})
         title = html.escape(str(meta.get('title', feature)))
         description = html.escape(str(meta.get('description', '')))
         feature_js = json.dumps(feature)
 
         return f"""
-<div class="space-y-6">
-    <div>
-        <h2 class="text-2xl font-bold text-dark">{title} · 群聊控制</h2>
-        <p class="text-gray-500 mt-1">{description or '选择哪些群启用本功能'}</p>
-    </div>
+<div class="page-head">
+  <div>
+    <h1>{title} · 群聊控制</h1>
+    <p>{description or '选择哪些群启用本功能'}</p>
+  </div>
+</div>
 
-    <div class="bg-white rounded-xl shadow-sm p-6 border border-gray-100">
-        <div class="flex items-center justify-between mb-4 flex-wrap gap-2">
-            <h3 class="text-lg font-semibold text-dark">启用的群</h3>
-            <div class="flex items-center space-x-2">
-                <button id="gc-refresh" class="px-3 py-1.5 text-sm rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 transition-all-300">
-                    <i class="fa fa-refresh mr-1"></i>重新拉取群列表
-                </button>
-                <button id="gc-save" class="px-4 py-1.5 text-sm rounded-lg bg-primary text-white hover:bg-primary/90 transition-all-300">
-                    保存
-                </button>
-            </div>
-        </div>
-
-        <div id="gc-notice" class="hidden text-sm rounded-lg px-3 py-2 mb-4"></div>
-
-        <div id="gc-list" class="space-y-1 max-h-[55vh] overflow-auto border border-gray-100 rounded-lg p-2">
-            <div class="text-center py-6 text-gray-400 text-sm">加载中...</div>
-        </div>
-
-        <div class="mt-4 pt-4 border-t border-gray-100">
-            <label class="block text-sm font-medium text-gray-700 mb-2">手动添加群号</label>
-            <div class="flex space-x-2">
-                <input id="gc-manual" type="text" inputmode="numeric" placeholder="例如 619473451"
-                       class="flex-1 px-3 py-2 border border-gray-300 rounded-lg shadow-sm text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary">
-                <button id="gc-add" class="px-4 py-2 text-sm rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 transition-all-300">添加</button>
-            </div>
-            <p class="text-xs text-gray-500 mt-2">
-                群列表拉不到时（QQ 未连接）用得上。填了就在下面勾选它。
-            </p>
-        </div>
-
-        <p class="text-xs text-gray-500 mt-4">
-            <i class="fa fa-info-circle mr-1"></i>
-            未勾选任何群 = <strong>本功能在所有群都不生效</strong>。保存后需要重载该插件才生效。
-        </p>
-    </div>
+<div class="card">
+  <div class="card-body">
+    <div id="gc-root"></div>
+  </div>
 </div>
 
 <script>
-// 本页是 AJAX 注入的（base.html 先 innerHTML 再重建 <script>），会被执行多次。
-// 包 IIFE 是必须的：顶层 const/let 在同一全局词法环境里只能声明一次，二次注入
-// 直接 SyntaxError，整段脚本连末尾的加载都不跑。
-(function() {{
-const FEATURE = {feature_js};
-const API = '/api/group_control/' + encodeURIComponent(FEATURE);
-let currentRows = [];
-
-function esc(s) {{
-    const d = document.createElement('div');
-    d.textContent = s == null ? '' : String(s);
-    return d.innerHTML;
-}}
-
-function setNotice(text, kind) {{
-    const el = document.getElementById('gc-notice');
-    if (!el) return;
-    if (!text) {{ el.classList.add('hidden'); return; }}
-    el.className = 'text-sm rounded-lg px-3 py-2 mb-4 ' + (kind === 'warn'
-        ? 'bg-amber-50 text-amber-700 border border-amber-200'
-        : 'bg-blue-50 text-blue-700 border border-blue-200');
-    el.textContent = text;
-}}
-
-function render() {{
-    const list = document.getElementById('gc-list');
-    if (!list) return;
-    if (!currentRows.length) {{
-        list.innerHTML = '<div class="text-center py-6 text-gray-400 text-sm">没有可选的群。请用下面的输入框手动添加群号。</div>';
-        return;
-    }}
-    // 用 DOM 拼而不是 innerHTML —— 群名是外部数据（QQ 返回的），必须转义
-    list.innerHTML = '';
-    currentRows.forEach(row => {{
-        const label = document.createElement('label');
-        label.className = 'flex items-center space-x-3 px-3 py-2 rounded-lg hover:bg-gray-50 cursor-pointer';
-
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.className = 'gc-check w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary/50';
-        cb.dataset.gid = row.id;
-        cb.checked = !!row.picked;
-
-        const span = document.createElement('span');
-        span.className = 'text-sm text-dark';
-        const name = row.name ? '（' + esc(row.name) + '）' : '';
-        let tail = '';
-        if (row.source === 'configured') {{
-            tail = ' <span class="text-xs text-amber-600 ml-1">已配置，但不在群列表里</span>';
-        }} else if (row.source === 'cached') {{
-            tail = ' <span class="text-xs text-gray-400 ml-1">来自缓存</span>';
-        }}
-        span.innerHTML = esc(row.id) + name + tail;
-
-        label.appendChild(cb);
-        label.appendChild(span);
-        list.appendChild(label);
-    }});
-}}
-
-function load() {{
-    setNotice('', '');
-    fetch(API).then(r => r.json()).then(res => {{
-        if (!res.success) {{ setNotice(res.message || '加载失败', 'warn'); return; }}
-        currentRows = res.groups || [];
-        // 已勾选但本轮没出现在候选里的（理论上不会），补进来免得保存时被静默丢掉
-        (res.selected || []).forEach(gid => {{
-            if (!currentRows.some(r => r.id === gid)) {{
-                currentRows.push({{id: gid, name: '', picked: true, source: 'configured'}});
-            }}
-        }});
-        render();
-        if (res.notice) setNotice(res.notice, 'warn');
-    }}).catch(e => setNotice('加载失败: ' + e.message, 'warn'));
-}}
-
-function collect() {{
-    return Array.from(document.querySelectorAll('.gc-check'))
-        .filter(cb => cb.checked)
-        .map(cb => parseInt(cb.dataset.gid, 10))
-        .filter(n => !isNaN(n));
-}}
-
-function save() {{
-    const btn = document.getElementById('gc-save');
-    const groups = collect();
-    const tip = groups.length ? `确认让本功能在这 ${{groups.length}} 个群生效？`
-                              : '确认保存为空？这样本功能在所有群都不生效。';
-    if (!confirm(tip)) return;
-    btn.disabled = true;
-    btn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1"></i> 保存中...';
-    fetch(API, {{
-        method: 'POST',
-        headers: {{'Content-Type': 'application/json'}},
-        body: JSON.stringify({{groups: groups}})
-    }}).then(r => r.json()).then(res => {{
-        alert(res.message || (res.success ? '已保存' : '保存失败'));
-        if (res.success) load();
-    }}).catch(() => alert('保存失败')).finally(() => {{
-        btn.disabled = false;
-        btn.textContent = '保存';
-    }});
-}}
-
-function addManual() {{
-    const input = document.getElementById('gc-manual');
-    if (!input) return;
-    const raw = (input.value || '').trim();
-    if (!/^\\d+$/.test(raw)) {{ alert('群号必须是纯数字'); return; }}
-    const gid = parseInt(raw, 10);
-    const existing = currentRows.find(r => r.id === gid);
-    if (existing) {{
-        existing.picked = true;
-        const cb = document.querySelector(`.gc-check[data-gid="${{gid}}"]`);
-        if (cb) cb.checked = true;
-    }} else {{
-        currentRows.push({{id: gid, name: '', picked: true, source: 'configured'}});
-        render();
-    }}
-    input.value = '';
-}}
-
-function bindGroupControl() {{
-    const refresh = document.getElementById('gc-refresh');
-    if (refresh) refresh.addEventListener('click', load);
-    const saveBtn = document.getElementById('gc-save');
-    if (saveBtn) saveBtn.addEventListener('click', save);
-    const addBtn = document.getElementById('gc-add');
-    if (addBtn) addBtn.addEventListener('click', addManual);
-    const manual = document.getElementById('gc-manual');
-    if (manual) manual.addEventListener('keydown', function(e) {{
-        if (e.key === 'Enter') {{ e.preventDefault(); addManual(); }}
-    }});
-    load();
-}}
-
-// 注入时 DOMContentLoaded 早已触发，直接监听它的回调永不执行 —— 按 readyState 决定
-if (document.readyState === 'loading') {{
-    document.addEventListener('DOMContentLoaded', bindGroupControl);
-}} else {{
-    bindGroupControl();
-}}
+(function () {{
+    var root = document.getElementById('gc-root');
+    if (root && window.WM) WM.groupControl(root, {feature_js});
 }})();
 </script>
 """

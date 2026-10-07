@@ -242,3 +242,93 @@ def save_qqbot_config(data: dict) -> dict:
     clean = _normalize_qq(data)
     atomic_write_text(str(CONFIG_DIR / _QQ_FILE), _QQ_HEADER + _dump_qq(clean))
     return clean
+
+
+# =====================================================================
+# 侧边栏布局（config/layout.yaml）
+# =====================================================================
+# 和 qqbot.yaml 一样单独一个文件：面板上的「布局管理」要能改它，而整体回写
+# config.yaml 会把里面的注释和排版冲掉。
+#
+# 只存**改过的东西**：
+#   - 没出现在 order 里的页面，按插件注册顺序排在它所在分组的后面；
+#   - 没出现在 hidden 里的页面，一律显示。
+# 这样插件增删、换机器、重置配置都不会让布局错乱。
+
+_LAYOUT_FILE = "layout.yaml"
+
+_LAYOUT_HEADER = """# =====================================================================
+# 侧边栏布局
+# =====================================================================
+# 由面板「面板设置 → 布局管理」读写。也可以直接改这个文件，改完刷新页面即可。
+#
+# 只记录你**动过**的东西，所以这个文件通常很短：
+#
+#   sidebar:
+#     order:                 # 分组内顺序，按页面名（就是侧边栏链接的那个 page）
+#       插件与功能: [qqbot_management, qq_lottery_page]
+#     hidden:                 # 被隐藏的页面
+#       - quiz_page
+#
+# 没写进 order 的页面按默认顺序排在后面；没写进 hidden 的页面都显示。
+# 分组本身是固定的（主菜单 / 系统管理 / 插件与功能），这里只能调组内顺序。
+# =====================================================================
+
+"""
+
+_LAYOUT_DEFAULTS = {
+    "order": {},
+    "hidden": [],
+}
+
+
+def _normalize_layout(raw) -> dict:
+    """洗一遍布局配置。非法输入一律丢掉而不是抛异常 —— 这份文件是面板上编辑的，
+    宁可少存几个页面，也不要因为一个手滑的输入让侧边栏整个渲染不出来。"""
+    raw = raw if isinstance(raw, dict) else {}
+
+    order = raw.get("order")
+    order = order if isinstance(order, dict) else {}
+    clean_order = {}
+    for group_key, pages in order.items():
+        if not isinstance(pages, (list, tuple)):
+            continue
+        picked = []
+        for page in pages:
+            page = str(page or "").strip()
+            if page and page not in picked:
+                picked.append(page)
+        if picked:
+            clean_order[str(group_key)] = picked
+
+    hidden = raw.get("hidden") or []
+    if not isinstance(hidden, (list, tuple, set)):
+        hidden = [hidden]
+    clean_hidden = []
+    for page in hidden:
+        page = str(page or "").strip()
+        if page and page not in clean_hidden:
+            clean_hidden.append(page)
+
+    return {"order": clean_order, "hidden": clean_hidden}
+
+
+def _dump_layout(data: dict) -> str:
+    return yaml.safe_dump({"sidebar": data}, allow_unicode=True,
+                          sort_keys=False, default_flow_style=False)
+
+
+def get_layout_config() -> dict:
+    """读取侧边栏布局。文件不存在会自动生成带注释的默认文件。"""
+    path = CONFIG_DIR / _LAYOUT_FILE
+    _ensure_file(path, _LAYOUT_HEADER + _dump_layout(_LAYOUT_DEFAULTS))
+    section = _load_yaml(path).get("sidebar")
+    return _normalize_layout(section if isinstance(section, dict) else {})
+
+
+def save_layout_config(data: dict) -> dict:
+    """写回 `config/layout.yaml`，返回真正落盘的内容。"""
+    clean = _normalize_layout(data)
+    atomic_write_text(str(CONFIG_DIR / _LAYOUT_FILE),
+                      _LAYOUT_HEADER + _dump_layout(clean))
+    return clean

@@ -142,7 +142,8 @@ def register_all(api_obj, m):
         if request.method == "GET":
             page = int(request.args.get("page", 1))
             per_page = int(request.args.get("per_page", 20))
-            data = qmod.list_quotes(page=page, per_page=per_page)
+            q = (request.args.get("q") or "").strip() or None
+            data = qmod.list_quotes(page=page, per_page=per_page, q=q)
             st = qmod.stats()
             data["users"] = st["users"]
             return jsonify(data)

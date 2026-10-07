@@ -47,6 +47,11 @@ class AppState:
             ]
         }
 
+        # 插件注册的健康检查：{name: {'label': str, 'fn': callable, 'owner': str}}
+        # 主程序的 /api/health 会把它们和内置检查（QQ 连接 / 磁盘 / 内存 / 插件加载）
+        # 汇总成一张体检表，仪表盘的「系统状态」卡显示它的结论。
+        self.health_checks: Dict[str, Dict[str, Any]] = {}
+
     # --- 便捷方法 ---
 
     def reset_plugins(self):

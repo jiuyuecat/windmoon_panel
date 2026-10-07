@@ -1,170 +1,455 @@
-<div class="space-y-6">
-    <div>
-        <h2 class="text-2xl font-bold text-dark">设置</h2>
-        <p class="text-gray-500 mt-1">配置您的面板参数和偏好设置</p>
+<div class="page-head">
+  <div>
+    <h1>面板设置</h1>
+    <p>侧边栏布局、外观主题与系统信息</p>
+  </div>
+  <div class="actions">
+    <div class="segmented" role="tablist" aria-label="设置分类">
+      <button type="button" class="on" data-tab="layout" role="tab">布局管理</button>
+      <button type="button" data-tab="theme" role="tab">外观</button>
+      <button type="button" data-tab="system" role="tab">系统信息</button>
     </div>
-    
-    <!-- 设置选项卡 -->
-    <div class="border-b border-gray-200">
-        <nav class="flex space-x-8">
-            <a href="#" class="border-b-2 border-primary px-1 py-4 text-sm font-medium text-primary whitespace-nowrap">基本设置</a>
-            <a href="#" class="border-b-2 border-transparent px-1 py-4 text-sm font-medium text-gray-500 hover:text-gray-700 hover:border-gray-300 whitespace-nowrap">插件管理</a>
-            <a href="#" class="border-b-2 border-transparent px-1 py-4 text-sm font-medium text-gray-500 hover:text-gray-700 hover:border-gray-300 whitespace-nowrap">外观设置</a>
-            <a href="#" class="border-b-2 border-transparent px-1 py-4 text-sm font-medium text-gray-500 hover:text-gray-700 hover:border-gray-300 whitespace-nowrap">高级选项</a>
-        </nav>
-    </div>
-    
-    <!-- 设置表单 -->
-    <div class="bg-white rounded-xl shadow-sm p-6 border border-gray-100">
-        <form id="settings-form" class="space-y-6">
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div class="space-y-2">
-                    <label for="panel-name" class="block text-sm font-medium text-gray-700">面板名称</label>
-                    <input type="text" id="panel-name" name="panel-name" value="Windmoon Panel" class="w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all-300">
-                </div>
-                
-                <div class="space-y-2">
-                    <label for="auto-load-plugins" class="block text-sm font-medium text-gray-700">自动加载插件</label>
-                    <select id="auto-load-plugins" name="auto-load-plugins" class="w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all-300">
-                        <option value="true">启用</option>
-                        <option value="false">禁用</option>
-                    </select>
-                </div>
-                
-                <div class="space-y-2">
-                    <label for="language" class="block text-sm font-medium text-gray-700">界面语言</label>
-                    <select id="language" name="language" class="w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all-300">
-                        <option value="zh-CN" selected>简体中文</option>
-                        <option value="en-US">English</option>
-                    </select>
-                </div>
-                
-                <div class="space-y-2">
-                    <label for="theme" class="block text-sm font-medium text-gray-700">主题</label>
-                    <select id="theme" name="theme" class="w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all-300">
-                        <option value="light" selected>浅色</option>
-                        <option value="dark">深色</option>
-                        <option value="auto">跟随系统</option>
-                    </select>
-                </div>
-            </div>
-            
-            <div class="space-y-2">
-                <label for="plugin-dir" class="block text-sm font-medium text-gray-700">插件目录</label>
-                <div class="flex">
-                    <input type="text" id="plugin-dir" name="plugin-dir" value="plugins" class="flex-1 px-4 py-2 border border-gray-300 rounded-l-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition-all-300">
-                    <button type="button" class="px-4 py-2 bg-gray-100 border border-l-0 border-gray-300 rounded-r-lg text-gray-700 hover:bg-gray-200 transition-all-300">
-                        <i class="fa fa-folder-open"></i>
-                    </button>
-                </div>
-            </div>
-            
-            <div class="space-y-2">
-                <div class="flex items-center justify-between">
-                    <label for="debug-mode" class="block text-sm font-medium text-gray-700">调试模式</label>
-                    <div class="relative inline-block w-10 mr-2 align-middle select-none">
-                        <input type="checkbox" id="debug-mode" name="debug-mode" class="sr-only">
-                        <label for="debug-mode" class="block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer transition-all-300"></label>
-                        <div class="dot absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition-all-300"></div>
-                    </div>
-                </div>
-                <p class="text-xs text-gray-500">启用后将显示更详细的日志信息，但可能影响性能</p>
-            </div>
-            
-            <div class="space-y-2">
-                <div class="flex items-center justify-between">
-                    <label for="auto-update" class="block text-sm font-medium text-gray-700">自动更新检查</label>
-                    <div class="relative inline-block w-10 mr-2 align-middle select-none">
-                        <input type="checkbox" id="auto-update" name="auto-update" checked class="sr-only">
-                        <label for="auto-update" class="block overflow-hidden h-6 rounded-full bg-primary cursor-pointer transition-all-300"></label>
-                        <div class="dot absolute right-1 top-1 bg-white w-4 h-4 rounded-full transition-all-300"></div>
-                    </div>
-                </div>
-                <p class="text-xs text-gray-500">定期检查面板和插件的更新</p>
-            </div>
-            
-            <div class="pt-4 flex justify-end space-x-3">
-                <button type="button" class="px-4 py-2 border border-gray-300 rounded-lg shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-all-300">
-                    取消
-                </button>
-                <button type="button" class="px-4 py-2 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-primary hover:bg-primary/90 transition-all-300">
-                    保存设置
-                </button>
-            </div>
-        </form>
-    </div>
+  </div>
 </div>
 
+<!-- ===================== 布局管理 ===================== -->
+<section data-panel="layout">
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-th-large"></use></svg>
+      <div><h3>侧边栏布局</h3><p>拖动条目，或用箭头调整同一分组内的顺序</p></div>
+      <div class="actions">
+        <button class="btn btn--sm" id="lay-reset" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-undo"></use></svg>恢复默认
+        </button>
+        <button class="btn btn--sm btn--primary" id="lay-save" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存布局
+        </button>
+      </div>
+    </div>
+    <div class="card-body" id="lay-body"></div>
+    <div class="card-foot">
+      <span class="hint" id="lay-note">
+        布局保存在服务端，所有登录面板的人看到的顺序都一样。改动要点「保存布局」才生效。
+      </span>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 外观 ===================== -->
+<section data-panel="theme" hidden>
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-moon-o"></use></svg>
+      <div><h3>外观</h3><p>主题保存在本机浏览器，不影响其他人</p></div>
+    </div>
+    <div class="card-body">
+      <div class="row wrap gap-3">
+        <div class="segmented" role="group" aria-label="主题">
+          <button type="button" data-theme-choice="light">浅色</button>
+          <button type="button" data-theme-choice="dark">深色</button>
+          <button type="button" data-theme-choice="auto">跟随系统</button>
+        </div>
+        <span class="hint">也可以点右上角的月亮图标快速切换。</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 系统信息 ===================== -->
+<section data-panel="system" hidden>
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-tachometer"></use></svg>
+      <div><h3>运行资源</h3><p>每 5 秒自动刷新，切到别的标签页时暂停</p></div>
+      <div class="actions">
+        <button class="btn btn--sm" id="sys-refresh" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>刷新
+        </button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="grid cols-3">
+        <div>
+          <div class="row between text-sm"><span class="muted">CPU</span><b id="s-cpu">–</b></div>
+          <div class="meter" id="s-cpu-meter"><i style="width:0%"></i></div>
+          <p class="hint mt-1" id="s-cpu-hint">&nbsp;</p>
+        </div>
+        <div>
+          <div class="row between text-sm"><span class="muted">内存</span><b id="s-mem">–</b></div>
+          <div class="meter" id="s-mem-meter"><i style="width:0%"></i></div>
+          <p class="hint mt-1" id="s-mem-hint">&nbsp;</p>
+        </div>
+        <div>
+          <div class="row between text-sm"><span class="muted">磁盘</span><b id="s-disk">–</b></div>
+          <div class="meter" id="s-disk-meter"><i style="width:0%"></i></div>
+          <p class="hint mt-1" id="s-disk-hint">&nbsp;</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid cols-2">
+    <div class="card">
+      <div class="card-head">
+        <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-info-circle"></use></svg>
+        <div><h3>面板</h3></div>
+      </div>
+      <div class="card-body tight">
+        <table class="table">
+          <tbody>
+            <tr><td class="muted">名称</td><td class="right" id="s-name">–</td></tr>
+            <tr><td class="muted">版本</td><td class="right mono" id="s-version">–</td></tr>
+            <tr><td class="muted">作者</td><td class="right" id="s-author">–</td></tr>
+            <tr><td class="muted">插件目录</td><td class="right mono truncate" id="s-plugin-dir" style="max-width:280px">–</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
+        <div><h3>运行环境</h3></div>
+      </div>
+      <div class="card-body tight">
+        <table class="table">
+          <tbody>
+            <tr><td class="muted">操作系统</td><td class="right" id="s-platform">–</td></tr>
+            <tr><td class="muted">Python</td><td class="right mono" id="s-python">–</td></tr>
+            <tr><td class="muted">CPU 核心</td><td class="right" id="s-cpu-count">–</td></tr>
+            <tr><td class="muted">系统已运行</td><td class="right" id="s-uptime">–</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
 <script>
-    // 初始化开关按钮
-    function bindSettingsHandlers() {
-        // 为开关按钮添加点击事件
-        document.querySelectorAll('input[type="checkbox"][id$="-mode"], input[type="checkbox"][id$="-update"]').forEach(checkbox => {
-            const label = checkbox.nextElementSibling;
-            const dot = label.nextElementSibling;
-            
-            // 更新初始状态
-            updateToggleState(checkbox, label, dot);
-            
-            // 添加点击事件
-            label.addEventListener('click', function() {
-                checkbox.checked = !checkbox.checked;
-                updateToggleState(checkbox, label, dot);
-            });
-        });
-        
-        // 设置表单提交处理
-        const settingsForm = document.getElementById('settings-form');
-        // 选中的是「保存设置」那个：同一行里的「取消」和上面的文件夹按钮都是 :first-of-type，被排除掉了
-        const saveButton = settingsForm && settingsForm.querySelector('button[type="button"]:not(:first-of-type)');
-        if (!saveButton) return;
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var timer = null;
+  var activeTab = 'layout';
 
-        saveButton.addEventListener('click', function() {
-            // 模拟保存设置
-            saveButton.innerHTML = '<i class="fa fa-spinner fa-spin mr-2"></i> 保存中...';
-            saveButton.disabled = true;
-            
-            setTimeout(() => {
-                // 显示成功消息
-                const successMessage = document.createElement('div');
-                successMessage.className = 'fixed top-20 right-4 bg-green-100 border border-green-200 text-green-700 px-4 py-2 rounded-lg shadow-lg flex items-center animate-fade-in z-50';
-                successMessage.innerHTML = '<i class="fa fa-check-circle mr-2"></i> 设置已保存';
-                document.body.appendChild(successMessage);
-                
-                // 恢复按钮状态
-                saveButton.innerHTML = '保存设置';
-                saveButton.disabled = false;
-                
-                // 3秒后移除成功消息
-                setTimeout(() => {
-                    successMessage.classList.add('animate-fade-out');
-                    setTimeout(() => successMessage.remove(), 300);
-                }, 3000);
-            }, 1500);
-        });
-    }
+  /* ==================== 标签切换 ==================== */
 
-    // 本页是 AJAX 注入的（base.html 先 innerHTML 再重建 <script>），注入时 DOMContentLoaded
-    // 早已触发，直接监听它的回调永不执行 —— 之前这些开关和「保存设置」按钮点了没反应就是这个原因。
-    // 按当前 readyState 决定立即绑还是等事件，直开和 AJAX 注入两条路径都对。
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', bindSettingsHandlers);
-    } else {
-        bindSettingsHandlers();
+  function setTab(name) {
+    activeTab = name;
+    document.querySelectorAll('[data-panel]').forEach(function (p) {
+      p.hidden = p.dataset.panel !== name;
+    });
+    document.querySelectorAll('[data-tab]').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.tab === name);
+    });
+    // 只有系统信息页需要轮询，切走就停掉，省得后台每 5 秒打一次接口
+    if (name === 'system') { loadSystem(); startPolling(); }
+    else { stopPolling(); }
+  }
+
+  document.querySelectorAll('[data-tab]').forEach(function (b) {
+    b.addEventListener('click', function () { setTab(b.dataset.tab); });
+  });
+
+  /* ==================== 布局管理 ==================== */
+
+  var lay = [];              // [{key,label,items:[{page,name,icon,hidden,required}]}]
+  var layDirty = false;
+  var dragSrc = null;        // {group, page}
+
+  function markDirty(on) {
+    layDirty = on;
+    $('lay-note').textContent = on
+      ? '有未保存的改动 —— 点右上角「保存布局」才会生效。'
+      : '布局保存在服务端，所有登录面板的人看到的顺序都一样。改动要点「保存布局」才生效。';
+  }
+
+  function groupOf(key) {
+    for (var i = 0; i < lay.length; i++) { if (lay[i].key === key) return lay[i]; }
+    return null;
+  }
+
+  function itemOf(group, page) {
+    for (var i = 0; i < group.items.length; i++) { if (group.items[i].page === page) return group.items[i]; }
+    return null;
+  }
+
+  function renderLayout() {
+    var box = $('lay-body');
+    if (!lay.length) {
+      WM.emptyInto(box, '没有可调整的栏目', '', 'th-large');
+      return;
     }
-    
-    // 更新开关状态
-    function updateToggleState(checkbox, label, dot) {
-        if (checkbox.checked) {
-            label.classList.remove('bg-gray-300');
-            label.classList.add('bg-primary');
-            dot.classList.remove('left-1');
-            dot.classList.add('right-1');
+    box.innerHTML = lay.map(function (g) {
+      return '<div class="lay-group">' +
+          '<div class="lay-group-label">' + WM.esc(g.label) + '</div>' +
+          '<div class="lay-list" data-group="' + WM.esc(g.key) + '">' +
+            g.items.map(function (it, idx) {
+              var vis = it.required
+                ? '<span class="badge" title="这一项不能隐藏，否则就没有入口把它放回来了">必显</span>'
+                : '<label class="switch switch--sm shrink-0" title="显示 / 隐藏">' +
+                    '<input type="checkbox" data-vis="' + WM.esc(it.page) + '"' +
+                    (it.hidden ? '' : ' checked') + '><i></i></label>';
+              return '<div class="lay-item' + (it.hidden ? ' off' : '') + '"' +
+                  ' draggable="true" data-page="' + WM.esc(it.page) + '"' +
+                  ' data-group="' + WM.esc(g.key) + '">' +
+                '<svg class="ic ic-14 grip"><use href="/static/icons.svg#i-bars"></use></svg>' +
+                '<svg class="ic ic-14"><use href="/static/icons.svg#i-' +
+                  WM.esc(String(it.icon || 'fa-cube').replace(/^fa-/, '')) + '"></use></svg>' +
+                '<span class="grow truncate lay-name">' + WM.esc(it.name) + '</span>' +
+                '<button class="btn btn--sm btn--ghost btn--icon lay-move" type="button"' +
+                  ' data-move="-1" data-page="' + WM.esc(it.page) + '"' +
+                  (idx === 0 ? ' disabled' : '') + ' aria-label="上移">' +
+                  '<svg class="ic ic-13"><use href="/static/icons.svg#i-chevron-up"></use></svg></button>' +
+                '<button class="btn btn--sm btn--ghost btn--icon lay-move" type="button"' +
+                  ' data-move="1" data-page="' + WM.esc(it.page) + '"' +
+                  (idx === g.items.length - 1 ? ' disabled' : '') + ' aria-label="下移">' +
+                  '<svg class="ic ic-13"><use href="/static/icons.svg#i-chevron-down"></use></svg></button>' +
+                vis +
+              '</div>';
+            }).join('') +
+          '</div>' +
+        '</div>';
+    }).join('');
+  }
+
+  /** 把 page 在它所在分组里挪到 targetPage 前面。targetPage 为空则挪到末尾。 */
+  function moveItem(groupKey, page, targetPage) {
+    var g = groupOf(groupKey);
+    if (!g) return;
+    var from = -1;
+    for (var i = 0; i < g.items.length; i++) { if (g.items[i].page === page) { from = i; break; } }
+    if (from < 0) return;
+    var moved = g.items.splice(from, 1)[0];
+    var to = g.items.length;
+    if (targetPage) {
+      for (var j = 0; j < g.items.length; j++) { if (g.items[j].page === targetPage) { to = j; break; } }
+    }
+    g.items.splice(to, 0, moved);
+    markDirty(true);
+    renderLayout();
+  }
+
+  function loadLayout() {
+    WM.fetchJSON('/api/admin/layout').then(function (res) {
+      if (!res.ok) {
+        if (res.status === 403) {
+          WM.emptyInto($('lay-body'), '只有管理员能调整侧边栏布局',
+                       '你现在登录的账号是普通用户', 'lock');
+          $('lay-save').disabled = true;
+          $('lay-reset').disabled = true;
         } else {
-            label.classList.remove('bg-primary');
-            label.classList.add('bg-gray-300');
-            dot.classList.remove('right-1');
-            dot.classList.add('left-1');
+          WM.errorInto($('lay-body'), res.message);
         }
+        return;
+      }
+      lay = res.data.groups || [];
+      markDirty(false);
+      renderLayout();
+    });
+  }
+
+  $('lay-body').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-move]');
+    if (!btn || btn.disabled) return;
+    var delta = parseInt(btn.dataset.move, 10);
+    var page = btn.dataset.page;
+    var groupEl = btn.closest('[data-group]');
+    if (!groupEl) return;
+    var g = groupOf(groupEl.dataset.group);
+    if (!g) return;
+    var idx = -1;
+    for (var i = 0; i < g.items.length; i++) { if (g.items[i].page === page) { idx = i; break; } }
+    if (idx < 0) return;
+    var target = idx + delta;
+    if (target < 0 || target >= g.items.length) return;
+    // 往上挪 = 插到前一项的前面；往下挪 = 插到后一项的后面
+    var before = delta < 0 ? g.items[target].page
+                           : (target + 1 < g.items.length ? g.items[target + 1].page : '');
+    moveItem(g.key, page, before);
+  });
+
+  $('lay-body').addEventListener('change', function (e) {
+    var cb = e.target.closest('[data-vis]');
+    if (!cb) return;
+    var el = cb.closest('.lay-item');
+    var g = groupOf(el.dataset.group);
+    var it = g && itemOf(g, cb.dataset.vis);
+    if (!it) return;
+    it.hidden = !cb.checked;
+    markDirty(true);
+    renderLayout();
+  });
+
+  /* ---- 拖动排序（只允许在同一分组内） ---- */
+
+  $('lay-body').addEventListener('dragstart', function (e) {
+    var el = e.target.closest('.lay-item');
+    if (!el) return;
+    dragSrc = { group: el.dataset.group, page: el.dataset.page };
+    el.classList.add('dragging');
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', el.dataset.page); } catch (ignored) {}
     }
+  });
+
+  $('lay-body').addEventListener('dragend', function () {
+    dragSrc = null;
+    document.querySelectorAll('.lay-item.dragging, .lay-item.drop-target')
+      .forEach(function (el) { el.classList.remove('dragging', 'drop-target'); });
+  });
+
+  $('lay-body').addEventListener('dragover', function (e) {
+    var el = e.target.closest('.lay-item');
+    if (!el || !dragSrc) return;
+    if (el.dataset.group !== dragSrc.group) return;    // 跨分组不接
+    if (el.dataset.page === dragSrc.page) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    document.querySelectorAll('.lay-item.drop-target')
+      .forEach(function (x) { x.classList.remove('drop-target'); });
+    el.classList.add('drop-target');
+  });
+
+  $('lay-body').addEventListener('drop', function (e) {
+    var el = e.target.closest('.lay-item');
+    if (!el || !dragSrc) return;
+    if (el.dataset.group !== dragSrc.group) return;
+    e.preventDefault();
+    var src = dragSrc;
+    dragSrc = null;
+    el.classList.remove('drop-target');
+    if (el.dataset.page !== src.page) moveItem(src.group, src.page, el.dataset.page);
+  });
+
+  $('lay-save').addEventListener('click', function () {
+    if (!layDirty) { WM.toast('没有改动'); return; }
+    var order = {}, hidden = [];
+    lay.forEach(function (g) {
+      order[g.key] = g.items.map(function (it) { return it.page; });
+      g.items.forEach(function (it) { if (it.hidden) hidden.push(it.page); });
+    });
+    var restore = WM.busy($('lay-save'), '保存中');
+    WM.fetchJSON('/api/admin/layout', { method: 'POST', body: { order: order, hidden: hidden } })
+      .then(function (res) {
+        restore();
+        WM.toast(res.message, res.ok ? 'ok' : 'danger');
+        if (!res.ok) return;
+        lay = res.data.groups || lay;
+        markDirty(false);
+        renderLayout();
+        // 立刻把左边侧边栏重画一遍，不用手动刷新页面
+        if (WM.reloadSidebar) WM.reloadSidebar();
+      });
+  });
+
+  $('lay-reset').addEventListener('click', function () {
+    WM.confirm({
+      title: '恢复默认布局', danger: true, okText: '恢复默认',
+      body: '会把侧边栏的顺序和显示/隐藏全部还原，你做的调整都会丢掉。'
+    }).then(function (yes) {
+      if (!yes) return;
+      WM.fetchJSON('/api/admin/layout/reset', { method: 'POST' }).then(function (res) {
+        WM.toast(res.message, res.ok ? 'ok' : 'danger');
+        if (!res.ok) return;
+        lay = res.data.groups || lay;
+        markDirty(false);
+        renderLayout();
+        if (WM.reloadSidebar) WM.reloadSidebar();
+      });
+    });
+  });
+
+  /* ==================== 外观 ==================== */
+
+  document.querySelectorAll('[data-theme-choice]').forEach(function (b) {
+    b.addEventListener('click', function () { WM.theme.apply(b.dataset.themeChoice); });
+  });
+  WM.theme.apply(WM.theme.stored());     // 把选中态同步到分段控件上
+
+  /* ==================== 系统信息 ==================== */
+
+  function pctClass(p) { return p >= 90 ? ' danger' : p >= 70 ? ' warn' : ' ok'; }
+  function setMeter(id, pct) {
+    var el = $(id);
+    if (!el) return;
+    el.className = 'meter' + pctClass(pct);
+    el.firstElementChild.style.width = Math.min(100, Math.max(0, pct)) + '%';
+  }
+  function gib(n) { return (n / 1073741824).toFixed(1); }
+
+  function loadSystem() {
+    // 轮询可能在页面被换掉之后还会触发一次 —— 元素没了就收手
+    if (!$('s-cpu')) { stopPolling(); return; }
+    WM.fetchJSON('/api/system').then(function (res) {
+      if (!$('s-cpu')) { stopPolling(); return; }
+      if (!res.ok) { WM.toast(res.message || '读取失败', 'danger'); return; }
+      var d = res.data;
+
+      var cpu = Math.round(d.cpu_percent || 0);
+      $('s-cpu').textContent = cpu + '%';
+      setMeter('s-cpu-meter', cpu);
+      $('s-cpu-hint').textContent = d.cpu_count + ' 个逻辑核心';
+
+      var mp = Math.round(d.memory_percent || 0);
+      $('s-mem').textContent = mp + '%';
+      setMeter('s-mem-meter', mp);
+      $('s-mem-hint').textContent = gib(d.memory_used) + ' / ' + gib(d.memory_total) + ' GB';
+
+      if (d.disk_total) {
+        var dp = Math.round(d.disk_percent || 0);
+        $('s-disk').textContent = dp + '%';
+        setMeter('s-disk-meter', dp);
+        $('s-disk-hint').textContent = gib(d.disk_used) + ' / ' + gib(d.disk_total) + ' GB';
+      } else {
+        $('s-disk').textContent = '不可用';
+        $('s-disk-hint').textContent = '读不到磁盘信息';
+      }
+
+      $('s-name').textContent = d.panel.name;
+      $('s-version').textContent = 'v' + d.panel.version;
+      $('s-author').textContent = d.panel.author;
+      var pd = $('s-plugin-dir');
+      pd.textContent = d.plugin_dir;
+      pd.title = d.plugin_dir;
+
+      $('s-platform').textContent = d.platform + ' ' + d.platform_version;
+      $('s-python').textContent = d.python_version;
+      $('s-cpu-count').textContent = d.cpu_count + ' 核';
+      $('s-uptime').textContent = d.uptime ? WM.fmtDur(d.uptime) : '–';
+    });
+  }
+
+  function startPolling() {
+    stopPolling();
+    // 页面不可见时不轮询 —— 后台标签页每 5 秒打一次接口纯属浪费
+    timer = setInterval(function () {
+      if (!document.hidden && activeTab === 'system') loadSystem();
+    }, 5000);
+  }
+  function stopPolling() { if (timer) { clearInterval(timer); timer = null; } }
+
+  function onVisibility() {
+    if (document.hidden) stopPolling();
+    else if (activeTab === 'system') { loadSystem(); startPolling(); }
+  }
+  document.addEventListener('visibilitychange', onVisibility);
+
+  $('sys-refresh').addEventListener('click', function () { loadSystem(); WM.toast('已刷新'); });
+
+  /* ==================== 收尾 ==================== */
+
+  // 本页会被 AJAX 反复注入。旧的定时器和 document 级监听器不会随页面内容一起
+  // 消失，必须自己清 —— 否则来回切几次页面就会有好几个定时器同时在跑。
+  if (window.__wmSettingsCleanup) window.__wmSettingsCleanup();
+  window.__wmSettingsCleanup = WM.onPageCleanup(function () {
+    stopPolling();
+    document.removeEventListener('visibilitychange', onVisibility);
+  });
+
+  loadLayout();
+  setTab('layout');
+})();
 </script>

@@ -1,375 +1,100 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Windmoon Panel</title>
-    <!-- 引入Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- 引入Font Awesome（添加完整性检查和加载回退） -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" integrity="sha256-eZrrJcwDc/3uDhsdt61sL2oOBY362qM3lon1gyExkL0=" crossorigin="anonymous">
-    <script>
-        // 检查Font Awesome是否加载成功，如果没有则尝试加载备用CDN
-        (function() {
-            function checkFontAwesome() {
-                // 创建一个测试元素
-                var span = document.createElement('span');
-                span.className = 'fa fa-check';
-                span.style.position = 'absolute';
-                span.style.visibility = 'hidden';
-                document.body.appendChild(span);
-                
-                // 检查字体是否加载（通过比较宽度）
-                var width = span.offsetWidth;
-                if (width < 10) {
-                    console.warn('Font Awesome未正确加载，尝试备用CDN');
-                    // 尝试加载备用CDN
-                    var link = document.createElement('link');
-                    link.rel = 'stylesheet';
-                    link.href = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css';
-                    document.head.appendChild(link);
-                    
-                    // 添加加载失败提示
-                    setTimeout(function() {
-                        var testSpan = document.createElement('span');
-                        testSpan.className = 'fa fa-check';
-                        testSpan.style.position = 'absolute';
-                        testSpan.style.visibility = 'hidden';
-                        document.body.appendChild(testSpan);
-                        var newWidth = testSpan.offsetWidth;
-                        if (newWidth < 10) {
-                            console.error('Font Awesome加载失败，请检查网络连接');
-                            // 显示加载失败提示
-                            const alertDiv = document.createElement('div');
-                            alertDiv.className = 'fixed top-20 left-0 right-0 bg-red-500 text-white p-3 text-center z-50';
-                            alertDiv.textContent = 'Font Awesome图标库加载失败，图标可能无法正常显示';
-                            document.body.appendChild(alertDiv);
-                            setTimeout(() => alertDiv.remove(), 5000);
-                        }
-                        document.body.removeChild(testSpan);
-                    }, 1000);
-                }
-                document.body.removeChild(span);
-            }
-            
-            // 页面加载完成后检查
-            if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', checkFontAwesome);
-            } else {
-                checkFontAwesome();
-            }
-        })();
-    </script>
-    <!-- 配置Tailwind -->
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        primary: '#4F46E5',
-                        secondary: '#10B981',
-                        dark: '#1E293B',
-                        light: '#F8FAFC'
-                    },
-                    fontFamily: {
-                        sans: ['Inter', 'system-ui', 'sans-serif'],
-                    },
-                },
-            }
-        }
-    </script>
-    <style type="text/tailwindcss">
-        @layer utilities {
-            .content-auto {
-                content-visibility: auto;
-            }
-            .sidebar-item-active {
-                background-color: rgba(79, 70, 229, 0.1);
-                color: #4F46E5;
-                border-right-width: 4px;
-                border-right-color: #4F46E5;
-            }
-            .transition-all-300 {
-                transition-property: all;
-                transition-duration: 300ms;
-                transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
-            }
-            /* 确保Font Awesome字体优先加载 */
-            [class^="fa-"], [class*=" fa-"] {
-                font-family: 'FontAwesome' !important;
-                speak: none;
-                font-style: normal;
-                font-weight: normal;
-                font-variant: normal;
-                text-transform: none;
-                line-height: 1;
-                -webkit-font-smoothing: antialiased;
-                -moz-osx-font-smoothing: grayscale;
-            }
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>Windmoon Panel</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cg fill='white'%3E%3Crect x='7.5' y='7.5' width='7' height='7' rx='1.6'/%3E%3Crect x='17.5' y='7.5' width='7' height='7' rx='1.6'/%3E%3Crect x='7.5' y='17.5' width='7' height='7' rx='1.6'/%3E%3Crect x='17.5' y='17.5' width='7' height='7' rx='1.6'/%3E%3C/g%3E%3C/svg%3E">
+<!-- 主题必须在首屏渲染前定好，否则深色用户会先看到一闪的白屏。
+     所以这段小脚本内联、且放在样式表之前。 -->
+<script>
+  (function () {
+    try {
+      var t = localStorage.getItem('wm-theme');
+      var auto = (t !== 'light' && t !== 'dark');   // 没存过、或选了「跟随系统」
+      if (t === 'dark' || (auto && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    } catch (e) {}
+  })();
+</script>
+<link rel="stylesheet" href="/static/css/windmoon.css">
 </head>
-<body class="bg-gray-50 min-h-screen flex flex-col">
-    <!-- 顶部导航栏 -->
-    <!-- 顶部导航栏 -->
-    <header class="bg-white shadow-sm fixed top-0 left-0 right-0 z-30">
-        <div class="h-16 flex items-center px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center space-x-3 flex-shrink-0">
-                <i class="fa fa-puzzle-piece text-primary text-2xl"></i>
-                <h1 class="text-xl font-bold text-dark">Windmoon Panel</h1>
-            </div>
-            <div class="ml-auto flex items-center space-x-4">
-                <!-- 用户信息 -->
-                <div id="user-info" class="flex items-center space-x-3">
-                    <span class="text-sm text-gray-600"><i class="fa fa-user-circle mr-1"></i><span id="current-username">加载中...</span></span>
-                    <button onclick="handleLogout()" class="px-3 py-1.5 text-sm bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition-all-300 flex items-center gap-1">
-                        <i class="fa fa-sign-out"></i> 退出登录
-                    </button>
-                </div>
-                <!--
-                <button id="theme-toggle" class="p-2 rounded-full hover:bg-gray-100 transition-all-300">
-                    <i class="fa fa-moon-o text-gray-600"></i>
-                </button>
-                -->
-                <!--主题切换仅仅是个TODO罢了-->
-                <div class="relative">
-                    <span class="absolute inset-y-0 left-0 flex items-center pl-2">
-                        <i class="fa fa-search text-gray-400"></i>
-                    </span>
-                </div>
-            </div>
-        </div>
-    </header>
+<body>
 
-    <!-- 主要内容区域 -->
-    <div class="flex flex-1 pt-16">
-        <!-- 侧边栏 -->
-        <aside id="sidebar" class="w-64 bg-white border-r border-gray-200 fixed left-0 top-16 bottom-0 overflow-y-auto z-20 transition-all-300">
-            <div class="py-4">
-                <div class="px-4 mb-6">
-                    <div class="text-xs font-semibold text-gray-400 uppercase tracking-wider">主菜单</div>
-                </div>
-                <!-- 侧边栏内容将通过JS动态加载 -->
-                <nav id="sidebar-nav" class="space-y-1">
-                    <!-- 初始加载时显示加载状态 -->
-                    <div class="px-4 py-3 text-center text-gray-500">
-                        <i class="fa fa-spinner fa-spin mr-2"></i> 加载中...
-                    </div>
-                </nav>
-            </div>
-        </aside>
+<div class="app">
 
-        <!-- 主内容区 -->
-        <main id="main-content" class="flex-1 ml-64 p-6 transition-all-300">
-            <!-- 内容将通过AJAX动态加载 -->
-            <div id="content-container" class="bg-white rounded-xl shadow-sm p-6 min-h-[calc(100vh-8rem)]">
-                <div class="flex flex-col items-center justify-center h-64 text-gray-500">
-                    <i class="fa fa-circle-o-notch fa-spin text-3xl mb-4"></i>
-                    <p>加载中...</p>
-                </div>
-            </div>
-        </main>
+  <!-- ==================== 侧边栏 ==================== -->
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg class="ic ic-18" aria-hidden="true"><use href="/static/icons.svg#i-th-large"></use></svg>
+      </div>
+      <div>
+        <div class="brand-text">Windmoon Panel</div>
+        <div class="brand-sub">风月管理面板</div>
+      </div>
+      <button class="btn btn--ghost btn--icon only-mobile ml-auto" data-drawer-close type="button"
+              aria-label="关闭菜单">
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-times"></use></svg>
+      </button>
     </div>
 
-    <!-- JavaScript -->
-    <script>
-        // 侧边栏加载函数
-        function loadSidebar() {
-            return fetch('/api/sidebar')
-                .then(response => response.json())
-                .then(data => {
-                    const sidebarNav = document.getElementById('sidebar-nav');
-                    sidebarNav.innerHTML = '';
-                    
-                    // 添加菜单项
-                    data.menu.forEach(item => {
-                        const menuItem = document.createElement('a');
-                        menuItem.href = '#';
-                        menuItem.className = `flex items-center px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-all-300 group`;
-                        menuItem.dataset.page = item.page;
-                        
-                        // 点击事件 - 通过hash导航到对应页面
-                        menuItem.addEventListener('click', function(e) {
-                            e.preventDefault();
-                            navigateTo(this.dataset.page);
-                        });
-                        
-                        menuItem.innerHTML = `
-                            <i class="${item.icon} w-5 h-5 mr-3 text-gray-500 group-hover:text-primary transition-all-300"></i>
-                            <span>${item.name}</span>
-                        `;
+    <!-- 菜单由 WM.initShell() 拉 /api/sidebar 渲染 -->
+    <nav class="nav" id="sidebar-nav" aria-label="主菜单">
+      <div class="loading">
+        <svg class="ic ic-18 ic-spin" aria-hidden="true"><use href="/static/icons.svg#i-spinner"></use></svg>
+        <span>加载中...</span>
+      </div>
+    </nav>
 
-                        sidebarNav.appendChild(menuItem);
-                    });
-                    return data.menu;
-                })
-                .catch(error => {
-                    console.error('加载侧边栏失败:', error);
-                    const sidebarNav = document.getElementById('sidebar-nav');
-                    sidebarNav.innerHTML = '<div class="px-4 py-3 text-center text-red-500"><i class="fa fa-exclamation-circle mr-2"></i> 加载失败</div>';
-                });
-        }
+    <div class="sidebar-foot">
+      <div class="avatar" id="current-avatar">–</div>
+      <div class="who">
+        <b id="current-username">加载中…</b>
+        <span id="current-role"></span>
+      </div>
+      <button class="btn btn--ghost btn--icon" id="logout-btn" type="button" title="退出登录"
+              aria-label="退出登录">
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-sign-out"></use></svg>
+      </button>
+    </div>
+  </aside>
 
-        // 设置侧边栏选中项
-        function setActiveMenuItem(page) {
-            document.querySelectorAll('#sidebar-nav a').forEach(el => {
-                el.classList.remove('sidebar-item-active');
-                if (el.dataset.page === page) {
-                    el.classList.add('sidebar-item-active');
-                }
-            });
-        }
+  <!-- ==================== 主区域 ==================== -->
+  <div class="main">
+    <header class="topbar">
+      <button class="btn btn--ghost btn--icon only-mobile" id="burger" type="button" aria-label="打开菜单">
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-bars"></use></svg>
+      </button>
 
-        // 内容加载函数
-        function loadContent(page) {
-            const contentContainer = document.getElementById('content-container');
-            
-            // 显示加载状态
-            contentContainer.innerHTML = `
-                <div class="flex flex-col items-center justify-center h-64 text-gray-500">
-                    <i class="fa fa-circle-o-notch fa-spin text-3xl mb-4"></i>
-                    <p>加载中...</p>
-                </div>
-            `;
-            
-            // 使用AJAX加载内容
-            fetch(`/page/${page}`)
-                .then(response => {
-                    if (!response.ok) {
-                        throw new Error('Network response was not ok');
-                    }
-                    return response.text();
-                })
-                .then(html => {
-                    // 动画过渡效果
-                    contentContainer.style.opacity = '0';
-                    setTimeout(() => {
-                        contentContainer.innerHTML = html;
-                        contentContainer.style.opacity = '1';
-                        
-                        // 关键修复：手动执行新加载内容中的JavaScript代码
-                        executeScriptsInElement(contentContainer);
-                    }, 300);
-                })
-                .catch(error => {
-                    console.error('加载内容失败:', error);
-                    contentContainer.innerHTML = `
-                        <div class="flex flex-col items-center justify-center h-64 text-red-500">
-                            <i class="fa fa-exclamation-circle text-3xl mb-4"></i>
-                            <p>加载失败</p>
-                        </div>
-                    `;
-                });
-        }
+      <div class="crumb">
+        <span>Windmoon Panel</span><span>/</span><b id="crumb">—</b>
+      </div>
 
-        // 执行元素内所有脚本的辅助函数
-        function executeScriptsInElement(element) {
-            // 获取所有脚本标签
-            const scripts = element.querySelectorAll('script');
-            
-            // 移除所有脚本标签
-            scripts.forEach(oldScript => {
-                // 创建新脚本元素
-                const newScript = document.createElement('script');
-                
-                // 复制所有属性
-                Array.from(oldScript.attributes).forEach(attr => {
-                    newScript.setAttribute(attr.name, attr.value);
-                });
-                
-                // 复制脚本内容
-                newScript.textContent = oldScript.textContent;
-                
-                // 替换旧脚本，这会触发脚本执行
-                oldScript.parentNode.replaceChild(newScript, oldScript);
-            });
-        }
+      <div class="grow"></div>
 
-        // 获取当前用户信息
-        function loadUserInfo() {
-            fetch('/api/user')
-                .then(r => r.json())
-                .then(data => {
-                    if (data.success && data.username) {
-                        document.getElementById('current-username').textContent = data.username;
-                    }
-                })
-                .catch(() => {
-                    document.getElementById('current-username').textContent = '未知';
-                });
-        }
+      <button class="btn btn--ghost btn--icon" data-theme-toggle type="button" title="切换主题"
+              aria-label="切换深色/浅色主题">
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-moon-o"></use></svg>
+      </button>
+    </header>
 
-        // 退出登录
-        function handleLogout() {
-            if (!confirm('确定要退出登录吗？')) return;
-            fetch('/api/logout', {method: 'POST'})
-                .then(() => { window.location.href = '/login'; })
-                .catch(() => { window.location.href = '/login'; });
-        }
+    <main id="main-content" class="content">
+      <!-- 页面片段注入这里。每个页面自己渲染 .card，所以这一层不做卡片样式，
+           否则会出现卡片套卡片。 -->
+      <div id="content-container">
+        <div class="loading">
+          <svg class="ic ic-20 ic-spin" aria-hidden="true"><use href="/static/icons.svg#i-spinner"></use></svg>
+          <span>页面加载中...</span>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
 
-        // 打开页面时默认展示的页面
-        const DEFAULT_PAGE = 'dashboard';
-
-        // 从 URL hash 解析页面名（如 #/settings → settings），无 hash 返回 null
-        function getPageFromHash() {
-            try {
-                return decodeURIComponent(location.hash.replace(/^#\/?/, '')) || null;
-            } catch (e) {
-                return null;
-            }
-        }
-
-        // 统一导航入口：侧边栏点击与 hash 变化（刷新/前进/后退）都走这里
-        function navigateTo(page, options) {
-            const updateHash = !options || options.updateHash !== false;
-            if (updateHash) {
-                const target = '#/' + page;
-                if (location.hash === target) {
-                    // hash 未变化不会触发 hashchange，直接加载
-                    loadContent(page);
-                    setActiveMenuItem(page);
-                } else {
-                    // 交给 hashchange 统一处理，避免重复加载
-                    location.hash = target;
-                }
-                return;
-            }
-            loadContent(page);
-            setActiveMenuItem(page);
-        }
-
-        // 浏览器前进/后退/手动改hash时同步页面
-        window.addEventListener('hashchange', function() {
-            navigateTo(getPageFromHash() || DEFAULT_PAGE, { updateHash: false });
-        });
-
-        // 页面加载完成后初始化
-        document.addEventListener('DOMContentLoaded', function() {
-            // 加载侧边栏，随后根据 hash 恢复当前页面（刷新后不再跳回首页）
-            loadSidebar().then(menu => {
-                const hashPage = getPageFromHash();
-                const valid = hashPage && Array.isArray(menu) && menu.some(item => item.page === hashPage);
-                if (hashPage && !valid) {
-                    // 清掉无效 hash，避免刷新反复落到404
-                    history.replaceState(null, '', location.pathname + location.search);
-                }
-                navigateTo(valid ? hashPage : DEFAULT_PAGE, { updateHash: !!valid });
-            });
-            // 加载用户信息
-            loadUserInfo();
-
-            // 添加图标加载检查
-            setTimeout(function() {
-                const testIcon = document.createElement('i');
-                testIcon.className = 'fa fa-check';
-                document.body.appendChild(testIcon);
-                const computedStyle = window.getComputedStyle(testIcon);
-                if (computedStyle.getPropertyValue('font-family').indexOf('FontAwesome') === -1) {
-                    console.warn('Font Awesome 可能没有正确加载，请检查网络连接或CDN设置');
-                }
-                document.body.removeChild(testIcon);
-            }, 2000);
-        });
-    </script>
+<script src="/static/js/windmoon.js"></script>
+<script>WM.initShell();</script>
 </body>
 </html>

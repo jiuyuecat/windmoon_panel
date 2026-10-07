@@ -1,613 +1,548 @@
-<div class="space-y-6">
-    <div class="flex items-center justify-between">
-        <h2 class="text-2xl font-bold text-dark">仪表盘</h2>
-        <div class="flex space-x-3">
-            <button class="px-4 py-2 border border-gray-200 rounded-lg shadow-sm hover:bg-gray-50 transition-all-300">
-                <i class="fa fa-refresh"></i>
-            </button>
-        </div>
+<div class="page-head">
+  <div>
+    <h1>仪表盘</h1>
+    <p>面板与插件的整体运行状况</p>
+  </div>
+  <div class="actions">
+    <button class="btn" id="dash-refresh" type="button">
+      <svg class="ic ic-14"><use href="/static/icons.svg#i-refresh"></use></svg>刷新
+    </button>
+  </div>
+</div>
+
+<!-- ===== 概览磁贴 ===== -->
+<div class="grid cols-4">
+  <div class="card stat">
+    <div class="top"><span class="label">已加载插件</span>
+      <span class="icon"><svg class="ic"><use href="/static/icons.svg#i-puzzle-piece"></use></svg></span>
     </div>
-    
-    <!-- 统计卡片 -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div class="bg-gradient-to-br from-primary/5 to-primary/10 p-6 rounded-xl border border-primary/20">
-            <div class="flex items-start justify-between">
-                <div>
-                    <p class="text-sm text-gray-500 mb-1">已加载插件</p>
-                    <h3 class="text-3xl font-bold text-primary"><span id="plugin-count">0</span></h3>
-                </div>
-                <div class="w-12 h-12 rounded-full bg-primary/20 flex items-center justify-center text-primary">
-                    <i class="fa fa-puzzle-piece text-xl"></i>
-                </div>
-            </div>
-            <div class="mt-4 text-xs text-green-600 flex items-center">
-                <i class="fa fa-arrow-up mr-1"></i> 全部正常运行中
-            </div>
-        </div>
-        
-        <div class="bg-gradient-to-br from-amber-50 to-amber-100 p-6 rounded-xl border border-amber-200">
-            <div class="flex items-start justify-between">
-                <div>
-                    <p class="text-sm text-gray-500 mb-1">系统状态</p>
-                    <h3 class="text-3xl font-bold text-amber-600">正常</h3>
-                </div>
-                <div class="w-12 h-12 rounded-full bg-amber-200/30 flex items-center justify-center text-amber-600">
-                    <i class="fa fa-heartbeat text-xl"></i>
-                </div>
-            </div>
-            <div class="mt-4 text-xs text-amber-600 flex items-center">
-                <i class="fa fa-check-circle mr-1"></i> 最后检查: <span id="last-check"></span>
-            </div>
-        </div>
+    <div class="value"><span id="stat-plugins">–</span></div>
+    <div class="foot"><svg class="ic ic-13"><use href="/static/icons.svg#i-check-circle"></use></svg>全部正常运行中</div>
+  </div>
+
+  <div class="card stat" id="stat-health-card">
+    <div class="top"><span class="label">系统状态</span>
+      <span class="icon"><svg class="ic"><use href="/static/icons.svg#i-heartbeat"></use></svg></span>
     </div>
-    
-    <!-- QQ 连接 -->
-    <div class="bg-white rounded-xl shadow-sm border border-gray-100">
-        <div class="p-6 border-b border-gray-100 flex items-center justify-between flex-wrap gap-2">
-            <div class="flex items-center space-x-3">
-                <div class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary">
-                    <i class="fa fa-plug"></i>
-                </div>
-                <div>
-                    <h3 class="text-lg font-semibold text-dark">QQ 连接</h3>
-                    <p class="text-sm text-gray-500">系统层连接，所有插件共用这一条</p>
-                </div>
-            </div>
-            <div class="flex items-center space-x-2">
-                <span id="qq-badge" class="text-xs px-3 py-1 rounded-full bg-gray-100 text-gray-600">加载中</span>
-                <button id="qq-toggle-settings" class="px-3 py-1.5 text-sm rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 transition-all-300">
-                    <i class="fa fa-cog mr-1"></i>设置
-                </button>
-            </div>
-        </div>
-
-        <div class="p-6">
-            <div id="qq-summary" class="text-sm text-gray-600 space-y-1">
-                <div><span class="text-gray-400">地址：</span><span id="qq-summary-url">—</span></div>
-                <div><span class="text-gray-400">重连：</span><span id="qq-summary-reconnect">—</span></div>
-                <div id="qq-summary-error-row" class="hidden">
-                    <span class="text-gray-400">最后错误：</span>
-                    <span id="qq-summary-error" class="text-red-600 break-all"></span>
-                </div>
-            </div>
-
-            <div id="qq-settings" class="hidden mt-5 pt-5 border-t border-gray-100">
-                <div id="qq-note" class="hidden text-sm rounded-lg px-3 py-2 mb-4"></div>
-
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div class="space-y-1">
-                        <label class="flex items-center space-x-2 text-sm font-medium text-gray-700">
-                            <input id="qq-enabled" type="checkbox" class="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary/50">
-                            <span>启用 QQ 连接</span>
-                        </label>
-                        <p class="text-xs text-gray-500 ml-6">关掉则完全不连 QQ，面板其余功能不受影响</p>
-                    </div>
-
-                    <div class="space-y-1">
-                        <label for="qq-url" class="block text-sm font-medium text-gray-700">WebSocket 地址</label>
-                        <input id="qq-url" type="text" placeholder="ws://localhost:3002"
-                               class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary">
-                    </div>
-
-                    <div class="space-y-1">
-                        <label for="qq-token" class="block text-sm font-medium text-gray-700">访问令牌</label>
-                        <input id="qq-token" type="text" placeholder="没有就留空"
-                               class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary">
-                    </div>
-
-                    <div class="space-y-1">
-                        <label for="qq-reconnect" class="block text-sm font-medium text-gray-700">断线重连间隔（秒）</label>
-                        <input id="qq-reconnect" type="number" min="1" step="1"
-                               class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary">
-                    </div>
-
-                    <div class="space-y-1">
-                        <label for="qq-heartbeat" class="block text-sm font-medium text-gray-700">心跳间隔（秒）</label>
-                        <input id="qq-heartbeat" type="number" min="1" step="1" placeholder="留空 = 不主动 ping"
-                               class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm text-sm focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary">
-                    </div>
-
-                    <div class="space-y-1">
-                        <label for="qq-scope" class="block text-sm font-medium text-gray-700">作用域（可选）</label>
-                        <input id="qq-scope" type="text" placeholder="留空 = 处理所有群，如 619473451,967257195"
-                               class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary">
-                        <p class="text-xs text-gray-500">
-                            只收这些群的消息。一般留空 ——
-                            某个功能在哪些群生效，去那个插件的「群聊控制」页面配。
-                        </p>
-                    </div>
-                </div>
-
-                <div class="mt-5 flex justify-end space-x-2">
-                    <button id="qq-reconnect" class="px-3 py-2 text-sm rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 transition-all-300">
-                        <i class="fa fa-refresh mr-1"></i>仅重连
-                    </button>
-                    <button id="qq-save" class="px-4 py-2 text-sm rounded-lg bg-primary text-white hover:bg-primary/90 transition-all-300">
-                        保存并重连
-                    </button>
-                </div>
-            </div>
-        </div>
+    <div class="value" style="font-size:19px" id="stat-health">–</div>
+    <div class="foot" id="stat-foot">
+      <svg class="ic ic-13"><use href="/static/icons.svg#i-clock-o"></use></svg>
+      <span id="stat-foot-text">更新于 <span id="stat-time">–</span></span>
     </div>
+  </div>
 
-    <!-- 插件列表 -->
-    <div class="bg-white rounded-xl shadow-sm border border-gray-100">
-        <div class="p-6 border-b border-gray-100 flex items-center justify-between">
-                <h3 class="text-lg font-semibold text-dark">已加载插件</h3>
-                <div class="flex items-center space-x-2">
-                    <input id="plugin-file-input" type="file" class="hidden" />
-                    <button id="upload-plugin-btn" class="px-3 py-1 bg-primary text-white rounded-lg shadow-sm hover:bg-primary/90 transition-all-300">上传插件</button>
-                </div>
-            </div>
-        <div class="p-6">
-            <div id="plugin-list" class="space-y-4">
-                <!-- 插件列表将通过JS动态加载 -->
-                <div class="flex justify-center py-8 text-gray-500">
-                    <i class="fa fa-circle-o-notch fa-spin mr-2"></i>
-                    加载插件列表中...
-                </div>
-            </div>
-        </div>
+  <div class="card stat">
+    <div class="top"><span class="label">CPU</span>
+      <span class="icon"><svg class="ic"><use href="/static/icons.svg#i-tachometer"></use></svg></span>
     </div>
+    <div class="value"><span id="stat-cpu">–</span><small>%</small></div>
+    <div class="meter" id="stat-cpu-meter"><i style="width:0%"></i></div>
+  </div>
 
-    <!-- 配置编辑模态框 -->
-    <div id="config-modal" class="fixed inset-0 bg-black/40 hidden items-center justify-center z-50">
-        <div class="bg-white rounded-lg w-3/4 max-w-2xl p-4">
-            <div class="flex items-center justify-between mb-3">
-                <h4 class="font-semibold">配置文件 <span id="config-modal-name" class="text-gray-400 font-normal text-sm"></span></h4>
-                <button id="close-config-modal" class="text-gray-500 hover:text-gray-700"><i class="fa fa-times"></i></button>
-            </div>
-            <textarea id="config-text" spellcheck="false"
-                      class="w-full h-[60vh] border rounded p-2 bg-gray-50 text-sm font-mono text-gray-800 resize-none focus:outline-none focus:ring-2 focus:ring-primary/40"></textarea>
-            <div class="flex items-center justify-between mt-3">
-                <span id="config-hint" class="text-xs text-gray-500"></span>
-                <div class="flex items-center space-x-2">
-                    <button id="close-config-modal-2" class="px-3 py-1.5 text-sm rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 transition-all-300">取消</button>
-                    <button id="save-config-btn" class="px-3 py-1.5 text-sm rounded-lg bg-primary text-white hover:bg-primary/90 transition-all-300">保存</button>
-                </div>
-            </div>
-        </div>
+  <div class="card stat">
+    <div class="top"><span class="label">内存</span>
+      <span class="icon"><svg class="ic"><use href="/static/icons.svg#i-server"></use></svg></span>
     </div>
+    <div class="value"><span id="stat-mem">–</span><small id="stat-mem-total"></small></div>
+    <div class="meter" id="stat-mem-meter"><i style="width:0%"></i></div>
+  </div>
+</div>
+
+<!-- ===== 系统资源 ===== -->
+<div class="grid cols-2" style="margin-top:16px">
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
+      <div><h3>系统资源</h3><p>面板所在机器</p></div>
+    </div>
+    <div class="card-body">
+      <div class="row between text-sm"><span class="muted">内存</span>
+        <span><b id="res-mem">–</b></span></div>
+      <div class="meter" id="res-mem-meter"><i style="width:0%"></i></div>
+
+      <div class="row between text-sm" style="margin-top:14px"><span class="muted">磁盘</span>
+        <span><b id="res-disk">–</b></span></div>
+      <div class="meter" id="res-disk-meter"><i style="width:0%"></i></div>
+
+      <div class="divider"></div>
+
+      <div class="row between text-sm"><span class="muted">运行环境</span>
+        <span id="res-platform" class="mono">–</span></div>
+      <div class="row between text-sm" style="margin-top:9px"><span class="muted">已运行</span>
+        <span id="res-uptime">–</span></div>
+      <div class="row between text-sm" style="margin-top:9px"><span class="muted">面板版本</span>
+        <span id="res-version" class="mono">–</span></div>
+    </div>
+  </div>
+
+  <!-- ===== QQ 连接 ===== -->
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-plug"></use></svg>
+      <div><h3>QQ 连接</h3><p>系统层连接，所有插件共用这一条</p></div>
+      <div class="actions">
+        <span id="qq-badge" class="badge">加载中</span>
+        <button id="qq-toggle-settings" class="btn btn--sm" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-cog"></use></svg>设置
+        </button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div id="qq-summary" class="text-sm">
+        <div class="row between"><span class="muted">地址</span><span id="qq-summary-url" class="mono">–</span></div>
+        <div class="row between" style="margin-top:9px"><span class="muted">重连间隔</span><span id="qq-summary-reconnect">–</span></div>
+        <div class="row between" style="margin-top:9px" id="qq-summary-error-row" hidden>
+          <span class="muted shrink-0">最后错误</span>
+          <span id="qq-summary-error" class="right" style="color:var(--danger)"></span>
+        </div>
+      </div>
+
+      <div id="qq-settings" hidden style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
+        <div id="qq-note" class="alert alert--info mb-3" hidden></div>
+
+        <div class="grid cols-2">
+          <div class="field" style="grid-column:1/-1">
+            <label class="switch-row" style="cursor:pointer">
+              <span class="switch"><input id="qq-enabled" type="checkbox"><i></i></span>
+              <span class="txt"><b>启用 QQ 连接</b><span>关掉则完全不连 QQ，面板其余功能不受影响</span></span>
+            </label>
+          </div>
+
+          <div class="field">
+            <label for="qq-url">WebSocket 地址</label>
+            <input id="qq-url" class="input mono" type="text" placeholder="ws://localhost:3002">
+          </div>
+
+          <div class="field">
+            <label for="qq-token">访问令牌</label>
+            <input id="qq-token" class="input mono" type="text" placeholder="没有就留空">
+          </div>
+
+          <div class="field">
+            <label for="qq-reconnect">断线重连间隔（秒）</label>
+            <input id="qq-reconnect" class="input" type="number" min="1" step="1">
+          </div>
+
+          <div class="field">
+            <label for="qq-heartbeat">心跳间隔（秒）</label>
+            <input id="qq-heartbeat" class="input" type="number" min="1" step="1" placeholder="留空 = 不主动 ping">
+          </div>
+
+          <div class="field" style="grid-column:1/-1">
+            <label for="qq-scope">作用域（可选）</label>
+            <input id="qq-scope" class="input mono" type="text"
+                   placeholder="留空 = 处理所有群，如 619473451,967257195">
+            <p class="hint">只收这些群的消息。一般留空 —— 某个功能在哪些群生效，
+              去那个插件的「群聊控制」页面配。</p>
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-2 mt-4">
+          <button id="qq-reconnect" class="btn" type="button">
+            <svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>仅重连
+          </button>
+          <button id="qq-save" class="btn btn--primary" type="button">保存并重连</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 插件列表 ===== -->
+<div class="card" style="margin-top:16px">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-puzzle-piece"></use></svg>
+    <div><h3>已加载插件</h3><p id="plugin-count-hint">加载中…</p></div>
+    <div class="actions">
+      <input id="plugin-file-input" type="file" accept=".zip" hidden>
+      <button id="upload-plugin-btn" class="btn btn--sm btn--primary" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-plus"></use></svg>上传插件
+      </button>
+    </div>
+  </div>
+  <div id="plugin-list" class="card-body tight"></div>
 </div>
 
 <script>
-// 本页是通过 AJAX 注入的（base.html 先 innerHTML 再重建 <script>），同一会话里会被执行多次。
-// 包成 IIFE 有两个必要原因：
-//   1. 顶层的 const/let 在全局词法环境里只能声明一次，二次注入会直接 SyntaxError，
-//      整段脚本连末尾的 loadPluginData() 都不跑（插件列表变空）——已用 vm 实测确认；
-//   2. 挂在 document 上的监听器不会随页面内容一起被替换，得自己控制注册次数。
-(function() {
-const ADMIN_PLUGINS_URL = '/api/admin/plugins';
-const PUBLIC_PLUGINS_URL = '/api/plugins';
-// 插件名 -> 插件数据。菜单的点击处理器要查 dependents 来提示会牵连谁，
-// 而它拿不到渲染时的闭包，所以在这里存一份。
-const pluginCache = {};
+(function () {
+  'use strict';
+  const ADMIN_PLUGINS_URL = '/api/admin/plugins';
+  const PUBLIC_PLUGINS_URL = '/api/plugins';
+  const QQ_API = '/api/admin/qq';
+  const pluginCache = {};
 
-function renderPluginCard(plugin, isAdmin) {
-    const pluginCard = document.createElement('div');
-    pluginCard.className = 'bg-gray-50 rounded-lg p-4 hover:shadow-md transition-all-300 border border-gray-100';
-    const enabledBadge = isAdmin ? (plugin.enabled ? '<span class="text-xs px-2 py-1 rounded-full bg-green-100 text-green-700">已启用</span>' : '<span class="text-xs px-2 py-1 rounded-full bg-red-100 text-red-700">已禁用</span>') : '';
+  const $ = id => document.getElementById(id);
+
+  /* ==================== 插件列表 ==================== */
+
+  function pluginMenu(plugin, isAdmin) {
+    if (!isAdmin) return '';
     const dependents = plugin.dependents || [];
-    const dependentsHint = dependents.length
-        ? `<p class="text-xs text-amber-600 mt-1"><i class="fa fa-sitemap mr-1"></i>被 ${dependents.join('、')} 依赖</p>`
-        : '';
-    const cogHtml = isAdmin ? `
-        <div class="relative inline-block">
-            <button class="plugin-cog-btn p-2 text-gray-400 hover:text-primary transition-all-300" data-name="${plugin.name}">
-                <i class="fa fa-cog"></i>
-            </button>
-            <div class="plugin-menu hidden absolute right-0 mt-2 w-48 bg-white border rounded shadow z-50 text-sm" data-for="${plugin.name}">
-                <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="load">加载</button>
-                <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="unload">卸载</button>
-                <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="toggle">${plugin.enabled ? '禁用' : '启用'}</button>
-                <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="reload" data-cascade="false">重载</button>
-                <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="reload" data-cascade="true">级联重载${dependents.length ? ` (${dependents.length})` : ''}</button>
-                <button class="menu-item block w-full text-left px-3 py-2 hover:bg-gray-50" data-action="config">配置文件</button>
-            </div>
-        </div>` : '';
-
-    pluginCard.innerHTML = `
-        <div class="flex items-center justify-between">
-            <div class="flex items-center space-x-4">
-                <div class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary">
-                    <i class="fa fa-cube"></i>
-                </div>
-                <div>
-                    <h4 class="font-medium text-dark">${plugin.name}</h4>
-                    <p class="text-sm text-gray-500">${plugin.description || '无描述信息'}</p>
-                    ${dependentsHint}
-                </div>
-            </div>
-            <div class="flex items-center space-x-3">
-                ${enabledBadge}
-                ${cogHtml}
-            </div>
+    return `
+      <div class="menu-wrap">
+        <button class="btn btn--ghost btn--icon" data-cog="${WM.esc(plugin.name)}" type="button"
+                aria-label="插件操作">
+          <svg class="ic"><use href="/static/icons.svg#i-cog"></use></svg>
+        </button>
+        <div class="menu" data-menu="${WM.esc(plugin.name)}" hidden>
+          <button data-action="load"><svg class="ic ic-14"><use href="/static/icons.svg#i-play"></use></svg>加载</button>
+          <button data-action="unload"><svg class="ic ic-14"><use href="/static/icons.svg#i-power-off"></use></svg>卸载</button>
+          <button data-action="toggle"><svg class="ic ic-14"><use href="/static/icons.svg#i-check"></use></svg>${plugin.enabled ? '禁用' : '启用'}</button>
+          <div class="sep"></div>
+          <button data-action="reload" data-cascade="false"><svg class="ic ic-14"><use href="/static/icons.svg#i-refresh"></use></svg>重载</button>
+          <button data-action="reload" data-cascade="true"><svg class="ic ic-14"><use href="/static/icons.svg#i-refresh"></use></svg>级联重载${dependents.length ? ` (${dependents.length})` : ''}</button>
+          <div class="sep"></div>
+          <button data-action="config"><svg class="ic ic-14"><use href="/static/icons.svg#i-file-text-o"></use></svg>配置文件</button>
         </div>
-    `;
-    return pluginCard;
-}
+      </div>`;
+  }
 
-function bindMenuHandlers() {
-    // toggle menu
-    document.querySelectorAll('.plugin-cog-btn').forEach(btn => {
-        btn.addEventListener('click', function(e) {
-            e.stopPropagation();
-            const name = this.dataset.name;
-            // close others
-            document.querySelectorAll('.plugin-menu').forEach(m => {
-                if (m.dataset.for !== name) m.classList.add('hidden');
-            });
-            const menu = document.querySelector(`.plugin-menu[data-for="${name}"]`);
-            if (menu) menu.classList.toggle('hidden');
-        });
-    });
-
-    // menu item handlers
-    document.querySelectorAll('.plugin-menu .menu-item').forEach(item => {
-        item.addEventListener('click', function(e) {
-            e.stopPropagation();
-            const action = this.dataset.action;
-            const menu = this.closest('.plugin-menu');
-            const name = menu ? menu.dataset.for : null;
-            if (!name) return;
-            if (action === 'config') {
-                fetch(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/config`)
-                    .then(r => r.json())
-                    .then(res => {
-                        if (res.success) {
-                            openConfigModal(name, res.config);
-                        } else {
-                            alert(res.message || '读取配置失败');
-                        }
-                    })
-                    .catch(() => alert('读取配置失败'));
-            } else {
-                const cascade = this.dataset.cascade === 'true';
-                // 确认框里说清楚会牵连谁，别让人点完才发现一堆插件被重载了
-                const dependents = (pluginCache[name] || {}).dependents || [];
-                let what = action;
-                if (action === 'reload') {
-                    what = cascade ? '级联重载' : '重载';
-                    if (cascade && dependents.length) {
-                        what += `（会连带重载: ${dependents.join('、')}）`;
-                    }
-                }
-                if (!confirm(`确认对插件 ${name} 执行「${what}」？`)) return;
-
-                const init = {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                };
-                if (action === 'reload') init.body = JSON.stringify({cascade});
-
-                fetch(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/${action}`, init)
-                    .then(r => r.json())
-                    .then(res => {
-                        alert(res.message || (res.success ? '操作成功' : '操作失败'));
-                        loadPluginData();
-                    })
-                    .catch(() => alert('操作失败'));
-            }
-        });
-    });
-
-    // click outside to close menus
-    // 这个监听挂在 document 上（不是页面内容里），而 document 在 AJAX 换页时不会被替换，
-    // 每次刷新列表都重绑就会越堆越多 —— 所以只注册一次。
-    if (!window._wmpPluginMenuCloserBound) {
-        window._wmpPluginMenuCloserBound = true;
-        document.addEventListener('click', function() {
-            document.querySelectorAll('.plugin-menu').forEach(m => m.classList.add('hidden'));
-        });
+  function renderPluginList(plugins, isAdmin) {
+    const box = $('plugin-list');
+    if (!plugins.length) {
+      WM.emptyInto(box, '暂无插件', '把插件压缩包拖进来，或点右上角「上传插件」', 'puzzle-piece');
+      return;
     }
-}
+    box.innerHTML = plugins.map(p => {
+      const dependents = p.dependents || [];
+      const depHint = dependents.length
+        ? `<div class="desc" style="color:var(--warn)">
+             <svg class="ic ic-13"><use href="/static/icons.svg#i-sitemap"></use></svg>
+             被 ${WM.esc(dependents.join('、'))} 依赖</div>` : '';
+      const state = p.enabled
+        ? '<span class="badge badge--ok">已启用</span>'
+        : '<span class="badge badge--danger">已禁用</span>';
+      const ver = p.version ? `<span class="badge">v${WM.esc(p.version)}</span>` : '';
+      return `
+        <div class="list-item">
+          <div class="plugin-icon"><svg class="ic"><use href="/static/icons.svg#i-cube"></use></svg></div>
+          <div class="grow">
+            <div class="title">${WM.esc(p.name)}</div>
+            <div class="desc">${WM.esc(p.description || '无描述信息')}</div>
+            ${depHint}
+          </div>
+          ${ver}
+          ${state}
+          ${pluginMenu(p, isAdmin)}
+        </div>`;
+    }).join('');
+  }
 
-// ---- 配置弹窗 ----
+  function loadPluginData() {
+    const box = $('plugin-list');
+    if (!box) return;
+    WM.loadingInto(box, '正在加载插件列表...');
 
-function showConfigModal() {
-    const modal = document.getElementById('config-modal');
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
-}
+    WM.fetchJSON(ADMIN_PLUGINS_URL).then(res => {
+      if (res.status === 403) return WM.fetchJSON(PUBLIC_PLUGINS_URL).then(pub => ({ res: pub, admin: false }));
+      return { res, admin: true };
+    }).then(({ res, admin }) => {
+      // 管理员接口挂掉时退回公开接口，别让整页空白
+      window.__wmIsAdmin = admin;
+      const plugins = (res.data && res.data.plugins) || [];
+      $('stat-plugins').textContent = plugins.length;
+      $('plugin-count-hint').textContent = plugins.length + ' 个插件';
+      Object.keys(pluginCache).forEach(k => delete pluginCache[k]);
+      plugins.forEach(p => { pluginCache[p.name] = p; });
+      renderPluginList(plugins, admin);
+    }).catch(e => WM.errorInto(box, e.message));
+  }
 
-function openConfigModal(name, text) {
-    const modal = document.getElementById('config-modal');
-    modal.dataset.plugin = name;
-    document.getElementById('config-modal-name').textContent = name;
-    document.getElementById('config-text').value = text;
-    document.getElementById('config-hint').textContent = '保存后需重载插件才生效；JSON 不合法会被拒绝';
-    showConfigModal();
-}
+  // 菜单开合：同一个 document 监听器只挂一次，否则每次刷新列表都会越堆越多
+  document.addEventListener('click', function (e) {
+    const cog = e.target.closest('[data-cog]');
+    const node = cog ? document.querySelector(`[data-menu="${CSS.escape(cog.dataset.cog)}"]`) : null;
+    document.querySelectorAll('[data-menu]').forEach(m => { if (m !== node) m.hidden = true; });
+    if (cog && node) { node.hidden = !node.hidden; return; }
 
-function closeConfigModal() {
-    const modal = document.getElementById('config-modal');
-    if (!modal) return;
-    modal.classList.add('hidden');
-    modal.classList.remove('flex');
-}
+    const item = e.target.closest('[data-menu] [data-action]');
+    if (!item) return;
+    const menu = item.closest('[data-menu]');
+    const name = menu.dataset.menu;
+    menu.hidden = true;
+    runPluginAction(name, item.dataset.action, item.dataset.cascade === 'true');
+  });
 
-function saveConfig() {
-    const modal = document.getElementById('config-modal');
-    const name = modal.dataset.plugin;
-    if (!name) return;
+  function runPluginAction(name, action, cascade) {
+    if (action === 'config') {
+      WM.fetchJSON(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/config`).then(res => {
+        if (!res.ok) { WM.toast(res.message || '读取配置失败', 'danger'); return; }
+        openConfigModal(name, res.data.config);
+      });
+      return;
+    }
+    const dependents = (pluginCache[name] || {}).dependents || [];
+    let what = { load: '加载', unload: '卸载', toggle: '启用/禁用切换', reload: '重载' }[action] || action;
+    if (action === 'reload') {
+      what = cascade ? '级联重载' : '重载';
+      if (cascade && dependents.length) what += `（会连带重载：${dependents.join('、')}）`;
+    }
+    WM.confirm({
+      title: '插件操作',
+      body: `确认对插件「${name}」执行「${what}」？`,
+      danger: action === 'unload',
+    }).then(yes => {
+      if (!yes) return;
+      const init = { method: 'POST' };
+      if (action === 'reload') init.body = { cascade };
+      WM.fetchJSON(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/${action}`, init).then(res => {
+        WM.toast(res.message || (res.ok ? '操作成功' : '操作失败'), res.ok ? 'ok' : 'danger');
+        loadPluginData();
+      });
+    });
+  }
 
-    const text = document.getElementById('config-text').value;
-    // 先在本地过一遍，免得把语法错误直接写进配置文件
-    try {
-        JSON.parse(text);
-    } catch (e) {
-        alert('JSON 格式不合法，未保存：\n' + e.message);
+  /* ==================== 配置编辑器 ==================== */
+
+  function openConfigModal(name, text) {
+    const form = WM.el('div');
+    form.innerHTML = `
+      <div class="field">
+        <textarea id="config-text" class="textarea mono" spellcheck="false"></textarea>
+        <p class="hint" id="config-hint">保存后会做一次 JSON 校验，不合法直接拒绝写入。
+          改完需要重载插件才生效。</p>
+      </div>`;
+    form.querySelector('#config-text').value = text;
+
+    const foot = WM.el('div', 'flex gap-2');
+    const cancel = WM.el('button', 'btn', '取消'); cancel.type = 'button';
+    const save = WM.el('button', 'btn btn--primary', '保存'); save.type = 'button';
+    foot.appendChild(cancel); foot.appendChild(save);
+
+    const m = WM.modal({
+      title: `配置文件 · ${name}`, size: 'lg', icon: 'file-text-o',
+      body: form, footer: foot,
+    });
+    cancel.addEventListener('click', m.close);
+    save.addEventListener('click', () => {
+      const val = form.querySelector('#config-text').value;
+      try { JSON.parse(val); }
+      catch (err) {
+        WM.toast('JSON 格式不合法，未保存：' + err.message, 'danger');
         return;
-    }
-
-    const btn = document.getElementById('save-config-btn');
-    btn.disabled = true;
-    btn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1"></i> 保存中...';
-    fetch(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/config`, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({config: text})
-    })
-        .then(r => r.json())
-        .then(res => {
-            if (res.success) {
-                closeConfigModal();
-                alert(res.message || '已保存');
-                loadPluginData();
-            } else {
-                alert(res.message || '保存失败');
-            }
-        })
-        .catch(() => alert('保存失败'))
-        .finally(() => {
-            btn.disabled = false;
-            btn.textContent = '保存';
+      }
+      const restore = WM.busy(save, '保存中...');
+      WM.fetchJSON(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/config`,
+        { method: 'POST', body: { config: val } }).then(res => {
+          restore();
+          WM.toast(res.message || (res.ok ? '已保存' : '保存失败'), res.ok ? 'ok' : 'danger');
+          if (res.ok) { m.close(); loadPluginData(); }
         });
-}
-
-function loadPluginData() {
-    // try admin endpoint first
-    fetch(ADMIN_PLUGINS_URL).then(response => {
-        if (response.status === 403) {
-            // fallback to public endpoint
-            return fetch(PUBLIC_PLUGINS_URL).then(r => r.json()).then(pub => ({admin: false, data: pub}));
-        }
-        return response.json().then(d => ({admin: true, data: d}));
-    }).then(obj => {
-        const isAdmin = !!obj.admin;
-        const data = obj.data || {plugins: []};
-        const plugins = data.plugins || [];
-        document.getElementById('plugin-count').textContent = plugins.length;
-
-        Object.keys(pluginCache).forEach(k => delete pluginCache[k]);
-        plugins.forEach(p => { pluginCache[p.name] = p; });
-
-        const pluginList = document.getElementById('plugin-list');
-        if (plugins.length === 0) {
-            pluginList.innerHTML = `
-                <div class="text-center py-8 text-gray-500">
-                    <i class="fa fa-info-circle text-2xl mb-2"></i>
-                    <p>暂无插件</p>
-                </div>
-            `;
-            return;
-        }
-
-        pluginList.innerHTML = '';
-        plugins.forEach(p => {
-            const card = renderPluginCard(p, isAdmin);
-            pluginList.appendChild(card);
-        });
-
-        // bind handlers for menus and actions
-        bindMenuHandlers();
-    }).catch(error => {
-        console.error('加载插件数据失败:', error);
-        const pluginList = document.getElementById('plugin-list');
-        pluginList.innerHTML = `
-            <div class="text-center py-8 text-red-500">
-                <i class="fa fa-exclamation-circle text-2xl mb-2"></i>
-                <p>插件列表加载失败</p>
-                <p class="text-sm text-gray-500 mt-2">错误: ${error.message}</p>
-                <button id="retry-load" class="mt-4 px-4 py-2 bg-primary text-white rounded-lg shadow-sm hover:bg-primary/90 transition-all-300">
-                    重试
-                </button>
-            </div>
-        `;
-        document.getElementById('retry-load').addEventListener('click', loadPluginData);
     });
-}
+  }
 
-// ---- QQ 连接卡片 ----
+  /* ==================== 系统资源 ==================== */
 
-const QQ_API = '/api/admin/qq';
-
-function qqSetBadge(text, kind) {
-    const el = document.getElementById('qq-badge');
+  function pctOf(used, total) { return total ? Math.round(used / total * 100) : 0; }
+  function bytes(n) {
+    if (n === null || n === undefined) return '–';
+    const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let i = 0, v = Number(n);
+    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+    return (v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)) + ' ' + u[i];
+  }
+  function setMeter(id, pct) {
+    const el = $(id);
     if (!el) return;
-    el.textContent = text;
-    el.className = 'text-xs px-3 py-1 rounded-full ' + (
-        kind === 'ok' ? 'bg-green-100 text-green-700'
-        : kind === 'bad' ? 'bg-red-100 text-red-700'
-        : kind === 'warn' ? 'bg-amber-100 text-amber-700'
-        : 'bg-gray-100 text-gray-600');
-}
+    el.className = 'meter' + (pct >= 90 ? ' danger' : pct >= 70 ? ' warn' : ' ok');
+    el.firstElementChild.style.width = Math.min(100, Math.max(0, pct)) + '%';
+  }
 
-function qqSetNote(text) {
-    const el = document.getElementById('qq-note');
+  function loadSystem() {
+    WM.fetchJSON('/api/system').then(res => {
+      if (!res.ok) return;
+      const d = res.data;
+      const cpu = Math.round(d.cpu_percent || 0);
+      $('stat-cpu').textContent = cpu;
+      setMeter('stat-cpu-meter', cpu);
+
+      const memPct = Math.round(d.memory_percent || 0);
+      $('stat-mem').textContent = (d.memory_used / 1073741824).toFixed(1);
+      $('stat-mem-total').textContent = '/ ' + (d.memory_total / 1073741824).toFixed(0) + ' GB';
+      setMeter('stat-mem-meter', memPct);
+
+      $('res-mem').textContent = bytes(d.memory_used) + ' / ' + bytes(d.memory_total) + ` (${memPct}%)`;
+      setMeter('res-mem-meter', memPct);
+      $('res-disk').textContent = d.disk_total
+        ? bytes(d.disk_used) + ' / ' + bytes(d.disk_total) + ` (${Math.round(d.disk_percent)}%)` : '–';
+      setMeter('res-disk-meter', Math.round(d.disk_percent || 0));
+      $('res-platform').textContent = `${d.platform} ${d.platform_version} · Python ${d.python_version}`;
+      $('res-uptime').textContent = d.uptime ? WM.fmtDur(d.uptime) : '–';
+      $('res-version').textContent = `v${d.panel.version} · ${d.cpu_count} 核`;
+      $('stat-time').textContent = new Date().toLocaleTimeString();
+    });
+  }
+
+  /* ==================== 系统状态（真实体检） ==================== */
+
+  const HEALTH_COLOR = { ok: 'var(--ok)', info: 'var(--ok)',
+                         warn: 'var(--warn)', danger: 'var(--danger)' };
+
+  function loadHealth() {
+    WM.fetchJSON('/api/health').then(res => {
+      const el = $('stat-health');
+      if (!el || !res.ok) return;
+      const d = res.data;
+      const items = d.items || [];
+      const problems = items.filter(i => i.level === 'warn' || i.level === 'danger');
+
+      el.textContent = d.summary || '–';
+      el.style.color = HEALTH_COLOR[d.level] || 'var(--text)';
+
+      // 卡片点一下跳到该管的那一页；鼠标悬停列出每一项的结论
+      const card = $('stat-health-card');
+      card.style.cursor = 'pointer';
+      card.title = items.map(i => i.label + '：' + i.text).join('\n');
+      card.onclick = () => { location.hash = (problems[0] && problems[0].page) || 'settings'; };
+
+      const foot = $('stat-foot-text');
+      if (foot) {
+        foot.innerHTML = problems.length
+          ? WM.icon('exclamation-triangle', 'ic-13') + WM.esc(problems[0].label + '：' + problems[0].text)
+          : WM.icon('clock-o', 'ic-13') + '更新于 ' + new Date().toLocaleTimeString();
+      }
+    });
+  }
+
+  /* ==================== QQ 连接 ==================== */
+
+  function qqBadge(text, kind) {
+    const el = $('qq-badge');
     if (!el) return;
-    if (!text) { el.classList.add('hidden'); return; }
-    el.className = 'text-sm rounded-lg px-3 py-2 mb-4 bg-blue-50 text-blue-700 border border-blue-200';
-    el.textContent = text;
-}
+    el.className = 'badge' + (kind ? ' badge--' + kind : '');
+    el.innerHTML = (kind ? '<i class="dot"></i>' : '') + WM.esc(text);
+  }
 
-function renderQq(data) {
+  function renderQq(data) {
     const s = data.settings || {};
+    if (!s.enabled) qqBadge('未启用');
+    else if (data.connected) qqBadge('已连接', 'ok');
+    else if (data.running) qqBadge('断开重连中', 'warn');
+    else qqBadge('未连接', 'danger');
 
-    if (!s.enabled) qqSetBadge('未启用', 'off');
-    else if (data.connected) qqSetBadge('已连接', 'ok');
-    else if (data.running) qqSetBadge('断开重连中', 'warn');
-    else qqSetBadge('未连接', 'bad');
+    const t = (id, v) => { const e = $(id); if (e) e.textContent = v; };
+    t('qq-summary-url', s.url || '–');
+    t('qq-summary-reconnect', (s.reconnect_delay != null ? s.reconnect_delay + ' 秒' : '–') +
+      (data.reconnect_count ? `（已重连 ${data.reconnect_count} 次）` : ''));
 
-    const text = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-    text('qq-summary-url', s.url || '—');
-    text('qq-summary-reconnect',
-        (s.reconnect_delay != null ? s.reconnect_delay + ' 秒' : '—')
-        + (data.reconnect_count ? `（已重连 ${data.reconnect_count} 次）` : ''));
-
-    const errRow = document.getElementById('qq-summary-error-row');
-    if (errRow) {
-        if (data.last_error) {
-            errRow.classList.remove('hidden');
-            text('qq-summary-error', data.last_error);
-        } else {
-            errRow.classList.add('hidden');
-        }
+    const row = $('qq-summary-error-row');
+    if (row) {
+      // 只在「确实启用了连接、但连不上」时才当成错误显示。
+      // 关掉连接时后端也会回一条 "QQ 连接未启用"，那不是错误，标红会误导人。
+      if (s.enabled && data.last_error) {
+        row.hidden = false;
+        t('qq-summary-error', data.last_error);
+      } else {
+        row.hidden = true;
+      }
     }
 
-    // 表单（用 .value，不是文本 —— 群名/令牌这类外部数据一律走 value，避免注入）
-    const val = (id, v) => { const e = document.getElementById(id); if (e) e.value = v == null ? '' : v; };
-    const en = document.getElementById('qq-enabled');
-    if (en) en.checked = !!s.enabled;
-    val('qq-url', s.url);
-    val('qq-token', s.token);
-    val('qq-reconnect', s.reconnect_delay);
-    val('qq-heartbeat', s.heartbeat == null ? '' : s.heartbeat);
-    val('qq-scope', (s.scope && s.scope.length) ? s.scope.join(',') : '');
-}
+    // 群名、令牌这类外部数据一律走 .value，不走 innerHTML
+    const v = (id, val) => { const e = $(id); if (e) e.value = val == null ? '' : val; };
+    const en = $('qq-enabled'); if (en) en.checked = !!s.enabled;
+    v('qq-url', s.url);
+    v('qq-token', s.token);
+    v('qq-reconnect', s.reconnect_delay);
+    v('qq-heartbeat', s.heartbeat == null ? '' : s.heartbeat);
+    v('qq-scope', (s.scope && s.scope.length) ? s.scope.join(',') : '');
+  }
 
-function loadQqStatus() {
-    fetch(QQ_API).then(r => r.json()).then(res => {
-        if (!res.success) { qqSetBadge('读取失败', 'bad'); return; }
-        renderQq(res);
-    }).catch(() => qqSetBadge('读取失败', 'bad'));
-}
+  function loadQqStatus() {
+    WM.fetchJSON(QQ_API).then(res => {
+      if (!res.ok) { qqBadge('读取失败', 'danger'); return; }
+      renderQq(res.data);
+    });
+  }
 
-function collectQq() {
-    const val = id => { const e = document.getElementById(id); return e ? e.value.trim() : ''; };
-
-    const scopeRaw = val('qq-scope');
+  function collectQq() {
+    const v = id => { const e = $(id); return e ? e.value.trim() : ''; };
+    const scopeRaw = v('qq-scope');
     let scope = [];
     if (scopeRaw) {
-        scope = scopeRaw.split(/[,，\s]+/).filter(Boolean).map(x => parseInt(x, 10));
-        if (scope.some(n => isNaN(n))) {
-            alert('作用域里有不是数字的群号，请检查');
-            return null;
-        }
+      scope = scopeRaw.split(/[,，\s]+/).filter(Boolean).map(x => parseInt(x, 10));
+      if (scope.some(isNaN)) { WM.toast('作用域里有不是数字的群号，请检查', 'danger'); return null; }
     }
-    const hb = val('qq-heartbeat');
-    const delay = parseInt(val('qq-reconnect'), 10);
-
+    const hb = v('qq-heartbeat');
+    const delay = parseInt(v('qq-reconnect'), 10);
     return {
-        enabled: !!(document.getElementById('qq-enabled') || {}).checked,
-        url: val('qq-url'),
-        token: val('qq-token'),
-        reconnect_delay: isNaN(delay) ? 5 : delay,
-        heartbeat: hb === '' ? null : (parseFloat(hb) || null),
-        scope: scope,
+      enabled: !!($('qq-enabled') || {}).checked,
+      url: v('qq-url'),
+      token: v('qq-token'),
+      reconnect_delay: isNaN(delay) ? 5 : delay,
+      heartbeat: hb === '' ? null : (parseFloat(hb) || null),
+      scope: scope,
     };
-}
+  }
 
-function saveQq() {
+  function saveQq() {
     const body = collectQq();
     if (!body) return;
-    const btn = document.getElementById('qq-save');
-    if (!btn) return;
-    btn.disabled = true;
-    btn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1"></i> 保存中...';
-    fetch(QQ_API, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(body),
-    }).then(r => r.json()).then(res => {
-        if (!res.success) { alert(res.message || '保存失败'); return; }
-        // 用服务端回显的那份，而不是我们提交的 —— 被规范化掉的值要能看出来
-        renderQq(res);
-        qqSetNote(res.message || '已保存');
-        // 连接是后台异步建的，稍后再刷一次状态
-        setTimeout(loadQqStatus, 1500);
-    }).catch(() => alert('保存失败')).finally(() => {
-        btn.disabled = false;
-        btn.textContent = '保存并重连';
+    const btn = $('qq-save');
+    const restore = WM.busy(btn, '保存中...');
+    WM.fetchJSON(QQ_API, { method: 'POST', body }).then(res => {
+      restore();
+      if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
+      renderQq(res.data);                       // 回显服务端规范化后的值
+      const note = $('qq-note');
+      note.hidden = false; note.className = 'alert alert--info mb-3';
+      note.innerHTML = '<svg class="ic ic-14"><use href="/static/icons.svg#i-info-circle"></use></svg>' +
+                       '<span>' + WM.esc(res.message || '已保存') + '</span>';
+      setTimeout(loadQqStatus, 1500);           // 连接是后台异步建的
     });
-}
+  }
 
-function reconnectQq() {
-    const btn = document.getElementById('qq-reconnect');
-    if (!btn) return;
-    btn.disabled = true;
-    fetch(`${QQ_API}/reconnect`, {method: 'POST'})
-        .then(r => r.json())
-        .then(res => { qqSetNote(res.message || ''); setTimeout(loadQqStatus, 1500); })
-        .catch(() => alert('重连失败'))
-        .finally(() => { btn.disabled = false; });
-}
+  /* ==================== 绑定 ==================== */
 
-function bindStaticHandlers() {
-    // init last check time
-    const lastCheckEl = document.getElementById('last-check');
-    if (lastCheckEl) lastCheckEl.textContent = new Date().toLocaleTimeString();
+  function bind() {
+    $('dash-refresh').addEventListener('click', () => {
+      loadSystem(); loadHealth(); loadQqStatus(); loadPluginData();
+      WM.toast('已刷新');
+    });
 
-    // upload handling
-    const uploadBtn = document.getElementById('upload-plugin-btn');
-    const fileInput = document.getElementById('plugin-file-input');
-    if (uploadBtn && fileInput) {
-        uploadBtn.addEventListener('click', () => fileInput.click());
-        fileInput.addEventListener('change', function() {
-            const file = this.files[0];
-            if (!file) return;
-            if (!confirm(`确认上传插件文件: ${file.name} ?`)) return;
-            const fd = new FormData();
-            fd.append('file', file);
-            fetch('/api/admin/plugins/upload', {method: 'POST', body: fd})
-                .then(r => r.json())
-                .then(res => {
-                    alert(res.message || (res.success ? '上传成功' : '上传失败'));
-                    loadPluginData();
-                })
-                .catch(() => alert('上传失败'));
+    $('qq-toggle-settings').addEventListener('click', () => {
+      const box = $('qq-settings');
+      box.hidden = !box.hidden;
+    });
+    $('qq-save').addEventListener('click', saveQq);
+    $('qq-reconnect').addEventListener('click', () => {
+      const btn = $('qq-reconnect');
+      const restore = WM.busy(btn, '重连中...');
+      WM.fetchJSON(`${QQ_API}/reconnect`, { method: 'POST' }).then(res => {
+        restore();
+        const note = $('qq-note');
+        note.hidden = false; note.className = 'alert alert--info mb-3';
+        note.innerHTML = '<svg class="ic ic-14"><use href="/static/icons.svg#i-info-circle"></use></svg>' +
+                         '<span>' + WM.esc(res.message || '') + '</span>';
+        setTimeout(loadQqStatus, 1500);
+      });
+    });
+
+    const uploadBtn = $('upload-plugin-btn');
+    const fileInput = $('plugin-file-input');
+    uploadBtn.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', function () {
+      const file = this.files[0];
+      if (!file) return;
+      const input = this;
+      WM.confirm({ title: '上传插件', body: `确认上传并解压插件包「${file.name}」？` }).then(yes => {
+        input.value = '';
+        if (!yes) return;
+        const fd = new FormData();
+        fd.append('file', file);
+        WM.fetchJSON('/api/admin/plugins/upload', { method: 'POST', form: fd }).then(res => {
+          WM.toast(res.message || (res.ok ? '上传成功' : '上传失败'), res.ok ? 'ok' : 'danger');
+          loadPluginData();
         });
-    }
+      });
+    });
 
-    // 配置弹窗：✕ / 取消 / 保存 / 点遮罩关闭
-    const closeBtn = document.getElementById('close-config-modal');
-    if (closeBtn) closeBtn.addEventListener('click', closeConfigModal);
-    const cancelBtn = document.getElementById('close-config-modal-2');
-    if (cancelBtn) cancelBtn.addEventListener('click', closeConfigModal);
-    const saveBtn = document.getElementById('save-config-btn');
-    if (saveBtn) saveBtn.addEventListener('click', saveConfig);
-    const modal = document.getElementById('config-modal');
-    if (modal) {
-        // 点遮罩也能关（只在点到遮罩自身时才关，点内容不关）
-        modal.addEventListener('click', function(e) {
-            if (e.target === modal) closeConfigModal();
-        });
-    }
-
-    // QQ 连接卡片
-    const qqToggle = document.getElementById('qq-toggle-settings');
-    if (qqToggle) {
-        qqToggle.addEventListener('click', function() {
-            const box = document.getElementById('qq-settings');
-            if (box) box.classList.toggle('hidden');
-        });
-    }
-    const qqSaveBtn = document.getElementById('qq-save');
-    if (qqSaveBtn) qqSaveBtn.addEventListener('click', saveQq);
-    const qqReconnectBtn = document.getElementById('qq-reconnect');
-    if (qqReconnectBtn) qqReconnectBtn.addEventListener('click', reconnectQq);
+    loadSystem();
+    loadHealth();
     loadQqStatus();
-}
+    loadPluginData();
+  }
 
-// 本页是 AJAX 注入的，注入时 DOMContentLoaded 早已触发 —— 直接监听它的话回调永不执行，
-// 这正是之前「✕ 点了关不掉、上传按钮没反应」的原因。按当前 readyState 决定立即绑还是等事件，
-// 这样直开和 AJAX 注入两条路径都对。
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', bindStaticHandlers);
-} else {
-    bindStaticHandlers();
-}
-
-loadPluginData();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+  else bind();
 })();
 </script>

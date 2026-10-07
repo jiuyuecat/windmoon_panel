@@ -222,498 +222,287 @@ def _quiz_conf() -> dict:
 
 def get_page_html():
     return """
-    <div class="container-fluid">
-    <h4>
-        <i class="bi bi-chat-square-text-fill"></i> 
-        QQ答题审核系统 
-        <span class="badge-bot ms-3"><i class="bi bi-arrow-repeat me-1"></i> 实时监控 · 5s更新</span>
-    </h4>
-
-    <div class="tab-content mt-4" id="quizTabContent">
-        <!-- 状态监控 Tab -->
-        <div class="tab-pane fade show active" id="status-pane" role="tabpanel">
-            <div class="row g-4">
-                <div class="col-md-6">
-                    <div class="card h-100">
-                        <div class="card-header">
-                            <i class="bi bi-bar-chart-steps"></i> 实时统计
-                        </div>
-                        <div class="card-body">
-                            <div class="stat-grid">
-                                <div class="stat-item">
-                                    <div class="stat-number" id="pass-count">0</div>
-                                    <div class="stat-label"><i class="bi bi-check-circle-fill text-success me-1"></i>已通过</div>
-                                </div>
-                                <div class="stat-item">
-                                    <div class="stat-number" id="active-count">0</div>
-                                    <div class="stat-label"><i class="bi bi-pencil-square text-primary me-1"></i>正在答题</div>
-                                </div>
-                                <div class="stat-item">
-                                    <div class="stat-number" id="pre-count">0</div>
-                                    <div class="stat-label"><i class="bi bi-hourglass-split text-warning me-1"></i>等待开始</div>
-                                </div>
-                            </div>
-                            <div class="footer-note mt-3">
-                                <span><i class="bi bi-dot"></i> 自动刷新进行中</span>
-                                <span><i class="bi bi-clock-history"></i> <span id="refresh-indicator">刚刚更新</span></span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-md-6">
-                    <div class="card h-100">
-                        <div class="card-header">
-                            <i class="bi bi-sliders2"></i> 当前配置
-                        </div>
-                        <div class="card-body">
-                            <div class="d-flex flex-wrap gap-4">
-                                <div><span class="text-secondary">📋 题目数量</span> <br><span class="fs-3 fw-semibold" id="que-count">10</span></div>
-                                <div><span class="text-secondary">🎯 及格分数</span> <br><span class="fs-3 fw-semibold" id="pass-score">8</span></div>
-                                <div><span class="text-secondary">👥 目标群号</span> <br><span class="fs-5 fw-semibold" id="group-id">-</span></div>
-                            </div>
-                            <div class="mt-3 text-muted small">
-                                <i class="bi bi-info-circle"></i> 配置通过后端同步
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="row mt-4">
-                <div class="col-12">
-                    <div class="card">
-                        <div class="card-header">
-                            <i class="bi bi-people-fill"></i> 已通过用户列表
-                            <span class="badge bg-light text-dark ms-2" id="pass-count-badge">0</span>
-                        </div>
-                        <div class="card-body p-0">
-                            <div class="table-responsive" style="max-height: 320px; border-radius: 0 0 1.2rem 1.2rem;">
-                                <table class="table table-hover align-middle mb-0" id="pass-table">
-                                    <thead><tr><th><i class="bi bi-qq me-1"></i>QQ号</th></tr></thead>
-                                    <tbody></tbody>
-                                </table>
-                            </div>
-                            <div class="p-3 small text-muted border-top" id="pass-footer">
-                                仅展示已通过用户，共 <span id="pass-total">0</span> 人
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- 答题记录 Tab -->
-        <div class="tab-pane fade" id="records-pane" role="tabpanel">
-            <div class="card">
-                <div class="card-header">
-                    <i class="bi bi-journal-text"></i> 答题记录表
-                    <button class="btn btn-sm btn-primary ms-auto" onclick="refreshRecords()">
-                        <i class="bi bi-arrow-clockwise me-1"></i>刷新
-                    </button>
-                </div>
-                <div class="card-body p-0">
-                    <div class="table-responsive" style="max-height: 500px; border-radius: 0;">
-                        <table class="table table-striped table-bordered mb-0" id="records-table">
-                            <thead id="records-header"></thead>
-                            <tbody id="records-body"></tbody>
-                        </table>
-                    </div>
-                    <div class="p-3 small text-muted d-flex justify-content-between align-items-center" id="records-info">
-                        加载中...
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- 消息配置 Tab -->
-        <div class="tab-pane fade" id="settings-pane" role="tabpanel">
-            <div class="card">
-                <div class="card-header">
-                    <i class="bi bi-chat-dots-fill"></i> 消息模板设置
-                    <button class="btn btn-sm btn-success ms-auto" onclick="saveSettings()">
-                        <i class="bi bi-check-lg me-1"></i>保存配置
-                    </button>
-                </div>
-                <div class="card-body" id="settings-form-container">
-                    <div id="settings-form" class="list-limited" style="max-height: 600px; padding-right: 4px;"></div>
-                    <p class="text-muted mt-3 small" id="settings-info">
-                        <i class="bi bi-info-circle"></i> 编辑后点击保存，变量请参考标签说明
-                    </p>
-                </div>
-            </div>
-        </div>
-    </div>
+<div class="page-head">
+  <div>
+    <h1>答题审核</h1>
+    <p>QQ 私聊答题的实时状态、记录与文案</p>
+  </div>
+  <div class="actions">
+    <label class="row gap-2 text-sm muted" style="cursor:pointer">
+      <span class="switch switch--sm"><input type="checkbox" id="qz-auto" checked><i></i></span>
+      实时监控
+    </label>
+    <button class="btn btn--sm" id="qz-refresh" type="button">
+      <svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>刷新
+    </button>
+  </div>
 </div>
 
-<style>
-    /* 自定义微调：保证在嵌入页面中依然美观，不依赖外部链接 */
-    body {
-        background-color: #f8fafc;
-        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
-    }
-    .container-fluid {
-        max-width: 1600px;
-        margin: 0 auto;
-        padding: 1.5rem 1.5rem;
-    }
-    h4 {
-        font-weight: 600;
-        color: #0a3b5c;
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        margin-bottom: 1.5rem;
-        border-left: 5px solid #0d6efd;
-        padding-left: 1rem;
-    }
-    h4 i {
-        font-size: 2rem;
-        color: #0d6efd;
-    }
-    .card {
-        border: none;
-        border-radius: 1.2rem;
-        box-shadow: 0 10px 25px -5px rgba(0,0,0,0.05), 0 8px 10px -6px rgba(0,0,0,0.02);
-        transition: transform 0.15s ease, box-shadow 0.2s;
-        background: rgba(255,255,255,0.9);
-        backdrop-filter: blur(2px);
-        height: 100%;
-    }
-    .card:hover {
-        box-shadow: 0 20px 30px -10px rgba(0,80,200,0.15);
-    }
-    .card-header {
-        background-color: transparent;
-        border-bottom: 1px solid rgba(0,0,0,0.05);
-        font-weight: 600;
-        font-size: 1.1rem;
-        padding: 1rem 1.5rem;
-        color: #1e4660;
-        letter-spacing: -0.01em;
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-    }
-    .card-header i {
-        font-size: 1.4rem;
-        color: #0d6efd;
-    }
-    .card-body {
-        padding: 1.5rem;
-    }
-    .stat-grid {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 1.2rem;
-    }
-    .stat-item {
-        flex: 1 1 130px;
-        background: #f9fcff;
-        border-radius: 1.2rem;
-        padding: 1rem 1rem;
-        text-align: center;
-        border: 1px solid rgba(13,110,253,0.1);
-        transition: background 0.2s;
-    }
-    .stat-item:hover {
-        background: #e7f1ff;
-    }
-    .stat-number {
-        font-size: 2.2rem;
-        font-weight: 700;
-        line-height: 1.2;
-        color: #0b5ed7;
-    }
-    .stat-label {
-        font-size: 0.85rem;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-        color: #5f6c80;
-    }
-    .table-responsive {
-        border-radius: 0.8rem;
-        margin-top: 0.5rem;
-        max-height: 400px;
-        overflow-y: auto;
-        border: 1px solid #e9edf2;
-    }
-    .table {
-        margin-bottom: 0;
-        font-size: 0.9rem;
-    }
-    .table thead th {
-        position: sticky;
-        top: 0;
-        background-color: #f1f6fd;
-        color: #1a4b75;
-        font-weight: 500;
-        border-bottom: 2px solid #d4deec;
-        z-index: 10;
-        padding: 0.85rem 0.75rem;
-    }
-    .table tbody td {
-        padding: 0.75rem 0.75rem;
-        vertical-align: middle;
-        border-color: #edeff2;
-    }
-    .table tbody tr:hover td {
-        background-color: #f6faff;
-    }
-    .msg-item {
-        background: #fafdff;
-        border-radius: 1rem;
-        padding: 1rem 1.2rem;
-        margin-bottom: 1rem;
-        border: 1px solid #e2eaf2;
-    }
-    .msg-item label {
-        font-weight: 600;
-        color: #1a4b75;
-        margin-bottom: 0.3rem;
-        display: block;
-        font-size: 0.95rem;
-    }
-    .msg-item small {
-        color: #4d6a85;
-        margin-top: 0.25rem;
-        display: block;
-        font-size: 0.8rem;
-    }
-    .msg-item textarea {
-        border-radius: 0.8rem;
-        border-color: #cbd5e1;
-        background: white;
-        font-size: 0.9rem;
-        padding: 0.6rem 1rem;
-        resize: vertical;
-        min-height: 70px;
-    }
-    .msg-item textarea:focus {
-        border-color: #0d6efd;
-        box-shadow: 0 0 0 3px rgba(13,110,253,0.15);
-    }
-    .btn {
-        border-radius: 0.7rem;
-        padding: 0.45rem 1.2rem;
-        font-weight: 500;
-        transition: all 0.15s;
-    }
-    .btn-primary {
-        background: #0d6efd;
-        border: none;
-    }
-    .btn-primary:hover {
-        background: #0b5ed7;
-        transform: translateY(-1px);
-        box-shadow: 0 10px 15px -5px #0b5ed7;
-    }
-    .btn-success {
-        background: #1b9e5c;
-        border: none;
-    }
-    .btn-success:hover {
-        background: #168b4e;
-        box-shadow: 0 8px 14px -6px #1b9e5c;
-    }
-    .badge-bot {
-        background: #e5f2ff;
-        color: #0554a5;
-        padding: 0.4rem 0.9rem;
-        border-radius: 2rem;
-        font-size: 0.75rem;
-        font-weight: 500;
-    }
-    .footer-note {
-        font-size: 0.75rem;
-        color: #8a9bb0;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-top: 0.5rem;
-    }
-    .nav-tabs .nav-link {
-        border: none;
-        font-weight: 500;
-        color: #4b6584;
-        padding: 0.7rem 1.5rem;
-        border-radius: 2rem 2rem 0 0;
-        background: transparent;
-    }
-    .nav-tabs .nav-link.active {
-        background: white;
-        color: #0d6efd;
-        font-weight: 600;
-        box-shadow: 0 -2px 10px rgba(0,0,0,0.02);
-        border-bottom: 3px solid #0d6efd;
-    }
-    .tab-content {
-        background: transparent;
-    }
-    .list-limited {
-        max-height: 300px;
-        overflow-y: auto;
-        border-radius: 0.8rem;
-        scrollbar-width: thin;
-    }
-    .empty-message {
-        color: #8899b0;
-        text-align: center;
-        padding: 2rem;
-        font-style: italic;
-    }
-</style>
+<div class="tabs" role="tablist">
+  <button type="button" class="on" data-tab="status">状态监控</button>
+  <button type="button" data-tab="records">答题记录</button>
+  <button type="button" data-tab="settings">消息模板</button>
+</div>
+
+<!-- ===== 状态 ===== -->
+<div data-pane="status" style="margin-top:16px">
+  <div class="grid cols-3">
+    <div class="card stat">
+      <div class="top"><span class="label">已通过</span>
+        <span class="icon" style="background:var(--ok-soft);color:var(--ok)">
+          <svg class="ic"><use href="/static/icons.svg#i-check-circle"></use></svg></span></div>
+      <div class="value" id="qz-pass">–</div>
+    </div>
+    <div class="card stat">
+      <div class="top"><span class="label">正在答题</span>
+        <span class="icon"><svg class="ic"><use href="/static/icons.svg#i-pencil"></use></svg></span></div>
+      <div class="value" id="qz-active">–</div>
+    </div>
+    <div class="card stat">
+      <div class="top"><span class="label">等待开始</span>
+        <span class="icon" style="background:var(--warn-soft);color:var(--warn)">
+          <svg class="ic"><use href="/static/icons.svg#i-clock-o"></use></svg></span></div>
+      <div class="value" id="qz-pre">–</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-cog"></use></svg>
+      <div><h3>当前配置</h3><p id="qz-updated">读取中…</p></div>
+    </div>
+    <div class="card-body tight">
+      <table class="table">
+        <tbody>
+          <tr><td class="muted">题目数量</td><td class="right" id="qz-que-count">–</td></tr>
+          <tr><td class="muted">及格分数</td><td class="right" id="qz-pass-score">–</td></tr>
+          <tr><td class="muted">目标群号</td><td class="right mono" id="qz-group">–</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-users"></use></svg>
+      <div><h3>已通过用户</h3><p id="qz-pass-hint">&nbsp;</p></div>
+      <div class="actions">
+        <input class="input input--sm" id="qz-pass-filter" placeholder="筛选 QQ 号" style="width:150px">
+      </div>
+    </div>
+    <div id="qz-pass-list" class="card-body tight"></div>
+  </div>
+</div>
+
+<!-- ===== 记录 ===== -->
+<div data-pane="records" hidden style="margin-top:16px">
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-file-text-o"></use></svg>
+      <div><h3>答题记录表</h3><p id="qz-rec-hint">来自 答题记录.xlsx</p></div>
+      <div class="actions">
+        <button class="btn btn--sm" id="qz-rec-refresh" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>刷新
+        </button>
+      </div>
+    </div>
+    <div id="qz-records" class="card-body tight"></div>
+  </div>
+</div>
+
+<!-- ===== 消息模板 ===== -->
+<div data-pane="settings" hidden style="margin-top:16px">
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-quote-left"></use></svg>
+      <div><h3>消息模板</h3><p>用户答题过程中收到的各类提示文案</p></div>
+      <div class="actions">
+        <button class="btn btn--sm btn--primary" id="qz-save" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存配置
+        </button>
+      </div>
+    </div>
+    <div class="card-body" id="qz-settings"></div>
+  </div>
+</div>
 
 <script>
-    // 工具函数：简单转义 HTML
-    function escapeHtml(unsafe) {
-        return unsafe
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;")
-            .replace(/'/g, "&#039;");
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var timer = null;
+
+  var LABELS = {
+    welcome:        '收到私聊时的欢迎语',
+    start:          '开始答题（可用 {count}、{score}）',
+    already_passed: '已经通过过答题',
+    score_line:     '每题结果（可用 {correct}）',
+    multi_hint:     '多选题提示',
+    multi_selected: '多选已选提示',
+    invalid_option: '无效选项',
+    pass_early:     '提前通过（可用 {score}）',
+    pass_complete:  '答题完成并通过',
+    fail_early:     '提前失败',
+    fail_complete:  '答题完成未通过（可用 {score}）',
+  };
+
+  /* ---------- 状态 ---------- */
+
+  function loadStatus() {
+    // 页面可能已经被换掉，但定时器还在跑 —— 元素都没了就收手
+    if (!document.getElementById('qz-pass')) { stopTimer(); return; }
+    WM.fetchJSON('/quiz_status').then(function (res) {
+      // 请求发出后页面可能已经被换掉了，回调里要再确认一次
+      if (!document.getElementById('qz-pass')) { stopTimer(); return; }
+      if (!res.ok) return;
+      var d = res.data;
+      $('qz-pass').textContent = d.pass_count;
+      $('qz-active').textContent = d.active_count;
+      $('qz-pre').textContent = d.pre_count;
+      $('qz-que-count').textContent = d.que_count;
+      $('qz-pass-score').textContent = d.pass_score;
+      $('qz-group').textContent = d.group_id;
+      $('qz-updated').textContent = '更新于 ' + new Date().toLocaleTimeString();
+      renderPassList(d.pass_list || []);
+    });
+  }
+
+  var passAll = [];
+  function renderPassList(list) {
+    passAll = list;
+    var q = ($('qz-pass-filter').value || '').trim();
+    var rows = q ? list.filter(function (x) { return String(x).indexOf(q) >= 0; }) : list;
+    $('qz-pass-hint').textContent = q
+      ? ('筛选出 ' + rows.length + ' / ' + list.length + ' 人')
+      : ('共 ' + list.length + ' 人');
+
+    var box = $('qz-pass-list');
+    if (!rows.length) {
+      WM.emptyInto(box, list.length ? '没有匹配的 QQ 号' : '还没有人通过', '', 'users');
+      return;
     }
+    box.innerHTML = rows.map(function (qq) {
+      return '<div class="list-item">' +
+        '<div class="plugin-icon" style="background:var(--ok-soft);color:var(--ok)">' +
+        '<svg class="ic"><use href="/static/icons.svg#i-check"></use></svg></div>' +
+        '<div class="grow"><div class="title mono">' + WM.esc(qq) + '</div></div>' +
+        '<span class="badge badge--ok">已通过</span></div>';
+    }).join('');
+  }
 
-    // 状态监控刷新
-    function refreshStatus() {
-        fetch('/quiz_status')
-            .then(r => r.json())
-            .then(data => {
-                document.getElementById('pass-count').textContent = data.pass_count || 0;
-                document.getElementById('active-count').textContent = data.active_count || 0;
-                document.getElementById('pre-count').textContent = data.pre_count || 0;
-                document.getElementById('que-count').textContent = data.que_count || 10;
-                document.getElementById('pass-score').textContent = data.pass_score || 8;
-                document.getElementById('group-id').textContent = data.group_id || '-';
+  /* ---------- 记录 ---------- */
 
-                let tbody = document.querySelector('#pass-table tbody');
-                let passList = data.pass_list || [];
-                if (passList.length) {
-                    tbody.innerHTML = passList.map(qq => '<tr><td><i class="bi bi-person-badge me-2 text-primary"></i>' + qq + '</td></tr>').join('');
-                } else {
-                    tbody.innerHTML = '<tr><td class="empty-message">暂无已通过用户</td></tr>';
-                }
+  function loadRecords() {
+    WM.loadingInto($('qz-records'), '读取记录表...');
+    WM.fetchJSON('/quiz_records').then(function (res) {
+      if (!res.ok) { WM.errorInto($('qz-records'), res.message); return; }
+      var d = res.data;
+      var headers = d.headers || [], rows = d.rows || [];
+      if (d.error) { WM.errorInto($('qz-records'), d.error); return; }
+      if (!headers.length) {
+        WM.emptyInto($('qz-records'), '还没有答题记录', '有人通过答题后这里会出现记录', 'file-text-o');
+        return;
+      }
+      $('qz-rec-hint').textContent = '共 ' + rows.length + ' 条';
+      $('qz-records').innerHTML =
+        '<div class="table-wrap"><table class="table"><thead><tr>' +
+        headers.map(function (h) { return '<th>' + WM.esc(h) + '</th>'; }).join('') +
+        '</tr></thead><tbody>' +
+        rows.map(function (r) {
+          return '<tr>' + r.map(function (c) { return '<td>' + WM.esc(c) + '</td>'; }).join('') + '</tr>';
+        }).join('') +
+        '</tbody></table></div>';
+    });
+  }
 
-                document.getElementById('pass-total').textContent = passList.length;
-                document.getElementById('pass-count-badge').textContent = passList.length;
-                document.getElementById('refresh-indicator').innerHTML = '最后更新: ' + new Date().toLocaleTimeString();
-            })
-            .catch(() => {
-                document.getElementById('refresh-indicator').innerHTML = '更新失败';
-            });
+  /* ---------- 消息模板 ---------- */
+
+  function loadSettings() {
+    WM.loadingInto($('qz-settings'), '读取配置...');
+    WM.fetchJSON('/quiz_settings').then(function (res) {
+      if (!res.ok) { WM.errorInto($('qz-settings'), res.message); return; }
+      var msgs = res.data.messages || {};
+      var keys = Object.keys(LABELS).filter(function (k) { return k in msgs; })
+        .concat(Object.keys(msgs).filter(function (k) { return !(k in LABELS); }));
+      if (!keys.length) { WM.emptyInto($('qz-settings'), '配置里没有消息模板'); return; }
+
+      $('qz-settings').innerHTML = keys.map(function (k) {
+        return '<div class="field mb-4">' +
+          '<label for="qz-msg-' + WM.esc(k) + '">' + WM.esc(LABELS[k] || k) +
+          ' <code class="mono">' + WM.esc(k) + '</code></label>' +
+          '<textarea class="textarea" id="qz-msg-' + WM.esc(k) + '" data-key="' + WM.esc(k) +
+          '" style="min-height:74px" spellcheck="false"></textarea></div>';
+      }).join('');
+      keys.forEach(function (k) {
+        var el = document.getElementById('qz-msg-' + k);
+        if (el) el.value = msgs[k] == null ? '' : msgs[k];
+      });
+    });
+  }
+
+  $('qz-save').addEventListener('click', function () {
+    var messages = {};
+    document.querySelectorAll('#qz-settings [data-key]').forEach(function (el) {
+      messages[el.dataset.key] = el.value;
+    });
+    var btn = $('qz-save');
+    var restore = WM.busy(btn, '保存中...');
+    WM.fetchJSON('/quiz_settings', { method: 'POST', body: { messages: messages } })
+      .then(function (res) {
+        restore();
+        WM.toast(res.message || (res.ok ? '已保存' : '保存失败'), res.ok ? 'ok' : 'danger');
+      });
+  });
+
+  /* ---------- 标签页 ---------- */
+
+  document.querySelectorAll('[data-tab]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('[data-tab]').forEach(function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      document.querySelectorAll('[data-pane]').forEach(function (p) {
+        p.hidden = p.dataset.pane !== b.dataset.tab;
+      });
+      if (b.dataset.tab === 'records') loadRecords();
+    });
+  });
+
+  /* ---------- 自动刷新（页面不可见时暂停） ---------- */
+
+  function startTimer() {
+    stopTimer();
+    if ($('qz-auto').checked) {
+      timer = setInterval(function () { if (!document.hidden) loadStatus(); }, 5000);
     }
+  }
+  function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
 
-    refreshStatus();
-    setInterval(refreshStatus, 5000);
+  function onVisibility() {
+    if (document.hidden) stopTimer();
+    else { loadStatus(); startTimer(); }
+  }
+  document.addEventListener('visibilitychange', onVisibility);
 
-    // 答题记录刷新
-    function refreshRecords() {
-        const infoEl = document.getElementById('records-info');
-        infoEl.innerHTML = '<i class="bi bi-spinner spin me-1"></i>加载中...';
-        fetch('/quiz_records')
-            .then(r => r.json())
-            .then(data => {
-                if (data.error) {
-                    infoEl.innerHTML = '<i class="bi bi-exclamation-triangle text-warning"></i> ' + escapeHtml(data.error);
-                    return;
-                }
-                let header = document.getElementById('records-header');
-                let body = document.getElementById('records-body');
+  $('qz-auto').addEventListener('change', function () {
+    if (this.checked) startTimer(); else stopTimer();
+  });
+  $('qz-refresh').addEventListener('click', function () { loadStatus(); WM.toast('已刷新'); });
+  $('qz-rec-refresh').addEventListener('click', loadRecords);
+  $('qz-pass-filter').addEventListener('input', function () { renderPassList(passAll); });
 
-                if (data.headers && data.headers.length) {
-                    header.innerHTML = '<tr>' + data.headers.map(h => '<th>' + (h ? escapeHtml(h) : '') + '</th>').join('') + '</tr>';
-                } else {
-                    header.innerHTML = '<tr><th>记录</th></tr>';
-                }
+  // 本页会被 AJAX 反复注入，旧的定时器与 document 级监听器要自己清
+  if (window.__wmQuizCleanup) window.__wmQuizCleanup();
+  window.__wmQuizCleanup = WM.onPageCleanup(function () {
+    stopTimer();
+    document.removeEventListener('visibilitychange', onVisibility);
+  });
 
-                if (data.rows && data.rows.length) {
-                    body.innerHTML = data.rows.map(row =>
-                        '<tr>' + row.map(cell => '<td>' + (cell ? escapeHtml(String(cell)) : '') + '</td>').join('') + '</tr>'
-                    ).join('');
-                    infoEl.innerHTML = '<i class="bi bi-database me-1"></i>共 ' + data.rows.length + ' 条记录';
-                } else {
-                    body.innerHTML = '<tr><td colspan="99" class="empty-message">✨ 暂无答题记录</td></tr>';
-                    infoEl.innerHTML = '<i class="bi bi-inbox"></i> 暂无记录';
-                }
-            })
-            .catch(err => {
-                document.getElementById('records-info').innerHTML = '<i class="bi bi-bug"></i> 加载失败: ' + escapeHtml(err.message);
-            });
-    }
-
-    // 消息配置加载
-    const msgLabels = {
-        'welcome': '欢迎消息',
-        'start': '开始答题 (变量: {count}题数, {score}及格分)',
-        'already_passed': '已通过提示',
-        'score_line': '得分提示 (变量: {score}本题得分, {total}当前得分)',
-        'multi_hint': '多选题提示',
-        'multi_selected': '已选提示 (变量: {selected})',
-        'invalid_option': '无效选项提示',
-        'pass_early': '提前通过 (变量: {score}, {group})',
-        'pass_complete': '答完通过 (变量: {score}, {group})',
-        'fail_early': '提前失败 (变量: {score})',
-        'fail_complete': '答完失败 (变量: {score})',
-        'reject_reason': '拒绝入群原因'
-    };
-
-    function loadSettings() {
-        fetch('/quiz_settings')
-            .then(r => r.json())
-            .then(data => {
-                let form = document.getElementById('settings-form');
-                let html = '';
-                for (let key in msgLabels) {
-                    let val = (data.messages && data.messages[key]) ? data.messages[key] : '';
-                    let escapedVal = escapeHtml(val);
-                    html += '<div class="msg-item">';
-                    html += '<label for="msg-' + key + '"><i class="bi bi-chat me-1 text-primary"></i>' + msgLabels[key] + '</label>';
-                    html += '<textarea class="form-control" id="msg-' + key + '" rows="2">' + escapedVal + '</textarea>';
-                    if (msgLabels[key].includes('{')) {
-                        let hint = msgLabels[key].match(/\\{.*?\\}/g);
-                        if (hint) {
-                            html += '<small>可用变量: ' + hint.join(' ') + '</small>';
-                        }
-                    }
-                    html += '</div>';
-                }
-                form.innerHTML = html;
-                document.getElementById('settings-info').innerHTML = '<i class="bi bi-check-circle"></i> 配置加载完成';
-            })
-            .catch(err => {
-                document.getElementById('settings-info').innerHTML = '<i class="bi bi-exclamation-triangle"></i> 加载失败';
-            });
-    }
-
-    function saveSettings() {
-        let messages = {};
-        for (let key in msgLabels) {
-            let textarea = document.getElementById('msg-' + key);
-            if (textarea) {
-                messages[key] = textarea.value;
-            }
-        }
-        document.getElementById('settings-info').innerHTML = '<i class="bi bi-cloud-upload"></i> 保存中...';
-        fetch('/quiz_settings', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ messages: messages })
-        })
-        .then(r => r.json())
-        .then(data => {
-            if (data.success) {
-                document.getElementById('settings-info').innerHTML = '<i class="bi bi-check-circle-fill text-success"></i> 保存成功';
-            } else {
-                document.getElementById('settings-info').innerHTML = '<i class="bi bi-x-circle-fill text-danger"></i> 保存失败: ' + (data.error || '');
-            }
-        })
-        .catch(err => {
-            document.getElementById('settings-info').innerHTML = '<i class="bi bi-bug"></i> 请求异常: ' + err.message;
-        });
-    }
+  loadStatus();
+  loadSettings();
+  startTimer();
+})();
 </script>
-    """
-
+"""
 
 
 def init(api_obj, coreapi_obj=None):
