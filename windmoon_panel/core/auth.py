@@ -90,6 +90,26 @@ class AuthManager:
         self._save()
         return True
 
+    def rename_user(self, old_name: str, new_name: str) -> bool:
+        """改名。除用户名外的一切字段（密码、角色、插件名单、注册时间）原样保留。
+
+        用户表是个「用户名 -> 资料」的字典，key 就是用户名本身。直接
+        `pop` 再塞回去会把这个人挪到列表末尾，用户管理页的排序就跟着跳，
+        所以整体重建一遍、只换那一把 key，顺序不动。
+        """
+        if not self.user_exists(old_name):
+            return False
+        if new_name == old_name:
+            return True
+        if self.user_exists(new_name):
+            return False
+        users = self._data.get("users", {})
+        self._data["users"] = {
+            (new_name if k == old_name else k): v for k, v in users.items()
+        }
+        self._save()
+        return True
+
     def change_password(self, username: str, new_password: str) -> bool:
         """修改密码"""
         user = self.get_user(username)

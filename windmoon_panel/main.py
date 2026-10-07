@@ -636,6 +636,53 @@ def admin_change_role(username):
     return jsonify({'success': False, 'message': '用户不存在'}), 404
 
 
+@app.route('/api/admin/users/<username>/rename', methods=['PUT'])
+@require_admin
+def admin_rename_user(username):
+    """管理员改用户名（密码、角色、插件权限都跟着走）。"""
+    data = request.get_json(silent=True) or {}
+    new_name = str(data.get('new_username') or '').strip()
+
+    if not app_user_auth.user_exists(username):
+        return jsonify({'success': False, 'message': '用户不存在'}), 404
+    if not new_name:
+        return jsonify({'success': False, 'message': '新用户名不能为空'}), 400
+    if len(new_name) > 32:
+        return jsonify({'success': False, 'message': '用户名太长（最多 32 个字符）'}), 400
+    if new_name == username:
+        return jsonify({'success': True, 'message': '用户名没有变化'})
+    if app_user_auth.user_exists(new_name):
+        return jsonify({'success': False, 'message': f'用户名 {new_name} 已存在'}), 409
+
+    if not app_user_auth.rename_user(username, new_name):
+        return jsonify({'success': False, 'message': '改名失败'}), 500
+
+    # 把自己改名了：session 里还留着旧名字，下一次请求 get_role 就查无此人，
+    # 等于当场把自己踢下线。同步换掉。
+    if session.get('username') == username:
+        session['username'] = new_name
+    log.info(f"管理员 {session.get('username')} 把用户 {username} 改名为 {new_name}")
+    return jsonify({'success': True, 'message': f'已改名为 {new_name}', 'username': new_name})
+
+
+@app.route('/api/admin/users/<username>/password', methods=['PUT'])
+@require_admin
+def admin_set_password(username):
+    """管理员直接重置某用户的密码（不需要原密码）。"""
+    data = request.get_json(silent=True) or {}
+    password = str(data.get('password') or '')
+
+    if not app_user_auth.user_exists(username):
+        return jsonify({'success': False, 'message': '用户不存在'}), 404
+    if not password:
+        return jsonify({'success': False, 'message': '密码不能为空'}), 400
+
+    if not app_user_auth.change_password(username, password):
+        return jsonify({'success': False, 'message': '重置失败'}), 500
+    log.info(f"管理员 {session.get('username')} 重置了用户 {username} 的密码")
+    return jsonify({'success': True, 'message': f'{username} 的密码已重置'})
+
+
 # ---- 邀请码管理 API ----
 
 @app.route('/api/admin/invites')

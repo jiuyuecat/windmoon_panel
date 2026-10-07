@@ -120,6 +120,8 @@
           '<button class="btn btn--sm" data-role="' + safe + '" data-next="' +
             (isAdmin ? 'user' : 'admin') + '" type="button">设为' +
             (isAdmin ? '用户' : '管理员') + '</button> ' +
+          '<button class="btn btn--sm" data-rename="' + safe + '" type="button">改名</button> ' +
+          '<button class="btn btn--sm" data-passwd="' + safe + '" type="button">改密码</button> ' +
           '<button class="btn btn--sm btn--danger-ghost" data-del="' + safe + '" type="button">删除</button>' +
         '</td></tr>';
     }).join('');
@@ -197,6 +199,84 @@
     });
   }
 
+  /* ---- 改名 / 重置密码（都是一句话输入，共用一个弹窗） ---- */
+
+  /** 单输入框弹窗，确定时解析成输入内容，取消/关闭解析成 null。 */
+  function promptModal(opt) {
+    return new Promise(function (resolve) {
+      var done = false;
+      function finish(v) { if (!done) { done = true; resolve(v); } }
+
+      var box = document.createElement('div');
+      box.innerHTML =
+        '<div class="field">' +
+          '<label for="pm-input">' + WM.esc(opt.label) + '</label>' +
+          '<input class="input" id="pm-input" type="text" autocomplete="off" spellcheck="false"' +
+            ' placeholder="' + WM.esc(opt.placeholder || '') + '">' +
+        '</div>' +
+        (opt.hint ? '<p class="hint mt-2">' + WM.esc(opt.hint) + '</p>' : '');
+      var input = box.querySelector('#pm-input');
+      input.value = opt.value || '';
+
+      var foot = document.createElement('div');
+      foot.className = 'flex gap-2';
+      foot.innerHTML =
+        '<button class="btn" data-x="cancel" type="button">取消</button>' +
+        '<button class="btn btn--primary" data-x="ok" type="button">确定</button>';
+
+      var m = WM.modal({
+        title: opt.title, icon: opt.icon, size: 'sm',
+        body: box, footer: foot,
+        onClose: function () { finish(null); },
+      });
+      foot.querySelector('[data-x=cancel]').addEventListener('click', function () {
+        finish(null); m.close();
+      });
+      foot.querySelector('[data-x=ok]').addEventListener('click', function () {
+        finish(input.value); m.close();
+      });
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); finish(input.value); m.close(); }
+      });
+      setTimeout(function () { input.focus(); input.select(); }, 30);
+    });
+  }
+
+  function openRename(name) {
+    promptModal({
+      title: '修改用户名', icon: 'pencil',
+      label: '新用户名', value: name,
+      hint: '密码、角色、插件权限、注册时间都跟着走，只有登录名变了。改完请通知本人。',
+    }).then(function (value) {
+      if (value === null) return;                       // 取消
+      var newName = String(value).trim();
+      if (!newName || newName === name) return;
+      WM.fetchJSON('/api/admin/users/' + encodeURIComponent(name) + '/rename',
+        { method: 'PUT', body: { new_username: newName } }).then(function (res) {
+          WM.toast(res.message || (res.ok ? '已改名' : '改名失败'), res.ok ? 'ok' : 'danger');
+          if (res.ok) loadUsers();
+        });
+    });
+  }
+
+  function openPassword(name) {
+    promptModal({
+      title: '重置密码 · ' + name, icon: 'key',
+      label: '新密码', placeholder: '直接输入新密码',
+      // 用明文而不是 type=password：这里设完要口头/打字告诉本人，
+      // 打码了管理员自己也没法核对有没有敲错。
+      hint: '不需要知道原密码，设完立即生效。请把新密码转告本人。',
+    }).then(function (value) {
+      if (value === null) return;
+      var pw = String(value);
+      if (!pw) { WM.toast('密码不能为空', 'warn'); return; }
+      WM.fetchJSON('/api/admin/users/' + encodeURIComponent(name) + '/password',
+        { method: 'PUT', body: { password: pw } }).then(function (res) {
+          WM.toast(res.message || (res.ok ? '密码已重置' : '重置失败'), res.ok ? 'ok' : 'danger');
+        });
+    });
+  }
+
   function loadUsers() {
     WM.loadingInto($('user-body'), '加载用户...');
     WM.fetchJSON('/api/admin/users').then(function (res) {
@@ -258,12 +338,22 @@
 
   /* ==================== 事件（用委托，列表重绘后不用重绑） ==================== */
 
-  document.addEventListener('click', function (e) {
+  function onClick(e) {
     var t = e.target.closest('button');
     if (!t) return;
 
     if (t.dataset.plugins) {
       openPluginModal(t.dataset.plugins);
+      return;
+    }
+
+    if (t.dataset.rename) {
+      openRename(t.dataset.rename);
+      return;
+    }
+
+    if (t.dataset.passwd) {
+      openPassword(t.dataset.passwd);
       return;
     }
 
@@ -328,7 +418,12 @@
       });
       return;
     }
-  });
+  }
+
+  document.addEventListener('click', onClick);
+  // 这段脚本每次切回本页都会重跑，而 document 级监听器不会随 innerHTML 被
+  // 替换而消失 —— 不摘的话来回切两次就挂了两份，点一次「删除」弹两个确认框。
+  WM.onPageCleanup(function () { document.removeEventListener('click', onClick); });
 
   var createBtn = $('invite-create');
   if (createBtn) createBtn.addEventListener('click', function () {

@@ -158,24 +158,30 @@
     return new Promise(function (resolve) {
       var done = false;
       function finish(v) { if (!done) { done = true; resolve(v); } }
-      var m = modal({
-        title: opt.title || '确认操作',
-        icon: opt.icon || (opt.danger ? 'exclamation-triangle' : 'info-circle'),
-        size: 'sm',
-        body: '<div class="text-sm muted">' + (opt.html || esc(opt.body || '')) + '</div>',
-        onClose: function () { finish(false); },
-      });
+
+      // 按钮必须**在开壳之前**做好、当 footer 一起传进去。
+      // 不能等 modal() 建完再往 .modal-foot 里塞：modal() 只在给了 footer 时
+      // 才生成那个节点，没给的话 querySelector('.modal-foot') 拿到 null，
+      // replaceWith 当场抛 TypeError —— 表现就是弹窗有标题、有正文，唯独
+      // 一个按钮都没有，也就是「没地方点确认」。
       var foot = el('div', 'flex gap-2');
       var cancel = el('button', 'btn', esc(opt.cancelText || '取消'));
       cancel.type = 'button';
       var ok = el('button', 'btn ' + (opt.danger ? 'btn--danger' : 'btn--primary'),
                   esc(opt.okText || '确定'));
       ok.type = 'button';
+      foot.appendChild(cancel); foot.appendChild(ok);
+
+      var m = modal({
+        title: opt.title || '确认操作',
+        icon: opt.icon || (opt.danger ? 'exclamation-triangle' : 'info-circle'),
+        size: 'sm',
+        body: '<div class="text-sm muted">' + (opt.html || esc(opt.body || '')) + '</div>',
+        footer: foot,
+        onClose: function () { finish(false); },
+      });
       cancel.addEventListener('click', function () { finish(false); m.close(); });
       ok.addEventListener('click', function () { finish(true); m.close(); });
-      foot.appendChild(cancel); foot.appendChild(ok);
-      m.el.querySelector('.modal-foot').replaceWith(
-        (function () { var f = el('div', 'modal-foot'); f.appendChild(foot); return f; })());
       ok.focus();
     });
   }
@@ -302,10 +308,19 @@
       b.classList.toggle('on', b.dataset.themeChoice === storedTheme());
     });
   }
-  /** applyTheme('light' | 'dark' | 'auto') —— 不传则按已存的选择重新解析 */
+  /** applyTheme('light' | 'dark' | 'auto')
+   *  —— 不传参 = 按已存的选择重新解析（首屏、系统主题变化时用），**不落盘**。
+   *
+   *  这里必须区分「用户选的主题」和「当前该怎么显示」：只有前者才写
+   *  localStorage。早先的实现是不管传没传都写，于是首屏那句 applyTheme()
+   *  每次都把存的值冲成 'auto' —— 用户切了深色，一刷新就被重置回跟随系统，
+   *  看着就像「切换主题没有保存」。 */
   function applyTheme(t) {
-    var s = (t === 'light' || t === 'dark') ? t : 'auto';
-    try { localStorage.setItem(THEME_KEY, s); } catch (e) {}
+    var explicit = (t === 'light' || t === 'dark' || t === 'auto');
+    if (explicit) {
+      try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+    }
+    var s = explicit ? t : storedTheme();
     var eff = s === 'auto' ? (systemDark() ? 'dark' : 'light') : s;
     document.documentElement.setAttribute('data-theme', eff);
     syncToggles(eff);
