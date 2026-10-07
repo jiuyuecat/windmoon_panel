@@ -519,6 +519,16 @@
         a.classList.toggle('on', a.dataset.page === page);
       });
       var link = document.querySelector('#sidebar-nav .nav-item[data-page="' + page + '"]');
+      // 命中的是二级项：把它所在的父项展开。不展开的话高亮藏在折叠里，
+      // 侧边栏看着像什么都没选中。
+      var parent = link && link.closest('.nav-parent');
+      if (parent && !parent.classList.contains('open')) {
+        parent.classList.add('open');
+        var sub = parent.querySelector('.nav-sub');
+        if (sub) sub.hidden = false;
+        var head = parent.querySelector('.nav-item--parent');
+        if (head) head.setAttribute('aria-expanded', 'true');
+      }
       var crumb = document.getElementById('crumb');
       if (crumb) crumb.textContent = link ? link.dataset.name : '';
     }
@@ -570,10 +580,75 @@
       else location.hash = target;                 // 交给 hashchange 统一处理，避免重复加载
     }
 
+    /* ---- 二级菜单的开合状态 ---- */
+    // 只记「用户手动开/关过哪些父项」。当前停在某个子页时一律展开，是另一条
+    // 规则（见 parentNode / setActive），不写进这里 —— 否则翻页翻多了会把
+    // localStorage 塞满一堆用户其实没动过的记录。
+
+    var NAV_OPEN_KEY = 'wm-nav-open';
+
+    function navOpenSet() {
+      try {
+        var v = JSON.parse(localStorage.getItem(NAV_OPEN_KEY) || '[]');
+        return Array.isArray(v) ? v : [];
+      } catch (e) { return []; }
+    }
+    function navSetOpen(page, on) {
+      var set = navOpenSet().filter(function (p) { return p !== page; });
+      if (on) set.push(page);
+      try { localStorage.setItem(NAV_OPEN_KEY, JSON.stringify(set)); } catch (e) {}
+    }
+
+    /** 一个叶子条目（能点进去的页面）。 */
+    function leafButton(item, extraClass) {
+      var a = el('button', 'nav-item' + (extraClass ? ' ' + extraClass : ''));
+      a.type = 'button';
+      a.dataset.page = item.page;
+      a.dataset.name = item.name;
+      a.innerHTML = icon(String(item.icon || 'fa-cube').replace(/^fa-/, '')) +
+                    '<span>' + esc(item.name) + '</span>';
+      a.addEventListener('click', function () {
+        navigateTo(item.page);
+        closeDrawer();
+      });
+      return a;
+    }
+
+    /** 带子项的条目：整行是个开合按钮，**不跳转**（它是分组，不是一个页面）。 */
+    function parentNode(item, kids, activePage) {
+      var wrap = el('div', 'nav-parent');
+      var head = el('button', 'nav-item nav-item--parent');
+      head.type = 'button';
+      head.innerHTML = icon(String(item.icon || 'fa-cube').replace(/^fa-/, '')) +
+                       '<span>' + esc(item.name) + '</span>' +
+                       icon('chevron-down', 'nav-caret');
+      var list = el('div', 'nav-sub');
+      kids.forEach(function (c) { list.appendChild(leafButton(c, 'nav-item--child')); });
+
+      // 展开状态两头决定：用户手动开合的记在 localStorage；另外只要当前就停在
+      // 某个子页上，一律强制展开 —— 否则刷新一次高亮就藏进折叠里了。
+      function setOpen(on) {
+        wrap.classList.toggle('open', on);
+        list.hidden = !on;
+        head.setAttribute('aria-expanded', on ? 'true' : 'false');
+      }
+      var onActive = kids.some(function (c) { return c.page === activePage; });
+      setOpen(onActive || navOpenSet().indexOf(item.page) >= 0);
+      head.addEventListener('click', function () {
+        var on = !wrap.classList.contains('open');
+        setOpen(on);
+        navSetOpen(item.page, on);
+      });
+      wrap.appendChild(head);
+      wrap.appendChild(list);
+      return wrap;
+    }
+
     /** 按服务端给的分组渲染侧边栏。
      *  分组、组内顺序、哪一项被隐藏，全部由 /api/sidebar 决定 —— 布局是存在
      *  服务端的，前端不该自己再算一遍（否则改完布局得等所有浏览器各刷一次）。 */
     function buildMenu(groups) {
+      var activePage = getPageFromHash();
       nav.innerHTML = '';
       (groups || []).forEach(function (group) {
         var items = (group.items || []).filter(function (it) { return !it.hidden; });
@@ -581,17 +656,9 @@
         var box = el('div', 'nav-group');
         if (group.label) box.appendChild(el('div', 'nav-label', esc(group.label)));
         items.forEach(function (item) {
-          var a = el('button', 'nav-item');
-          a.type = 'button';
-          a.dataset.page = item.page;
-          a.dataset.name = item.name;
-          a.innerHTML = icon(String(item.icon || 'fa-cube').replace(/^fa-/, '')) +
-                        '<span>' + esc(item.name) + '</span>';
-          a.addEventListener('click', function () {
-            navigateTo(item.page);
-            closeDrawer();
-          });
-          box.appendChild(a);
+          var kids = (item.children || []).filter(function (c) { return !c.hidden; });
+          box.appendChild(kids.length ? parentNode(item, kids, activePage)
+                                      : leafButton(item));
         });
         nav.appendChild(box);
       });
@@ -610,7 +677,15 @@
     function visiblePages(groups) {
       var pages = [];
       (groups || []).forEach(function (g) {
-        (g.items || []).forEach(function (it) { if (!it.hidden) pages.push(it.page); });
+        (g.items || []).forEach(function (it) {
+          var kids = it.children || [];
+          if (kids.length) {
+            // 父项自己不是页面，能跳过去的是它底下那几项
+            kids.forEach(function (c) { if (!c.hidden) pages.push(c.page); });
+          } else if (!it.hidden) {
+            pages.push(it.page);
+          }
+        });
       });
       return pages;
     }

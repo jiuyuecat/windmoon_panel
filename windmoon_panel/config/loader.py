@@ -332,3 +332,71 @@ def save_layout_config(data: dict) -> dict:
     atomic_write_text(str(CONFIG_DIR / _LAYOUT_FILE),
                       _LAYOUT_HEADER + _dump_layout(clean))
     return clean
+
+
+# =====================================================================
+# 面板全局设置（config/panel.yaml）
+# =====================================================================
+# 和 layout.yaml 分开：那一个只装侧边栏布局，以后面板上的零碎开关都往这里放，
+# 免得两个东西抢同一个文件、互相把对方的内容冲掉。
+#
+# 目前只有一项：
+#   dashboard_refresh_seconds —— 仪表盘 CPU/内存的自动刷新间隔。
+#                                1~60 秒；0 表示不自动刷新。
+# 存在服务端而不是浏览器本地：面板设置只有管理员能进，改一次所有人都一样。
+
+_PANEL_FILE = "panel.yaml"
+
+_PANEL_HEADER = """# =====================================================================
+# 面板全局设置
+# =====================================================================
+# 由面板「面板设置 → 布局管理」读写，也可以直接改这个文件，改完刷新页面即可。
+#
+#   dashboard_refresh_seconds: 仪表盘 CPU / 内存的自动刷新间隔，单位秒。
+#                              1~60；填 0 = 关闭自动刷新（只进页面时取一次）。
+#                              超出范围会按边界收拢，非数字则回落到默认值 1。
+# =====================================================================
+
+"""
+
+_PANEL_DEFAULTS = {
+    "dashboard_refresh_seconds": 1,
+}
+
+# 刷新间隔的上限。1 秒已经够密了，再快就是对着 psutil 空转。
+_PANEL_REFRESH_MAX = 60
+
+
+def _normalize_panel(raw) -> dict:
+    """洗一遍面板设置。和布局配置一个原则：非法输入一律收拢，不抛异常 ——
+    这文件是面板上编辑的，不能因为一个手滑的输入让仪表盘整个起不来。"""
+    raw = raw if isinstance(raw, dict) else {}
+    default = _PANEL_DEFAULTS["dashboard_refresh_seconds"]
+
+    value = raw.get("dashboard_refresh_seconds", default)
+    try:
+        seconds = int(value)
+    except (TypeError, ValueError):
+        seconds = default
+    seconds = max(0, min(_PANEL_REFRESH_MAX, seconds))
+
+    return {"dashboard_refresh_seconds": seconds}
+
+
+def _dump_panel(data: dict) -> str:
+    return yaml.safe_dump(data, allow_unicode=True, sort_keys=False,
+                          default_flow_style=False)
+
+
+def get_panel_config() -> dict:
+    """读取面板全局设置。文件不存在会自动生成带注释的默认文件。"""
+    path = CONFIG_DIR / _PANEL_FILE
+    _ensure_file(path, _PANEL_HEADER + _dump_panel(_PANEL_DEFAULTS))
+    return _normalize_panel(_load_yaml(path))
+
+
+def save_panel_config(data: dict) -> dict:
+    """写回 `config/panel.yaml`，返回真正落盘的内容。"""
+    clean = _normalize_panel(data)
+    atomic_write_text(str(CONFIG_DIR / _PANEL_FILE), _PANEL_HEADER + _dump_panel(clean))
+    return clean

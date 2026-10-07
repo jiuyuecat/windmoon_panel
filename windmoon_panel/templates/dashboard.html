@@ -27,7 +27,7 @@
     <div class="value" style="font-size:19px" id="stat-health">–</div>
     <div class="foot" id="stat-foot">
       <svg class="ic ic-13"><use href="/static/icons.svg#i-clock-o"></use></svg>
-      <span id="stat-foot-text">更新于 <span id="stat-time">–</span></span>
+      <span id="stat-foot-text">更新于 –</span>
     </div>
   </div>
 
@@ -53,7 +53,7 @@
   <div class="card">
     <div class="card-head">
       <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
-      <div><h3>系统资源</h3><p>面板所在机器</p></div>
+      <div><h3>系统资源</h3><p id="res-updated">面板所在机器</p></div>
     </div>
     <div class="card-body">
       <div class="row between text-sm"><span class="muted">内存</span>
@@ -239,6 +239,7 @@
     }).then(({ res, admin }) => {
       // 管理员接口挂掉时退回公开接口，别让整页空白
       window.__wmIsAdmin = admin;
+      if (!$('plugin-list')) return;          // 请求期间用户已经切走了
       const plugins = (res.data && res.data.plugins) || [];
       $('stat-plugins').textContent = plugins.length;
       $('plugin-count-hint').textContent = plugins.length + ' 个插件';
@@ -348,8 +349,11 @@
     el.firstElementChild.style.width = Math.min(100, Math.max(0, pct)) + '%';
   }
 
-  function loadSystem() {
+  function loadSystem(armPolling) {
     WM.fetchJSON('/api/system').then(res => {
+      // 请求发出后用户可能已经切走了 —— 那时这些节点全没了，直接写会抛
+      // 「Cannot set properties of null」。轮询起来之后这种撞车每几秒就可能来一次。
+      if (!$('stat-cpu')) return;
       if (!res.ok) return;
       const d = res.data;
       const cpu = Math.round(d.cpu_percent || 0);
@@ -369,8 +373,39 @@
       $('res-platform').textContent = `${d.platform} ${d.platform_version} · Python ${d.python_version}`;
       $('res-uptime').textContent = d.uptime ? WM.fmtDur(d.uptime) : '–';
       $('res-version').textContent = `v${d.panel.version} · ${d.cpu_count} 核`;
-      $('stat-time').textContent = new Date().toLocaleTimeString();
+      // 时间戳写在这里，**不是**健康卡那个「更新于」—— 那张卡的页脚被
+      // loadHealth 整段 innerHTML 重写过，写在里面的话下一秒就被拆掉，
+      // 而本函数现在每秒都要跑一次，会一直报 null。
+      $('res-updated').textContent = '更新于 ' + new Date().toLocaleTimeString();
+
+      // 刷新间隔是服务端统一配的（面板设置 → 布局管理），0 = 关掉自动刷新。
+      // 只在首次加载时开轮询，之后的手动刷新不重开 —— 否则每次点「刷新」
+      // 都会把计时器清零，反而把节奏打乱。
+      if (armPolling) startSysPolling(d.refresh_seconds);
     });
+  }
+
+  /* CPU / 内存的自动刷新。间隔由服务端定，默认 1 秒。 */
+  let sysTimer = null;
+  let sysSec = 1;
+
+  function startSysPolling(sec) {
+    stopSysPolling();
+    sysSec = Number(sec) || 0;
+    if (sysSec <= 0) return;
+    sysTimer = setInterval(() => {
+      if (document.hidden) return;
+      // 已经换到别的页面了：元素没了就收手，别对着空气刷
+      if (!$('stat-cpu')) { stopSysPolling(); return; }
+      loadSystem();
+    }, sysSec * 1000);
+  }
+  function stopSysPolling() { if (sysTimer) { clearInterval(sysTimer); sysTimer = null; } }
+
+  function onVisibility() {
+    // 后台标签页不轮询 —— 看不见的数字没必要每秒算一次
+    if (document.hidden) stopSysPolling();
+    else if ($('stat-cpu')) { loadSystem(); startSysPolling(sysSec); }
   }
 
   /* ==================== 系统状态（真实体检） ==================== */
@@ -393,7 +428,9 @@
       const card = $('stat-health-card');
       card.style.cursor = 'pointer';
       card.title = items.map(i => i.label + '：' + i.text).join('\n');
-      card.onclick = () => { location.hash = (problems[0] && problems[0].page) || 'settings'; };
+      // 兜底跳系统信息页 —— 它现在是「面板设置」下的子页（原来那个 settings
+      // 已经不是页面了，写死会让点击跳到 404）
+      card.onclick = () => { location.hash = (problems[0] && problems[0].page) || 'settings_system'; };
 
       const foot = $('stat-foot-text');
       if (foot) {
@@ -536,10 +573,19 @@
       });
     });
 
-    loadSystem();
+    // 首次加载：true = 拿到响应后按服务端配的间隔开自动刷新
+    loadSystem(true);
     loadHealth();
     loadQqStatus();
     loadPluginData();
+
+    document.addEventListener('visibilitychange', onVisibility);
+    // 本页会被 AJAX 反复注入，定时器和 document 级监听器不会随 innerHTML
+    // 一起消失 —— 不主动清的话，来回切几次就有好几个定时器同时在刷
+    WM.onPageCleanup(function () {
+      stopSysPolling();
+      document.removeEventListener('visibilitychange', onVisibility);
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);

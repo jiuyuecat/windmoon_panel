@@ -42,6 +42,7 @@ from core.qq_connection import QQConnection
 from config import (
     get_config, get_server_config, get_logging_config, get_qqbot_config,
     get_layout_config, save_layout_config,
+    get_panel_config, save_panel_config,
 )
 
 # ==加载配置==
@@ -198,7 +199,11 @@ PUBLIC_RULES = {
 }
 
 # 「系统管理」分组里的页面：整组只对管理员开放（普通用户连页面壳都拿不到）
-ADMIN_ONLY_PAGES = {'admin_users', 'settings'}
+ADMIN_ONLY_PAGES = {
+    'admin_users',
+    'settings',                                        # 父项自己不加载内容，但名字一并列上
+    'settings_layout', 'settings_theme', 'settings_system',
+}
 
 # 未登录时该跳登录页的规则 —— 只有这几个是给人看的 HTML 页面。
 # 其余一律 401 JSON：插件接口全是 AJAX 调的，回一个 302 会让 fetch 跟着跳到
@@ -383,7 +388,9 @@ def main_page():
 def load_page(page_name):
     templates_map = {
         'dashboard': 'dashboard.html',
-        'settings': 'settings.html',
+        'settings_layout': 'settings_layout.html',
+        'settings_theme': 'settings_theme.html',
+        'settings_system': 'settings_system.html',
         'admin_users': 'admin_users.html',
     }
     if page_name in templates_map:
@@ -479,6 +486,8 @@ def api_system():
             'disk_used': disk.used if disk else None,
             'disk_percent': disk.percent if disk else None,
             'uptime': uptime,
+            # 仪表盘和「系统信息」页拿这个值决定多久轮询一次，省得再打一个接口
+            'refresh_seconds': get_panel_config().get('dashboard_refresh_seconds', 1),
             'panel': {
                 'name': PANEL_NAME,
                 'version': PANEL_VERSION,
@@ -767,26 +776,49 @@ SIDEBAR_GROUPS = [
 ]
 
 # 面板自带页面归哪个组。按 page 名判断而不是注册顺序 —— 插件加载顺序不保证。
+# 只登记**顶层**条目；子页不在表里，它们跟着父项走（见 build_sidebar_items）。
 SIDEBAR_BUILTIN_GROUP = {
     "dashboard": "main",
     "admin_users": "admin",
     "settings": "admin",
 }
 
-# 这几个页面不允许隐藏：藏了就再也点不回来，只能去改配置文件
-SIDEBAR_REQUIRED = {"dashboard", "settings"}
+# 这几个页面不允许隐藏：藏了就再也点不回来，只能去改配置文件。
+# 面板设置的三个子页也一并列上 —— 少一个就少一个入口，同样只能改文件救回来。
+SIDEBAR_REQUIRED = {
+    "dashboard", "settings",
+    "settings_layout", "settings_theme", "settings_system",
+}
+
+# 面板设置（config/panel.yaml）里允许从网页改的键。白名单，别的键一概不收 ——
+# 免得一个手滑的请求就把垃圾写进配置文件。
+_PANEL_KEYS = ("dashboard_refresh_seconds",)
 
 
 def _sidebar_group_of(item) -> str:
     return SIDEBAR_BUILTIN_GROUP.get(item.get("page"), "plugin")
 
 
+def _iter_pages(items):
+    """把（可能两级的）菜单条目摊平成一串页面名，布局保存时用来做白名单校验。"""
+    for item in items:
+        page = item.get("page")
+        if page:
+            yield page
+        for child in (item.get("children") or []):
+            if child.get("page"):
+                yield child["page"]
+
+
 def build_sidebar_items(username: Optional[str] = None):
     """
     把扁平的 `sidebar_data['menu']` 按分组排好序，并带上显示/隐藏标记。
 
-    返回 `[{key, label, items: [{name, icon, page, hidden, required}]}]`，
+    返回 `[{key, label, items: [{name, icon, page, hidden, required, children}]}]`，
     空分组直接跳过（否则侧边栏会留一个光秃秃的组标题）。
+
+    条目可以是两级：带 `children` 的父项本身不是页面，只是侧边栏里的一个可展开
+    节点（目前只有「面板设置」是这样）。子项跟着父项走，不参与顶层分组。
 
     排序是**稳定的**：只按存下来的顺序排，没存过的（比如新装的插件）保持
     注册顺序、排在后面。所以装个新插件不会把你调好的顺序打乱。
@@ -803,19 +835,51 @@ def build_sidebar_items(username: Optional[str] = None):
     if username:
         is_admin = app_user_auth.get_role(username) == 'admin'
 
-    buckets = {g["key"]: [] for g in SIDEBAR_GROUPS}
-    for item in menu:
+    def permitted(item) -> bool:
+        """这个条目当前用户有没有资格看到（只看权限，不看布局里的隐藏开关）。"""
         page = item.get("page")
         if not page:
+            return False
+        if is_admin:
+            return True
+        # 「系统管理」整组（用户管理 / 面板设置）只给管理员
+        if page in ADMIN_ONLY_PAGES:
+            return False
+        # 插件项：没这个插件的权限就不显示，免得点进去是 403
+        owner = item.get("owner")
+        return not owner or app_user_auth.can_use_plugin(username, owner)
+
+    def ranked(container_key, items):
+        """按存下来的顺序排；没排过的保持原顺序、排在后面。"""
+        rank = {page: i for i, page in enumerate(order.get(container_key) or [])}
+        return sorted(items, key=lambda it: rank.get(it.get("page"), len(rank)))
+
+    def shape(item):
+        """整理成一个条目（含子项）。返回 None 表示这个条目整个不该出现。"""
+        page = item.get("page")
+        declared = item.get("children") or []
+        kids = []
+        for child in ranked(page, [c for c in declared if permitted(c)]):
+            node = shape(child)
+            # 隐藏的子项不渲染，父项只剩一个开合箭头没有意义，所以直接不返回
+            if node is not None and not node["hidden"]:
+                kids.append(node)
+        if declared and not kids:
+            # 父项自己不是页面，子项又全没了（权限或隐藏），那就别留个空壳
+            return None
+        return {
+            "name": item.get("name"),
+            "icon": item.get("icon") or "fa-cube",
+            "page": page,
+            "hidden": page in hidden,
+            "required": page in SIDEBAR_REQUIRED,
+            "children": kids,
+        }
+
+    buckets = {g["key"]: [] for g in SIDEBAR_GROUPS}
+    for item in menu:
+        if not permitted(item):
             continue
-        if not is_admin:
-            # 「系统管理」整组（用户管理 / 面板设置）只给管理员
-            if page in ADMIN_ONLY_PAGES:
-                continue
-            # 插件项：没这个插件的权限就不显示，免得点进去是 403
-            owner = item.get("owner")
-            if owner and not app_user_auth.can_use_plugin(username, owner):
-                continue
         buckets.setdefault(_sidebar_group_of(item), []).append(item)
 
     groups = []
@@ -823,19 +887,11 @@ def build_sidebar_items(username: Optional[str] = None):
         items = buckets.get(group["key"]) or []
         if not items:
             continue
-        rank = {page: i for i, page in enumerate(order.get(group["key"]) or [])}
-        items = sorted(items, key=lambda it: rank.get(it.get("page"), len(rank)))
-        groups.append({
-            "key": group["key"],
-            "label": group["label"],
-            "items": [{
-                "name": it.get("name"),
-                "icon": it.get("icon") or "fa-cube",
-                "page": it.get("page"),
-                "hidden": it.get("page") in hidden,
-                "required": it.get("page") in SIDEBAR_REQUIRED,
-            } for it in items],
-        })
+        shaped = [shape(it) for it in ranked(group["key"], items)]
+        shaped = [s for s in shaped if s is not None]
+        if not shaped:
+            continue
+        groups.append({"key": group["key"], "label": group["label"], "items": shaped})
     return groups
 
 
@@ -879,8 +935,11 @@ def assignable_plugins() -> list:
 # 健康检查辅助
 # =====================================================================
 
-def _resource_item(key, label, percent, page="settings"):
-    """把「用了百分之几」翻成一档健康结论。阈值和系统信息页的进度条配色一致。"""
+def _resource_item(key, label, percent, page="settings_system"):
+    """把「用了百分之几」翻成一档健康结论。阈值和系统信息页的进度条配色一致。
+
+    page 是「点这张卡片跳哪去」—— 指向系统信息页，也就是面板设置下的子页。
+    """
     try:
         percent = float(percent)
     except (TypeError, ValueError):
@@ -1179,9 +1238,11 @@ class MainApplication:
 
         def _admin_layout_save():
             body = flask.request.get_json(silent=True) or {}
-            known = {it['page']
-                     for group in build_sidebar_items(session.get('username'))
-                     for it in group['items']}
+            # 子页也算「存在的页面」—— order 的键既可能是分组（main/admin/plugin），
+            # 也可能是父项（settings），值都是它底下那些页面名。
+            known = set(_iter_pages(
+                it for group in build_sidebar_items(session.get('username'))
+                for it in group['items']))
 
             # 只接受真实存在的页面名 —— 别让一个手滑的请求把垃圾写进配置文件，
             # 那会让侧边栏下次渲染时冒出一个点不开的条目。
@@ -1231,6 +1292,29 @@ class MainApplication:
                          require_admin(_admin_layout_save), methods=['POST'])
         app.add_url_rule('/api/admin/layout/reset', 'admin_layout_reset',
                          require_admin(_admin_layout_reset), methods=['POST'])
+
+        # ---- 面板全局设置（「面板设置 → 布局管理」里的仪表盘刷新间隔）----
+        def _admin_panel_get():
+            return flask.jsonify({'success': True, 'panel': get_panel_config()})
+
+        def _admin_panel_save():
+            body = flask.request.get_json(silent=True) or {}
+            # 只认白名单里的键，别让一个手滑的请求往 panel.yaml 里塞垃圾
+            patch = {k: body[k] for k in _PANEL_KEYS if k in body}
+            if not patch:
+                return flask.jsonify({'success': False, 'message': '没有可保存的设置'}), 400
+            saved = save_panel_config({**get_panel_config(), **patch})
+            log.info(f"面板设置已更新: {saved}")
+            return flask.jsonify({
+                'success': True,
+                'message': '设置已保存',
+                'panel': saved,
+            })
+
+        app.add_url_rule('/api/admin/panel', 'admin_panel_get',
+                         require_admin(_admin_panel_get), methods=['GET'])
+        app.add_url_rule('/api/admin/panel', 'admin_panel_save',
+                         require_admin(_admin_panel_save), methods=['POST'])
 
         # ---- QQ 连接管理（仪表盘上的「QQ 连接」卡片用）----
         register_qq_admin_routes(
@@ -1481,10 +1565,18 @@ class MainApplication:
             'icon': 'fa-users',
             'page': 'admin_users'
         })
+        # 「面板设置」自己不是一个页面，只是侧边栏里的一个可展开节点（点它只开合、
+        # 不加载内容），真正的内容在下面三个子页里。这样面板设置的分类就从页面
+        # 顶部的标签挪进了左侧列表。
         app_state.sidebar_data['menu'].append({
             'name': '面板设置',
             'icon': 'fa-cog',
-            'page': 'settings'
+            'page': 'settings',
+            'children': [
+                {'name': '布局管理', 'icon': 'fa-th-large',  'page': 'settings_layout'},
+                {'name': '外观',     'icon': 'fa-moon-o',    'page': 'settings_theme'},
+                {'name': '系统信息', 'icon': 'fa-tachometer', 'page': 'settings_system'},
+            ],
         })
         log.info("已注册用户管理 / 面板设置侧边栏")
 

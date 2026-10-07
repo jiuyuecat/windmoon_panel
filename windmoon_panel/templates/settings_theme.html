@@ -1,0 +1,35 @@
+<div class="page-head">
+  <div>
+    <h1>外观</h1>
+    <p>深浅色主题，只影响你自己的浏览器</p>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-moon-o"></use></svg>
+    <div><h3>主题</h3><p>保存在本机浏览器，不影响其他人</p></div>
+  </div>
+  <div class="card-body">
+    <div class="row wrap gap-3 items-center">
+      <div class="segmented" role="group" aria-label="主题">
+        <button type="button" data-theme-choice="light">浅色</button>
+        <button type="button" data-theme-choice="dark">深色</button>
+        <button type="button" data-theme-choice="auto">跟随系统</button>
+      </div>
+      <span class="hint">也可以点右上角的月亮图标快速切换。</span>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  document.querySelectorAll('[data-theme-choice]').forEach(function (b) {
+    b.addEventListener('click', function () { WM.theme.apply(b.dataset.themeChoice); });
+  });
+  // 把当前的选择同步到分段控件的选中态上（WM.theme.apply 里会顺手做这件事）
+  WM.theme.apply(WM.theme.stored());
+})();
+</script>

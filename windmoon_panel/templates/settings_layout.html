@@ -1,0 +1,347 @@
+<div class="page-head">
+  <div>
+    <h1>布局管理</h1>
+    <p>调整侧边栏的顺序与显示，以及仪表盘的刷新频率</p>
+  </div>
+</div>
+
+<!-- ===================== 侧边栏布局 ===================== -->
+<div class="card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-th-large"></use></svg>
+    <div><h3>侧边栏布局</h3><p>拖动条目，或用箭头调整同一分组内的顺序</p></div>
+    <div class="actions">
+      <button class="btn btn--sm" id="lay-reset" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-undo"></use></svg>恢复默认
+      </button>
+      <button class="btn btn--sm btn--primary" id="lay-save" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存布局
+      </button>
+    </div>
+  </div>
+  <div class="card-body" id="lay-body"></div>
+  <div class="card-foot">
+    <span class="hint" id="lay-note">
+      布局保存在服务端，所有登录面板的人看到的顺序都一样。改动要点「保存布局」才生效。
+    </span>
+  </div>
+</div>
+
+<!-- ===================== 仪表盘刷新 ===================== -->
+<div class="card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-tachometer"></use></svg>
+    <div><h3>仪表盘刷新间隔</h3><p>仪表盘上 CPU / 内存多久重新取一次</p></div>
+  </div>
+  <div class="card-body">
+    <div class="row wrap gap-3 items-center">
+      <select class="select" id="dash-interval" style="width:auto"></select>
+      <span class="hint">
+        默认每秒一次。面板自己不会因为刷得快而变卡，但服务器 CPU 吃紧时调大一点更稳妥。
+        页面切到后台标签页时会自动暂停，不会白白占资源。
+      </span>
+    </div>
+  </div>
+  <div class="card-foot">
+    <button class="btn btn--sm btn--primary" id="dash-save" type="button">
+      <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存
+    </button>
+    <span class="hint" id="dash-note">所有登录面板的人共用这一份设置。</span>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ==================== 侧边栏布局 ==================== */
+
+  var lay = [];              // [{key,label,items:[{page,name,icon,hidden,required,children[]}]}]
+  var layDirty = false;
+  var dragSrc = null;        // {group, page}
+
+  function markDirty(on) {
+    layDirty = on;
+    $('lay-note').textContent = on
+      ? '有未保存的改动 —— 点右上角「保存布局」才会生效。'
+      : '布局保存在服务端，所有登录面板的人看到的顺序都一样。改动要点「保存布局」才生效。';
+  }
+
+  /** 取出某个「容器」底下的条目数组。
+   *  容器既可能是一个分组（main / admin / plugin），也可能是带子项的父页面
+   *  （settings）—— 两种在界面上长得一样，都是「同一层里能互相挪动的一串」。 */
+  function siblingsOf(key) {
+    for (var i = 0; i < lay.length; i++) {
+      if (lay[i].key === key) return lay[i].items;
+      for (var j = 0; j < lay[i].items.length; j++) {
+        var it = lay[i].items[j];
+        if (it.page === key && it.children) return it.children;
+      }
+    }
+    return null;
+  }
+
+  function indexOfPage(list, page) {
+    for (var i = 0; i < list.length; i++) { if (list[i].page === page) return i; }
+    return -1;
+  }
+
+  /** 一行条目（父项和子项共用）。depth=1 时缩进，表示它是上一层某一项的子项。 */
+  function rowOf(it, containerKey, index, total, depth) {
+    var required = it.required
+      ? '<span class="badge" title="这一项不能隐藏，否则就没有入口把它放回来了">必显</span>'
+      : '<label class="switch switch--sm shrink-0" title="显示 / 隐藏">' +
+          '<input type="checkbox" data-vis="' + WM.esc(it.page) + '"' +
+          (it.hidden ? '' : ' checked') + '><i></i></label>';
+    return '<div class="lay-item' + (depth ? ' lay-item--child' : '') +
+        (it.hidden ? ' off' : '') + '" draggable="true"' +
+        ' data-page="' + WM.esc(it.page) + '" data-group="' + WM.esc(containerKey) + '">' +
+      '<svg class="ic ic-14 grip"><use href="/static/icons.svg#i-bars"></use></svg>' +
+      '<svg class="ic ic-14"><use href="/static/icons.svg#i-' +
+        WM.esc(String(it.icon || 'fa-cube').replace(/^fa-/, '')) + '"></use></svg>' +
+      '<span class="grow truncate lay-name">' + WM.esc(it.name) + '</span>' +
+      '<button class="btn btn--sm btn--ghost btn--icon lay-move" type="button"' +
+        ' data-move="-1" data-page="' + WM.esc(it.page) + '"' +
+        (index === 0 ? ' disabled' : '') + ' aria-label="上移">' +
+        '<svg class="ic ic-13"><use href="/static/icons.svg#i-chevron-up"></use></svg></button>' +
+      '<button class="btn btn--sm btn--ghost btn--icon lay-move" type="button"' +
+        ' data-move="1" data-page="' + WM.esc(it.page) + '"' +
+        (index === total - 1 ? ' disabled' : '') + ' aria-label="下移">' +
+        '<svg class="ic ic-13"><use href="/static/icons.svg#i-chevron-down"></use></svg></button>' +
+      required +
+    '</div>';
+  }
+
+  function renderLayout() {
+    var box = $('lay-body');
+    if (!lay.length) {
+      WM.emptyInto(box, '没有可调整的栏目', '', 'th-large');
+      return;
+    }
+    box.innerHTML = lay.map(function (g) {
+      // 子项和父项是**平铺**在同一层 DOM 里的（不是嵌在父项里）—— 这样
+      // closest('.lay-item') 永远只命中自己那一行，拖动和上移下移都不用再判断层级
+      var rows = g.items.map(function (it, idx) {
+        var html = rowOf(it, g.key, idx, g.items.length, 0);
+        var kids = it.children || [];
+        if (kids.length) {
+          html += kids.map(function (c, ci) {
+            return rowOf(c, it.page, ci, kids.length, 1);
+          }).join('');
+        }
+        return html;
+      }).join('');
+      return '<div class="lay-group">' +
+          '<div class="lay-group-label">' + WM.esc(g.label) + '</div>' +
+          '<div class="lay-list">' + rows + '</div>' +
+        '</div>';
+    }).join('');
+  }
+
+  /** 把 page 在它所在容器里挪到 targetPage 前面。targetPage 为空则挪到末尾。 */
+  function moveItem(containerKey, page, targetPage) {
+    var list = siblingsOf(containerKey);
+    if (!list) return;
+    var from = indexOfPage(list, page);
+    if (from < 0) return;
+    var moved = list.splice(from, 1)[0];
+    var to = targetPage ? indexOfPage(list, targetPage) : -1;
+    if (to < 0) to = list.length;
+    list.splice(to, 0, moved);
+    markDirty(true);
+    renderLayout();
+  }
+
+  function loadLayout() {
+    WM.fetchJSON('/api/admin/layout').then(function (res) {
+      if (!res.ok) {
+        if (res.status === 403) {
+          WM.emptyInto($('lay-body'), '只有管理员能调整侧边栏布局',
+                       '你现在登录的账号是普通用户', 'lock');
+          $('lay-save').disabled = true;
+          $('lay-reset').disabled = true;
+        } else {
+          WM.errorInto($('lay-body'), res.message);
+        }
+        return;
+      }
+      lay = res.data.groups || [];
+      markDirty(false);
+      renderLayout();
+    });
+  }
+
+  $('lay-body').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-move]');
+    if (!btn || btn.disabled) return;
+    var delta = parseInt(btn.dataset.move, 10);
+    var row = btn.closest('.lay-item');
+    if (!row) return;
+    var list = siblingsOf(row.dataset.group);
+    if (!list) return;
+    var idx = indexOfPage(list, row.dataset.page);
+    if (idx < 0) return;
+    var target = idx + delta;
+    if (target < 0 || target >= list.length) return;
+    // 往上挪 = 插到前一项的前面；往下挪 = 插到后一项的后面
+    var before = delta < 0 ? list[target].page
+                           : (target + 1 < list.length ? list[target + 1].page : '');
+    moveItem(row.dataset.group, row.dataset.page, before);
+  });
+
+  $('lay-body').addEventListener('change', function (e) {
+    var cb = e.target.closest('[data-vis]');
+    if (!cb) return;
+    var row = cb.closest('.lay-item');
+    var list = siblingsOf(row.dataset.group);
+    var idx = list ? indexOfPage(list, cb.dataset.vis) : -1;
+    if (idx < 0) return;
+    list[idx].hidden = !cb.checked;
+    markDirty(true);
+    renderLayout();
+  });
+
+  /* ---- 拖动排序（只允许在同一层里挪） ---- */
+
+  $('lay-body').addEventListener('dragstart', function (e) {
+    var el = e.target.closest('.lay-item');
+    if (!el) return;
+    dragSrc = { group: el.dataset.group, page: el.dataset.page };
+    el.classList.add('dragging');
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', el.dataset.page); } catch (ignored) {}
+    }
+  });
+
+  $('lay-body').addEventListener('dragend', function () {
+    dragSrc = null;
+    document.querySelectorAll('.lay-item.dragging, .lay-item.drop-target')
+      .forEach(function (el) { el.classList.remove('dragging', 'drop-target'); });
+  });
+
+  $('lay-body').addEventListener('dragover', function (e) {
+    var el = e.target.closest('.lay-item');
+    if (!el || !dragSrc) return;
+    if (el.dataset.group !== dragSrc.group) return;    // 跨层不接
+    if (el.dataset.page === dragSrc.page) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    document.querySelectorAll('.lay-item.drop-target')
+      .forEach(function (x) { x.classList.remove('drop-target'); });
+    el.classList.add('drop-target');
+  });
+
+  $('lay-body').addEventListener('drop', function (e) {
+    var el = e.target.closest('.lay-item');
+    if (!el || !dragSrc) return;
+    if (el.dataset.group !== dragSrc.group) return;
+    e.preventDefault();
+    var src = dragSrc;
+    dragSrc = null;
+    el.classList.remove('drop-target');
+    if (el.dataset.page !== src.page) moveItem(src.group, src.page, el.dataset.page);
+  });
+
+  $('lay-save').addEventListener('click', function () {
+    if (!layDirty) { WM.toast('没有改动'); return; }
+    // order 的键既可以是分组，也可以是带子项的父页面（settings）——
+    // 两者都只是「一个容器」，值都是它底下那串页面名
+    var order = {}, hidden = [];
+    lay.forEach(function (g) {
+      order[g.key] = g.items.map(function (it) { return it.page; });
+      g.items.forEach(function (it) {
+        if (it.hidden) hidden.push(it.page);
+        if (it.children && it.children.length) {
+          order[it.page] = it.children.map(function (c) { return c.page; });
+          it.children.forEach(function (c) { if (c.hidden) hidden.push(c.page); });
+        }
+      });
+    });
+    var restore = WM.busy($('lay-save'), '保存中');
+    WM.fetchJSON('/api/admin/layout', { method: 'POST', body: { order: order, hidden: hidden } })
+      .then(function (res) {
+        restore();
+        WM.toast(res.message, res.ok ? 'ok' : 'danger');
+        if (!res.ok) return;
+        lay = res.data.groups || lay;
+        markDirty(false);
+        renderLayout();
+        // 立刻把左边侧边栏重画一遍，不用手动刷新页面
+        if (WM.reloadSidebar) WM.reloadSidebar();
+      });
+  });
+
+  $('lay-reset').addEventListener('click', function () {
+    WM.confirm({
+      title: '恢复默认布局', danger: true, okText: '恢复默认',
+      body: '会把侧边栏的顺序和显示/隐藏全部还原，你做的调整都会丢掉。'
+    }).then(function (yes) {
+      if (!yes) return;
+      WM.fetchJSON('/api/admin/layout/reset', { method: 'POST' }).then(function (res) {
+        WM.toast(res.message, res.ok ? 'ok' : 'danger');
+        if (!res.ok) return;
+        lay = res.data.groups || lay;
+        markDirty(false);
+        renderLayout();
+        if (WM.reloadSidebar) WM.reloadSidebar();
+      });
+    });
+  });
+
+  /* ==================== 仪表盘刷新间隔 ==================== */
+
+  var INTERVALS = [0, 1, 2, 3, 5, 10, 30, 60];
+
+  function intervalLabel(sec) {
+    return sec > 0 ? sec + ' 秒' : '关闭自动刷新';
+  }
+
+  function fillIntervalOptions(current) {
+    var list = INTERVALS.slice();
+    // 配置文件是能手改的 —— 万一里面是个列表里没有的值（比如 7），
+    // 也把它塞进选项，免得下拉框显示成别的数、一保存就把人家的设置改了
+    if (list.indexOf(current) < 0) {
+      list.push(current);
+      list.sort(function (a, b) { return a - b; });
+    }
+    $('dash-interval').innerHTML = list.map(function (s) {
+      return '<option value="' + s + '"' + (s === current ? ' selected' : '') + '>' +
+             intervalLabel(s) + '</option>';
+    }).join('');
+  }
+
+  function loadPanel() {
+    WM.fetchJSON('/api/admin/panel').then(function (res) {
+      if (!res.ok) {
+        WM.emptyInto($('dash-interval'), res.message);
+        $('dash-save').disabled = true;
+        return;
+      }
+      fillIntervalOptions(res.data.panel.dashboard_refresh_seconds);
+    });
+  }
+
+  $('dash-save').addEventListener('click', function () {
+    var sec = parseInt($('dash-interval').value, 10);
+    if (isNaN(sec)) sec = 1;
+    var restore = WM.busy($('dash-save'), '保存中');
+    WM.fetchJSON('/api/admin/panel', { method: 'POST', body: { dashboard_refresh_seconds: sec } })
+      .then(function (res) {
+        restore();
+        if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
+        var saved = res.data.panel.dashboard_refresh_seconds;
+        fillIntervalOptions(saved);
+        WM.toast('已设为「' + intervalLabel(saved) + '」');
+      });
+  });
+
+  /* ==================== 收尾 ==================== */
+  // 本页的监听器都挂在页面内的元素上，会随 innerHTML 被替换一起消失，
+  // 不像挂在 document 上那种需要 WM.onPageCleanup 摘 —— 这里没有要清的。
+
+  loadLayout();
+  loadPanel();
+})();
+</script>

@@ -1,0 +1,167 @@
+<div class="page-head">
+  <div>
+    <h1>系统信息</h1>
+    <p>面板所在机器的资源占用与运行环境</p>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-tachometer"></use></svg>
+    <div><h3>运行资源</h3><p id="sys-note">正在读取…</p></div>
+    <div class="actions">
+      <button class="btn btn--sm" id="sys-refresh" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>刷新
+      </button>
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="grid cols-3">
+      <div>
+        <div class="row between text-sm"><span class="muted">CPU</span><b id="s-cpu">–</b></div>
+        <div class="meter" id="s-cpu-meter"><i style="width:0%"></i></div>
+        <p class="hint mt-1" id="s-cpu-hint">&nbsp;</p>
+      </div>
+      <div>
+        <div class="row between text-sm"><span class="muted">内存</span><b id="s-mem">–</b></div>
+        <div class="meter" id="s-mem-meter"><i style="width:0%"></i></div>
+        <p class="hint mt-1" id="s-mem-hint">&nbsp;</p>
+      </div>
+      <div>
+        <div class="row between text-sm"><span class="muted">磁盘</span><b id="s-disk">–</b></div>
+        <div class="meter" id="s-disk-meter"><i style="width:0%"></i></div>
+        <p class="hint mt-1" id="s-disk-hint">&nbsp;</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="grid cols-2">
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-info-circle"></use></svg>
+      <div><h3>面板</h3></div>
+    </div>
+    <div class="card-body tight">
+      <table class="table">
+        <tbody>
+          <tr><td class="muted">名称</td><td class="right" id="s-name">–</td></tr>
+          <tr><td class="muted">版本</td><td class="right mono" id="s-version">–</td></tr>
+          <tr><td class="muted">作者</td><td class="right" id="s-author">–</td></tr>
+          <tr><td class="muted">插件目录</td><td class="right mono truncate" id="s-plugin-dir" style="max-width:280px">–</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
+      <div><h3>运行环境</h3></div>
+    </div>
+    <div class="card-body tight">
+      <table class="table">
+        <tbody>
+          <tr><td class="muted">操作系统</td><td class="right" id="s-platform">–</td></tr>
+          <tr><td class="muted">Python</td><td class="right mono" id="s-python">–</td></tr>
+          <tr><td class="muted">CPU 核心</td><td class="right" id="s-cpu-count">–</td></tr>
+          <tr><td class="muted">系统已运行</td><td class="right" id="s-uptime">–</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var timer = null;
+
+  function pctClass(p) { return p >= 90 ? ' danger' : p >= 70 ? ' warn' : ' ok'; }
+  function setMeter(id, pct) {
+    var el = $(id);
+    if (!el) return;
+    el.className = 'meter' + pctClass(pct);
+    el.firstElementChild.style.width = Math.min(100, Math.max(0, pct)) + '%';
+  }
+  function gib(n) { return (n / 1073741824).toFixed(1); }
+
+  function loadSystem() {
+    // 轮询可能在页面被换掉之后还会触发一次 —— 元素没了就收手
+    if (!$('s-cpu')) { stopPolling(); return; }
+    WM.fetchJSON('/api/system').then(function (res) {
+      if (!$('s-cpu')) { stopPolling(); return; }
+      if (!res.ok) { WM.toast(res.message || '读取失败', 'danger'); return; }
+      var d = res.data;
+
+      var cpu = Math.round(d.cpu_percent || 0);
+      $('s-cpu').textContent = cpu + '%';
+      setMeter('s-cpu-meter', cpu);
+      $('s-cpu-hint').textContent = d.cpu_count + ' 个逻辑核心';
+
+      var mp = Math.round(d.memory_percent || 0);
+      $('s-mem').textContent = mp + '%';
+      setMeter('s-mem-meter', mp);
+      $('s-mem-hint').textContent = gib(d.memory_used) + ' / ' + gib(d.memory_total) + ' GB';
+
+      if (d.disk_total) {
+        var dp = Math.round(d.disk_percent || 0);
+        $('s-disk').textContent = dp + '%';
+        setMeter('s-disk-meter', dp);
+        $('s-disk-hint').textContent = gib(d.disk_used) + ' / ' + gib(d.disk_total) + ' GB';
+      } else {
+        $('s-disk').textContent = '不可用';
+        $('s-disk-hint').textContent = '读不到磁盘信息';
+      }
+
+      $('s-name').textContent = d.panel.name;
+      $('s-version').textContent = 'v' + d.panel.version;
+      $('s-author').textContent = d.panel.author;
+      var pd = $('s-plugin-dir');
+      pd.textContent = d.plugin_dir;
+      pd.title = d.plugin_dir;
+
+      $('s-platform').textContent = d.platform + ' ' + d.platform_version;
+      $('s-python').textContent = d.python_version;
+      $('s-cpu-count').textContent = d.cpu_count + ' 核';
+      $('s-uptime').textContent = d.uptime ? WM.fmtDur(d.uptime) : '–';
+
+      // 刷新间隔由「面板设置 → 布局管理」统一设（和仪表盘共用一个值）
+      if (!timer) arm(d.refresh_seconds);
+    });
+  }
+
+  /** 按服务端配置的间隔轮询；0 = 不自动刷新 */
+  function arm(sec) {
+    stopPolling();
+    sec = Number(sec) || 0;
+    $('sys-note').textContent = sec > 0
+      ? '每 ' + sec + ' 秒自动刷新，切到别的标签页时暂停'
+      : '已关闭自动刷新，点右上角「刷新」手动更新';
+    if (sec <= 0) return;
+    timer = setInterval(function () {
+      if (!document.hidden && $('s-cpu')) loadSystem();
+    }, sec * 1000);
+  }
+  function stopPolling() { if (timer) { clearInterval(timer); timer = null; } }
+
+  function onVisibility() {
+    if (document.hidden) stopPolling();
+    else if ($('s-cpu')) loadSystem();
+  }
+  document.addEventListener('visibilitychange', onVisibility);
+
+  $('sys-refresh').addEventListener('click', function () { loadSystem(); WM.toast('已刷新'); });
+
+  /* ==================== 收尾 ==================== */
+  // 定时器和 document 级监听器不会随 innerHTML 一起消失，换页时必须自己清 ——
+  // 否则来回切几次就有好几个定时器同时在跑
+  WM.onPageCleanup(function () {
+    stopPolling();
+    document.removeEventListener('visibilitychange', onVisibility);
+  });
+
+  loadSystem();
+})();
+</script>
