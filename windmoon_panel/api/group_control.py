@@ -236,6 +236,32 @@ class GroupControlManager:
         same = [f for f, m in self._features.items() if m["plugin"] == meta["plugin"]]
         return same[0] if same else meta["feature"]
 
+    def _permission_denied(self, meta):
+        """
+        问面板「当前登录用户有没有这个功能所属插件的权限」。没权限返回一个 403 响应，
+        有权限返回 None。
+
+        为什么不在这条路由上挂 `admin_guard`：它是**多个插件共用**的一条路由
+        （feature 不同、归属插件也不同），挂管理员校验等于要求「既被授予了这个插件、
+        又得是管理员」—— 那管理员把插件勾给某个人就白勾了，页面打得开、数据全 403。
+        所以改成按 feature 现查归属插件。
+
+        判断函数由 main.py 注入（`CoreAPI.plugin_permission`）。拿不到时保守放行，
+        回退到改造前的行为，免得脱离 main.py 单跑时整个群聊控制不可用。
+        """
+        import flask
+
+        check = getattr(self.core, "plugin_permission", None)
+        if check is None:
+            return None
+        username = flask.session.get("username")
+        if username and check(username, meta.get("plugin") or ""):
+            return None
+        return flask.jsonify({
+            "success": False,
+            "message": "你没有使用该插件的权限",
+        }), 403
+
     def _ensure_routes(self) -> None:
         """
         注册共享路由。只注册一次，且**不经** register_webpage —— 那条路会给路由
@@ -248,19 +274,11 @@ class GroupControlManager:
         if app is None:
             raise RuntimeError("群聊控制组件拿不到 Flask 应用实例")
 
-        guard: Optional[Callable] = getattr(self.core, "admin_guard", None)
-        if guard is None:
-            self._log("warning",
-                      "群聊控制接口未加管理员校验（CoreAPI.admin_guard 未设置）")
-
         def make_view(handler: Callable) -> Callable:
             def view(feature):
                 return handler(feature)
             view.__name__ = f"gc_{handler.__name__}"
-            # 注意是 guard(view) 的结果本身作为视图，而不是把它 return 出去 ——
-            # guard 返回的是包装后的**函数**，直接返回给 Flask 会被当成
-            # 「视图返回了一个函数」而报 TypeError。
-            return guard(view) if guard else view
+            return view
 
         app.add_url_rule(ROUTE_PATH, "gc_get", make_view(self._handle_get), methods=["GET"])
         app.add_url_rule(ROUTE_PATH, "gc_post", make_view(self._handle_post), methods=["POST"])
@@ -342,6 +360,10 @@ class GroupControlManager:
                 'message': f'未注册的群聊控制功能: {feature}'
             }), 404
 
+        denied = self._permission_denied(meta)
+        if denied is not None:
+            return denied
+
         selected = self.groups_of(feature)
         selected_set = set(selected)
 
@@ -375,6 +397,10 @@ class GroupControlManager:
                 'success': False,
                 'message': f'未注册的群聊控制功能: {feature}'
             }), 404
+
+        denied = self._permission_denied(meta)
+        if denied is not None:
+            return denied
 
         payload = flask.request.get_json(silent=True)
         if not isinstance(payload, dict) or 'groups' not in payload:

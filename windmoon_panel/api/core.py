@@ -49,8 +49,10 @@ class CoreAPI:
         # ---- 界面/权限钩子，同样由 main.py 注入 ----
         # main_api：群聊控制这类系统组件要用它注册页面与侧边栏
         # admin_guard：面板的 require_admin 装饰器，系统组件注册的接口得挂上它
+        # plugin_permission：fn(username, plugin) -> bool，按用户的插件白名单
         self.main_api = None
         self.admin_guard = None
+        self.plugin_permission = None
 
         # ---- 群聊控制组件 ----
         self.group_control = GroupControlManager(self, plugin_log)
@@ -79,6 +81,15 @@ class CoreAPI:
         是管理员级操作，不能让未登录的人调到。
         """
         self.admin_guard = guard
+
+    def attach_plugin_permission(self, check) -> None:
+        """注入「某用户有没有某插件权限」的判断函数 `fn(username, plugin) -> bool`。
+
+        群聊控制是**多个插件共用**的一条路由（`/api/group_control/<feature>`），
+        没法在注册时把权限固定到某一个插件上，所以把判断函数交给它，由它按
+        请求里的 feature 现查。
+        """
+        self.plugin_permission = check
 
     # ==================================================================
     # 群聊控制

@@ -40,6 +40,11 @@ class AppState:
         self.ajax_page_owners: Dict[str, str] = {}      # ajax 页面名 -> 插件名
         self.web_endpoint_owners: Dict[str, str] = {}   # URL 路径(endpoint) -> 插件名
 
+        # 「自鉴权」路由：这些路径不查面板登录态，因为它们自己带鉴权
+        # （比如 MC 服务器上报用的请求头密钥）。由 register_webpage(public=True)
+        # 登记，main.py 的全局守卫会放行 —— 不登记的话游戏服务器会被拦在门外。
+        self.public_endpoints: set = set()
+
         # 侧边栏
         self.sidebar_data: Dict[str, List[Dict]] = {
             'menu': [

@@ -7,6 +7,7 @@ import os
 import sys
 import json
 from functools import wraps
+from typing import Optional
 from flask import (
     redirect, render_template, jsonify, session,
     request
@@ -172,6 +173,83 @@ def require_admin(f):
         return f(*args, **kwargs)
     return decorated
 
+
+# =====================================================================
+# 全局请求守卫
+# =====================================================================
+#
+# 改造前插件用 register_webpage 注册的接口**一道闸都没有** —— 谁能碰到面板端口
+# 谁就能调（/qqbot_api/*、/qq_lottery/api/admin/* 当时是全部敞开的，连登录都不查）。
+# 这里统一收口，按三种身份放行：
+#
+#   1. 免登录：登录/注册/静态资源，以及插件用 public=True 自报「我自己带鉴权」的接口
+#      （MC 上报用的请求头密钥就是这一类）
+#   2. 管理员：全通，不受插件白名单约束
+#   3. 普通用户：只通「自己有权限的插件」的页面与接口
+#
+# 「这个页面/接口属于哪个插件」不用人工维护清单 —— 插件注册时框架就记了归属
+# （app_state.ajax_page_owners / web_endpoint_owners），这里直接查。
+
+# 免登录路径（rule 模板，不是实际 URL）
+PUBLIC_RULES = {
+    '/login', '/register', '/logout',
+    '/api/login', '/api/register', '/api/logout',
+    '/static/<path:filename>',
+}
+
+# 「系统管理」分组里的页面：整组只对管理员开放（普通用户连页面壳都拿不到）
+ADMIN_ONLY_PAGES = {'admin_users', 'settings'}
+
+# 未登录时该跳登录页的规则 —— 只有这几个是给人看的 HTML 页面。
+# 其余一律 401 JSON：插件接口全是 AJAX 调的，回一个 302 会让 fetch 跟着跳到
+# 登录页、拿到一坨 HTML 再去 JSON.parse，报出来的错和真正的原因八竿子打不着。
+HTML_RULES = {'/', '/main', '/page/<page_name>'}
+
+
+def _forbidden(message: str):
+    """403。统一返回 JSON —— 页面也是经 AJAX 注入 #content-container 的，
+    前端会把 message 显示出来，比丢一个裸 HTML 错误页好看。"""
+    return jsonify({'success': False, 'message': message}), 403
+
+
+@app.before_request
+def _guard_request():
+    rule = request.url_rule
+    if rule is None:
+        return None                     # 没匹配上任何路由，交给 Flask 出 404
+
+    path = rule.rule
+    if path in PUBLIC_RULES or path in app_state.public_endpoints:
+        return None
+
+    username = session.get('username')
+    if not username:
+        if path in HTML_RULES:
+            return redirect('/login')
+        return jsonify({'success': False, 'message': '未登录'}), 401
+
+    if app_user_auth.get_role(username) == 'admin':
+        return None
+
+    # ---- 以下只针对普通用户 ----
+
+    # 插件页面：/page/<page_name>
+    if path == '/page/<page_name>':
+        page = (request.view_args or {}).get('page_name')
+        if page in ADMIN_ONLY_PAGES:
+            return _forbidden('该页面只对管理员开放')
+        owner = app_state.ajax_page_owners.get(page)
+        if owner and not app_user_auth.can_use_plugin(username, owner):
+            return _forbidden(f'你没有「{owner}」插件的使用权限')
+        return None
+
+    # 插件接口：URL 路径就是注册时的 endpoint，直接查归属
+    owner = app_state.web_endpoint_owners.get(path)
+    if owner and not app_user_auth.can_use_plugin(username, owner):
+        return _forbidden(f'你没有「{owner}」插件的使用权限')
+    return None
+
+
 # =====================================================================
 # Flask 路由
 # =====================================================================
@@ -321,13 +399,23 @@ def load_page(page_name):
 def get_sidebar():
     # 分组、组内顺序、显示/隐藏都在服务端算好（见 build_sidebar_items），
     # 前端只管照着渲染 —— 布局是存在服务端的，不能让每个浏览器各算各的。
-    return jsonify({'groups': build_sidebar_items()})
+    # 按角色筛也在这里：普通用户看不到「系统管理」和没权限的插件。
+    return jsonify({'groups': build_sidebar_items(session.get('username'))})
 
 
 @app.route('/api/plugins')
 @require_auth
 def get_plugins():
-    return jsonify(app_state.plugins_data)
+    """已加载的插件列表。仪表盘照着它画卡片，所以普通用户只返回有权限的那些 ——
+    把点进去就 403 的插件也画出来，只会让人以为面板坏了。"""
+    username = session.get('username')
+    if app_user_auth.get_role(username) == 'admin':
+        return jsonify(app_state.plugins_data)
+    allowed = [
+        p for p in (app_state.plugins_data.get('plugins') or [])
+        if app_user_auth.can_use_plugin(username, p.get('name'))
+    ]
+    return jsonify({'plugins': allowed})
 
 
 @app.route('/api/user')
@@ -474,16 +562,52 @@ def api_register():
 @app.route('/api/admin/users')
 @require_admin
 def admin_list_users():
-    """管理员获取用户列表"""
+    """管理员获取用户列表。顺带带上可分配的插件清单，让「插件权限」弹窗
+    一次拿全，不用再打第二个接口。"""
     users = app_user_auth.list_users()
     safe = {}
     for name, info in users.items():
         safe[name] = {
             'username': name,
             'role': info.get('role', 'user'),
-            'created_at': info.get('created_at')
+            'created_at': info.get('created_at'),
+            'plugins': info.get('plugins') or [],
         }
-    return jsonify({'success': True, 'users': safe})
+    return jsonify({
+        'success': True,
+        'users': safe,
+        'plugins': assignable_plugins(),
+    })
+
+
+@app.route('/api/admin/users/<username>/plugins', methods=['PUT'])
+@require_admin
+def admin_set_plugins(username):
+    """设置某用户的插件权限白名单（整体替换）。
+
+    管理员自己不受这份名单约束（`can_use_plugin` 里短路），但名单照存 ——
+    万一哪天被降级成普通用户，之前配的还在。
+    """
+    data = request.get_json(silent=True) or {}
+    plugins = data.get('plugins')
+    if not isinstance(plugins, list):
+        return jsonify({'success': False, 'message': 'plugins 必须是数组'}), 400
+    if not app_user_auth.user_exists(username):
+        return jsonify({'success': False, 'message': '用户不存在'}), 404
+
+    # 只收真实存在的插件名 —— 别让一个手滑的请求把垃圾写进 auth.yaml
+    known = {p['name'] for p in assignable_plugins()}
+    clean = [str(p) for p in plugins if str(p) in known]
+
+    if not app_user_auth.set_plugins(username, clean):
+        return jsonify({'success': False, 'message': '保存失败'}), 500
+
+    log.info(f"管理员 {session.get('username')} 设置用户 {username} 的插件权限: {clean}")
+    return jsonify({
+        'success': True,
+        'message': f'{username} 的插件权限已保存',
+        'plugins': app_user_auth.get_plugins(username),
+    })
 
 
 @app.route('/api/admin/users/<username>', methods=['DELETE'])
@@ -610,7 +734,7 @@ def _sidebar_group_of(item) -> str:
     return SIDEBAR_BUILTIN_GROUP.get(item.get("page"), "plugin")
 
 
-def build_sidebar_items():
+def build_sidebar_items(username: Optional[str] = None):
     """
     把扁平的 `sidebar_data['menu']` 按分组排好序，并带上显示/隐藏标记。
 
@@ -619,17 +743,32 @@ def build_sidebar_items():
 
     排序是**稳定的**：只按存下来的顺序排，没存过的（比如新装的插件）保持
     注册顺序、排在后面。所以装个新插件不会把你调好的顺序打乱。
+
+    `username` 传当前登录用户时按权限筛：普通用户看不到「系统管理」整组，
+    也看不到自己没权限的插件项；管理员和 None（布局管理页要完整列表）不筛。
     """
     menu = app_state.sidebar_data.get("menu") or []
     layout = get_layout_config()
     hidden = set(layout.get("hidden") or [])
     order = layout.get("order") or {}
 
+    is_admin = True
+    if username:
+        is_admin = app_user_auth.get_role(username) == 'admin'
+
     buckets = {g["key"]: [] for g in SIDEBAR_GROUPS}
     for item in menu:
         page = item.get("page")
         if not page:
             continue
+        if not is_admin:
+            # 「系统管理」整组（用户管理 / 面板设置）只给管理员
+            if page in ADMIN_ONLY_PAGES:
+                continue
+            # 插件项：没这个插件的权限就不显示，免得点进去是 403
+            owner = item.get("owner")
+            if owner and not app_user_auth.can_use_plugin(username, owner):
+                continue
         buckets.setdefault(_sidebar_group_of(item), []).append(item)
 
     groups = []
@@ -651,6 +790,42 @@ def build_sidebar_items():
             } for it in items],
         })
     return groups
+
+
+def assignable_plugins() -> list:
+    """
+    可分配给用户的插件清单（「用户管理 → 插件权限」那个弹窗用）。
+
+    以**侧边栏条目**为主索引：用户能感知到的「插件」就是侧边栏里那几项，
+    用侧边栏显示名当标签比 `qq_lottery` 这种标识符好认得多。再补上「注册了接口
+    但没挂侧边栏」的插件，否则它们无从授权。
+
+    列表同时兼作**白名单校验**（见 admin_set_plugins）：只收这里的名字，
+    防止把手滑的请求写进 auth.yaml。
+    """
+    catalog: dict = {}
+
+    desc_of = {p.get("name"): p.get("description") or ""
+               for p in (app_state.plugins_data.get("plugins") or [])}
+
+    for item in (app_state.sidebar_data.get("menu") or []):
+        owner = item.get("owner")
+        if owner and owner not in catalog:
+            catalog[owner] = {
+                "name": owner,
+                "label": item.get("name") or owner,
+                "description": desc_of.get(owner, ""),
+            }
+
+    for owner in (app_state.web_endpoint_owners.values()):
+        if owner not in catalog:
+            catalog[owner] = {
+                "name": owner,
+                "label": owner,
+                "description": desc_of.get(owner, ""),
+            }
+
+    return [catalog[k] for k in sorted(catalog)]
 
 
 # =====================================================================
@@ -708,6 +883,9 @@ class MainApplication:
         # 系统组件（群聊控制等）要用这两个：一个注册页面/侧边栏，一个给接口挂权限
         self.core_api.attach_main_api(self.api)
         self.core_api.attach_admin_guard(require_admin)
+        # 群聊控制是多个插件共用的一条路由，没法在注册时把权限绑死到某一个插件，
+        # 所以把「这个用户有没有这个插件的权限」这个判断交给它，按 feature 现查。
+        self.core_api.attach_plugin_permission(app_user_auth.can_use_plugin)
 
         # ---- 系统级异步运行时 ----
         # 先于插件加载启动，这样插件在 init() 里就能用 core_api.run_task() /
@@ -948,14 +1126,14 @@ class MainApplication:
         def _admin_layout_get():
             return flask.jsonify({
                 'success': True,
-                'groups': build_sidebar_items(),
+                'groups': build_sidebar_items(session.get('username')),
                 'required': sorted(SIDEBAR_REQUIRED),
             })
 
         def _admin_layout_save():
             body = flask.request.get_json(silent=True) or {}
             known = {it['page']
-                     for group in build_sidebar_items()
+                     for group in build_sidebar_items(session.get('username'))
                      for it in group['items']}
 
             # 只接受真实存在的页面名 —— 别让一个手滑的请求把垃圾写进配置文件，
@@ -988,7 +1166,7 @@ class MainApplication:
             return flask.jsonify({
                 'success': True,
                 'message': '布局已保存',
-                'groups': build_sidebar_items(),
+                'groups': build_sidebar_items(session.get('username')),
             })
 
         def _admin_layout_reset():
@@ -997,7 +1175,7 @@ class MainApplication:
             return flask.jsonify({
                 'success': True,
                 'message': '已恢复默认布局',
-                'groups': build_sidebar_items(),
+                'groups': build_sidebar_items(session.get('username')),
             })
 
         app.add_url_rule('/api/admin/layout', 'admin_layout_get',

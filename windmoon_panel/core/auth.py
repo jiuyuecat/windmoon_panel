@@ -75,6 +75,9 @@ class AuthManager:
             "password_hash": generate_password_hash(password),
             "role": role,
             "created_at": datetime.now().isoformat(),
+            # 新用户默认一个插件都不给，由管理员在「用户管理」里逐个勾。
+            # admin 角色不看这个名单（见 can_use_plugin）。
+            "plugins": [],
         }
         self._save()
         return True
@@ -116,6 +119,52 @@ class AuthManager:
         """获取用户角色，默认 user"""
         user = self.get_user(username)
         return user.get("role", "user") if user else ""
+
+    # ---- 插件权限（按用户） ----
+    #
+    # 每个普通用户有一份自己的插件名单，存在 auth.yaml 的 `plugins` 字段里。
+    # 名单是「白名单」语义：在里面才能用，不在里面的一律看不到、也调不了
+    # （侧边栏、插件页面、插件接口三处都由 main.py 的全局守卫统一执行）。
+    # 管理员不走这份名单 —— 见 can_use_plugin。
+
+    def get_plugins(self, username: str) -> list:
+        """
+        该用户被授权的插件名单。
+
+        没配过的用户返回空列表，也就是「什么插件都没有」—— 这是有意为之的默认策略：
+        新用户默认什么都不给，由管理员逐个勾选。老账户（这个功能之前建的）同样如此，
+        所以升级后需要管理员补勾一次。
+        """
+        user = self.get_user(username)
+        if not user:
+            return []
+        plugins = user.get("plugins")
+        if not isinstance(plugins, (list, tuple)):
+            return []
+        return [str(p) for p in plugins if p]
+
+    def set_plugins(self, username: str, plugins) -> bool:
+        """整体替换该用户的插件名单（去重、保序、丢空值）。"""
+        user = self.get_user(username)
+        if not user:
+            return False
+        clean = []
+        for page in (plugins or []):
+            page = str(page).strip()
+            if page and page not in clean:
+                clean.append(page)
+        user["plugins"] = clean
+        self._save()
+        return True
+
+    def can_use_plugin(self, username: str, plugin: str) -> bool:
+        """能否使用某个插件。管理员永远可以；普通用户查自己的名单。"""
+        user = self.get_user(username)
+        if not user:
+            return False
+        if user.get("role", "user") == "admin":
+            return True
+        return str(plugin) in self.get_plugins(username)
 
     def check_role(self, username: str, required_role: str) -> bool:
         """检查用户是否拥有指定角色（admin 同时拥有 user 权限）"""

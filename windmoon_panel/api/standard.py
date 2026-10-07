@@ -37,9 +37,14 @@ class MainAppAPI:
         self.state = state
 
     # ---- 页面注册 ----
-    def register_webpage(self, page: Callable, endpoint: str, methods: Optional[List[str]] = None):
+    def register_webpage(self, page: Callable, endpoint: str, methods: Optional[List[str]] = None,
+                         public: bool = False):
         """
         注册 URL 路由。
+
+        `public=True` 表示这条路由**自己带鉴权**，不走面板登录态 —— 全局守卫会跳过它。
+        只有确实在校验凭据的接口才该这么标（例如 MC 上报的 `X-Windmoon-Key`）；
+        标错了就是一个对全网敞开的洞。
 
         同一个插件重载时会再次调用本方法，此时**替换视图函数**而不是新增路由。
         原因：Flask 不允许重复注册同名 endpoint（抛 AssertionError
@@ -81,6 +86,13 @@ class MainAppAPI:
 
         if owner:
             self.state.web_endpoint_owners[endpoint] = owner
+
+        # 自鉴权标记跟着注册一起更新：重载时改了 public 也要立刻生效，
+        # 否则一个接口从公开改成需登录（或反过来）要等下次重启面板。
+        if public:
+            self.state.public_endpoints.add(endpoint)
+        else:
+            self.state.public_endpoints.discard(endpoint)
         return True
 
     def register_AJAX_webpage(self, page: str, name: str):
@@ -141,6 +153,7 @@ class MainAppAPI:
                 if endpoint in self.main_app.view_functions:
                     self.main_app.view_functions[endpoint] = stub
                 self.state.web_endpoint_owners.pop(endpoint, None)
+                self.state.public_endpoints.discard(endpoint)
                 result['routes'] += 1
 
         if any(result.values()):

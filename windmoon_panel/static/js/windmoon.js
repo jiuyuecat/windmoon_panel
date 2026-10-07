@@ -522,7 +522,16 @@
       content.setAttribute('aria-busy', 'true');
       loadingInto(content, '页面加载中...');
       fetch('/page/' + encodeURIComponent(page))
-        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+        .then(function (r) {
+          return r.text().then(function (body) {
+            if (r.ok) return body;
+            // 4xx 时后端带的是一个 JSON 的 message（「你没有…插件的使用权限」之类），
+            // 把它显示出来 —— 光一句 HTTP 403 没人看得懂发生了什么
+            var msg = 'HTTP ' + r.status;
+            try { msg = (JSON.parse(body) || {}).message || msg; } catch (e) {}
+            throw new Error(msg);
+          });
+        })
         .then(function (html) {
           content.innerHTML = html;
           content.removeAttribute('aria-busy');
@@ -532,7 +541,9 @@
         })
         .catch(function (e) {
           content.removeAttribute('aria-busy');
-          errorInto(content, '页面加载失败：' + e.message);
+          // 标题已经是「加载失败」，这里只放原因 —— 再写一遍「页面加载失败：」
+          // 就成了「加载失败 / 页面加载失败：该页面只对管理员开放」
+          errorInto(content, e.message);
         });
     }
 
@@ -615,9 +626,8 @@
         if (r) r.textContent = role;
         var av = document.getElementById('current-avatar');
         if (av) av.textContent = name.slice(0, 2).toUpperCase();
-        // 用户管理只对管理员有意义
-        var adminLink = document.querySelector('.nav-item[data-page="admin_users"]');
-        if (adminLink) adminLink.style.display = res.data.role === 'admin' ? '' : 'none';
+        // 侧边栏里有哪些项由服务端按权限决定（/api/sidebar），这里不再自己藏东西 ——
+        // 前端藏只是遮丑，直接敲 URL 照样进得去。
       });
     }
 

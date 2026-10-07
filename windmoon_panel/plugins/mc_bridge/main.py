@@ -32,7 +32,6 @@ from . import store
 _core = None
 _log = None
 _config_path = None
-_admin_guard = None
 _active = False
 
 FEATURE = "mc_bridge"
@@ -204,11 +203,10 @@ def api_ticket():
 
 
 # ======================================================================
-# 管理接口（面板管理员鉴权）
+# 管理接口
 # ======================================================================
-
-def _guard(view):
-    return _admin_guard(view) if _admin_guard else view
+# 鉴权统一由 panel 的全局守卫负责（见 register_webpage 那段的说明），
+# 这里只管业务，不再自己包一层装饰器。
 
 
 def _body():
@@ -410,30 +408,34 @@ async def _check_offline():
 # ======================================================================
 
 def init(api_obj, core_api_obj):
-    global _core, _log, _config_path, _admin_guard, _active
+    global _core, _log, _config_path, _active
     _core = core_api_obj
     _log = api_obj.get_Logger()
     _config_path = os.path.join(core_api_obj.plugin_dir(), "config.json")
-    _admin_guard = core_api_obj.admin_guard
     _active = True
 
     store.bind(core_api_obj.plugin_data_dir(),
                core_api_obj.load_json, core_api_obj.save_json)
 
     # ---- 上报入口（密钥鉴权） ----
-    api_obj.register_webpage(api_report, "/api/mc/report", methods=["POST"])
-    api_obj.register_webpage(api_ticket, "/api/mc/ticket", methods=["POST"])
+    # public=True：这两条走请求头里的 X-Windmoon-Key，不查面板登录态。
+    # 不标的话 panel 的全局守卫会把游戏服务器挡在门外（它可没有面板账号）。
+    api_obj.register_webpage(api_report, "/api/mc/report", methods=["POST"], public=True)
+    api_obj.register_webpage(api_ticket, "/api/mc/ticket", methods=["POST"], public=True)
 
-    # ---- 管理接口（面板管理员鉴权） ----
-    api_obj.register_webpage(_guard(api_state), "/api/mc/admin/state", methods=["GET"])
-    api_obj.register_webpage(_guard(api_server_add), "/api/mc/admin/server/add", methods=["POST"])
-    api_obj.register_webpage(_guard(api_server_update), "/api/mc/admin/server/update", methods=["POST"])
-    api_obj.register_webpage(_guard(api_server_delete), "/api/mc/admin/server/delete", methods=["POST"])
-    api_obj.register_webpage(_guard(api_ticket_update), "/api/mc/admin/ticket/update", methods=["POST"])
-    api_obj.register_webpage(_guard(api_ticket_delete), "/api/mc/admin/ticket/delete", methods=["POST"])
-    api_obj.register_webpage(_guard(api_ticket_forward), "/api/mc/admin/ticket/forward", methods=["POST"])
-    api_obj.register_webpage(_guard(api_tickets_clear), "/api/mc/admin/ticket/clear", methods=["POST"])
-    api_obj.register_webpage(_guard(api_settings_save), "/api/mc/admin/settings", methods=["POST"])
+    # ---- 管理接口 ----
+    # 不再另外挂管理员校验：panel 的全局守卫已经按「这个插件在不在你的名单里」
+    # 拦过了。再叠一层 admin_guard 等于要求「既被授予了 mc_bridge、又得是管理员」，
+    # 那管理员特意把 mc_bridge 勾给某个人就没意义了（页面能开、按钮全 403）。
+    api_obj.register_webpage(api_state, "/api/mc/admin/state", methods=["GET"])
+    api_obj.register_webpage(api_server_add, "/api/mc/admin/server/add", methods=["POST"])
+    api_obj.register_webpage(api_server_update, "/api/mc/admin/server/update", methods=["POST"])
+    api_obj.register_webpage(api_server_delete, "/api/mc/admin/server/delete", methods=["POST"])
+    api_obj.register_webpage(api_ticket_update, "/api/mc/admin/ticket/update", methods=["POST"])
+    api_obj.register_webpage(api_ticket_delete, "/api/mc/admin/ticket/delete", methods=["POST"])
+    api_obj.register_webpage(api_ticket_forward, "/api/mc/admin/ticket/forward", methods=["POST"])
+    api_obj.register_webpage(api_tickets_clear, "/api/mc/admin/ticket/clear", methods=["POST"])
+    api_obj.register_webpage(api_settings_save, "/api/mc/admin/settings", methods=["POST"])
 
     # ---- 页面 ----
     from .web.page import get_html
@@ -442,9 +444,6 @@ def init(api_obj, core_api_obj):
 
     # ---- 离线检测 ----
     core_api_obj.schedule_every(30, _check_offline, name="MC服务器离线检测")
-
-    if _admin_guard is None:
-        _warn("拿不到面板的管理员校验装饰器，管理接口将不做鉴权 —— 这不正常，请检查 main.py")
 
     _log.info("mc_bridge 已加载")
 

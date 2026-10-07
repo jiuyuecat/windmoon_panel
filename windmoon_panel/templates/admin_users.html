@@ -15,7 +15,7 @@
     <table class="table">
       <thead>
         <tr>
-          <th>用户名</th><th>角色</th><th>注册时间</th><th class="right">操作</th>
+          <th>用户名</th><th>角色</th><th>插件权限</th><th>注册时间</th><th class="right">操作</th>
         </tr>
       </thead>
       <tbody id="user-body"></tbody>
@@ -67,13 +67,38 @@
 
   /* ==================== 用户 ==================== */
 
+  // 可分配的插件清单（/api/admin/users 一起返回）+ 用户名 -> 用户对象。
+  // 两者都在列表重绘后还要用，所以放在渲染函数外面。
+  var catalog = [];
+  var usersCache = {};
+
+  function labelOf(name) {
+    for (var i = 0; i < catalog.length; i++) {
+      if (catalog[i].name === name) return catalog[i].label;
+    }
+    return name;                       // 插件被卸载了就退化成标识符
+  }
+
+  /** 插件权限单元格：管理员是「全部」，普通用户列出来（太多就截断）。 */
+  function pluginCell(u) {
+    if (u.role === 'admin') return '<span class="badge badge--primary">全部</span>';
+    var list = u.plugins || [];
+    if (!list.length) return '<span class="badge">无</span>';
+    var labels = list.map(labelOf);
+    var text = labels.slice(0, 3).join('、') +
+               (labels.length > 3 ? ' 等 ' + labels.length + ' 个' : '');
+    return '<span class="badge badge--info">' + list.length + ' 个</span>' +
+           ' <span class="muted text-xs">' + WM.esc(text) + '</span>';
+  }
+
   function renderUsers(users) {
     var body = $('user-body');
+    usersCache = users;
     var names = Object.keys(users);
     $('user-count').textContent = '共 ' + names.length + ' 位';
 
     if (!names.length) {
-      body.innerHTML = '<tr><td colspan="4">' +
+      body.innerHTML = '<tr><td colspan="5">' +
         '<div class="empty empty--sm"><b>暂无用户</b></div></td></tr>';
       return;
     }
@@ -86,8 +111,12 @@
         '<td><b>' + safe + '</b></td>' +
         '<td>' + (isAdmin ? '<span class="badge badge--danger">管理员</span>'
                           : '<span class="badge badge--info">用户</span>') + '</td>' +
+        '<td>' + pluginCell(u) + '</td>' +
         '<td class="muted">' + WM.esc((u.created_at || '').slice(0, 10) || '–') + '</td>' +
         '<td class="right nowrap">' +
+          // 管理员不看这份名单（永远全权限），所以不给按钮，免得以为设了不生效
+          (isAdmin ? '' :
+            '<button class="btn btn--sm" data-plugins="' + safe + '" type="button">插件权限</button> ') +
           '<button class="btn btn--sm" data-role="' + safe + '" data-next="' +
             (isAdmin ? 'user' : 'admin') + '" type="button">设为' +
             (isAdmin ? '用户' : '管理员') + '</button> ' +
@@ -96,10 +125,83 @@
     }).join('');
   }
 
+  /* ---- 插件权限弹窗 ---- */
+
+  function openPluginModal(name) {
+    if (!catalog.length) {
+      WM.toast('没有可分配的插件', 'warn');
+      return;
+    }
+    var granted = (usersCache[name] || {}).plugins || [];
+
+    var box = document.createElement('div');
+    box.innerHTML =
+      '<p class="text-sm muted mb-3">勾选「' + WM.esc(name) +
+      '」可以使用的插件。没勾的插件他看不到入口，直接敲地址也进不去。</p>' +
+      '<div class="flex justify-between items-center mb-1">' +
+        '<span class="text-sm muted">共 ' + catalog.length + ' 个插件</span>' +
+        '<span class="nowrap">' +
+          '<button class="btn btn--sm btn--ghost" type="button" data-all="1">全选</button> ' +
+          '<button class="btn btn--sm btn--ghost" type="button" data-all="0">清空</button>' +
+        '</span>' +
+      '</div>' +
+      catalog.map(function (p) {
+        return '<label class="check-row">' +
+          '<input type="checkbox" value="' + WM.esc(p.name) + '"' +
+            (granted.indexOf(p.name) >= 0 ? ' checked' : '') + '>' +
+          // 描述单独占一行：插件描述普遍不短，跟标题挤在一行会折成三四行，
+          // 每个条目的高度都不一样，看着很乱
+          '<span class="name"><b>' + WM.esc(p.label) + '</b>' +
+            (p.description
+              ? '<br><span class="muted text-xs">' + WM.esc(p.description) + '</span>'
+              : '') +
+          '</span></label>';
+      }).join('');
+
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-all]');
+      if (!b) return;
+      var on = b.dataset.all === '1';
+      box.querySelectorAll('input[type=checkbox]').forEach(function (cb) { cb.checked = on; });
+    });
+
+    var foot = document.createElement('div');
+    foot.className = 'flex gap-2';
+    foot.innerHTML =
+      '<button class="btn" data-x="cancel" type="button">取消</button>' +
+      '<button class="btn btn--primary" data-x="save" type="button">保存</button>';
+
+    var m = WM.modal({
+      title: '插件权限 · ' + name,
+      icon: 'key',
+      body: box,
+      footer: foot,
+    });
+
+    foot.querySelector('[data-x=cancel]').addEventListener('click', m.close);
+    foot.querySelector('[data-x=save]').addEventListener('click', function (e) {
+      var picked = [];
+      box.querySelectorAll('input[type=checkbox]').forEach(function (cb) {
+        if (cb.checked) picked.push(cb.value);
+      });
+      var btn = e.currentTarget;
+      var restore = WM.busy(btn, '保存中...');
+      WM.fetchJSON('/api/admin/users/' + encodeURIComponent(name) + '/plugins',
+        { method: 'PUT', body: { plugins: picked } }).then(function (res) {
+          restore();
+          if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
+          WM.toast(res.message || '已保存');
+          m.close();
+          loadUsers();
+        });
+    });
+  }
+
   function loadUsers() {
     WM.loadingInto($('user-body'), '加载用户...');
     WM.fetchJSON('/api/admin/users').then(function (res) {
       if (!res.ok) { WM.errorInto($('user-body'), res.message); return; }
+      catalog = res.data.plugins || [];
       renderUsers(res.data.users || {});
     });
   }
@@ -159,6 +261,11 @@
   document.addEventListener('click', function (e) {
     var t = e.target.closest('button');
     if (!t) return;
+
+    if (t.dataset.plugins) {
+      openPluginModal(t.dataset.plugins);
+      return;
+    }
 
     if (t.dataset.role) {
       var next = t.dataset.next;
