@@ -6,6 +6,8 @@ Windmoon Panel 主程序
 import os
 import sys
 import json
+import threading
+from collections import deque
 from functools import wraps
 from typing import Optional
 from flask import (
@@ -135,6 +137,64 @@ if LOG_FILE_ENABLED:
     to_file.setFormatter(formatter)
     log.addHandler(to_file)
 
+
+# =====================================================================
+# 日志内存缓冲（「面板设置 → 实时日志」用）
+# =====================================================================
+# 落盘的日志文件只能事后翻，面板里看不到「现在正在发生什么」。这里在统一出口
+# （本模块的 logger）上再挂一个环形缓冲 handler，最近 N 条留在内存里。
+#
+# 为什么挂在 log 上就够：插件是通过 api.get_Logger() 拿到**同一个** logger 对象的
+# （api/standard.py 直接把它传进来的 self.log 返回），子模块 logger 也会往上传，
+# 所以后台的日志基本都从这里过。文件日志照旧，互不影响。
+
+_LOG_RING_SIZE = 500
+
+
+class _RingLogHandler(logging.Handler):
+    """把最近 N 条日志留在内存里，供「面板设置 → 实时日志」增量读取。
+
+    每条带一个自增的 `seq`：前端拿着上次的 seq 当 `since` 再取，
+    就不会重复也不会漏 —— 光比时间戳的话，同一秒里的多条日志会打架。
+    """
+
+    def __init__(self, capacity=_LOG_RING_SIZE):
+        super().__init__()
+        self._items = deque(maxlen=capacity)
+        self._seq = 0
+        self._lock = threading.Lock()
+
+    def emit(self, record):
+        # handler 里抛异常会顺着日志调用栈炸到业务代码里，所以一律吞掉
+        try:
+            msg = record.getMessage()
+            if record.exc_info:
+                msg += '\n' + _EXC_FORMATTER.formatException(record.exc_info)
+        except Exception:
+            return
+        with self._lock:
+            self._seq += 1
+            self._items.append({
+                'seq': self._seq,
+                'time': record.created,
+                'level': record.levelname,
+                'name': record.name,
+                'msg': msg,
+            })
+
+    def snapshot(self, since=0):
+        """返回 (seq 大于 since 的条目, 当前最大 seq)。"""
+        with self._lock:
+            return [it for it in self._items if it['seq'] > since], self._seq
+
+
+_EXC_FORMATTER = logging.Formatter()
+log_capture = _RingLogHandler()
+# 级别保持 NOTSET：logger 自己那层已经按 LOG_LEVEL 过滤过了，这里照单全收，
+# 否则把控制台调成 WARNING 的人会在「实时日志」里连 INFO 都看不到。
+log.addHandler(log_capture)
+
+
 # =====================================================================
 # 认证系统初始化
 # =====================================================================
@@ -202,7 +262,7 @@ PUBLIC_RULES = {
 ADMIN_ONLY_PAGES = {
     'admin_users',
     'settings',                                        # 父项自己不加载内容，但名字一并列上
-    'settings_layout', 'settings_theme', 'settings_system',
+    'settings_layout', 'settings_theme', 'settings_system', 'settings_logs',
 }
 
 # 未登录时该跳登录页的规则 —— 只有这几个是给人看的 HTML 页面。
@@ -391,6 +451,7 @@ def load_page(page_name):
         'settings_layout': 'settings_layout.html',
         'settings_theme': 'settings_theme.html',
         'settings_system': 'settings_system.html',
+        'settings_logs': 'settings_logs.html',
         'admin_users': 'admin_users.html',
     }
     if page_name in templates_map:
@@ -784,10 +845,10 @@ SIDEBAR_BUILTIN_GROUP = {
 }
 
 # 这几个页面不允许隐藏：藏了就再也点不回来，只能去改配置文件。
-# 面板设置的三个子页也一并列上 —— 少一个就少一个入口，同样只能改文件救回来。
+# 面板设置的几个子页也一并列上 —— 少一个就少一个入口，同样只能改文件救回来。
 SIDEBAR_REQUIRED = {
     "dashboard", "settings",
-    "settings_layout", "settings_theme", "settings_system",
+    "settings_layout", "settings_theme", "settings_system", "settings_logs",
 }
 
 # 面板设置（config/panel.yaml）里允许从网页改的键。白名单，别的键一概不收 ——
@@ -1316,6 +1377,19 @@ class MainApplication:
         app.add_url_rule('/api/admin/panel', 'admin_panel_save',
                          require_admin(_admin_panel_save), methods=['POST'])
 
+        # ---- 实时日志（「面板设置 → 实时日志」用）----
+        def _admin_logs():
+            """增量取日志：带 since=上次拿到的最大 seq，只回新的那些。"""
+            try:
+                since = int(flask.request.args.get('since', 0))
+            except (TypeError, ValueError):
+                since = 0
+            items, last = log_capture.snapshot(max(0, since))
+            return flask.jsonify({'success': True, 'items': items, 'last': last})
+
+        app.add_url_rule('/api/admin/logs', 'admin_logs',
+                         require_admin(_admin_logs), methods=['GET'])
+
         # ---- QQ 连接管理（仪表盘上的「QQ 连接」卡片用）----
         register_qq_admin_routes(
             app, require_admin,
@@ -1576,6 +1650,7 @@ class MainApplication:
                 {'name': '布局管理', 'icon': 'fa-th-large',  'page': 'settings_layout'},
                 {'name': '外观',     'icon': 'fa-moon-o',    'page': 'settings_theme'},
                 {'name': '系统信息', 'icon': 'fa-tachometer', 'page': 'settings_system'},
+                {'name': '实时日志', 'icon': 'fa-terminal',   'page': 'settings_logs'},
             ],
         })
         log.info("已注册用户管理 / 面板设置侧边栏")

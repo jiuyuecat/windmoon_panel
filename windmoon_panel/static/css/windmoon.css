@@ -479,6 +479,12 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .console .wn { color: #d29922; }
 .console .ok { color: #3fb950; }
 .console .er { color: #f85149; }
+/* 实时日志用：日志里有多行 traceback、还有用户昵称之类的长串，必须能折行，
+   否则 `.console` 的横向滚动条会把这些内容全推到屏幕外面。做成修饰类而不是
+   直接改 `.console` —— QQBot / MC 桥那些页面也在用它，那边的对齐不能被改掉。 */
+.console--wrap { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
+                 max-height: 62vh; }
+.console--wrap > div + div { margin-top: 3px; }
 
 /* ---- 号码球（彩票） ---- */
 .ball {

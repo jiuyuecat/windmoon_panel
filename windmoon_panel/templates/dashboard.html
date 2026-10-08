@@ -10,44 +10,6 @@
   </div>
 </div>
 
-<!-- ===== 概览磁贴 ===== -->
-<div class="grid cols-4">
-  <div class="card stat">
-    <div class="top"><span class="label">已加载插件</span>
-      <span class="icon"><svg class="ic"><use href="/static/icons.svg#i-puzzle-piece"></use></svg></span>
-    </div>
-    <div class="value"><span id="stat-plugins">–</span></div>
-    <div class="foot"><svg class="ic ic-13"><use href="/static/icons.svg#i-check-circle"></use></svg>全部正常运行中</div>
-  </div>
-
-  <div class="card stat" id="stat-health-card">
-    <div class="top"><span class="label">系统状态</span>
-      <span class="icon"><svg class="ic"><use href="/static/icons.svg#i-heartbeat"></use></svg></span>
-    </div>
-    <div class="value" style="font-size:19px" id="stat-health">–</div>
-    <div class="foot" id="stat-foot">
-      <svg class="ic ic-13"><use href="/static/icons.svg#i-clock-o"></use></svg>
-      <span id="stat-foot-text">更新于 –</span>
-    </div>
-  </div>
-
-  <div class="card stat">
-    <div class="top"><span class="label">CPU</span>
-      <span class="icon"><svg class="ic"><use href="/static/icons.svg#i-tachometer"></use></svg></span>
-    </div>
-    <div class="value"><span id="stat-cpu">–</span><small>%</small></div>
-    <div class="meter" id="stat-cpu-meter"><i style="width:0%"></i></div>
-  </div>
-
-  <div class="card stat">
-    <div class="top"><span class="label">内存</span>
-      <span class="icon"><svg class="ic"><use href="/static/icons.svg#i-server"></use></svg></span>
-    </div>
-    <div class="value"><span id="stat-mem">–</span><small id="stat-mem-total"></small></div>
-    <div class="meter" id="stat-mem-meter"><i style="width:0%"></i></div>
-  </div>
-</div>
-
 <!-- ===== 系统资源 ===== -->
 <div class="grid cols-2">
   <div class="card">
@@ -56,7 +18,11 @@
       <div><h3>系统资源</h3><p id="res-updated">面板所在机器</p></div>
     </div>
     <div class="card-body">
-      <div class="row between text-sm"><span class="muted">内存</span>
+      <div class="row between text-sm"><span class="muted">CPU</span>
+        <span><b id="res-cpu">–</b></span></div>
+      <div class="meter" id="res-cpu-meter"><i style="width:0%"></i></div>
+
+      <div class="row between text-sm" style="margin-top:14px"><span class="muted">内存</span>
         <span><b id="res-mem">–</b></span></div>
       <div class="meter" id="res-mem-meter"><i style="width:0%"></i></div>
 
@@ -241,7 +207,6 @@
       window.__wmIsAdmin = admin;
       if (!$('plugin-list')) return;          // 请求期间用户已经切走了
       const plugins = (res.data && res.data.plugins) || [];
-      $('stat-plugins').textContent = plugins.length;
       $('plugin-count-hint').textContent = plugins.length + ' 个插件';
       Object.keys(pluginCache).forEach(k => delete pluginCache[k]);
       plugins.forEach(p => { pluginCache[p.name] = p; });
@@ -353,18 +318,14 @@
     WM.fetchJSON('/api/system').then(res => {
       // 请求发出后用户可能已经切走了 —— 那时这些节点全没了，直接写会抛
       // 「Cannot set properties of null」。轮询起来之后这种撞车每几秒就可能来一次。
-      if (!$('stat-cpu')) return;
+      if (!$('res-cpu')) return;
       if (!res.ok) return;
       const d = res.data;
       const cpu = Math.round(d.cpu_percent || 0);
-      $('stat-cpu').textContent = cpu;
-      setMeter('stat-cpu-meter', cpu);
+      $('res-cpu').textContent = cpu + '%';
+      setMeter('res-cpu-meter', cpu);
 
       const memPct = Math.round(d.memory_percent || 0);
-      $('stat-mem').textContent = (d.memory_used / 1073741824).toFixed(1);
-      $('stat-mem-total').textContent = '/ ' + (d.memory_total / 1073741824).toFixed(0) + ' GB';
-      setMeter('stat-mem-meter', memPct);
-
       $('res-mem').textContent = bytes(d.memory_used) + ' / ' + bytes(d.memory_total) + ` (${memPct}%)`;
       setMeter('res-mem-meter', memPct);
       $('res-disk').textContent = d.disk_total
@@ -373,9 +334,6 @@
       $('res-platform').textContent = `${d.platform} ${d.platform_version} · Python ${d.python_version}`;
       $('res-uptime').textContent = d.uptime ? WM.fmtDur(d.uptime) : '–';
       $('res-version').textContent = `v${d.panel.version} · ${d.cpu_count} 核`;
-      // 时间戳写在这里，**不是**健康卡那个「更新于」—— 那张卡的页脚被
-      // loadHealth 整段 innerHTML 重写过，写在里面的话下一秒就被拆掉，
-      // 而本函数现在每秒都要跑一次，会一直报 null。
       $('res-updated').textContent = '更新于 ' + new Date().toLocaleTimeString();
 
       // 刷新间隔是服务端统一配的（面板设置 → 布局管理），0 = 关掉自动刷新。
@@ -396,7 +354,7 @@
     sysTimer = setInterval(() => {
       if (document.hidden) return;
       // 已经换到别的页面了：元素没了就收手，别对着空气刷
-      if (!$('stat-cpu')) { stopSysPolling(); return; }
+      if (!$('res-cpu')) { stopSysPolling(); return; }
       loadSystem();
     }, sysSec * 1000);
   }
@@ -405,40 +363,7 @@
   function onVisibility() {
     // 后台标签页不轮询 —— 看不见的数字没必要每秒算一次
     if (document.hidden) stopSysPolling();
-    else if ($('stat-cpu')) { loadSystem(); startSysPolling(sysSec); }
-  }
-
-  /* ==================== 系统状态（真实体检） ==================== */
-
-  const HEALTH_COLOR = { ok: 'var(--ok)', info: 'var(--ok)',
-                         warn: 'var(--warn)', danger: 'var(--danger)' };
-
-  function loadHealth() {
-    WM.fetchJSON('/api/health').then(res => {
-      const el = $('stat-health');
-      if (!el || !res.ok) return;
-      const d = res.data;
-      const items = d.items || [];
-      const problems = items.filter(i => i.level === 'warn' || i.level === 'danger');
-
-      el.textContent = d.summary || '–';
-      el.style.color = HEALTH_COLOR[d.level] || 'var(--text)';
-
-      // 卡片点一下跳到该管的那一页；鼠标悬停列出每一项的结论
-      const card = $('stat-health-card');
-      card.style.cursor = 'pointer';
-      card.title = items.map(i => i.label + '：' + i.text).join('\n');
-      // 兜底跳系统信息页 —— 它现在是「面板设置」下的子页（原来那个 settings
-      // 已经不是页面了，写死会让点击跳到 404）
-      card.onclick = () => { location.hash = (problems[0] && problems[0].page) || 'settings_system'; };
-
-      const foot = $('stat-foot-text');
-      if (foot) {
-        foot.innerHTML = problems.length
-          ? WM.icon('exclamation-triangle', 'ic-13') + WM.esc(problems[0].label + '：' + problems[0].text)
-          : WM.icon('clock-o', 'ic-13') + '更新于 ' + new Date().toLocaleTimeString();
-      }
-    });
+    else if ($('res-cpu')) { loadSystem(); startSysPolling(sysSec); }
   }
 
   /* ==================== QQ 连接 ==================== */
@@ -532,7 +457,7 @@
 
   function bind() {
     $('dash-refresh').addEventListener('click', () => {
-      loadSystem(); loadHealth(); loadQqStatus(); loadPluginData();
+      loadSystem(); loadQqStatus(); loadPluginData();
       WM.toast('已刷新');
     });
 
@@ -575,7 +500,6 @@
 
     // 首次加载：true = 拿到响应后按服务端配的间隔开自动刷新
     loadSystem(true);
-    loadHealth();
     loadQqStatus();
     loadPluginData();
 

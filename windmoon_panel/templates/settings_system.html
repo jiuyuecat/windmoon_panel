@@ -72,29 +72,6 @@
   </div>
 </div>
 
-<!-- ===================== 刷新间隔 ===================== -->
-<div class="card">
-  <div class="card-head">
-    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-history"></use></svg>
-    <div><h3>自动刷新间隔</h3><p>仪表盘和本页的 CPU / 内存多久重新取一次</p></div>
-  </div>
-  <div class="card-body">
-    <div class="row wrap gap-3 items-center">
-      <select class="select" id="dash-interval" style="width:auto"></select>
-      <span class="hint">
-        默认每秒一次。面板自己不会因为刷得快而变卡，但服务器 CPU 吃紧时调大一点更稳妥。
-        页面切到别的标签页时会自动暂停，不会白白占资源。
-      </span>
-    </div>
-  </div>
-  <div class="card-foot">
-    <button class="btn btn--sm btn--primary" id="dash-save" type="button">
-      <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存
-    </button>
-    <span class="hint">所有登录面板的人共用这一份设置，存在服务端。</span>
-  </div>
-</div>
-
 <script>
 (function () {
   'use strict';
@@ -150,10 +127,9 @@
       $('s-cpu-count').textContent = d.cpu_count + ' 核';
       $('s-uptime').textContent = d.uptime ? WM.fmtDur(d.uptime) : '–';
 
-      // 刷新间隔由服务端统一配（面板设置的这一页里改），0 = 不自动刷新。
-      // 第一次拿到就按它起表、顺带把下拉框填上 —— 值就在同一个响应里，不用另打接口。
+      // 刷新间隔由服务端统一配（面板设置 → 布局管理里改），0 = 不自动刷新。
+      // 本页只读不管：值就在同一个响应里，起表用它就行。
       if (!timer) arm(d.refresh_seconds);
-      fillIntervalOnce(d.refresh_seconds);
     });
   }
 
@@ -180,54 +156,6 @@
   document.addEventListener('visibilitychange', onVisibility);
 
   $('sys-refresh').addEventListener('click', function () { loadSystem(); WM.toast('已刷新'); });
-
-  /* ==================== 自动刷新间隔 ==================== */
-
-  var INTERVALS = [0, 1, 2, 3, 5, 10, 30, 60];
-
-  function intervalLabel(sec) {
-    return sec > 0 ? sec + ' 秒' : '关闭自动刷新';
-  }
-
-  function fillIntervalOptions(current) {
-    var list = INTERVALS.slice();
-    // 配置文件是能手改的 —— 万一里面是个列表里没有的值（比如 7），
-    // 也把它塞进选项，免得下拉框显示成别的数、一保存就把人家的设置改了
-    if (list.indexOf(current) < 0) {
-      list.push(current);
-      list.sort(function (a, b) { return a - b; });
-    }
-    $('dash-interval').innerHTML = list.map(function (s) {
-      return '<option value="' + s + '"' + (s === current ? ' selected' : '') + '>' +
-             intervalLabel(s) + '</option>';
-    }).join('');
-  }
-
-  /** 下拉框只填一次：每次轮询都重写 innerHTML 会把用户正选着的那一项弹回去 */
-  var intervalFilled = false;
-  function fillIntervalOnce(sec) {
-    if (intervalFilled) return;
-    var sel = $('dash-interval');
-    if (!sel) return;
-    intervalFilled = true;
-    fillIntervalOptions(Number(sec) || 0);
-  }
-
-  $('dash-save').addEventListener('click', function () {
-    var sec = parseInt($('dash-interval').value, 10);
-    if (isNaN(sec)) sec = 1;
-    var restore = WM.busy($('dash-save'), '保存中');
-    WM.fetchJSON('/api/admin/panel', { method: 'POST', body: { dashboard_refresh_seconds: sec } })
-      .then(function (res) {
-        restore();
-        if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
-        var saved = res.data.panel.dashboard_refresh_seconds;
-        fillIntervalOptions(saved);
-        // 立刻按新间隔重新起表：不然要刷新页面才生效，看着像没保存上
-        arm(saved);
-        WM.toast('已设为「' + intervalLabel(saved) + '」');
-      });
-  });
 
   /* ==================== 收尾 ==================== */
   // 定时器和 document 级监听器不会随 innerHTML 一起消失，换页时必须自己清 ——
