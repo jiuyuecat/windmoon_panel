@@ -11,7 +11,7 @@
 </div>
 
 <!-- ===== 系统资源 ===== -->
-<div class="grid cols-2">
+<div class="grid cols-2 start">
   <div class="card">
     <div class="card-head">
       <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
@@ -20,15 +20,17 @@
     <div class="card-body">
       <div class="row between text-sm"><span class="muted">CPU</span>
         <span><b id="res-cpu">–</b></span></div>
-      <div class="meter" id="res-cpu-meter"><i style="width:0%"></i></div>
+      <div class="chart" id="res-cpu-chart" role="img" aria-label="CPU 占用率最近变化"></div>
 
-      <div class="row between text-sm" style="margin-top:14px"><span class="muted">内存</span>
+      <div class="row between text-sm" style="margin-top:16px"><span class="muted">内存</span>
         <span><b id="res-mem">–</b></span></div>
-      <div class="meter" id="res-mem-meter"><i style="width:0%"></i></div>
+      <div class="chart" id="res-mem-chart" role="img" aria-label="内存占用率最近变化"></div>
 
-      <div class="row between text-sm" style="margin-top:14px"><span class="muted">磁盘</span>
+      <div class="row between text-sm" style="margin-top:16px"><span class="muted">磁盘</span>
         <span><b id="res-disk">–</b></span></div>
-      <div class="meter" id="res-disk-meter"><i style="width:0%"></i></div>
+      <div class="chart" id="res-disk-chart" role="img" aria-label="磁盘占用率最近变化"></div>
+
+      <p class="hint" style="margin-top:10px">折线是最近 60 次采样的占用率，越靠右越新。</p>
 
       <div class="divider"></div>
 
@@ -299,7 +301,6 @@
 
   /* ==================== 系统资源 ==================== */
 
-  function pctOf(used, total) { return total ? Math.round(used / total * 100) : 0; }
   function bytes(n) {
     if (n === null || n === undefined) return '–';
     const u = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -307,11 +308,49 @@
     while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
     return (v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)) + ' ' + u[i];
   }
-  function setMeter(id, pct) {
-    const el = $(id);
-    if (!el) return;
-    el.className = 'meter' + (pct >= 90 ? ' danger' : pct >= 70 ? ' warn' : ' ok');
-    el.firstElementChild.style.width = Math.min(100, Math.max(0, pct)) + '%';
+
+  /* CPU / 内存 / 磁盘改成任务管理器那种方框折线，看的是「最近怎么变的」，
+     原来的进度条只有当前值。上限 60 个点，默认 1 秒一个。
+     历史挂在 window 上：这个片段每切一次页回来都会重跑一遍脚本，存在闭包里
+     的话曲线每次都得从零开始长。 */
+  const HISTORY = 60;
+  const series = window.__wmSysSeries || (window.__wmSysSeries = {});
+  ['cpu', 'mem', 'disk'].forEach(k => { if (!Array.isArray(series[k])) series[k] = []; });
+
+  function pushSample(key, pct) {
+    const a = series[key];
+    a.push(Math.max(0, Math.min(100, Number(pct) || 0)));
+    if (a.length > HISTORY) a.splice(0, a.length - HISTORY);
+  }
+
+  /* 阶梯折线：每个采样点占一格宽，横向走满一格再竖直跳到新值 —— 这就是
+     任务管理器那条线的画法。x/y 都用 0~100 的百分比，好跟着方框一起拉伸。 */
+  function chartPaths(data) {
+    const n = HISTORY, k = data.length, step = 100 / n, top = 3;
+    const yOf = p => 100 - top - (100 - top * 2) * p / 100;
+    let line = '';
+    data.forEach((p, i) => {
+      const xl = (n - k + i) * step;
+      const y = yOf(p);
+      if (i === 0) line = `M ${xl.toFixed(2)} ${y.toFixed(2)}`;
+      line += ` H ${(xl + step).toFixed(2)}`;
+      if (i < k - 1) line += ` V ${yOf(data[i + 1]).toFixed(2)}`;
+    });
+    // 折线下面那层淡色填充，补到方框底边
+    const area = line ? `${line} V 100 H ${((n - k) * step).toFixed(2)} Z` : '';
+    return { line, area };
+  }
+
+  function drawChart(id, key, pct) {
+    const box = $(id);
+    if (!box) return;
+    const { line, area } = chartPaths(series[key]);
+    box.className = 'chart chart--' + (pct >= 90 ? 'danger' : pct >= 70 ? 'warn' : 'ok');
+    box.innerHTML = line
+      ? '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
+        `<path class="chart-area" d="${area}"></path>` +
+        `<path class="chart-line" d="${line}"></path></svg>`
+      : '';                                   // 还没采到样：留一个空格子
   }
 
   function loadSystem(armPolling) {
@@ -323,14 +362,20 @@
       const d = res.data;
       const cpu = Math.round(d.cpu_percent || 0);
       $('res-cpu').textContent = cpu + '%';
-      setMeter('res-cpu-meter', cpu);
+      pushSample('cpu', cpu); drawChart('res-cpu-chart', 'cpu', cpu);
 
       const memPct = Math.round(d.memory_percent || 0);
       $('res-mem').textContent = bytes(d.memory_used) + ' / ' + bytes(d.memory_total) + ` (${memPct}%)`;
-      setMeter('res-mem-meter', memPct);
-      $('res-disk').textContent = d.disk_total
-        ? bytes(d.disk_used) + ' / ' + bytes(d.disk_total) + ` (${Math.round(d.disk_percent)}%)` : '–';
-      setMeter('res-disk-meter', Math.round(d.disk_percent || 0));
+      pushSample('mem', memPct); drawChart('res-mem-chart', 'mem', memPct);
+
+      if (d.disk_total) {
+        const diskPct = Math.round(d.disk_percent || 0);
+        $('res-disk').textContent = bytes(d.disk_used) + ' / ' + bytes(d.disk_total) + ` (${diskPct}%)`;
+        pushSample('disk', diskPct); drawChart('res-disk-chart', 'disk', diskPct);
+      } else {
+        $('res-disk').textContent = '–';
+      }
+
       $('res-platform').textContent = `${d.platform} ${d.platform_version} · Python ${d.python_version}`;
       $('res-uptime').textContent = d.uptime ? WM.fmtDur(d.uptime) : '–';
       $('res-version').textContent = `v${d.panel.version} · ${d.cpu_count} 核`;

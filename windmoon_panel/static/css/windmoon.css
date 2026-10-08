@@ -42,7 +42,9 @@
   --sh-lg: 0 12px 32px rgba(16,24,40,.14);
 
   --sidebar-w: 240px;
-  --topbar-h:  56px;
+  /* 顶栏和左侧品牌行共用这一根底边线，高度必须一起变 —— 只调其中一个，
+     两边的分隔线就会错开几个像素。 */
+  --topbar-h:  64px;
 }
 
 /* 深色主题：只覆盖令牌，组件一行都不用改 */
@@ -197,6 +199,10 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 }
 
 .grid { display: grid; gap: 16px; }
+/* 同行卡片默认会被拉成一样高（grid 的 stretch）。仪表盘左边那张「系统资源」有
+   三条曲线，比右边的 QQ 卡片高出一大截，拉齐会在 QQ 卡片底下留一片空白边框，
+   所以那张网格用 .start 让每张卡片各自收边。 */
+.grid.start { align-items: start; }
 .grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -219,6 +225,29 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .meter.ok > i { background: var(--ok); }
 .meter.warn > i { background: #f59e0b; }
 .meter.danger > i { background: var(--danger); }
+
+/* ---- 资源曲线：Windows 任务管理器那种带格子的方框折线 ----
+   格子用 CSS 背景渐变画（竖线 10 等分、横线 4 等分），折线是 .chart 里的 SVG，
+   preserveAspectRatio="none" 让它跟着方框拉伸，靠 non-scaling-stroke 保住线宽。
+   颜色随占用档位走，跟原来的 .meter 一个规矩。 */
+.chart {
+  --chart-color: var(--ok);
+  position: relative; height: 54px; margin-top: 7px; overflow: hidden;
+  border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+  background-color: var(--surface-2);
+  background-image:
+    repeating-linear-gradient(to right,  var(--border) 0 1px, transparent 1px 10%),
+    repeating-linear-gradient(to bottom, var(--border) 0 1px, transparent 1px 25%);
+}
+.chart--ok     { --chart-color: var(--ok); }
+.chart--warn   { --chart-color: #f59e0b; }
+.chart--danger { --chart-color: var(--danger); }
+.chart > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.chart-area { fill: var(--chart-color); opacity: .16; stroke: none; }
+.chart-line {
+  fill: none; stroke: var(--chart-color); stroke-width: 1.5;
+  stroke-linejoin: miter; vector-effect: non-scaling-stroke;
+}
 
 /* ---- 按钮 ---- */
 .btn {
@@ -529,16 +558,27 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 }
 .brand {
   height: var(--topbar-h); flex: none;
-  display: flex; align-items: center; gap: 9px; padding: 0 16px;
+  display: flex; align-items: center; gap: 10px; padding: 0 16px;
   border-bottom: 1px solid var(--border);
 }
 .brand-mark {
-  width: 28px; height: 28px; border-radius: 7px; flex: none;
+  width: 32px; height: 32px; border-radius: 8px; flex: none;
   background: linear-gradient(135deg, var(--primary), var(--primary-hover));
   display: grid; place-items: center; color: #fff;
 }
-.brand-text { font-size: 15px; font-weight: 650; letter-spacing: .2px; }
-.brand-sub  { font-size: 11px; color: var(--subtle); margin-top: -3px; }
+/* 文字块要吃掉图标右边的整条宽度，里面的品牌名才有东西可以“撑满” */
+.brand-wrap { flex: 1; min-width: 0; overflow: hidden; }
+/* 品牌名：字距由 space-between 均分（见 base.html 的逐字 span），
+   所以换字号 / 换字体都还是正好顶到右内边距。 */
+.brand-text {
+  display: flex; justify-content: space-between; white-space: nowrap;
+  font-size: 16.5px; font-weight: 650; line-height: 1.25;
+}
+/* 逐字格不许被压扁：宽度不够时宁可让 .brand-wrap 裁掉尾巴（窄屏另见下面的
+   媒体查询），也不要 flex 把每个格子挤小、字跟字叠在一起。 */
+.brand-text > span { flex: none; }
+.brand-text .sp { width: .3em; }          /* 词间空格单独占位，别被均分吃掉 */
+.brand-sub { font-size: 11.5px; color: var(--subtle); margin-top: 2px; }
 
 .nav { flex: 1; overflow-y: auto; padding: 10px 10px 20px; }
 .nav-group { margin-top: 14px; }
@@ -676,6 +716,9 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 @media (max-width: 900px) {
   .sidebar { position: fixed; transform: translateX(-100%); transition: transform .2s; }
   .sidebar.open { transform: none; box-shadow: var(--sh-lg); }
+  /* 抽屉模式下品牌行里多了个关闭按钮，16.5px 的品牌名撑不下整格（会顶到按钮
+     上），缩到 14px 刚好还留几像素余量。 */
+  .brand-text { font-size: 14px; }
   .grid.cols-3, .grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .content { padding: 16px; }
   .only-mobile { display: inline-flex; }
