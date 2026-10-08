@@ -171,7 +171,16 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--r); box-shadow: var(--sh-sm); overflow: hidden;
 }
+/* 竖向堆叠的卡片之间留 16px。注意下面两条：这条只该管「直上直下」的卡片，
+   网格 / 横向排列里的卡片不能吃它 —— 那些容器自己有 gap，再叠一个上边距会让
+   第二张起整体下沉 16px、高度还矮 16px。仪表盘那排磁贴就踩过：四张里后三张
+   比第一张矮一截、顶边也对不齐。 */
 .card + .card { margin-top: 16px; }
+.grid > .card + .card, .row > .card + .card { margin-top: 0; }
+/* 反过来，网格跟在卡片（或另一个网格）后面时**要**有间距。这条以前没人管，
+   所以每处都得手写行内 style="margin-top:16px" 补 —— 漏写的地方（系统信息页
+   的运行资源与下面那排卡片）就贴在一起了。 */
+.card + .grid, .grid + .grid, .grid + .card { margin-top: 16px; }
 .card-head {
   display: flex; align-items: center; gap: 12px;
   padding: 14px 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap;
