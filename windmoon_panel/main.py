@@ -553,12 +553,20 @@ def _os_display_name() -> str:
 
 @lru_cache(maxsize=1)
 def _kernel_version() -> str:
-    """系统内核：Linux 是 uname -r（6.8.0-45-generic），Windows 是 NT 版本号。"""
+    """系统内核。Linux 上 uname -r 给的是 6.8.0-142-generic，尾巴上那截
+    -generic / -amd64 / -aws 是发行版的 flavor 后缀，面板上显示成
+    linux-6.8.0-142 就够看了；Windows 上是 NT 版本号（10.0.26200）。"""
+    import re
     import platform
     try:
         if platform.system() == 'Windows':
             return platform.version()
-        return platform.release()
+        release = platform.release()
+        if platform.system() == 'Linux':
+            # 只取「主.次.修订[-ABI]」这一段，后面全丢掉
+            m = re.match(r'\d+(?:\.\d+)*(?:-\d+)?', release)
+            return 'linux-' + (m.group(0) if m else release)
+        return release
     except Exception:
         return '未知'
 

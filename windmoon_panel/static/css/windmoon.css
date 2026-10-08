@@ -199,9 +199,9 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 }
 
 .grid { display: grid; gap: 16px; }
-/* 同行卡片默认会被拉成一样高（grid 的 stretch）。仪表盘左边那张「系统资源」有
-   三条曲线，比右边的 QQ 卡片高出一大截，拉齐会在 QQ 卡片底下留一片空白边框，
-   所以那张网格用 .start 让每张卡片各自收边。 */
+/* 默认（stretch）同行卡片会拉成一样高 —— 仪表盘就是靠这个把左列「系统资源」
+   撑到和右边「系统信息 + QQ 连接」一样高，两列底边齐平。哪张网格不想要这个
+   行为（拉齐会在矮卡片底下留一片空边框），就加 .start 各收各的边。 */
 .grid.start { align-items: start; }
 .grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -248,6 +248,12 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
   fill: none; stroke: var(--chart-color); stroke-width: 1.5;
   stroke-linejoin: miter; vector-effect: non-scaling-stroke;
 }
+/* 卡片被网格拉高时，多出来的高度分给里面的曲线（而不是在卡片底下空一块）。
+   仪表盘左列就是这种情况：右列「系统信息 + QQ 连接」多高，左列就多高，
+   三条曲线平分多出来的那几十像素。flex 里 basis 取 .chart 自己的 height。 */
+.card--fill { display: flex; flex-direction: column; }
+.card--fill > .card-body { flex: 1; display: flex; flex-direction: column; }
+.card--fill > .card-body > .chart { flex: 1 1 auto; min-height: 54px; }
 
 /* ---- 按钮 ---- */
 .btn {

@@ -6,8 +6,10 @@
 </div>
 
 <!-- ===== 系统资源 ===== -->
-<div class="grid cols-2 start">
-  <div class="card">
+<!-- 这张网格不加 .start：两列要一样高（右列「系统信息 + QQ 连接」更高），
+     由 grid 的 stretch 把左列拉齐，多出来的高度给三条曲线（.card--fill）。 -->
+<div class="grid cols-2">
+  <div class="card card--fill">
     <div class="card-head">
       <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
       <div><h3>系统资源</h3><p id="res-updated">面板所在机器</p></div>
@@ -381,11 +383,14 @@
       : '';                                   // 还没采到样：留一个空格子
   }
 
-  /* 写一行「系统信息」。value 为空就显示占位符。 */
+  /* 写一行「系统信息」，**只在值真变了才动 DOM**。
+     每秒重写一遍 textContent 会把用户正拉着的那段选区一起清掉（选中系统信息
+     里几行想复制，松手就没了），整块看着也一直在闪。不变的行就别碰它。 */
   function setText(id, value) {
     const el = $(id);
     if (!el) return;
-    el.textContent = value || '–';
+    const next = value || '–';
+    if (el.textContent !== next) el.textContent = next;
   }
 
   function loadSystem(armPolling) {
@@ -396,19 +401,19 @@
       if (!res.ok) return;
       const d = res.data;
       const cpu = Math.round(d.cpu_percent || 0);
-      $('res-cpu').textContent = cpu + '%';
+      setText('res-cpu', cpu + '%');
       pushSample('cpu', cpu); drawChart('res-cpu-chart', 'cpu', cpu);
 
       const memPct = Math.round(d.memory_percent || 0);
-      $('res-mem').textContent = bytes(d.memory_used) + ' / ' + bytes(d.memory_total) + ` (${memPct}%)`;
+      setText('res-mem', bytes(d.memory_used) + ' / ' + bytes(d.memory_total) + ` (${memPct}%)`);
       pushSample('mem', memPct); drawChart('res-mem-chart', 'mem', memPct);
 
       if (d.disk_total) {
         const diskPct = Math.round(d.disk_percent || 0);
-        $('res-disk').textContent = bytes(d.disk_used) + ' / ' + bytes(d.disk_total) + ` (${diskPct}%)`;
+        setText('res-disk', bytes(d.disk_used) + ' / ' + bytes(d.disk_total) + ` (${diskPct}%)`);
         pushSample('disk', diskPct); drawChart('res-disk-chart', 'disk', diskPct);
       } else {
-        $('res-disk').textContent = '–';
+        setText('res-disk', '–');
       }
 
       // ---- 系统信息卡片。处理器型号后面缀核心数；型号 / 发行版名可能挺长，
@@ -421,7 +426,13 @@
       setText('info-panel-uptime', WM.fmtDur(d.panel_uptime || 0));
       setText('info-python', d.python_version);
       setText('info-version', 'v' + d.panel.version);
-      $('res-updated').textContent = '更新于 ' + new Date().toLocaleTimeString();
+
+      // 副标题不再挂「更新于 HH:MM:SS」这种每秒一跳的秒表 —— 那正是「整块在刷新」
+      // 的观感来源，还让选中卡片里任何一段都会被打断。刷新开着没有，看曲线在不在
+      // 动就知道，这里只把服务端配的间隔写一次。
+      const sec = Number(d.refresh_seconds) || 0;
+      setText('res-updated', sec > 0 ? `面板所在机器 · 每 ${sec} 秒自动刷新`
+                                     : '面板所在机器 · 自动刷新已关');
 
       // 刷新间隔是服务端统一配的（面板设置 → 布局管理），0 = 关掉自动刷新。
       // 只在首次加载时开轮询，之后的手动刷新不重开 —— 否则每次点「刷新」
