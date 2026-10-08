@@ -3,11 +3,6 @@
     <h1>仪表盘</h1>
     <p>面板与插件的整体运行状况</p>
   </div>
-  <div class="actions">
-    <button class="btn" id="dash-refresh" type="button">
-      <svg class="ic ic-14"><use href="/static/icons.svg#i-refresh"></use></svg>刷新
-    </button>
-  </div>
 </div>
 
 <!-- ===== 系统资源 ===== -->
@@ -31,85 +26,118 @@
       <div class="chart" id="res-disk-chart" role="img" aria-label="磁盘占用率最近变化"></div>
 
       <p class="hint" style="margin-top:10px">折线是最近 60 次采样的占用率，越靠右越新。</p>
-
-      <div class="divider"></div>
-
-      <div class="row between text-sm"><span class="muted">运行环境</span>
-        <span id="res-platform" class="mono">–</span></div>
-      <div class="row between text-sm" style="margin-top:9px"><span class="muted">已运行</span>
-        <span id="res-uptime">–</span></div>
-      <div class="row between text-sm" style="margin-top:9px"><span class="muted">面板版本</span>
-        <span id="res-version" class="mono">–</span></div>
     </div>
   </div>
 
-  <!-- ===== QQ 连接 ===== -->
-  <div class="card">
-    <div class="card-head">
-      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-plug"></use></svg>
-      <div><h3>QQ 连接</h3><p>系统层连接，所有插件共用这一条</p></div>
-      <div class="actions">
-        <span id="qq-badge" class="badge">加载中</span>
-        <button id="qq-toggle-settings" class="btn btn--sm" type="button">
-          <svg class="ic ic-13"><use href="/static/icons.svg#i-cog"></use></svg>设置
-        </button>
+  <!-- 右列：系统信息在上、QQ 连接在下。左列那三条曲线更高，两列各收各的边。 -->
+  <div class="stack">
+
+    <!-- ===== 系统信息 ===== -->
+    <div class="card">
+      <div class="card-head">
+        <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-tachometer"></use></svg>
+        <div><h3>系统信息</h3><p>面板所在机器的软硬件</p></div>
+      </div>
+      <div class="card-body">
+        <div class="row between text-sm">
+          <span class="muted shrink-0">处理器型号</span>
+          <span id="info-cpu" class="mono right" style="overflow-wrap:break-word">–</span>
+        </div>
+        <div class="row between text-sm" style="margin-top:9px">
+          <span class="muted shrink-0">操作系统</span>
+          <span id="info-os" class="right" style="overflow-wrap:break-word">–</span>
+        </div>
+        <div class="row between text-sm" style="margin-top:9px">
+          <span class="muted shrink-0">系统内核</span>
+          <span id="info-kernel" class="mono right" style="overflow-wrap:break-word">–</span>
+        </div>
+        <div class="row between text-sm" style="margin-top:9px">
+          <span class="muted shrink-0">系统运行时长</span>
+          <span id="info-uptime">–</span>
+        </div>
+        <div class="row between text-sm" style="margin-top:9px">
+          <span class="muted shrink-0">面板运行时长</span>
+          <span id="info-panel-uptime">–</span>
+        </div>
+        <div class="row between text-sm" style="margin-top:9px">
+          <span class="muted shrink-0">Python 版本</span>
+          <span id="info-python" class="mono">–</span>
+        </div>
+        <div class="row between text-sm" style="margin-top:9px">
+          <span class="muted shrink-0">面板版本</span>
+          <span id="info-version" class="mono">–</span>
+        </div>
       </div>
     </div>
-    <div class="card-body">
-      <div id="qq-summary" class="text-sm">
-        <div class="row between"><span class="muted">地址</span><span id="qq-summary-url" class="mono">–</span></div>
-        <div class="row between" style="margin-top:9px"><span class="muted">重连间隔</span><span id="qq-summary-reconnect">–</span></div>
-        <div class="row between" style="margin-top:9px" id="qq-summary-error-row" hidden>
-          <span class="muted shrink-0">最后错误</span>
-          <span id="qq-summary-error" class="right" style="color:var(--danger)"></span>
+
+    <!-- ===== QQ 连接 ===== -->
+    <div class="card">
+      <div class="card-head">
+        <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-plug"></use></svg>
+        <div><h3>QQ 连接</h3><p>系统层连接，所有插件共用这一条</p></div>
+        <div class="actions">
+          <span id="qq-badge" class="badge">加载中</span>
+          <button id="qq-toggle-settings" class="btn btn--sm" type="button">
+            <svg class="ic ic-13"><use href="/static/icons.svg#i-cog"></use></svg>设置
+          </button>
         </div>
       </div>
-
-      <div id="qq-settings" hidden style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
-        <div id="qq-note" class="alert alert--info mb-3" hidden></div>
-
-        <div class="grid cols-2">
-          <div class="field" style="grid-column:1/-1">
-            <label class="switch-row" style="cursor:pointer">
-              <span class="switch"><input id="qq-enabled" type="checkbox"><i></i></span>
-              <span class="txt"><b>启用 QQ 连接</b><span>关掉则完全不连 QQ，面板其余功能不受影响</span></span>
-            </label>
-          </div>
-
-          <div class="field">
-            <label for="qq-url">WebSocket 地址</label>
-            <input id="qq-url" class="input mono" type="text" placeholder="ws://localhost:3002">
-          </div>
-
-          <div class="field">
-            <label for="qq-token">访问令牌</label>
-            <input id="qq-token" class="input mono" type="text" placeholder="没有就留空">
-          </div>
-
-          <div class="field">
-            <label for="qq-reconnect">断线重连间隔（秒）</label>
-            <input id="qq-reconnect" class="input" type="number" min="1" step="1">
-          </div>
-
-          <div class="field">
-            <label for="qq-heartbeat">心跳间隔（秒）</label>
-            <input id="qq-heartbeat" class="input" type="number" min="1" step="1" placeholder="留空 = 不主动 ping">
-          </div>
-
-          <div class="field" style="grid-column:1/-1">
-            <label for="qq-scope">作用域（可选）</label>
-            <input id="qq-scope" class="input mono" type="text"
-                   placeholder="留空 = 处理所有群，如 619473451,967257195">
-            <p class="hint">只收这些群的消息。一般留空 —— 某个功能在哪些群生效，
-              去那个插件的「群聊控制」页面配。</p>
+      <div class="card-body">
+        <div id="qq-summary" class="text-sm">
+          <div class="row between"><span class="muted">地址</span><span id="qq-summary-url" class="mono">–</span></div>
+          <div class="row between" style="margin-top:9px"><span class="muted">重连间隔</span><span id="qq-summary-reconnect">–</span></div>
+          <div class="row between" style="margin-top:9px" id="qq-summary-error-row" hidden>
+            <span class="muted shrink-0">最后错误</span>
+            <span id="qq-summary-error" class="right" style="color:var(--danger)"></span>
           </div>
         </div>
 
-        <div class="flex justify-end gap-2 mt-4">
-          <button id="qq-reconnect" class="btn" type="button">
-            <svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>仅重连
-          </button>
-          <button id="qq-save" class="btn btn--primary" type="button">保存并重连</button>
+        <div id="qq-settings" hidden style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
+          <div id="qq-note" class="alert alert--info mb-3" hidden></div>
+
+          <div class="grid cols-2">
+            <div class="field" style="grid-column:1/-1">
+              <label class="switch-row" style="cursor:pointer">
+                <span class="switch"><input id="qq-enabled" type="checkbox"><i></i></span>
+                <span class="txt"><b>启用 QQ 连接</b><span>关掉则完全不连 QQ，面板其余功能不受影响</span></span>
+              </label>
+            </div>
+
+            <div class="field">
+              <label for="qq-url">WebSocket 地址</label>
+              <input id="qq-url" class="input mono" type="text" placeholder="ws://localhost:3002">
+            </div>
+
+            <div class="field">
+              <label for="qq-token">访问令牌</label>
+              <input id="qq-token" class="input mono" type="text" placeholder="没有就留空">
+            </div>
+
+            <div class="field">
+              <label for="qq-reconnect">断线重连间隔（秒）</label>
+              <input id="qq-reconnect" class="input" type="number" min="1" step="1">
+            </div>
+
+            <div class="field">
+              <label for="qq-heartbeat">心跳间隔（秒）</label>
+              <input id="qq-heartbeat" class="input" type="number" min="1" step="1" placeholder="留空 = 不主动 ping">
+            </div>
+
+            <div class="field" style="grid-column:1/-1">
+              <label for="qq-scope">作用域（可选）</label>
+              <input id="qq-scope" class="input mono" type="text"
+                     placeholder="留空 = 处理所有群，如 619473451,967257195">
+              <p class="hint">只收这些群的消息。一般留空 —— 某个功能在哪些群生效，
+                去那个插件的「群聊控制」页面配。</p>
+            </div>
+          </div>
+
+          <div class="flex justify-end gap-2 mt-4">
+            <button id="qq-reconnect" class="btn" type="button">
+              <svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>仅重连
+            </button>
+            <button id="qq-save" class="btn btn--primary" type="button">保存并重连</button>
+          </div>
         </div>
       </div>
     </div>
@@ -353,6 +381,13 @@
       : '';                                   // 还没采到样：留一个空格子
   }
 
+  /* 写一行「系统信息」。value 为空就显示占位符。 */
+  function setText(id, value) {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = value || '–';
+  }
+
   function loadSystem(armPolling) {
     WM.fetchJSON('/api/system').then(res => {
       // 请求发出后用户可能已经切走了 —— 那时这些节点全没了，直接写会抛
@@ -376,9 +411,16 @@
         $('res-disk').textContent = '–';
       }
 
-      $('res-platform').textContent = `${d.platform} ${d.platform_version} · Python ${d.python_version}`;
-      $('res-uptime').textContent = d.uptime ? WM.fmtDur(d.uptime) : '–';
-      $('res-version').textContent = `v${d.panel.version} · ${d.cpu_count} 核`;
+      // ---- 系统信息卡片。处理器型号后面缀核心数；型号 / 发行版名可能挺长，
+      //      交给这两行自己折行（右对齐），不截断 —— 这几个值就是要看全的。
+      const cpuModel = (d.cpu_model || '未知') + `（${d.cpu_count}核）`;
+      setText('info-cpu', cpuModel);
+      setText('info-os', d.os_name);
+      setText('info-kernel', d.kernel);
+      setText('info-uptime', d.uptime ? WM.fmtDur(d.uptime) : '–');
+      setText('info-panel-uptime', WM.fmtDur(d.panel_uptime || 0));
+      setText('info-python', d.python_version);
+      setText('info-version', 'v' + d.panel.version);
       $('res-updated').textContent = '更新于 ' + new Date().toLocaleTimeString();
 
       // 刷新间隔是服务端统一配的（面板设置 → 布局管理），0 = 关掉自动刷新。
@@ -501,11 +543,6 @@
   /* ==================== 绑定 ==================== */
 
   function bind() {
-    $('dash-refresh').addEventListener('click', () => {
-      loadSystem(); loadQqStatus(); loadPluginData();
-      WM.toast('已刷新');
-    });
-
     $('qq-toggle-settings').addEventListener('click', () => {
       const box = $('qq-settings');
       box.hidden = !box.hidden;

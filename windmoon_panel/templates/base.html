@@ -31,11 +31,10 @@
       <div class="brand-mark">
         <svg class="ic ic-20" aria-hidden="true"><use href="/static/icons.svg#i-th-large"></use></svg>
       </div>
-      <!-- 品牌名逐字拆成 span，靠 .brand-text 的 space-between 把字距均分到整格宽度 ——
-           整串写在一起时右边会空出一截（15px 字号下空了 47px），看着像没对齐。
-           拆开后对读屏仍是一整串（role="img" 是叶子节点，里面的 span 不会被逐个念）。 -->
+      <!-- 品牌名吃满图标右边那条宽度（.brand-wrap 是 flex:1），字号放大到正好
+           顶到右内边距 —— 靠加大字号来占满，不是靠加字距。 -->
       <div class="brand-wrap">
-        <div class="brand-text" role="img" aria-label="Windmoon Panel"><span>W</span><span>i</span><span>n</span><span>d</span><span>m</span><span>o</span><span>o</span><span>n</span><span class="sp"></span><span>P</span><span>a</span><span>n</span><span>e</span><span>l</span></div>
+        <div class="brand-text">Windmoon Panel</div>
         <div class="brand-sub">风月管理面板</div>
       </div>
       <button class="btn btn--ghost btn--icon only-mobile ml-auto" data-drawer-close type="button"

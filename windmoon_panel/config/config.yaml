@@ -2,7 +2,9 @@
 
 panel:
   name: "windmoon panel"
-  version: "1.0.0"
+  # 面板版本。网页上显示的就是这个值（仪表盘「系统信息」卡片的「面板版本」），
+  # 发新版时和 更新日志/ 里那份一起改。
+  version: "3.3.3"
   author: "xiaoliang"
 
 # 调试模式（开发环境开启，生产环境关闭）

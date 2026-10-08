@@ -6,9 +6,10 @@ Windmoon Panel 主程序
 import os
 import sys
 import json
+import time
 import threading
 from collections import deque
-from functools import wraps
+from functools import wraps, lru_cache
 from typing import Optional
 from flask import (
     redirect, render_template, jsonify, session,
@@ -54,8 +55,12 @@ _log_cfg = get_logging_config()
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "1.0.0")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.3.3")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
+
+# 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
+# 仪表盘的「系统信息」卡片两个都显示。
+_PANEL_START = time.time()
 
 # 调试模式
 ENABLE_DEBUG = _cfg.get("debug", False)
@@ -262,7 +267,7 @@ PUBLIC_RULES = {
 ADMIN_ONLY_PAGES = {
     'admin_users',
     'settings',                                        # 父项自己不加载内容，但名字一并列上
-    'settings_layout', 'settings_theme', 'settings_system', 'settings_logs',
+    'settings_layout', 'settings_theme', 'settings_logs',
 }
 
 # 未登录时该跳登录页的规则 —— 只有这几个是给人看的 HTML 页面。
@@ -450,7 +455,6 @@ def load_page(page_name):
         'dashboard': 'dashboard.html',
         'settings_layout': 'settings_layout.html',
         'settings_theme': 'settings_theme.html',
-        'settings_system': 'settings_system.html',
         'settings_logs': 'settings_logs.html',
         'admin_users': 'admin_users.html',
     }
@@ -498,11 +502,72 @@ def api_user():
     })
 
 
+# ---- 「系统信息」卡片要的三个值：psutil / platform 都给不全，按平台各读各的。
+#      这三个值一次启动内不会变，缓存住，省得每次轮询都去读文件。----
+
+@lru_cache(maxsize=1)
+def _cpu_model() -> str:
+    """处理器型号。Linux 翻 /proc/cpuinfo 的 model name，Windows 读注册表
+    （platform.processor() 在 Windows 上只会给 "Intel64 Family 6 Model 158 …"
+    这种没法看的东西），其余平台退回 platform.processor()。"""
+    import platform
+    try:
+        if platform.system() == 'Windows':
+            import winreg
+            with winreg.OpenKey(
+                    winreg.HKEY_LOCAL_MACHINE,
+                    r'HARDWARE\DESCRIPTION\System\CentralProcessor\0') as key:
+                return str(winreg.QueryValueEx(key, 'ProcessorNameString')[0]).strip()
+        with open('/proc/cpuinfo', encoding='utf-8', errors='ignore') as f:
+            for line in f:
+                if line.lower().startswith('model name'):
+                    return line.split(':', 1)[1].strip()
+    except Exception:
+        pass
+    try:
+        return (platform.processor() or '').strip()
+    except Exception:
+        return ''
+
+
+@lru_cache(maxsize=1)
+def _os_display_name() -> str:
+    """操作系统。Linux 上要的是发行版名（Ubuntu 24.04.1 LTS），
+    platform.system() 那句干巴巴的 "Linux" 看不出是哪个系统。"""
+    import platform
+    try:
+        if os.path.exists('/etc/os-release'):
+            with open('/etc/os-release', encoding='utf-8', errors='ignore') as f:
+                for line in f:
+                    if line.startswith('PRETTY_NAME='):
+                        return line.split('=', 1)[1].strip().strip('"')
+    except Exception:
+        pass
+    try:
+        if platform.system() == 'Windows':
+            return f"{platform.system()} {platform.release()}"
+        return platform.platform()
+    except Exception:
+        return '未知'
+
+
+@lru_cache(maxsize=1)
+def _kernel_version() -> str:
+    """系统内核：Linux 是 uname -r（6.8.0-45-generic），Windows 是 NT 版本号。"""
+    import platform
+    try:
+        if platform.system() == 'Windows':
+            return platform.version()
+        return platform.release()
+    except Exception:
+        return '未知'
+
+
 @app.route('/api/system')
 @require_auth
 def api_system():
     """
-    面板所在机器的资源快照。只读，给仪表盘和「系统信息」页用。
+    面板所在机器的资源快照。只读，给仪表盘和「系统信息」卡片用。
 
     有意**不走** `CoreAPI.get_system_resources()`：那边是 `psutil.cpu_percent(interval=1)`，
     会阻塞整整一秒（它是给 `.系统状态` 命令那种不着急的场景写的）。网页每刷一次
@@ -536,6 +601,9 @@ def api_system():
             'success': True,
             'platform': platform.system(),
             'platform_version': platform.release(),
+            'os_name': _os_display_name(),
+            'kernel': _kernel_version(),
+            'cpu_model': _cpu_model(),
             'python_version': platform.python_version(),
             'cpu_count': psutil.cpu_count(logical=True),
             'cpu_percent': psutil.cpu_percent(interval=None),
@@ -547,7 +615,8 @@ def api_system():
             'disk_used': disk.used if disk else None,
             'disk_percent': disk.percent if disk else None,
             'uptime': uptime,
-            # 仪表盘和「系统信息」页拿这个值决定多久轮询一次，省得再打一个接口
+            'panel_uptime': int(_time.time() - _PANEL_START),
+            # 仪表盘和「系统信息」卡片拿这个值决定多久轮询一次，省得再打一个接口
             'refresh_seconds': get_panel_config().get('dashboard_refresh_seconds', 1),
             'panel': {
                 'name': PANEL_NAME,
@@ -848,7 +917,7 @@ SIDEBAR_BUILTIN_GROUP = {
 # 面板设置的几个子页也一并列上 —— 少一个就少一个入口，同样只能改文件救回来。
 SIDEBAR_REQUIRED = {
     "dashboard", "settings",
-    "settings_layout", "settings_theme", "settings_system", "settings_logs",
+    "settings_layout", "settings_theme", "settings_logs",
 }
 
 # 面板设置（config/panel.yaml）里允许从网页改的键。白名单，别的键一概不收 ——
@@ -996,10 +1065,10 @@ def assignable_plugins() -> list:
 # 健康检查辅助
 # =====================================================================
 
-def _resource_item(key, label, percent, page="settings_system"):
-    """把「用了百分之几」翻成一档健康结论。阈值和系统信息页的进度条配色一致。
+def _resource_item(key, label, percent, page="dashboard"):
+    """把「用了百分之几」翻成一档健康结论。阈值和仪表盘的进度条配色一致。
 
-    page 是「点这张卡片跳哪去」—— 指向系统信息页，也就是面板设置下的子页。
+    page 是「点这张卡片跳哪去」—— 系统信息子页已经并进仪表盘，所以指向仪表盘。
     """
     try:
         percent = float(percent)
@@ -1640,8 +1709,9 @@ class MainApplication:
             'page': 'admin_users'
         })
         # 「面板设置」自己不是一个页面，只是侧边栏里的一个可展开节点（点它只开合、
-        # 不加载内容），真正的内容在下面三个子页里。这样面板设置的分类就从页面
+        # 不加载内容），真正的内容在下面几个子页里。这样面板设置的分类就从页面
         # 顶部的标签挪进了左侧列表。
+        # 原来还有一个「系统信息」子页，本轮把它并进了仪表盘的「系统信息」卡片。
         app_state.sidebar_data['menu'].append({
             'name': '面板设置',
             'icon': 'fa-cog',
@@ -1649,7 +1719,6 @@ class MainApplication:
             'children': [
                 {'name': '布局管理', 'icon': 'fa-th-large',  'page': 'settings_layout'},
                 {'name': '外观',     'icon': 'fa-moon-o',    'page': 'settings_theme'},
-                {'name': '系统信息', 'icon': 'fa-tachometer', 'page': 'settings_system'},
                 {'name': '实时日志', 'icon': 'fa-terminal',   'page': 'settings_logs'},
             ],
         })

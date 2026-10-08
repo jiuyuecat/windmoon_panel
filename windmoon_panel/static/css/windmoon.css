@@ -566,19 +566,13 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
   background: linear-gradient(135deg, var(--primary), var(--primary-hover));
   display: grid; place-items: center; color: #fff;
 }
-/* 文字块要吃掉图标右边的整条宽度，里面的品牌名才有东西可以“撑满” */
+/* 文字块要吃掉图标右边的整条宽度，品牌名才能跟着这一格的宽度排版 */
 .brand-wrap { flex: 1; min-width: 0; overflow: hidden; }
-/* 品牌名：字距由 space-between 均分（见 base.html 的逐字 span），
-   所以换字号 / 换字体都还是正好顶到右内边距。 */
-.brand-text {
-  display: flex; justify-content: space-between; white-space: nowrap;
-  font-size: 16.5px; font-weight: 650; line-height: 1.25;
-}
-/* 逐字格不许被压扁：宽度不够时宁可让 .brand-wrap 裁掉尾巴（窄屏另见下面的
-   媒体查询），也不要 flex 把每个格子挤小、字跟字叠在一起。 */
-.brand-text > span { flex: none; }
-.brand-text .sp { width: .3em; }          /* 词间空格单独占位，别被均分吃掉 */
-.brand-sub { font-size: 11.5px; color: var(--subtle); margin-top: 2px; }
+/* 品牌名就是把字号放大到刚好占满这一格（15 → 20px）：240px 的侧边栏里，
+   图标右边剩 166px，20px 的 "Windmoon Panel" 约 162px，右边只余几个像素。
+   刻意**不**加字距 —— 字距是均匀撑满，字号是字本身变大，要的是后者。 */
+.brand-text { font-size: 20px; font-weight: 650; line-height: 1.25; white-space: nowrap; }
+.brand-sub { font-size: 12.5px; color: var(--subtle); margin-top: 1px; }
 
 .nav { flex: 1; overflow-y: auto; padding: 10px 10px 20px; }
 .nav-group { margin-top: 14px; }
@@ -716,9 +710,9 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 @media (max-width: 900px) {
   .sidebar { position: fixed; transform: translateX(-100%); transition: transform .2s; }
   .sidebar.open { transform: none; box-shadow: var(--sh-lg); }
-  /* 抽屉模式下品牌行里多了个关闭按钮，16.5px 的品牌名撑不下整格（会顶到按钮
-     上），缩到 14px 刚好还留几像素余量。 */
-  .brand-text { font-size: 14px; }
+  /* 抽屉模式下品牌行里多了个关闭按钮，20px 的品牌名放不下（会顶到按钮上），
+     缩回 15px 还有几像素余量。 */
+  .brand-text { font-size: 15px; }
   .grid.cols-3, .grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .content { padding: 16px; }
   .only-mobile { display: inline-flex; }
