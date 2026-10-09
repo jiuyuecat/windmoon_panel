@@ -14,28 +14,40 @@
       <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
       <div><h3>系统资源</h3><p id="res-updated">面板所在机器</p></div>
     </div>
-    <div class="card-body">
-      <div class="row between text-sm"><span class="muted">CPU</span>
-        <span><b id="res-cpu">–</b></span></div>
-      <div class="chart chart--cpu" id="res-cpu-chart" role="img" aria-label="CPU 占用率最近变化"></div>
+    <div class="card-body" id="res-body">
+      <!-- 一条资源 = 一行文字 + 一个方框折线，包在 .res-item 里：
+           这一条要能整体挪位置、整体关掉（「系统设置 → 仪表盘曲线」），
+           所以标题行和它的曲线必须同进同出。data-chart 是它的身份，
+           顺序 / 开关 / 颜色都按这个键从服务端配置里取。 -->
+      <div class="res-item" data-chart="cpu">
+        <div class="row between text-sm"><span class="muted">CPU</span>
+          <span><b id="res-cpu">–</b></span></div>
+        <div class="chart chart--cpu" id="res-cpu-chart" role="img" aria-label="CPU 占用率最近变化"></div>
+      </div>
 
-      <div class="row between text-sm" style="margin-top:16px"><span class="muted">内存</span>
-        <span><b id="res-mem">–</b></span></div>
-      <div class="chart chart--mem" id="res-mem-chart" role="img" aria-label="内存占用率最近变化"></div>
+      <div class="res-item" data-chart="mem">
+        <div class="row between text-sm"><span class="muted">内存</span>
+          <span><b id="res-mem">–</b></span></div>
+        <div class="chart chart--mem" id="res-mem-chart" role="img" aria-label="内存占用率最近变化"></div>
+      </div>
 
-      <div class="row between text-sm" style="margin-top:16px">
-        <span class="muted">网卡 <span id="res-net-name" class="mono"></span></span>
-        <span><b id="res-net">–</b></span></div>
-      <div class="chart chart--net" id="res-net-chart" role="img" aria-label="网卡收发速率最近变化"></div>
+      <div class="res-item" data-chart="net">
+        <div class="row between text-sm">
+          <span class="muted">网卡 <span id="res-net-name" class="mono"></span></span>
+          <span><b id="res-net">–</b></span></div>
+        <div class="chart chart--net" id="res-net-chart" role="img" aria-label="网卡收发速率最近变化"></div>
+      </div>
 
-      <!-- 磁盘不画折线了：一块盘一行纯文字（跟右边「系统信息」那几行一个样式），
-           有几块盘就列几行。行数不定，所以这几行由 JS 生成。 -->
-      <div class="row between text-sm" style="margin-top:16px">
-        <span class="muted">磁盘</span>
-        <span class="hint" id="res-disk-hint">–</span></div>
-      <div id="res-disks"></div>
-
-      <p class="hint" style="margin-top:10px">折线是最近 60 次采样，越靠右越新；网速按窗口里的峰值自动缩放。</p>
+      <!-- 磁盘不画折线：一块盘一行纯文字（跟右边「系统信息」那几行一个样式），
+           有几块盘就列几行。它不是折线，所以**不带** data-chart —— 不参与
+           「仪表盘曲线」里的排序和开关，永远待在最后一行。
+           哪几块盘不显示由「系统设置 → 仪表盘磁盘」勾。行数不定，这几行由 JS 生成。 -->
+      <div class="res-item">
+        <div class="row between text-sm">
+          <span class="muted">磁盘</span>
+          <span class="hint" id="res-disk-hint">–</span></div>
+        <div id="res-disks"></div>
+      </div>
     </div>
   </div>
 
@@ -465,13 +477,52 @@
     setText('res-disk-hint', list.length ? `共 ${list.length} 块` : '未检测到磁盘');
   }
 
+  /* 「系统设置 → 仪表盘磁盘」里取消勾选的盘不显示。配置里存的是「藏起来哪些」
+     而不是「显示哪些」—— 所以新插上的 U 盘不用先去勾一下就能自己冒出来。
+     名字按大小写不敏感比：Windows 上手改配置写成 d:\ 也得算同一块盘。 */
+  function visibleDisks(list, hidden) {
+    if (!hidden.length) return list;
+    const off = hidden.map(s => String(s).toLowerCase());
+    return list.filter(d => off.indexOf(String(d.name).toLowerCase()) < 0);
+  }
+
+  /* 三条曲线的顺序 / 开关 / 颜色是面板全局设置（服务端 panel.yaml），每次轮询
+     都会跟着 /api/system 下来，所以在「系统设置」里改完不用刷新页面就能看到。
+     只有真变了才动 DOM：每秒重排一次节点会让曲线闪。 */
+  function applyChartConfig(list, body) {
+    const sig = list.map(c => c.key + (c.enabled ? '1' : '0') + (c.color || '')).join('|');
+    if (body.dataset.charts === sig) return;
+    body.dataset.charts = sig;
+    // 磁盘那一项没有 data-chart，拿它当锚点：三条曲线依次插到它前面，
+    // 顺序自然就是配置里的顺序，磁盘也永远留在最后
+    const tail = body.querySelector(':scope > .res-item:not([data-chart])');
+    list.forEach(c => {
+      const item = body.querySelector('.res-item[data-chart="' + c.key + '"]');
+      if (!item) return;
+      item.hidden = !c.enabled;
+      const chart = item.querySelector('.chart');
+      if (chart) {
+        // 自定义色写在元素内联样式上（压过 .chart--cpu 那套内置色）；
+        // 没自定义就删掉，让 CSS 里的内置色重新接管
+        if (c.color) chart.style.setProperty('--chart-color', c.color);
+        else chart.style.removeProperty('--chart-color');
+      }
+      body.insertBefore(item, tail);
+    });
+  }
+
   function loadSystem(armPolling) {
     WM.fetchJSON('/api/system').then(res => {
       // 请求发出后用户可能已经切走了 —— 那时这些节点全没了，直接写会抛
       // 「Cannot set properties of null」。轮询起来之后这种撞车每几秒就可能来一次。
-      if (!$('res-cpu')) return;
+      // 哨兵用卡片体（#res-body）而不是 #res-cpu：#res-cpu 在曲线被关掉时也还在，
+      // 但以后要是连标题行一起换了，这里就会失效 —— 卡片体是一定在的。
+      const body = $('res-body');
+      if (!body) return;
       if (!res.ok) return;
       const d = res.data;
+
+      applyChartConfig(d.charts || [], body);
 
       // CPU：占用率后面缀上当前主频
       const cpu = Math.round(d.cpu_percent || 0);
@@ -501,7 +552,7 @@
       }
       drawChart('res-net-chart', 'net');
 
-      renderDisks(d.disks || []);
+      renderDisks(visibleDisks(d.disks || [], d.disks_hidden || []));
 
       // ---- 系统信息卡片。处理器型号后面缀核心数；型号 / 发行版名可能挺长，
       //      交给这两行自己折行（右对齐），不截断 —— 这几个值就是要看全的。

@@ -10,6 +10,7 @@ Config Loader - 配置文件加载器
 """
 
 import os
+import re
 import yaml
 from pathlib import Path
 
@@ -349,11 +350,13 @@ def save_layout_config(data: dict) -> dict:
 # 和 layout.yaml 分开：那一个只装侧边栏布局，以后面板上的零碎开关都往这里放，
 # 免得两个东西抢同一个文件、互相把对方的内容冲掉。
 #
-# 目前两项：
+# 目前四项：
 #   dashboard_refresh_seconds —— 仪表盘 CPU/内存/网速的自动刷新间隔。
 #                                1~60 秒；0 表示不自动刷新。「布局管理」页改。
 #   dashboard_net_interface   —— 仪表盘的网速曲线看哪块网卡。空字符串 = 自动
 #                                （挑在线的里头流量最大的那块）。「系统设置」页改。
+#   dashboard_charts          —— 三条曲线的顺序 / 开关 / 颜色。「系统设置」页改。
+#   dashboard_disks_hidden    —— 磁盘那几行里**不显示**的盘。「系统设置」页改。
 # 存在服务端而不是浏览器本地：面板设置只有管理员能进，改一次所有人都一样。
 
 _PANEL_FILE = "panel.yaml"
@@ -371,13 +374,33 @@ _PANEL_HEADER = """# ===========================================================
 #   dashboard_net_interface:   仪表盘网速曲线显示哪块网卡，写网卡名（如 eth0）。
 #                              留空 = 自动，挑在线的网卡里流量最大的那块。
 #                              填了一个不存在的网卡名不会出错，会自动退回「自动」。
+#
+#   dashboard_charts:          仪表盘「系统资源」里那三条曲线。列表顺序就是显示
+#                              顺序；三条缺哪条会自动补到末尾，认不出的键丢掉。
+#                                 key     cpu / mem / net
+#                                 enabled 关掉就整条不显示（连数值那一行一起）
+#                                 color   曲线颜色，写 #RRGGBB 或 #RGB，
+#                                        留空 = 用面板内置的那套配色
+#
+#   dashboard_disks_hidden:    磁盘那几行里**不显示**的盘，写挂载点 / 盘符
+#                              （Windows 上如 "D:\\"，Linux 上如 "/mnt/data"）。
+#                              留空 = 全都显示。存的是「藏起来哪些」而不是
+#                              「显示哪些」—— 这样新插上的 U 盘默认就会自己
+#                              冒出来，不用先来设置页勾一下。
 # =====================================================================
 
 """
 
+# 三条曲线的出厂顺序与开关。颜色留空是有意的：留空就用 windmoon.css 里的
+# --chart-* ，以后调内置配色不用去动用户已经存下来的配置文件。
+_PANEL_CHART_KEYS = ("cpu", "mem", "net")
+
 _PANEL_DEFAULTS = {
     "dashboard_refresh_seconds": 1,
     "dashboard_net_interface": "",
+    "dashboard_charts": [{"key": k, "enabled": True, "color": ""}
+                         for k in _PANEL_CHART_KEYS],
+    "dashboard_disks_hidden": [],
 }
 
 # 刷新间隔的上限。1 秒已经够密了，再快就是对着 psutil 空转。
@@ -386,6 +409,73 @@ _PANEL_REFRESH_MAX = 60
 # 网卡名长度上限。纯粹防手滑 —— 正常网卡名不会超过这个数，真写进来一串垃圾
 # 也只是让仪表盘退回自动模式，不会把页面搞崩。
 _PANEL_IFACE_MAX = 64
+
+# 藏起来的盘最多记这么多条。也是防手滑：正常机器不会超过这个数，
+# 而且真被截掉了也只是多显示几块盘，不会丢功能。
+_PANEL_DISKS_MAX = 32
+
+# #RRGGBB 或 #RGB，井号可以省。
+_COLOR_RE = re.compile(r"^#?(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+
+
+def _norm_color(value) -> str:
+    """把用户填的颜色洗成 `#rrggbb`。认不出来就返回空字符串（= 用内置颜色），
+    不抛异常 —— 这个值可能是从配置文件里手改出来的。"""
+    text = str(value or "").strip()
+    if not _COLOR_RE.match(text):
+        return ""
+    text = text.lstrip("#").lower()
+    if len(text) == 3:                      # #f00 → #ff0000
+        text = "".join(c * 2 for c in text)
+    return "#" + text
+
+
+def _as_bool(value, default=True) -> bool:
+    """YAML 里 `enabled: false` 是布尔，但手改文件时也可能写成 "false" / "0"。
+    空的（`enabled:` 或 `enabled: ""`）当成「没说」，用默认值。"""
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    text = str(value).strip().lower()
+    if not text:
+        return default
+    return text not in ("false", "0", "no", "off")
+
+
+def _normalize_charts(raw) -> list:
+    """洗一遍曲线配置。返回的永远是「三条、顺序合法」的列表：
+    认不出的 key 丢掉、重复的只留第一次出现的、缺的按默认顺序补到末尾。"""
+    items = raw if isinstance(raw, list) else ([] if raw is None else [raw])
+    out, seen = [], set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        key = str(item.get("key") or "").strip().lower()
+        if key not in _PANEL_CHART_KEYS or key in seen:
+            continue
+        seen.add(key)
+        out.append({"key": key,
+                    "enabled": _as_bool(item.get("enabled"), True),
+                    "color": _norm_color(item.get("color"))})
+    for key in _PANEL_CHART_KEYS:
+        if key not in seen:
+            out.append({"key": key, "enabled": True, "color": ""})
+    return out
+
+
+def _normalize_disks_hidden(raw) -> list:
+    """洗一遍「藏起来的盘」。名字不跟当前磁盘清单比对 —— 盘是能热插拔的，
+    存着一个此刻不在的盘名是正常情况（那块盘插回来时它还是藏着的）。"""
+    items = raw if isinstance(raw, list) else ([] if raw is None else [raw])
+    out, seen = [], set()
+    for item in items:
+        name = str(item or "").strip()[:64]
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        out.append(name)
+    return out[:_PANEL_DISKS_MAX]
 
 
 def _normalize_panel(raw) -> dict:
@@ -406,7 +496,18 @@ def _normalize_panel(raw) -> dict:
     iface = raw.get("dashboard_net_interface", _PANEL_DEFAULTS["dashboard_net_interface"])
     iface = str(iface or "").strip()[:_PANEL_IFACE_MAX]
 
-    return {"dashboard_refresh_seconds": seconds, "dashboard_net_interface": iface}
+    return {
+        "dashboard_refresh_seconds": seconds,
+        "dashboard_net_interface": iface,
+        "dashboard_charts": _normalize_charts(raw.get("dashboard_charts")),
+        "dashboard_disks_hidden": _normalize_disks_hidden(raw.get("dashboard_disks_hidden")),
+    }
+
+
+def default_panel_settings() -> dict:
+    """出厂设置（已经洗过一遍）。「系统设置」页的「恢复默认」拿它去填表单 /
+    提交，省得前端再抄一份默认顺序和默认开关。"""
+    return _normalize_panel({})
 
 
 def _dump_panel(data: dict) -> str:

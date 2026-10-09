@@ -36,11 +36,13 @@
   --danger:  #dc2626;  --danger-soft: #fef2f2;
   --info:    #2563eb;  --info-soft:   #eff6ff;
 
-  /* 仪表盘三条资源曲线的颜色：CPU 淡蓝 / 内存深蓝 / 网卡粉。
+  /* 仪表盘三条资源曲线的**出厂**颜色：CPU 淡蓝 / 内存绿 / 网卡粉。
      一条线一个固定色，跟 Windows 任务管理器一个思路 —— 图例在标题行上，
-     颜色才是「哪条是哪条」的唯一线索。 */
+     颜色才是「哪条是哪条」的唯一线索。
+     这三个值只是默认值：面板设置里可以逐条改色（改过的存 config/panel.yaml），
+     这里改了不影响已经自定义过的那几条。 */
   --chart-cpu: #60a5fa;
-  --chart-mem: #1d4ed8;
+  --chart-mem: #22c55e;
   --chart-net: #ec4899;
 
   --r-sm: 6px;  --r: 10px;  --r-lg: 14px;
@@ -75,9 +77,9 @@
   --danger: #f87171;  --danger-soft: #371b1b;
   --info:   #60a5fa;  --info-soft:   #17263a;
 
-  /* 深色底下这三个色要提亮一档，否则深蓝那条几乎贴着卡片背景看不出来 */
+  /* 深色底下这三个色要提亮一档，否则绿的那条压在深色卡片上发闷 */
   --chart-cpu: #7cb1fa;
-  --chart-mem: #4f83f0;
+  --chart-mem: #4ade80;
   --chart-net: #f472b6;
 
   --sh-sm: 0 1px 2px rgba(0,0,0,.35);
@@ -260,12 +262,20 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
   fill: none; stroke: var(--chart-color); stroke-width: 1.5;
   stroke-linejoin: miter; vector-effect: non-scaling-stroke;
 }
+/* 一条资源 = 一行文字 + 一个方框折线，包成一个 .res-item。
+   包这一层是因为这一条要能整体挪位置 / 整体关掉（「系统设置 → 仪表盘曲线」）——
+   标题行和它的曲线必须一起走，不能让「内存」的标签配着 CPU 的线。
+   磁盘那几行最下面那坨也是 .res-item，但它不是折线、不带 data-chart，
+   所以不参与排序和拉伸，永远钉在最后。 */
+.res-item { display: flex; flex-direction: column; flex: none; }
 /* 卡片被网格拉高时，多出来的高度分给里面的曲线（而不是在卡片底下空一块）。
    仪表盘左列就是这种情况：右列「系统信息 + QQ 连接」多高，左列就多高，
-   三条曲线平分多出来的那几十像素。flex 里 basis 取 .chart 自己的 height。 */
+   三条曲线平分多出来的那几十像素。条与条之间的间距用 gap 给（不是 margin）——
+   中间那条曲线被关掉时 display:none 的那项不占位，gap 也不会在顶上多留一截空。 */
 .card--fill { display: flex; flex-direction: column; }
-.card--fill > .card-body { flex: 1; display: flex; flex-direction: column; }
-.card--fill > .card-body > .chart { flex: 1 1 auto; min-height: 54px; }
+.card--fill > .card-body { flex: 1; display: flex; flex-direction: column; gap: 16px; }
+.card--fill > .card-body > .res-item[data-chart] { flex: 1 1 auto; }
+.card--fill > .card-body > .res-item[data-chart] > .chart { flex: 1 1 auto; min-height: 54px; }
 /* 仪表盘右列。两列被网格拉成一样高之后，总有一列会多出一截：左列（系统资源）
    的高度由内容定，盘多的时候它反而比右列高。让右列最后一张卡把剩下的高度吃掉，
    卡片底边才跟左列齐平 —— 不然就在最下面那张卡底下留一块空的。
@@ -697,6 +707,44 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .lay-item.off { opacity: .5; }
 .lay-item.off .lay-name { text-decoration: line-through; }
 .lay-move { width: 26px; height: 26px; padding: 0; }
+
+/* ---- 系统设置：仪表盘曲线管理 ----
+   复用 .lay-item 那一行的壳（同样是「一条一行 + 上移下移 + 开关」），
+   第二行再挂颜色输入和预设色点。 */
+.chart-cfg { display: flex; flex-direction: column; gap: 6px; }
+.chart-cfg-main { display: flex; align-items: center; gap: 10px; }
+.chart-cfg-color {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  padding-left: 34px;                     /* 跟上面那行的图标对齐 */
+}
+/* 当前颜色的预览块：颜色走 --chart-color，和仪表盘上那条线是同一个变量 ——
+   .chart--cpu / --mem / --net 挂在它身上，没自定义过就自动是内置色。 */
+.chart-preview {
+  width: 26px; height: 16px; border-radius: 3px; flex: none;
+  background: var(--chart-color); border: 1px solid var(--border-strong);
+}
+.chart-swatch {
+  width: 18px; height: 18px; border-radius: 50%; flex: none; padding: 0;
+  border: 1px solid var(--border-strong); background: var(--swatch);
+  cursor: pointer; transition: transform .1s, box-shadow .1s;
+}
+.chart-swatch:hover { transform: scale(1.18); }
+.chart-swatch.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--primary); }
+/* 「默认」那颗不是颜色，是个能把自定义清掉的按钮 */
+.chart-swatch--reset {
+  width: auto; height: 18px; border-radius: 999px; padding: 0 8px;
+  background: var(--surface-2); color: var(--muted);
+  font-size: 11px; line-height: 1;
+}
+.chart-color-input { width: 104px; }
+/* 色号写错了：红框标出来，保存时也会拦下来 */
+.chart-color-input.bad { border-color: var(--danger); }
+
+/* ---- 系统设置：仪表盘磁盘勾选 ----
+   行的壳复用 .check-row，这里只补「这块盘此刻不在」的虚线框。 */
+.disk-pick { display: flex; flex-direction: column; gap: 2px; }
+.disk-pick .missing { border: 1px dashed var(--border-strong); }
+.disk-pick .mono { flex: none; min-width: 72px; }
 
 /* 侧边栏遮罩（窄屏抽屉） */
 .scrim { position: fixed; inset: 0; background: rgba(16,24,40,.4); z-index: 35; }

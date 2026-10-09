@@ -45,7 +45,7 @@ from core.qq_connection import QQConnection
 from config import (
     get_config, get_server_config, get_logging_config, get_qqbot_config,
     get_layout_config, save_layout_config,
-    get_panel_config, save_panel_config,
+    get_panel_config, save_panel_config, default_panel_settings,
 )
 
 # ==加载配置==
@@ -55,7 +55,7 @@ _log_cfg = get_logging_config()
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.4.1")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.4.2")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
@@ -659,11 +659,15 @@ def _net_speed(iface: dict):
 _DISK_SKIP_FSTYPE = ('squashfs', 'overlay', 'aufs', 'tmpfs', 'devtmpfs',
                      'proc', 'sysfs', 'cgroup', 'cgroup2', 'ramfs', 'autofs')
 _DISK_SKIP_MOUNT = ('/snap', '/var/snap', '/run/snapd')
-_DISK_MAX = 6
 
 
 def _disk_list():
-    """所有真实分区的用量。多硬盘就全部列出来 —— 仪表盘上一块盘一行纯文字。"""
+    """所有真实分区的用量。多硬盘就全部列出来 —— 仪表盘上一块盘一行纯文字。
+
+    这里**不再截断**（曾经最多 6 块）：盘多了会挡住新插的 U 盘，而「哪些盘要显示」
+    已经交给「系统设置 → 仪表盘磁盘」那个勾选列表了，该藏哪块由用户说了算，
+    不该由一个写死的数字决定。
+    """
     try:
         import psutil
         parts = psutil.disk_partitions(all=False)
@@ -695,7 +699,7 @@ def _disk_list():
             'percent': round(float(usage.percent), 1),
         })
     out.sort(key=lambda x: x['name'])
-    return out[:_DISK_MAX]
+    return out
 
 
 @app.route('/api/system')
@@ -770,6 +774,12 @@ def api_system():
             'memory_percent': mem.percent,
             # 磁盘不再折线图显示，所以这里给的是「每块盘一行」的清单而不是单个根分区
             'disks': _disk_list(),
+            # 这几块盘里哪些**不显示**（「系统设置 → 仪表盘磁盘」勾的）。空 = 全显示。
+            # 传「藏了哪些」而不是「显示哪些」，是为了让新插上的 U 盘默认就露出来。
+            'disks_hidden': panel_cfg.get('dashboard_disks_hidden') or [],
+            # 三条曲线的顺序 / 开关 / 颜色。仪表盘每次轮询都照它排一遍 DOM，
+            # 所以在「系统设置」里改完，不用刷新页面就能看到。
+            'charts': panel_cfg.get('dashboard_charts') or [],
             # 网速（字节/秒）与网卡 —— 折线图画的是收发合计，文字给发送 / 接收两个数
             'net': net,
             'uptime': uptime,
@@ -1083,7 +1093,10 @@ SIDEBAR_REQUIRED = {
 #   dashboard_refresh_seconds —— 「布局管理」页，仪表盘多久刷一次
 #   dashboard_net_interface   —— 「系统设置」页，仪表盘的网速曲线看哪块网卡，
 #                                空字符串 = 自动（挑流量最大的那块）
-_PANEL_KEYS = ("dashboard_refresh_seconds", "dashboard_net_interface")
+#   dashboard_charts          —— 「系统设置」页，三条曲线的顺序 / 开关 / 颜色
+#   dashboard_disks_hidden    —— 「系统设置」页，磁盘那几行里藏起来哪几块
+_PANEL_KEYS = ("dashboard_refresh_seconds", "dashboard_net_interface",
+               "dashboard_charts", "dashboard_disks_hidden")
 
 
 def _sidebar_group_of(item) -> str:
@@ -1584,10 +1597,12 @@ class MainApplication:
         app.add_url_rule('/api/admin/layout/reset', 'admin_layout_reset',
                          require_admin(_admin_layout_reset), methods=['POST'])
 
-        # ---- 面板全局设置（「布局管理」的刷新间隔、「系统设置」的仪表盘网卡）----
+        # ---- 面板全局设置（「布局管理」的刷新间隔、「系统设置」的仪表盘那几项）----
         def _admin_panel_get():
-            """面板设置 + 网卡清单 + 实际生效的那块。「系统设置」页要拿这份清单
-            填下拉框，还要告诉用户「自动」时到底挑中了谁。"""
+            """面板设置 + 网卡清单 + 实际生效的那块 + 磁盘清单 + 出厂曲线配置。
+            「系统设置」页要拿网卡清单填下拉框、拿磁盘清单填勾选框，还要告诉用户
+            「自动」时到底挑中了谁；「恢复默认」按钮直接提交 charts_default，
+            默认顺序 / 默认开关就只用在这里写一份。"""
             cfg = get_panel_config()
             interfaces = _net_interfaces()
             want = str(cfg.get('dashboard_net_interface') or '').strip()
@@ -1600,6 +1615,9 @@ class MainApplication:
                     'effective': picked['name'] if picked else '',
                     'auto': not want,
                 },
+                # 这里是**全部**真实分区（不管有没有被藏起来），勾选框要照它列
+                'disks': _disk_list(),
+                'charts_default': default_panel_settings()['dashboard_charts'],
             })
 
         def _admin_panel_save():
