@@ -1,0 +1,122 @@
+<div class="page-head">
+  <div>
+    <h1>系统设置</h1>
+    <p>主题只影响你自己的浏览器，网卡是面板全局设置</p>
+  </div>
+</div>
+
+<!-- ===================== 主题 ===================== -->
+<div class="card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-moon-o"></use></svg>
+    <div><h3>主题</h3><p>保存在本机浏览器，不影响其他人</p></div>
+  </div>
+  <div class="card-body">
+    <div class="row wrap gap-3 items-center">
+      <div class="segmented" role="group" aria-label="主题">
+        <button type="button" data-theme-choice="light">浅色</button>
+        <button type="button" data-theme-choice="dark">深色</button>
+        <button type="button" data-theme-choice="auto">跟随系统</button>
+      </div>
+      <span class="hint">也可以点右上角的月亮图标快速切换。</span>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== 仪表盘 ===================== -->
+<div class="card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-dashboard"></use></svg>
+    <div><h3>仪表盘</h3><p>网速曲线看哪块网卡</p></div>
+  </div>
+  <div class="card-body">
+    <div class="row wrap gap-3 items-center">
+      <span class="grow"><b>网卡</b>
+        <span class="hint" id="sys-net-hint">仪表盘上「网卡」那条曲线取哪块网卡的流量</span></span>
+      <select class="select" id="sys-net" style="width:auto" aria-label="仪表盘网卡"></select>
+      <button class="btn btn--sm btn--primary" id="sys-net-save" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ==================== 主题 ==================== */
+
+  document.querySelectorAll('[data-theme-choice]').forEach(function (b) {
+    b.addEventListener('click', function () { WM.theme.apply(b.dataset.themeChoice); });
+  });
+  // 把当前的选择同步到分段控件的选中态上（WM.theme.apply 里会顺手做这件事）
+  WM.theme.apply(WM.theme.stored());
+
+  /* ==================== 仪表盘网卡 ==================== */
+  // 这一项跟主题不是一回事：它记在服务端（config/panel.yaml 的
+  // dashboard_net_interface），谁登录面板看到的都是同一块网卡的曲线。
+  // 只有主题那种「只影响自己浏览器」的东西才存 localStorage。
+
+  var loaded = '';                  // 服务端存的值，空字符串 = 自动
+
+  function fillOptions(data) {
+    var list = data.interfaces || [];
+    var sel = $('sys-net');
+    var html = '<option value="">自动（当前 ' + WM.esc(data.effective || '无') +
+               '）</option>';
+    html += list.map(function (it) {
+      var label = it.name + (it.is_up ? '' : '（已断开）') +
+                  (it.speed_mbps > 0 ? ' · ' + it.speed_mbps + ' Mbps' : '');
+      return '<option value="' + WM.esc(it.name) + '">' + WM.esc(label) + '</option>';
+    }).join('');
+    // 配置里存着一个此刻插着的网卡名（比如刚拔掉的 USB 网卡）：列表里当然没有它，
+    // 但也不能让下拉框显示成「自动」—— 那样手一抖点保存就把人家的设置抹了。
+    // 单独补一个选项出来。
+    if (loaded && !list.some(function (it) { return it.name === loaded; })) {
+      html += '<option value="' + WM.esc(loaded) + '">' + WM.esc(loaded + '（未检测到）') +
+              '</option>';
+    }
+    sel.innerHTML = html;
+    sel.value = loaded;
+    $('sys-net-hint').textContent = loaded
+      ? '现在是「' + loaded + '」'
+      : '现在是「自动」：在线的网卡里挑流量最大的那块（当前 ' +
+        (data.effective || '无') + '）';
+  }
+
+  function loadNet() {
+    WM.fetchJSON('/api/admin/panel').then(function (res) {
+      var sel = $('sys-net');
+      if (!sel) return;                    // 请求期间用户已经切走了
+      if (!res.ok) {
+        sel.disabled = true;
+        $('sys-net-save').disabled = true;
+        $('sys-net-hint').textContent = res.message || '读取失败';
+        return;
+      }
+      loaded = res.data.panel.dashboard_net_interface || '';
+      fillOptions(res.data.net || {});
+    });
+  }
+
+  $('sys-net-save').addEventListener('click', function () {
+    var val = $('sys-net').value;
+    var restore = WM.busy($('sys-net-save'), '保存中');
+    WM.fetchJSON('/api/admin/panel', { method: 'POST', body: { dashboard_net_interface: val } })
+      .then(function (res) {
+        restore();
+        if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
+        WM.toast(val ? '网速曲线已切到「' + val + '」' : '网速曲线已切回「自动」');
+        loadNet();                         // 回显服务端归一化后的值 + 实际生效的那块
+      });
+  });
+
+  /* ==================== 收尾 ==================== */
+  // 本页的监听器都挂在页面内的元素上，会随 innerHTML 被替换一起消失，
+  // 不像挂在 document 上那种需要 WM.onPageCleanup 摘 —— 这里没有要清的。
+
+  loadNet();
+})();
+</script>

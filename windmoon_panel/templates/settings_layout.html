@@ -10,7 +10,7 @@
   <div class="card-body">
     <div class="row wrap gap-3 items-center">
       <span class="grow"><b>自动刷新间隔</b>
-        <span class="hint">仪表盘和系统信息页的 CPU / 内存多久重新取一次</span></span>
+        <span class="hint">仪表盘上的 CPU / 内存 / 网速多久重新取一次</span></span>
       <select class="select" id="dash-interval" style="width:auto"></select>
       <button class="btn btn--sm btn--primary" id="dash-save" type="button">
         <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存
@@ -328,7 +328,7 @@
         if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
         var saved = res.data.panel.dashboard_refresh_seconds;
         fillIntervalOptions(saved);
-        // 仪表盘/系统信息页下次进来时读的就是新值，这里不用再去碰它们
+        // 仪表盘下次进来时读的就是新值，这里不用再去碰它
         WM.toast('已设为「' + intervalLabel(saved) + '」');
       });
   });

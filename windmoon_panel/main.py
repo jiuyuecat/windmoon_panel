@@ -55,7 +55,7 @@ _log_cfg = get_logging_config()
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.4.0")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.4.1")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
@@ -267,7 +267,7 @@ PUBLIC_RULES = {
 ADMIN_ONLY_PAGES = {
     'admin_users',
     'settings',                                        # 父项自己不加载内容，但名字一并列上
-    'settings_layout', 'settings_theme', 'settings_logs',
+    'settings_layout', 'settings_system', 'settings_logs',
 }
 
 # 未登录时该跳登录页的规则 —— 只有这几个是给人看的 HTML 页面。
@@ -454,7 +454,7 @@ def load_page(page_name):
     templates_map = {
         'dashboard': 'dashboard.html',
         'settings_layout': 'settings_layout.html',
-        'settings_theme': 'settings_theme.html',
+        'settings_system': 'settings_system.html',
         'settings_logs': 'settings_logs.html',
         'admin_users': 'admin_users.html',
     }
@@ -571,11 +571,138 @@ def _kernel_version() -> str:
         return '未知'
 
 
+# ---- 仪表盘要的网卡 / 磁盘采样 ----
+
+# 网速要的是「每秒多少字节」，而 psutil 只给累计字节数，得自己留一份上次的采样相减。
+# 这个状态只能挂在模块上：`/api/system` 是个无状态的视图函数，存不住东西。
+# 键是网卡名，值是 (采样时刻, 累计发送, 累计接收)。
+_NET_LAST = {}
+
+# 虚拟网卡不进下拉框：服务器上装了 docker 会凭空多出 docker0 / veth* / br-*，
+# 列在「切换仪表盘网卡」里纯属噪声。tun / tap / wg 有可能是用户真在用的 VPN 口，
+# 留着。注意 `lo` 只按**全名**匹配 —— 老 Windows 的网卡叫 "Local Area Connection"，
+# 按前缀匹就把人家唯一的网卡滤没了。
+_NET_SKIP_EXACT = ('lo', 'lo0')
+_NET_SKIP_PREFIX = ('veth', 'docker', 'br-', 'virbr', 'vmnet', 'utun')
+
+
+def _is_virtual_nic(name: str) -> bool:
+    n = (name or '').strip().lower()
+    if not n or 'loopback' in n or n in _NET_SKIP_EXACT:
+        return True
+    return n.startswith(_NET_SKIP_PREFIX)
+
+
+def _net_interfaces():
+    """所有真实网卡 + 累计流量，按累计流量从大到小排（下拉框按这个顺序列，
+    自动选择也取第一个）。拿不到就返回空列表 —— 虚拟机里可能一块网卡都没有。"""
+    try:
+        import psutil
+        counters = psutil.net_io_counters(pernic=True)
+    except Exception:
+        return []
+    try:
+        stats = psutil.net_if_stats()
+    except Exception:
+        stats = {}
+
+    out = []
+    for name, c in counters.items():
+        if _is_virtual_nic(name):
+            continue
+        st = stats.get(name)
+        out.append({
+            'name': name,
+            'sent_total': int(c.bytes_sent),
+            'recv_total': int(c.bytes_recv),
+            'is_up': bool(getattr(st, 'isup', False)),
+            'speed_mbps': int(getattr(st, 'speed', 0) or 0),
+        })
+    out.sort(key=lambda x: x['sent_total'] + x['recv_total'], reverse=True)
+    return out
+
+
+def _pick_interface(interfaces, want: str):
+    """选中要显示的那块网卡。指定了就用指定的；指定的那块已经拔了（名字对不上）
+    就悄悄退回自动 —— 配置里留着一个不存在的网卡不该让仪表盘空着。"""
+    for it in interfaces:
+        if want and it['name'] == want:
+            return it
+    pool = [it for it in interfaces if it['is_up']] or interfaces
+    if not pool:
+        return None
+    return max(pool, key=lambda x: x['sent_total'] + x['recv_total'])
+
+
+def _net_speed(iface: dict):
+    """(发送, 接收) 字节/秒。第一次采样没有参照，只能是 0。"""
+    import time as _time
+    name = iface['name']
+    now = _time.time()
+    last = _NET_LAST.get(name)
+    _NET_LAST[name] = (now, iface['sent_total'], iface['recv_total'])
+    if not last:
+        return 0.0, 0.0
+    dt = now - last[0]
+    if dt <= 0:
+        return 0.0, 0.0
+    # 网卡重连、系统休眠之后累计值会倒退，负数一律按 0 算。
+    # 间隔就是仪表的刷新间隔（可能被设成 30/60 秒），所以这里给的是
+    # 「距上次采样这段时间的平均速率」，不是瞬时值。
+    return (max(0.0, (iface['sent_total'] - last[1]) / dt),
+            max(0.0, (iface['recv_total'] - last[2]) / dt))
+
+
+# 磁盘采样时跳过的文件系统。psutil 的 all=False 已经滤掉了 /proc/filesystems 里
+# 那批 nodev 的，但服务器上还会有 snap 的 squashfs、容器的 overlay，
+# 以及一堆 /dev/loop 设备 —— 它们不是「硬盘」。
+_DISK_SKIP_FSTYPE = ('squashfs', 'overlay', 'aufs', 'tmpfs', 'devtmpfs',
+                     'proc', 'sysfs', 'cgroup', 'cgroup2', 'ramfs', 'autofs')
+_DISK_SKIP_MOUNT = ('/snap', '/var/snap', '/run/snapd')
+_DISK_MAX = 6
+
+
+def _disk_list():
+    """所有真实分区的用量。多硬盘就全部列出来 —— 仪表盘上一块盘一行纯文字。"""
+    try:
+        import psutil
+        parts = psutil.disk_partitions(all=False)
+    except Exception:
+        return []
+
+    out, seen = [], set()
+    for p in parts:
+        mount = (p.mountpoint or '').strip()
+        if not mount or (p.fstype or '').lower() in _DISK_SKIP_FSTYPE:
+            continue
+        if 'cdrom' in (p.opts or '') or mount.startswith(_DISK_SKIP_MOUNT):
+            continue
+        if p.device and p.device in seen:
+            continue                # 同一个设备挂到多个点，只算一次
+        try:
+            usage = psutil.disk_usage(mount)
+        except Exception:
+            continue                # 没权限读、或者盘刚拔掉
+        if not usage.total:
+            continue
+        seen.add(p.device)
+        out.append({
+            'name': mount,
+            'device': p.device,
+            'fstype': p.fstype,
+            'total': int(usage.total),
+            'used': int(usage.used),
+            'percent': round(float(usage.percent), 1),
+        })
+    out.sort(key=lambda x: x['name'])
+    return out[:_DISK_MAX]
+
+
 @app.route('/api/system')
 @require_auth
 def api_system():
     """
-    面板所在机器的资源快照。只读，给仪表盘和「系统信息」卡片用。
+    面板所在机器的资源快照。只读，给仪表盘的「系统资源」和「系统信息」卡片用。
 
     有意**不走** `CoreAPI.get_system_resources()`：那边是 `psutil.cpu_percent(interval=1)`，
     会阻塞整整一秒（它是给 `.系统状态` 命令那种不着急的场景写的）。网页每刷一次
@@ -593,10 +720,6 @@ def api_system():
     try:
         mem = psutil.virtual_memory()
         try:
-            disk = psutil.disk_usage(os.path.abspath(os.sep))
-        except Exception:
-            disk = None
-        try:
             uptime = int(_time.time() - psutil.boot_time())
         except Exception:
             uptime = None
@@ -604,6 +727,31 @@ def api_system():
             load = os.getloadavg() if hasattr(os, 'getloadavg') else None
         except Exception:
             load = None
+
+        # CPU 当前频率（任务管理器那个「16%（3.52 GHz）」里的括号就是它）。
+        # 有些平台（部分虚拟机 / 容器）根本拿不到，拿不到就不显示括号。
+        try:
+            freq = psutil.cpu_freq()
+            cpu_freq = round(float(freq.current), 1) if freq and freq.current else None
+        except Exception:
+            cpu_freq = None
+
+        # 面板设置只读一次：刷新间隔和「看哪块网卡」都在里面，别为了两个键读两遍文件。
+        panel_cfg = get_panel_config()
+        interfaces = _net_interfaces()
+        iface = _pick_interface(
+            interfaces, str(panel_cfg.get('dashboard_net_interface') or '').strip())
+        if iface:
+            sent, recv = _net_speed(iface)
+            net = {
+                'interface': iface['name'],
+                'sent_speed': round(sent, 1),
+                'recv_speed': round(recv, 1),
+                'sent_total': iface['sent_total'],
+                'recv_total': iface['recv_total'],
+            }
+        else:
+            net = None
 
         return jsonify({
             'success': True,
@@ -615,17 +763,19 @@ def api_system():
             'python_version': platform.python_version(),
             'cpu_count': psutil.cpu_count(logical=True),
             'cpu_percent': psutil.cpu_percent(interval=None),
+            'cpu_freq_mhz': cpu_freq,
             'load_avg': round(load[0], 2) if load else None,
             'memory_total': mem.total,
             'memory_used': mem.used,
             'memory_percent': mem.percent,
-            'disk_total': disk.total if disk else None,
-            'disk_used': disk.used if disk else None,
-            'disk_percent': disk.percent if disk else None,
+            # 磁盘不再折线图显示，所以这里给的是「每块盘一行」的清单而不是单个根分区
+            'disks': _disk_list(),
+            # 网速（字节/秒）与网卡 —— 折线图画的是收发合计，文字给发送 / 接收两个数
+            'net': net,
             'uptime': uptime,
             'panel_uptime': int(_time.time() - _PANEL_START),
             # 仪表盘和「系统信息」卡片拿这个值决定多久轮询一次，省得再打一个接口
-            'refresh_seconds': get_panel_config().get('dashboard_refresh_seconds', 1),
+            'refresh_seconds': panel_cfg.get('dashboard_refresh_seconds', 1),
             'panel': {
                 'name': PANEL_NAME,
                 'version': PANEL_VERSION,
@@ -925,12 +1075,15 @@ SIDEBAR_BUILTIN_GROUP = {
 # 面板设置的几个子页也一并列上 —— 少一个就少一个入口，同样只能改文件救回来。
 SIDEBAR_REQUIRED = {
     "dashboard", "settings",
-    "settings_layout", "settings_theme", "settings_logs",
+    "settings_layout", "settings_system", "settings_logs",
 }
 
 # 面板设置（config/panel.yaml）里允许从网页改的键。白名单，别的键一概不收 ——
 # 免得一个手滑的请求就把垃圾写进配置文件。
-_PANEL_KEYS = ("dashboard_refresh_seconds",)
+#   dashboard_refresh_seconds —— 「布局管理」页，仪表盘多久刷一次
+#   dashboard_net_interface   —— 「系统设置」页，仪表盘的网速曲线看哪块网卡，
+#                                空字符串 = 自动（挑流量最大的那块）
+_PANEL_KEYS = ("dashboard_refresh_seconds", "dashboard_net_interface")
 
 
 def _sidebar_group_of(item) -> str:
@@ -1431,9 +1584,23 @@ class MainApplication:
         app.add_url_rule('/api/admin/layout/reset', 'admin_layout_reset',
                          require_admin(_admin_layout_reset), methods=['POST'])
 
-        # ---- 面板全局设置（「面板设置 → 布局管理」里的仪表盘刷新间隔）----
+        # ---- 面板全局设置（「布局管理」的刷新间隔、「系统设置」的仪表盘网卡）----
         def _admin_panel_get():
-            return flask.jsonify({'success': True, 'panel': get_panel_config()})
+            """面板设置 + 网卡清单 + 实际生效的那块。「系统设置」页要拿这份清单
+            填下拉框，还要告诉用户「自动」时到底挑中了谁。"""
+            cfg = get_panel_config()
+            interfaces = _net_interfaces()
+            want = str(cfg.get('dashboard_net_interface') or '').strip()
+            picked = _pick_interface(interfaces, want)
+            return flask.jsonify({
+                'success': True,
+                'panel': cfg,
+                'net': {
+                    'interfaces': interfaces,
+                    'effective': picked['name'] if picked else '',
+                    'auto': not want,
+                },
+            })
 
         def _admin_panel_save():
             body = flask.request.get_json(silent=True) or {}
@@ -1719,15 +1886,17 @@ class MainApplication:
         # 「面板设置」自己不是一个页面，只是侧边栏里的一个可展开节点（点它只开合、
         # 不加载内容），真正的内容在下面几个子页里。这样面板设置的分类就从页面
         # 顶部的标签挪进了左侧列表。
-        # 原来还有一个「系统信息」子页，本轮把它并进了仪表盘的「系统信息」卡片。
+        # 原来还有一个「系统信息」子页，本轮把它并进了仪表盘的「系统信息」卡片；
+        # 原来叫「外观」的那个子页（settings_theme）现在叫「系统设置」
+        # （settings_system）—— 里头除了主题，还多了仪表盘看哪块网卡。
         app_state.sidebar_data['menu'].append({
             'name': '面板设置',
             'icon': 'fa-cog',
             'page': 'settings',
             'children': [
                 {'name': '布局管理', 'icon': 'fa-th-large',  'page': 'settings_layout'},
-                {'name': '外观',     'icon': 'fa-moon-o',    'page': 'settings_theme'},
-                {'name': '实时日志', 'icon': 'fa-terminal',   'page': 'settings_logs'},
+                {'name': '系统设置', 'icon': 'fa-sliders',   'page': 'settings_system'},
+                {'name': '实时日志', 'icon': 'fa-terminal',  'page': 'settings_logs'},
             ],
         })
         log.info("已注册用户管理 / 面板设置侧边栏")

@@ -17,22 +17,31 @@
     <div class="card-body">
       <div class="row between text-sm"><span class="muted">CPU</span>
         <span><b id="res-cpu">–</b></span></div>
-      <div class="chart" id="res-cpu-chart" role="img" aria-label="CPU 占用率最近变化"></div>
+      <div class="chart chart--cpu" id="res-cpu-chart" role="img" aria-label="CPU 占用率最近变化"></div>
 
       <div class="row between text-sm" style="margin-top:16px"><span class="muted">内存</span>
         <span><b id="res-mem">–</b></span></div>
-      <div class="chart" id="res-mem-chart" role="img" aria-label="内存占用率最近变化"></div>
+      <div class="chart chart--mem" id="res-mem-chart" role="img" aria-label="内存占用率最近变化"></div>
 
-      <div class="row between text-sm" style="margin-top:16px"><span class="muted">磁盘</span>
-        <span><b id="res-disk">–</b></span></div>
-      <div class="chart" id="res-disk-chart" role="img" aria-label="磁盘占用率最近变化"></div>
+      <div class="row between text-sm" style="margin-top:16px">
+        <span class="muted">网卡 <span id="res-net-name" class="mono"></span></span>
+        <span><b id="res-net">–</b></span></div>
+      <div class="chart chart--net" id="res-net-chart" role="img" aria-label="网卡收发速率最近变化"></div>
 
-      <p class="hint" style="margin-top:10px">折线是最近 60 次采样的占用率，越靠右越新。</p>
+      <!-- 磁盘不画折线了：一块盘一行纯文字（跟右边「系统信息」那几行一个样式），
+           有几块盘就列几行。行数不定，所以这几行由 JS 生成。 -->
+      <div class="row between text-sm" style="margin-top:16px">
+        <span class="muted">磁盘</span>
+        <span class="hint" id="res-disk-hint">–</span></div>
+      <div id="res-disks"></div>
+
+      <p class="hint" style="margin-top:10px">折线是最近 60 次采样，越靠右越新；网速按窗口里的峰值自动缩放。</p>
     </div>
   </div>
 
-  <!-- 右列：系统信息在上、QQ 连接在下。左列那三条曲线更高，两列各收各的边。 -->
-  <div class="stack">
+  <!-- 右列：系统信息在上、QQ 连接在下。左列那三条曲线更高，两列各收各的边；
+       盘多的时候反过来是左列更高，这时由 .stack--fill 让最后一张卡把余高吃掉。 -->
+  <div class="stack stack--fill">
 
     <!-- ===== 系统信息 ===== -->
     <div class="card">
@@ -339,25 +348,61 @@
     return (v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)) + ' ' + u[i];
   }
 
-  /* CPU / 内存 / 磁盘改成任务管理器那种方框折线，看的是「最近怎么变的」，
+  /* 网速。psutil 那头给的是字节，这里也按字节算，标签写成 Kbps / Mbps
+     （也就是 KB/s、MB/s 的意思，跟标题行的「发送 / 接收」对得上）。 */
+  function bps(n) {
+    let v = Number(n) || 0;
+    if (v < 1024) return Math.round(v) + 'Bps';
+    const u = ['Kbps', 'Mbps', 'Gbps'];
+    let i = -1;
+    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+    return (v >= 100 ? Math.round(v) : v.toFixed(1)) + u[i];
+  }
+
+  /* CPU 主频，写成「（3.52 GHz）」直接缀在占用率后面 —— 任务管理器标题行
+     就是「16%（3.52 GHz）」。拿不到主频（有些虚拟机 / 容器读不出来）就什么都不加。 */
+  function cpuFreqText(mhz) {
+    const v = Number(mhz) || 0;
+    if (!v) return '';
+    return v >= 1000 ? `（${(v / 1000).toFixed(2)} GHz）` : `（${Math.round(v)} MHz）`;
+  }
+
+  /* CPU / 内存 / 网速改成任务管理器那种方框折线，看的是「最近怎么变的」，
      原来的进度条只有当前值。上限 60 个点，默认 1 秒一个。
      历史挂在 window 上：这个片段每切一次页回来都会重跑一遍脚本，存在闭包里
      的话曲线每次都得从零开始长。 */
   const HISTORY = 60;
   const series = window.__wmSysSeries || (window.__wmSysSeries = {});
-  ['cpu', 'mem', 'disk'].forEach(k => { if (!Array.isArray(series[k])) series[k] = []; });
+  ['cpu', 'mem', 'net'].forEach(k => { if (!Array.isArray(series[k])) series[k] = []; });
 
-  function pushSample(key, pct) {
+  function pushSample(key, value) {
     const a = series[key];
-    a.push(Math.max(0, Math.min(100, Number(pct) || 0)));
+    a.push(Math.max(0, Number(value) || 0));
     if (a.length > HISTORY) a.splice(0, a.length - HISTORY);
+  }
+
+  /* 纵轴量程。占用率写死 0~100；网速没有上限，按窗口里的峰值定 —— 任务管理器
+     也是这么干的（峰值一涨，整条曲线重新缩放）。峰值取 1/2/5×10ⁿ 这种整齐档位，
+     不然每来一个点量程都变一点，曲线整体高度会一直抖。 */
+  function niceMax(v) {
+    if (!(v > 0)) return 1;
+    const exp = Math.pow(10, Math.floor(Math.log10(v)));
+    const n = v / exp;
+    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * exp;
+  }
+
+  function chartMax(key) {
+    if (key !== 'net') return 100;
+    // 下限 64 KB/s：网卡闲着的时候老老实实画一条贴底的线，
+    // 而不是把每秒几 KB 的心跳流量放大成满格
+    return niceMax(Math.max(64 * 1024, Math.max.apply(null, series.net.concat([0]))));
   }
 
   /* 阶梯折线：每个采样点占一格宽，横向走满一格再竖直跳到新值 —— 这就是
      任务管理器那条线的画法。x/y 都用 0~100 的百分比，好跟着方框一起拉伸。 */
-  function chartPaths(data) {
+  function chartPaths(data, max) {
     const n = HISTORY, k = data.length, step = 100 / n, top = 3;
-    const yOf = p => 100 - top - (100 - top * 2) * p / 100;
+    const yOf = v => 100 - top - (100 - top * 2) * Math.min(1, Math.max(0, v / max));
     let line = '';
     data.forEach((p, i) => {
       const xl = (n - k + i) * step;
@@ -371,11 +416,12 @@
     return { line, area };
   }
 
-  function drawChart(id, key, pct) {
+  function drawChart(id, key) {
     const box = $(id);
     if (!box) return;
-    const { line, area } = chartPaths(series[key]);
-    box.className = 'chart chart--' + (pct >= 90 ? 'danger' : pct >= 70 ? 'warn' : 'ok');
+    const { line, area } = chartPaths(series[key], chartMax(key));
+    // 颜色是写死在 class 上的（chart--cpu / --mem / --net），这里不再按占用率
+    // 改 class —— 三条线各一个固定色才分得清谁是谁
     box.innerHTML = line
       ? '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
         `<path class="chart-area" d="${area}"></path>` +
@@ -383,14 +429,40 @@
       : '';                                   // 还没采到样：留一个空格子
   }
 
-  /* 写一行「系统信息」，**只在值真变了才动 DOM**。
+  /* 写 DOM，**只在值真变了才动**。
      每秒重写一遍 textContent 会把用户正拉着的那段选区一起清掉（选中系统信息
      里几行想复制，松手就没了），整块看着也一直在闪。不变的行就别碰它。 */
-  function setText(id, value) {
-    const el = $(id);
+  function writeIfChanged(el, value) {
     if (!el) return;
     const next = value || '–';
     if (el.textContent !== next) el.textContent = next;
+  }
+
+  function setText(id, value) { writeIfChanged($(id), value); }
+
+  /* 磁盘：一块盘一行纯文字。只在这组盘**变了**（数量或顺序）的时候重建 DOM，
+     否则每秒重写一次 innerHTML 会把用户正选着的那段文字清掉。 */
+  function renderDisks(list) {
+    const box = $('res-disks');
+    if (!box) return;
+    const layout = list.map(d => d.name).join('\n');
+    if (box.dataset.layout !== layout) {
+      box.dataset.layout = layout;
+      box.innerHTML = list.map(d =>
+        '<div class="row between text-sm" style="margin-top:7px">' +
+          '<span class="muted shrink-0 mono truncate" style="max-width:42%">' +
+            WM.esc(d.name) + '</span>' +
+          '<span class="mono right">–</span>' +
+        '</div>').join('');
+    }
+    // 行数是刚照 layout 对齐过的，按下标一一对应就行，不用再查一遍 DOM
+    list.forEach((d, i) => {
+      const row = box.children[i];
+      if (!row) return;
+      writeIfChanged(row.lastElementChild,
+        bytes(d.used) + ' / ' + bytes(d.total) + `（${Math.round(d.percent)}%）`);
+    });
+    setText('res-disk-hint', list.length ? `共 ${list.length} 块` : '未检测到磁盘');
   }
 
   function loadSystem(armPolling) {
@@ -400,21 +472,36 @@
       if (!$('res-cpu')) return;
       if (!res.ok) return;
       const d = res.data;
+
+      // CPU：占用率后面缀上当前主频
       const cpu = Math.round(d.cpu_percent || 0);
-      setText('res-cpu', cpu + '%');
-      pushSample('cpu', cpu); drawChart('res-cpu-chart', 'cpu', cpu);
+      setText('res-cpu', cpu + '%' + cpuFreqText(d.cpu_freq_mhz));
+      pushSample('cpu', cpu); drawChart('res-cpu-chart', 'cpu');
 
       const memPct = Math.round(d.memory_percent || 0);
-      setText('res-mem', bytes(d.memory_used) + ' / ' + bytes(d.memory_total) + ` (${memPct}%)`);
-      pushSample('mem', memPct); drawChart('res-mem-chart', 'mem', memPct);
+      setText('res-mem', bytes(d.memory_used) + ' / ' + bytes(d.memory_total) + `（${memPct}%）`);
+      pushSample('mem', memPct); drawChart('res-mem-chart', 'mem');
 
-      if (d.disk_total) {
-        const diskPct = Math.round(d.disk_percent || 0);
-        setText('res-disk', bytes(d.disk_used) + ' / ' + bytes(d.disk_total) + ` (${diskPct}%)`);
-        pushSample('disk', diskPct); drawChart('res-disk-chart', 'disk', diskPct);
+      // 网速：折线画的是「发送 + 接收」合计（一条线看得清趋势），标题行给两个数
+      const net = d.net;
+      if (net) {
+        // 换了网卡（在「系统设置」里改的）就把旧采样丢掉，
+        // 别把两块卡的流量接成一条曲线
+        if (window.__wmNetIface !== net.interface) {
+          window.__wmNetIface = net.interface;
+          series.net.length = 0;
+        }
+        setText('res-net-name', net.interface);
+        setText('res-net', '发送：' + bps(net.sent_speed) + '  |  接收：' + bps(net.recv_speed));
+        pushSample('net', (Number(net.sent_speed) || 0) + (Number(net.recv_speed) || 0));
       } else {
-        setText('res-disk', '–');
+        setText('res-net-name', '');
+        setText('res-net', '没有可用网卡');
+        pushSample('net', 0);
       }
+      drawChart('res-net-chart', 'net');
+
+      renderDisks(d.disks || []);
 
       // ---- 系统信息卡片。处理器型号后面缀核心数；型号 / 发行版名可能挺长，
       //      交给这两行自己折行（右对齐），不截断 —— 这几个值就是要看全的。
@@ -441,7 +528,7 @@
     });
   }
 
-  /* CPU / 内存的自动刷新。间隔由服务端定，默认 1 秒。 */
+  /* CPU / 内存 / 网速的自动刷新。间隔由服务端定，默认 1 秒。 */
   let sysTimer = null;
   let sysSec = 1;
 

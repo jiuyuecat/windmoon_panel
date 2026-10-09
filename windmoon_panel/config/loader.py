@@ -282,6 +282,13 @@ _LAYOUT_DEFAULTS = {
 }
 
 
+# 一次性改名兼容：3.4.1 把「面板设置 → 外观」改成了「系统设置」（页面名
+# settings_theme → settings_system）。存过布局的人，配置文件里还写着旧名 ——
+# 这里顺手翻译过来，免得新页名被当成「没排过序的」、被稳定排序甩到子项末尾，
+# 等于偷偷改了人家排好的顺序。下次保存布局时落盘的就是新名字，自己就修好了。
+_PAGE_RENAMES = {"settings_theme": "settings_system"}
+
+
 def _normalize_layout(raw) -> dict:
     """洗一遍布局配置。非法输入一律丢掉而不是抛异常 —— 这份文件是面板上编辑的，
     宁可少存几个页面，也不要因为一个手滑的输入让侧边栏整个渲染不出来。"""
@@ -296,6 +303,7 @@ def _normalize_layout(raw) -> dict:
         picked = []
         for page in pages:
             page = str(page or "").strip()
+            page = _PAGE_RENAMES.get(page, page)
             if page and page not in picked:
                 picked.append(page)
         if picked:
@@ -307,6 +315,7 @@ def _normalize_layout(raw) -> dict:
     clean_hidden = []
     for page in hidden:
         page = str(page or "").strip()
+        page = _PAGE_RENAMES.get(page, page)
         if page and page not in clean_hidden:
             clean_hidden.append(page)
 
@@ -340,9 +349,11 @@ def save_layout_config(data: dict) -> dict:
 # 和 layout.yaml 分开：那一个只装侧边栏布局，以后面板上的零碎开关都往这里放，
 # 免得两个东西抢同一个文件、互相把对方的内容冲掉。
 #
-# 目前只有一项：
-#   dashboard_refresh_seconds —— 仪表盘 CPU/内存的自动刷新间隔。
-#                                1~60 秒；0 表示不自动刷新。
+# 目前两项：
+#   dashboard_refresh_seconds —— 仪表盘 CPU/内存/网速的自动刷新间隔。
+#                                1~60 秒；0 表示不自动刷新。「布局管理」页改。
+#   dashboard_net_interface   —— 仪表盘的网速曲线看哪块网卡。空字符串 = 自动
+#                                （挑在线的里头流量最大的那块）。「系统设置」页改。
 # 存在服务端而不是浏览器本地：面板设置只有管理员能进，改一次所有人都一样。
 
 _PANEL_FILE = "panel.yaml"
@@ -350,21 +361,31 @@ _PANEL_FILE = "panel.yaml"
 _PANEL_HEADER = """# =====================================================================
 # 面板全局设置
 # =====================================================================
-# 由面板「面板设置 → 布局管理」读写，也可以直接改这个文件，改完刷新页面即可。
+# 由面板「面板设置 → 布局管理 / 系统设置」读写，也可以直接改这个文件，
+# 改完刷新页面即可。
 #
-#   dashboard_refresh_seconds: 仪表盘 CPU / 内存的自动刷新间隔，单位秒。
+#   dashboard_refresh_seconds: 仪表盘 CPU / 内存 / 网速的自动刷新间隔，单位秒。
 #                              1~60；填 0 = 关闭自动刷新（只进页面时取一次）。
 #                              超出范围会按边界收拢，非数字则回落到默认值 1。
+#
+#   dashboard_net_interface:   仪表盘网速曲线显示哪块网卡，写网卡名（如 eth0）。
+#                              留空 = 自动，挑在线的网卡里流量最大的那块。
+#                              填了一个不存在的网卡名不会出错，会自动退回「自动」。
 # =====================================================================
 
 """
 
 _PANEL_DEFAULTS = {
     "dashboard_refresh_seconds": 1,
+    "dashboard_net_interface": "",
 }
 
 # 刷新间隔的上限。1 秒已经够密了，再快就是对着 psutil 空转。
 _PANEL_REFRESH_MAX = 60
+
+# 网卡名长度上限。纯粹防手滑 —— 正常网卡名不会超过这个数，真写进来一串垃圾
+# 也只是让仪表盘退回自动模式，不会把页面搞崩。
+_PANEL_IFACE_MAX = 64
 
 
 def _normalize_panel(raw) -> dict:
@@ -380,7 +401,12 @@ def _normalize_panel(raw) -> dict:
         seconds = default
     seconds = max(0, min(_PANEL_REFRESH_MAX, seconds))
 
-    return {"dashboard_refresh_seconds": seconds}
+    # 网卡名不做白名单校验：网卡是能热插拔的，存下来的名字对不上时
+    # main.py 的 _pick_interface() 会自动退回「自动」。
+    iface = raw.get("dashboard_net_interface", _PANEL_DEFAULTS["dashboard_net_interface"])
+    iface = str(iface or "").strip()[:_PANEL_IFACE_MAX]
+
+    return {"dashboard_refresh_seconds": seconds, "dashboard_net_interface": iface}
 
 
 def _dump_panel(data: dict) -> str:

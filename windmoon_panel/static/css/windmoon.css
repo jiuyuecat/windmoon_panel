@@ -36,6 +36,13 @@
   --danger:  #dc2626;  --danger-soft: #fef2f2;
   --info:    #2563eb;  --info-soft:   #eff6ff;
 
+  /* 仪表盘三条资源曲线的颜色：CPU 淡蓝 / 内存深蓝 / 网卡粉。
+     一条线一个固定色，跟 Windows 任务管理器一个思路 —— 图例在标题行上，
+     颜色才是「哪条是哪条」的唯一线索。 */
+  --chart-cpu: #60a5fa;
+  --chart-mem: #1d4ed8;
+  --chart-net: #ec4899;
+
   --r-sm: 6px;  --r: 10px;  --r-lg: 14px;
   --sh-sm: 0 1px 2px rgba(16,24,40,.06);
   --sh:    0 1px 3px rgba(16,24,40,.08), 0 1px 2px rgba(16,24,40,.04);
@@ -67,6 +74,11 @@
   --warn:   #fbbf24;  --warn-soft:   #33290f;
   --danger: #f87171;  --danger-soft: #371b1b;
   --info:   #60a5fa;  --info-soft:   #17263a;
+
+  /* 深色底下这三个色要提亮一档，否则深蓝那条几乎贴着卡片背景看不出来 */
+  --chart-cpu: #7cb1fa;
+  --chart-mem: #4f83f0;
+  --chart-net: #f472b6;
 
   --sh-sm: 0 1px 2px rgba(0,0,0,.35);
   --sh:    0 1px 3px rgba(0,0,0,.45);
@@ -180,8 +192,8 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .card + .card { margin-top: 16px; }
 .grid > .card + .card, .row > .card + .card { margin-top: 0; }
 /* 反过来，网格跟在卡片（或另一个网格）后面时**要**有间距。这条以前没人管，
-   所以每处都得手写行内 style="margin-top:16px" 补 —— 漏写的地方（系统信息页
-   的运行资源与下面那排卡片）就贴在一起了。 */
+   所以每处都得手写行内 style="margin-top:16px" 补 —— 漏写的地方（仪表盘上面
+   那两列网格与下面的「已加载插件」卡片）就贴在一起了。 */
 .card + .grid, .grid + .grid, .grid + .card { margin-top: 16px; }
 .card-head {
   display: flex; align-items: center; gap: 12px;
@@ -229,9 +241,9 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 /* ---- 资源曲线：Windows 任务管理器那种带格子的方框折线 ----
    格子用 CSS 背景渐变画（竖线 10 等分、横线 4 等分），折线是 .chart 里的 SVG，
    preserveAspectRatio="none" 让它跟着方框拉伸，靠 non-scaling-stroke 保住线宽。
-   颜色随占用档位走，跟原来的 .meter 一个规矩。 */
+   颜色由 --chart-color 给，一条曲线一个固定色（见 :root 里的 --chart-*）。 */
 .chart {
-  --chart-color: var(--ok);
+  --chart-color: var(--primary);
   position: relative; height: 54px; margin-top: 7px; overflow: hidden;
   border: 1px solid var(--border-strong); border-radius: var(--r-sm);
   background-color: var(--surface-2);
@@ -239,9 +251,9 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
     repeating-linear-gradient(to right,  var(--border) 0 1px, transparent 1px 10%),
     repeating-linear-gradient(to bottom, var(--border) 0 1px, transparent 1px 25%);
 }
-.chart--ok     { --chart-color: var(--ok); }
-.chart--warn   { --chart-color: #f59e0b; }
-.chart--danger { --chart-color: var(--danger); }
+.chart--cpu { --chart-color: var(--chart-cpu); }
+.chart--mem { --chart-color: var(--chart-mem); }
+.chart--net { --chart-color: var(--chart-net); }
 .chart > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .chart-area { fill: var(--chart-color); opacity: .16; stroke: none; }
 .chart-line {
@@ -254,6 +266,12 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .card--fill { display: flex; flex-direction: column; }
 .card--fill > .card-body { flex: 1; display: flex; flex-direction: column; }
 .card--fill > .card-body > .chart { flex: 1 1 auto; min-height: 54px; }
+/* 仪表盘右列。两列被网格拉成一样高之后，总有一列会多出一截：左列（系统资源）
+   的高度由内容定，盘多的时候它反而比右列高。让右列最后一张卡把剩下的高度吃掉，
+   卡片底边才跟左列齐平 —— 不然就在最下面那张卡底下留一块空的。
+   曲线那几条在左列已经用 flex 吃掉过一次余高，这里是同一件事的另一半。 */
+.stack--fill { display: flex; flex-direction: column; }
+.stack--fill > .card:last-child { flex: 1 1 auto; }
 
 /* ---- 按钮 ---- */
 .btn {
