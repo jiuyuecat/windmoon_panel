@@ -28,8 +28,44 @@ import functools
 import inspect
 import logging
 import threading
+import time
 from datetime import datetime, timedelta
 from typing import Any, Callable, Optional
+
+
+def _in_gevent_hub() -> bool:
+    """当前线程上有没有 gevent hub（也就是「我在 gevent 的 greenlet 里」）。
+
+    面板用 gevent 的 WSGI 服务器，但没有 monkey patch —— 所以「有没有 hub」
+    是判断「这次等待会不会冻住整个面板」的唯一可靠依据。gevent 没装时返回
+    False，行为与以前一致。
+    """
+    try:
+        from gevent._hub_local import get_hub_if_exists
+    except Exception:
+        return False
+    try:
+        return get_hub_if_exists() is not None
+    except Exception:
+        return False
+
+
+def _wait_cooperatively(future: concurrent.futures.Future, timeout: float, what: str):
+    """在 gevent greenlet 里等一个 concurrent.futures.Future，**不阻塞 hub**。
+
+    做法是每 20ms 检查一次结果，每轮之间 `gevent.sleep(0)` 把控制权交回 hub，
+    让别的 greenlet（其它请求、QQ 连接的心跳）能继续跑。
+    """
+    import gevent
+
+    deadline = time.monotonic() + max(0.1, float(timeout or 0.1))
+    while True:
+        if future.done():
+            return future.result()
+        if time.monotonic() >= deadline:
+            future.cancel()
+            raise TimeoutError(f"{what} 超时（{timeout}s）") from None
+        gevent.sleep(0.02)
 
 
 class AsyncRuntime:
@@ -148,12 +184,26 @@ class AsyncRuntime:
 
         在循环线程里（也就是插件的事件回调里）调用会直接抛错，而不是挂死 ——
         那种情况下请改用 `await`。
+
+        ## 为什么等待要分两种写法
+
+        Flask 请求线程在 gevent 下**不是一个独立线程** —— gevent 的 WSGI 服务器
+        把所有请求跑在同一个 OS 线程的不同 greenlet 里。在那里直接
+        `future.result()` 是原生阻塞，会把整个线程连同 hub 一起占住：**其它请求
+        一个都进不来**，包括同一个面板自己发的（无头浏览器回头来取模板的
+        js/css 就是这种）。实测过一次试渲染把面板冻了 19.6 秒。
+
+        所以检测到「当前线程上有 gevent hub」时改成轮询等待，每轮让出 hub，
+        其它 greenlet 能继续跑。纯线程环境（普通 Flask 线程、插件 init）还是
+        原生等待 —— 那里没有 hub 可让，轮询只会徒增延迟。
         """
         if self.is_loop_thread():
             raise RuntimeError(
                 f"{what}: 不能在事件回调里用同步接口（会死锁），请改用 await 版本"
             )
         future = asyncio.run_coroutine_threadsafe(coro, self.loop)
+        if _in_gevent_hub():
+            return _wait_cooperatively(future, timeout, what)
         try:
             return future.result(timeout=timeout)
         except concurrent.futures.TimeoutError:

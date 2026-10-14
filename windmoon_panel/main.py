@@ -41,12 +41,19 @@ from core.invite import InviteManager
 from core.async_runtime import AsyncRuntime
 from core.qq_connection import QQConnection
 
+# ---------- 系统级图片渲染服务 ----------
+# 同上：只依赖标准库。playwright 推迟到真正渲染时才导入 ——
+# 面板不会因为「没装渲染引擎」而起不来，只会在渲染时明确报错。
+from core.render import RenderService as _RenderService
+from core import render as _render_lib
+
 # ---------- 导入配置系统 ----------
 from config import (
     get_config, get_server_config, get_logging_config, get_qqbot_config,
     get_layout_config, save_layout_config,
     get_panel_config, save_panel_config, default_panel_settings,
 )
+from config import loader as _config_loader
 
 # ==加载配置==
 _cfg = get_config()
@@ -306,7 +313,7 @@ def _guard_request():
     # 插件页面：/page/<page_name>
     if path == '/page/<page_name>':
         page = (request.view_args or {}).get('page_name')
-        if page in ADMIN_ONLY_PAGES:
+        if page in ADMIN_ONLY_PAGES or _page_group(page) in ADMIN_ONLY_GROUPS:
             return _forbidden('该页面只对管理员开放')
         owner = app_state.ajax_page_owners.get(page)
         if owner and not app_user_auth.can_use_plugin(username, owner):
@@ -315,8 +322,13 @@ def _guard_request():
 
     # 插件接口：URL 路径就是注册时的 endpoint，直接查归属
     owner = app_state.web_endpoint_owners.get(path)
-    if owner and not app_user_auth.can_use_plugin(username, owner):
-        return _forbidden(f'你没有「{owner}」插件的使用权限')
+    if owner:
+        # 整组管理员可见的插件（MC 服务器栏目），其接口也一并对普通用户关闭 ——
+        # 否则页面进不去、接口却还能调，等于没拦。
+        if _owner_group(owner) in ADMIN_ONLY_GROUPS:
+            return _forbidden('该模块只对管理员开放')
+        if not app_user_auth.can_use_plugin(username, owner):
+            return _forbidden(f'你没有「{owner}」插件的使用权限')
     return None
 
 
@@ -1070,6 +1082,7 @@ def handle_404(error):
 SIDEBAR_GROUPS = [
     {"key": "main",   "label": "主菜单"},
     {"key": "admin",  "label": "系统管理"},
+    {"key": "mc",     "label": "MC 服务器"},
     {"key": "plugin", "label": "插件与功能"},
 ]
 
@@ -1080,6 +1093,16 @@ SIDEBAR_BUILTIN_GROUP = {
     "admin_users": "admin",
     "settings": "admin",
 }
+
+# 整组只对管理员开放的组。
+# 「MC 服务器」里全是玩家 / 社交账号 / 绑定关系这类隐私数据，和「系统管理」同级别，
+# 所以默认整组不给普通用户看见 —— 页面壳和接口都进不去（见 permitted 与 _guard_request）。
+# 想让某个普通用户用，把 "mc" 从这里删掉即可，那时它按插件白名单授权。
+ADMIN_ONLY_GROUPS = {"mc"}
+
+# 插件注册侧边栏时可以自报分组（register_sidebar(..., group="mc")），
+# 这里就是那些分组允许用的 key。写错的分组名会被 _sidebar_group_of 忽略并回落。
+SIDEBAR_KNOWN_GROUPS = {g["key"] for g in SIDEBAR_GROUPS}
 
 # 这几个页面不允许隐藏：藏了就再也点不回来，只能去改配置文件。
 # 面板设置的几个子页也一并列上 —— 少一个就少一个入口，同样只能改文件救回来。
@@ -1095,12 +1118,53 @@ SIDEBAR_REQUIRED = {
 #                                空字符串 = 自动（挑流量最大的那块）
 #   dashboard_charts          —— 「系统设置」页，三条曲线的顺序 / 开关 / 颜色
 #   dashboard_disks_hidden    —— 「系统设置」页，磁盘那几行里藏起来哪几块
+#   renderer                  —— 「系统设置」页，图片渲染用哪个引擎 / 哪个浏览器 /
+#                                并发数 / 超时 / 倍率。**全插件共用**（core/render.py）
 _PANEL_KEYS = ("dashboard_refresh_seconds", "dashboard_net_interface",
-               "dashboard_charts", "dashboard_disks_hidden")
+               "dashboard_charts", "dashboard_disks_hidden", "renderer")
 
 
 def _sidebar_group_of(item) -> str:
+    """条目归哪个分组。
+
+    优先级：条目自带的 `group`（插件通过 register_sidebar(..., group=...) 指定）
+    → 面板自带页面的固定映射 → 默认 plugin。插件报了一个不存在的分组名时
+    回落到 plugin，而不是让整组消失（见 SIDEBAR_KNOWN_GROUPS）。
+    """
+    declared = item.get("group")
+    if declared and declared in SIDEBAR_KNOWN_GROUPS:
+        return declared
     return SIDEBAR_BUILTIN_GROUP.get(item.get("page"), "plugin")
+
+
+def _page_group(page):
+    """这个页面属于哪个分组（子项跟着父项走）。查不到返回 None。
+
+    全局请求守卫用它判断「整组只对管理员开放」的模块 —— 页面壳和接口两条路径
+    都要按分组拦，光拦页面等于只挡了窗户。
+    """
+    for item in (app_state.sidebar_data.get("menu") or []):
+        if item.get("page") == page:
+            return _sidebar_group_of(item)
+        for child in (item.get("children") or []):
+            if child.get("page") == page:
+                return _sidebar_group_of(item)
+    return None
+
+
+def _owner_group(owner):
+    """某个插件注册的侧边栏条目落在哪个分组（用来判 ADMIN_ONLY_GROUPS）。
+
+    一个插件在同一分组下可能有多个条目（MC 服务器栏目就是这样），取第一个即可 ——
+    分组是按插件整体报的，不存在同一插件横跨两个分组的情况。
+    """
+    for item in (app_state.sidebar_data.get("menu") or []):
+        if item.get("owner") == owner:
+            return _sidebar_group_of(item)
+        for child in (item.get("children") or []):
+            if child.get("owner") == owner:
+                return _sidebar_group_of(item)
+    return None
 
 
 def _iter_pages(items):
@@ -1148,6 +1212,9 @@ def build_sidebar_items(username: Optional[str] = None):
             return True
         # 「系统管理」整组（用户管理 / 面板设置）只给管理员
         if page in ADMIN_ONLY_PAGES:
+            return False
+        # 整组管理员可见的模块（MC 服务器栏目）同理，整组不给普通用户
+        if _sidebar_group_of(item) in ADMIN_ONLY_GROUPS:
             return False
         # 插件项：没这个插件的权限就不显示，免得点进去是 403
         owner = item.get("owner")
@@ -1310,6 +1377,19 @@ class MainApplication:
         except Exception as e:
             log.error(f"系统级异步运行时启动失败（面板继续运行，插件将无法使用"
                       f"定时任务与 QQ 功能）: {type(e).__name__}: {e}")
+
+        # ---- 系统级图片渲染服务 ----
+        # 全插件共用一份：找浏览器、起无头进程、等渲染、截图、收尾都是同一件事，
+        # 让每个插件各做一遍既费内存又难排查。设置从 config/panel.yaml 的
+        # renderer 段现读，在「面板设置 → 系统设置」改完不用重启。
+        #
+        # 找不到浏览器/引擎也要建 —— 面板得照常服务，页面才有地方告诉用户
+        # 「为什么渲染不了」。真渲染时才报错。
+        self.render_service = _RenderService(log, config_loader=_config_loader)
+        self.core_api.attach_render(self.render_service)
+        _render_now = self.render_service.status()
+        log.info(f"图片渲染服务已挂载（引擎: {_render_now.get('engine_effective') or '不可用'}"
+                 f"，浏览器: {_render_now.get('browser') or '未找到'}）")
 
         self.qq_connection = None
 
@@ -1599,10 +1679,12 @@ class MainApplication:
 
         # ---- 面板全局设置（「布局管理」的刷新间隔、「系统设置」的仪表盘那几项）----
         def _admin_panel_get():
-            """面板设置 + 网卡清单 + 实际生效的那块 + 磁盘清单 + 出厂曲线配置。
-            「系统设置」页要拿网卡清单填下拉框、拿磁盘清单填勾选框，还要告诉用户
-            「自动」时到底挑中了谁；「恢复默认」按钮直接提交 charts_default，
-            默认顺序 / 默认开关就只用在这里写一份。"""
+            """面板设置 + 网卡清单 + 实际生效的那块 + 磁盘清单 + 出厂曲线配置 +
+            渲染器状态。「系统设置」页要拿网卡清单填下拉框、拿磁盘清单填勾选框，
+            还要告诉用户「自动」时到底挑中了谁；「恢复默认」按钮直接提交
+            charts_default，默认顺序 / 默认开关就只用在这里写一份。
+            渲染器那一段是**运行时状态**（探测到的浏览器、实际引擎、最近错误），
+            和配置一起回，页面一次请求就能把那一块画全。"""
             cfg = get_panel_config()
             interfaces = _net_interfaces()
             want = str(cfg.get('dashboard_net_interface') or '').strip()
@@ -1618,6 +1700,7 @@ class MainApplication:
                 # 这里是**全部**真实分区（不管有没有被藏起来），勾选框要照它列
                 'disks': _disk_list(),
                 'charts_default': default_panel_settings()['dashboard_charts'],
+                'renderer': self.render_service.status(),
             })
 
         def _admin_panel_save():
@@ -1632,12 +1715,56 @@ class MainApplication:
                 'success': True,
                 'message': '设置已保存',
                 'panel': saved,
+                # 渲染设置可能刚被改过（换了引擎/浏览器/并发），把新状态一并回，
+                # 页面就不用再补一次请求
+                'renderer': self.render_service.status(),
             })
 
         app.add_url_rule('/api/admin/panel', 'admin_panel_get',
                          require_admin(_admin_panel_get), methods=['GET'])
         app.add_url_rule('/api/admin/panel', 'admin_panel_save',
                          require_admin(_admin_panel_save), methods=['POST'])
+
+        # ---- 渲染器（「系统设置 → 图片渲染」用）----
+        def _admin_render_test():
+            """自检：真渲染一张图，验证「引擎 + 浏览器 + 截图」整条链路。
+
+            这是个**明确的检查动作**，所以失败也返回 200 + ok=False ——
+            页面要显示的是结论（比如「没找到浏览器」），不是 500 错误页。
+            """
+            body = flask.request.get_json(silent=True) or {}
+            sample = str(body.get('html') or '')
+            result = self.render_service.probe(sample)
+            if result.get('ok'):
+                log.info(f"渲染自检通过：{result['message']}（{result['ms']}ms，"
+                         f"引擎 {result.get('engine') or '不可用'}）")
+            else:
+                log.warning(f"渲染自检失败：{result.get('message')}")
+            result['success'] = True
+            result['status'] = self.render_service.status()
+            return flask.jsonify(result)
+
+        def _admin_render_browsers():
+            """重新探测本机浏览器。用户装/挪了浏览器之后点一下就能刷新下拉框，
+            不用重启面板。"""
+            found = _render_lib.find_browser('')
+            explicit = str((get_panel_config().get('renderer') or {})
+                           .get('chrome_path') or '').strip()
+            return flask.jsonify({
+                'success': True,
+                'auto': found or '',
+                # 用户手填的路径单独回一条：它和自动探测的结果可能不一样，
+                # 页面上要能看出「我指定的那个到底存不存在」
+                'custom': explicit,
+                'custom_exists': bool(explicit and os.path.isfile(
+                    os.path.expandvars(os.path.expanduser(explicit)))),
+                'status': self.render_service.status(),
+            })
+
+        app.add_url_rule('/api/admin/render/test', 'admin_render_test',
+                         require_admin(_admin_render_test), methods=['POST'])
+        app.add_url_rule('/api/admin/render/browsers', 'admin_render_browsers',
+                         require_admin(_admin_render_browsers), methods=['GET'])
 
         # ---- 实时日志（「面板设置 → 实时日志」用）----
         def _admin_logs():

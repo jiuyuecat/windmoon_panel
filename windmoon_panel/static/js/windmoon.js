@@ -100,6 +100,18 @@
 
   /* ==================== 模态框 / 确认框 ==================== */
 
+  /* 开着的模态框的关闭函数。遮罩挂在 document.body 上（不在 content-container
+     里），换页时 content.innerHTML 替换不掉它 —— 不主动关，弹窗会一直盖在新页面上，
+     用户点哪儿都被遮罩接走，表现是「切了页但整个界面点不动」。
+     所以开时登记、关时注销，换页前统一关掉（见 runPageCleanups）。 */
+  var openModals = [];
+
+  function closeOpenModals() {
+    openModals.splice(0, openModals.length).forEach(function (close) {
+      try { close(); } catch (e) { console.warn('关闭模态框失败', e); }
+    });
+  }
+
   /** modal({title, body, footer, size, onClose}) -> {el, close}
    *  body / footer 可以是 HTML 字符串或 DOM 节点。 */
   function modal(opt) {
@@ -137,8 +149,11 @@
       closed = true;
       document.removeEventListener('keydown', onKey);
       ov.remove();
+      var i = openModals.indexOf(close);
+      if (i >= 0) openModals.splice(i, 1);
       if (opt.onClose) opt.onClose();
     }
+    openModals.push(close);
     function onKey(e) { if (e.key === 'Escape') close(); }
     ov.addEventListener('click', function (e) {
       if (e.target === ov) close();                    // 点遮罩关，点内容不关
@@ -494,6 +509,8 @@
   }
 
   function runPageCleanups() {
+    // 模态框挂在外壳外面（document.body），换页不会把它带走，先关掉
+    closeOpenModals();
     var pending = pageCleanups.splice(0, pageCleanups.length);
     pending.forEach(function (fn) {
       try { fn(); } catch (e) { console.warn('页面清理失败', e); }

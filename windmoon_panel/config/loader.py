@@ -387,6 +387,22 @@ _PANEL_HEADER = """# ===========================================================
 #                              留空 = 全都显示。存的是「藏起来哪些」而不是
 #                              「显示哪些」—— 这样新插上的 U 盘默认就会自己
 #                              冒出来，不用先来设置页勾一下。
+#
+#   renderer:                  图片渲染（把 HTML 截成 PNG）的设置。全插件共用，
+#                              mc_bridge 的图片模板、命令回图都走它。
+#                              引擎固定是 playwright（只有一个后端，没得选），
+#                              装没装由服务自己探测，所以这里没有 engine 项。
+#                                 chrome_path   浏览器可执行文件路径。
+#                                               留空 = 自动探测（Chrome → Edge
+#                                               → Chromium → PATH）。填了就只认
+#                                               这一个，找不到会明确报错而不是
+#                                               偷偷换一个浏览器
+#                                 concurrency   同时渲染几张。无头浏览器吃内存，
+#                                               1~8，默认 2
+#                                 timeout_ms    单张图的超时，1000~120000
+#                                 device_scale  像素倍率，1~4。2 = 二倍图，
+#                                               在 QQ 里更清晰
+#                                 headless      是否无头运行（服务器上必须是）
 # =====================================================================
 
 """
@@ -401,6 +417,13 @@ _PANEL_DEFAULTS = {
     "dashboard_charts": [{"key": k, "enabled": True, "color": ""}
                          for k in _PANEL_CHART_KEYS],
     "dashboard_disks_hidden": [],
+    "renderer": {
+        "chrome_path": "",
+        "concurrency": 2,
+        "timeout_ms": 20000,
+        "device_scale": 2,
+        "headless": True,
+    },
 }
 
 # 刷新间隔的上限。1 秒已经够密了，再快就是对着 psutil 空转。
@@ -478,6 +501,43 @@ def _normalize_disks_hidden(raw) -> list:
     return out[:_PANEL_DISKS_MAX]
 
 
+def _norm_int(value, default, low, high):
+    """把值收拢成 [low, high] 里的整数，收不动就用默认值。
+
+    和别处的清洗一个路子：**不抛异常**。这文件是页面上编辑的，也可能是手改的，
+    一个手滑的数字不该让整个面板设置读不出来。
+    """
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(high, number))
+
+
+def _normalize_renderer(raw) -> dict:
+    """洗一遍渲染设置。
+
+    后端只有 playwright 一个，所以没有 engine 项（装没装由服务自己探测）。
+    返回值是按已知键重建的新字典，不认识的键留不下来。
+    """
+    raw = raw if isinstance(raw, dict) else {}
+    default = _PANEL_DEFAULTS["renderer"]
+
+    # 浏览器路径只做长度与去空格。**不校验文件是否存在**：设置页可能是在
+    # 另一台机器上配的，或者浏览器刚被挪了位置 —— 真渲染时会明确报错，
+    # 比在这里静默清空路径好（清空了就变成「自动探测」，问题更难看出来）。
+    chrome_path = str(raw.get("chrome_path") or "").strip()[:260]
+
+    return {
+        "chrome_path": chrome_path,
+        "concurrency": _norm_int(raw.get("concurrency"), default["concurrency"], 1, 8),
+        "timeout_ms": _norm_int(raw.get("timeout_ms"), default["timeout_ms"],
+                                1000, 120000),
+        "device_scale": _norm_int(raw.get("device_scale"), default["device_scale"], 1, 4),
+        "headless": _as_bool(raw.get("headless"), default["headless"]),
+    }
+
+
 def _normalize_panel(raw) -> dict:
     """洗一遍面板设置。和布局配置一个原则：非法输入一律收拢，不抛异常 ——
     这文件是面板上编辑的，不能因为一个手滑的输入让仪表盘整个起不来。"""
@@ -501,7 +561,16 @@ def _normalize_panel(raw) -> dict:
         "dashboard_net_interface": iface,
         "dashboard_charts": _normalize_charts(raw.get("dashboard_charts")),
         "dashboard_disks_hidden": _normalize_disks_hidden(raw.get("dashboard_disks_hidden")),
+        "renderer": _normalize_renderer(raw.get("renderer")),
     }
+
+
+def get_renderer_config() -> dict:
+    """单独取渲染设置 —— core/render.py 每次渲染都要读一遍，走这个函数比
+    `get_panel_config()['renderer']` 少一次字典翻找，意图也更清楚。"""
+    cfg = get_panel_config()
+    item = cfg.get("renderer")
+    return item if isinstance(item, dict) else _normalize_renderer({})
 
 
 def default_panel_settings() -> dict:

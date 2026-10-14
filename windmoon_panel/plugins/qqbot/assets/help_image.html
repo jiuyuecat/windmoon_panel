@@ -32,6 +32,16 @@ body {
   letter-spacing: 4px;
   margin-bottom: 8px;
 }
+/* 标题里的图标要单独摘出来：彩色 emoji 是位图字形，跟着上面那套
+   「背景渐变裁剪到文字」走的话会被涂成一个纯色方块（实测就是一块蓝方块）。
+   这里把它的渐变与透明填充都还原掉，让它按自己的颜色渲染。 */
+.header h1 .ico {
+  background: none;
+  -webkit-background-clip: border-box;
+  -webkit-text-fill-color: initial;
+  margin-right: 10px;
+  letter-spacing: 0;
+}
 .header .sub {
   font-size: 13px;
   color: rgba(255,255,255,0.35);
@@ -113,7 +123,7 @@ body {
 <body>
 <div class="container">
   <div class="header">
-    <h1>📋 指 令 帮 助</h1>
+    <h1><span class="ico">📋</span>指 令 帮 助</h1>
     <div class="sub">发送 .帮助 查看此列表</div>
   </div>
   {sections_html}

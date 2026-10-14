@@ -1,0 +1,422 @@
+"""
+渲染服务（系统级）
+==================
+
+面板上**所有插件共用**的「把 HTML 变成图片」的服务。放系统层而不是某个插件里，
+是因为不止 mc_bridge 要用：QQ 群里的图片卡片（玩家信息、服务器状态、帮助图、
+抽奖结果…）都是同一件事 —— 拼一段 HTML，交给无头浏览器截一张 PNG。
+
+它对外只暴露两件事：
+
+    RenderService.render(html, *, width=..., height=..., scale=..., selector=...)
+        渲染一段 HTML，返回 PNG 的字节。同步阻塞，只能在
+        `await core_api.run_blocking(...)` 或 Flask 线程里调。
+
+    RenderService.status()          当前渲染器状态（引擎、浏览器路径、并发、最近错误）
+
+以及一个系统级的自检接口 `probe()`：真渲染一张图，验证链路通不通。
+
+## 引擎
+
+只有一个后端：**playwright**。能等页面渲染完（`networkidle`）、能注入变量、
+能按元素裁剪（`selector`），画质与稳定性都最好。复用系统已装的 Chrome / Edge
+（直接给 `executable_path`），**不下载浏览器**。需要 `pip install playwright`
+（只要包本身，不用再跑 `playwright install` 下载 Chromium）。
+
+> 早先还留过一个 html2image 兜底后端，后来删了：它走浏览器的 `--screenshot`，
+> 不能等异步渲染完成、不能注入变量、不能按网址加载 —— 而图片模板**必须**按
+> 网址加载（那是个完整的 Vue 应用），所以它对真正要用的场景根本使不上劲，
+> 只会让人以为「引擎切过去就能用」。少一个后端也少一条没人跑的代码路径。
+
+**playwright 面板不自带**，装到面板用的那个 Python 环境里才生效。没装时
+`status()` 会报 `engine_effective=""`，`render()` 抛 RenderUnavailable 并带上
+原因；系统设置页的「图片渲染」卡会把缺的包直接写在页面上（`pip install …`）。
+渲染需要本机有 Chrome 或 Edge —— 面板只借用，不安装浏览器。
+
+## 并发
+
+无头浏览器很吃内存（一个实例几十到几百 MB），所以同时渲染的张数有上限
+（`renderer.concurrency`，默认 2）。用 `threading.Semaphore` 在**调用方线程**
+里排队，不是把活丢进一个线程池 —— 调用方本来就多半在
+`run_blocking` 的线程池里，再套一层池会互相等死。
+
+## 为什么放在 core/ 而不是插件里
+
+放这儿之后，插件不必各自实现一遍「找浏览器 / 起进程 / 等渲染 / 截图 / 收尾」，
+也不必各自在系统设置里塞一套浏览器路径配置。插件只需要
+`core_api.render` 拿到服务、调 `render()`。
+"""
+
+import os
+import shutil
+import sys
+import threading
+import time
+from typing import Optional
+
+# ======================================================================
+# 浏览器探测
+# ======================================================================
+# 顺序即优先级：Chrome 的画质和兼容性最好，Edge 是 Chromium 内核同样可用。
+# 允许用户在系统设置里手动指定路径，指定了就用指定的（放在最前）。
+
+_WINDOWS_CANDIDATES = [
+    r"%ProgramFiles%\Google\Chrome\Application\chrome.exe",
+    r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe",
+    r"%LocalAppData%\Google\Chrome\Application\chrome.exe",
+    r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe",
+    r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
+]
+
+_LINUX_CANDIDATES = [
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/snap/bin/chromium",
+    "/usr/lib/chromium/chromium",
+    "/usr/lib/chromium-browser/chromium-browser",
+    "/usr/lib/google-chrome/google-chrome",
+    "/opt/google/chrome/chrome",
+]
+
+_MAC_CANDIDATES = [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+]
+
+
+def _candidates() -> list:
+    if sys.platform.startswith("win"):
+        raw = _WINDOWS_CANDIDATES
+    elif sys.platform == "darwin":
+        raw = _MAC_CANDIDATES
+    else:
+        raw = _LINUX_CANDIDATES
+    return [os.path.expandvars(p) for p in raw]
+
+
+def find_browser(explicit: str = "") -> Optional[str]:
+    """找可用的浏览器可执行文件。返回绝对路径，找不到返回 None。
+
+    传了 `explicit`（用户在系统设置里填的路径）就**只认它** —— 用户特意指定
+    了一个路径却还是静默回落到别的浏览器，出了问题会非常难查。
+    """
+    explicit = str(explicit or "").strip()
+    if explicit:
+        explicit = os.path.expandvars(os.path.expanduser(explicit))
+        return explicit if os.path.isfile(explicit) else None
+
+    for path in _candidates():
+        if os.path.isfile(path):
+            return path
+    # 最后再试 PATH 里的名字（有些发行版装在非标准位置）
+    for name in ("google-chrome", "google-chrome-stable", "chromium",
+                 "chromium-browser", "chrome", "msedge"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+# ======================================================================
+# 渲染服务
+# ======================================================================
+
+DEFAULT_TIMEOUT_MS = 20000
+DEFAULT_CONCURRENCY = 2
+DEFAULT_SCALE = 2
+
+
+class RenderService:
+    """渲染服务实例。由 main.py 在启动时建一个，挂在 `core_api.render` 上。
+
+    状态（引擎、浏览器、并发、超时）从 `config/panel.yaml` 的 `renderer` 段读，
+    每次渲染现读 —— 系统设置里改完不用重启面板。
+    """
+
+    def __init__(self, log=None, config_loader=None):
+        self.log = log
+        self._loader = config_loader          # config/loader.py 模块，取 renderer 段
+        self._sem = threading.Semaphore(DEFAULT_CONCURRENCY)
+        self._sem_size = DEFAULT_CONCURRENCY
+        self._lock = threading.Lock()
+        self._last_error = ""
+        self._stats = {"ok": 0, "fail": 0, "last_ms": 0}
+
+    # ------------------------------------------------------------------
+    # 配置
+    # ------------------------------------------------------------------
+
+    def settings(self) -> dict:
+        """当前渲染设置（已经和默认值合并过）。没有 engine 项 —— 后端只有一个。"""
+        base = {
+            "chrome_path": "",
+            "concurrency": DEFAULT_CONCURRENCY,
+            "timeout_ms": DEFAULT_TIMEOUT_MS,
+            "device_scale": DEFAULT_SCALE,
+            "headless": True,
+        }
+        if self._loader is not None:
+            try:
+                cfg = self._loader.get_renderer_config()
+                if isinstance(cfg, dict):
+                    base.update(cfg)
+            except Exception as exc:
+                self._log("warning", f"读渲染设置失败，用默认值: {exc}")
+        return base
+
+    def _sync_semaphore(self, size: int) -> None:
+        """并发数变了就换一个新的信号量。
+
+        在 `render()` 和 `status()` 里都调：`status()` 那次是为了让系统设置页
+        立刻看到新并发数（改完设置不用等下一次渲染）。size 没变时是空操作。
+
+        正在渲染的那几张持有的是旧信号量的许可，换掉之后它们 release 的是旧对象，
+        不会把新信号量的计数搞乱 —— 代价只是那一瞬间实际并发可能短暂超过新上限，
+        这是可接受的（总量很小，且用户在改设置时本来就预期会有个切换过程）。
+        """
+        size = max(1, int(size))
+        with self._lock:
+            if size != self._sem_size:
+                self._sem = threading.Semaphore(size)
+                self._sem_size = size
+
+    # ------------------------------------------------------------------
+    # 状态
+    # ------------------------------------------------------------------
+
+    def status(self) -> dict:
+        """给系统设置页看的当前状态。"""
+        cfg = self.settings()
+        browser = find_browser(cfg.get("chrome_path"))
+        engine = self._pick_engine()
+        # 先把信号量跟当前配置对齐再报并发数。只在 render() 里对齐的话，
+        # 用户在系统设置里把并发从 2 改成 8 之后，页面上的「并发」还显示 2，
+        # 直到下一次渲染才变 —— 看起来像是设置没保存成功。
+        self._sync_semaphore(cfg.get("concurrency") or DEFAULT_CONCURRENCY)
+        return {
+            "engine_effective": engine,
+            "browser": browser or "",
+            "browser_found": bool(browser),
+            "playwright": _has_module("playwright"),
+            "concurrency": self._sem_size,
+            "timeout_ms": cfg.get("timeout_ms"),
+            "device_scale": cfg.get("device_scale"),
+            "headless": bool(cfg.get("headless", True)),
+            "last_error": self._last_error,
+            "stats": dict(self._stats),
+        }
+
+    def _pick_engine(self) -> str:
+        """实际能用哪个引擎。只有一个后端，所以就是「装了没」+「有浏览器没」。
+
+        返回空串表示不可用（`status()` 与 `render()` 都靠它判断）。
+        """
+        if not _has_module("playwright"):
+            return ""
+        if not find_browser(self.settings().get("chrome_path")):
+            return ""
+        return "playwright"
+
+    # ------------------------------------------------------------------
+    # 渲染
+    # ------------------------------------------------------------------
+
+    def render(self, html: str = "", *, url: str = "", width: int = 0,
+               height: int = 0, scale: int = 0, selector: str = "",
+               timeout_ms: int = 0, inject: str = "", wait_ms: int = 0,
+               full_page: bool = True) -> bytes:
+        """渲染成 PNG 字节。**同步阻塞**。
+
+        两种入口，给哪个都行（`url` 优先）：
+
+          html      直接给一段 HTML，用 `set_content` 加载。适合拼好的卡片。
+          url       给一个网址，用 `goto` 加载。**模板包必须走这条** ——
+                    EasyBot 那些模板是完整的 Vue 应用，要按原路径加载自己的
+                    相对资源（`./assets/...`）、还要能回头请求宿主的
+                    `/template/api/...`，给一段 HTML 串是喂不动的。
+
+        width/height 是视口尺寸（0 = 用默认值，按内容截）；scale 是像素倍率
+        （0 = 用设置里的）；selector 给了就只截这个元素；inject 是一段
+        **在页面脚本之前**执行的 JS（模板靠它拿到宿主上下文）；wait_ms 是
+        截图前额外等一会儿（给异步渲染留时间，仅 playwright 支持）。
+
+        渲染不出来抛 RenderError —— 调用方自己决定降级成文字还是报错。
+        """
+        if not html and not url:
+            raise RenderFailed("既没给 html 也没给 url")
+        cfg = self.settings()
+        engine = self._pick_engine()
+        if not engine:
+            # 这条也在 `_set_error` 之外（下面那个 try 还没进），所以得单独记一笔：
+            # 否则系统设置页上的「最近错误」永远是空的，用户只看到「不可用」却
+            # 不知道为什么 —— 而这里恰恰是最需要给出原因的一条。
+            # 分开说清是「缺包」还是「缺浏览器」：这两种要装的东西完全不一样，
+            # 含糊成一句「都没装或者没找到浏览器」等于让人自己猜。
+            if not _has_module("playwright"):
+                message = ("没有可用的渲染引擎：playwright 没装。"
+                           "在面板用的那个 Python 里执行 pip install playwright"
+                           "后重启面板。")
+            else:
+                message = ("渲染引擎装了，但没找到本机的 Chrome / Edge。"
+                           "去「面板设置 → 系统设置 → 图片渲染」手动填浏览器路径。")
+            self._set_error(f"RenderUnavailable: {message}")
+            with self._lock:
+                self._stats["fail"] += 1
+            raise RenderUnavailable(message)
+
+        scale = int(scale or cfg.get("device_scale") or DEFAULT_SCALE)
+        timeout = int(timeout_ms or cfg.get("timeout_ms") or DEFAULT_TIMEOUT_MS)
+        self._sync_semaphore(cfg.get("concurrency") or DEFAULT_CONCURRENCY)
+
+        started = time.time()
+        # 在调用方线程里排队，别把阻塞的活塞进线程池（调用方多半已经在池里）
+        with self._sem:
+            try:
+                png = self._render_playwright(html, url, width, height, scale,
+                                              selector, timeout, cfg,
+                                              inject, wait_ms, full_page)
+            except Exception as exc:
+                self._set_error(f"{type(exc).__name__}: {exc}")
+                with self._lock:
+                    self._stats["fail"] += 1
+                raise
+        ms = int((time.time() - started) * 1000)
+        with self._lock:
+            self._stats["ok"] += 1
+            self._stats["last_ms"] = ms
+        self._set_error("")
+        return png
+
+    def _render_playwright(self, html, url, width, height, scale, selector,
+                           timeout, cfg, inject, wait_ms, full_page):
+        from playwright.sync_api import sync_playwright
+
+        browser_path = find_browser(cfg.get("chrome_path"))
+        if not browser_path:
+            raise RenderUnavailable("找不到浏览器（Chrome / Edge / Chromium）")
+
+        viewport = {"width": int(width) if width else 900,
+                    "height": int(height) if height else 600}
+        with sync_playwright() as pw:
+            launch_kwargs = {"headless": bool(cfg.get("headless", True))}
+            if cfg.get("chrome_path"):
+                launch_kwargs["executable_path"] = browser_path
+            else:
+                # 走 channel 复用系统 Chrome，比 executable_path 更省心
+                # （playwright 会自己加对参数）。装了 Edge 的机器上
+                # channel="chrome" 找不到时再退回 executable_path。
+                launch_kwargs["channel"] = "chrome"
+            try:
+                browser = pw.chromium.launch(**launch_kwargs)
+            except Exception:
+                launch_kwargs.pop("channel", None)
+                launch_kwargs["executable_path"] = browser_path
+                browser = pw.chromium.launch(**launch_kwargs)
+            try:
+                page = browser.new_page(viewport=viewport,
+                                        device_scale_factor=max(1, int(scale)))
+                page.set_default_timeout(timeout)
+                if inject:
+                    # init script 在**页面自己的脚本之前**跑，模板里那句
+                    # 「没注入就用预览假数据」的分支才不会走假数据那条路
+                    page.add_init_script(inject)
+                if url:
+                    page.goto(url, wait_until="networkidle")
+                else:
+                    page.set_content(html, wait_until="networkidle")
+                if wait_ms:
+                    page.wait_for_timeout(int(wait_ms))
+                if selector:
+                    el = page.query_selector(selector)
+                    if el is None:
+                        raise RenderFailed(f"页面上找不到选择器 {selector!r}")
+                    return el.screenshot(type="png")
+                return page.screenshot(type="png", full_page=bool(full_page))
+            finally:
+                try:
+                    browser.close()
+                except Exception:
+                    pass
+
+    # ------------------------------------------------------------------
+    # 自检
+    # ------------------------------------------------------------------
+
+    def probe(self, sample_html: str = "") -> dict:
+        """真渲染一张小图，验证整条链路。给系统设置的「自检」按钮用。
+
+        返回 `{ok, message, ms, bytes, engine}` —— **不抛异常**，失败也返回 ok=False，
+        因为这是个「检查」动作，用户要的是结论而不是堆栈。
+        """
+        html = sample_html or _PROBE_HTML
+        try:
+            started = time.time()
+            png = self.render(html, width=280, height=120)
+            ms = int((time.time() - started) * 1000)
+        except Exception as exc:
+            return {"ok": False, "message": f"{type(exc).__name__}: {exc}",
+                    "ms": 0, "bytes": 0, "engine": self._pick_engine()}
+        if not png or len(png) < 100:
+            return {"ok": False, "message": "渲染出来的图是空的（可能是浏览器启动失败）",
+                    "ms": ms, "bytes": len(png or b""),
+                    "engine": self._pick_engine()}
+        return {"ok": True,
+                "message": f"渲染成功，得到一张 {len(png)} 字节的 PNG",
+                "ms": ms, "bytes": len(png),
+                "engine": self._pick_engine()}
+
+    # ------------------------------------------------------------------
+
+    def _set_error(self, message: str) -> None:
+        with self._lock:
+            self._last_error = message
+
+    def _log(self, level: str, message: str) -> None:
+        if not self.log:
+            return
+        try:
+            getattr(self.log, level, self.log.info)(message)
+        except Exception:
+            pass
+
+
+# ======================================================================
+# 异常与工具
+# ======================================================================
+
+class RenderError(RuntimeError):
+    """渲染相关的错误基类。插件捕获它来决定「降级成文字」还是「报错」。"""
+
+
+class RenderUnavailable(RenderError):
+    """没有可用的引擎 / 浏览器 —— 环境问题，不是这一张图的问题。"""
+
+
+class RenderFailed(RenderError):
+    """环境没问题，但这一张图没渲染出来。"""
+
+
+def _has_module(name: str) -> bool:
+    import importlib.util
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+_PROBE_HTML = """<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+  body { margin:0; font-family: system-ui, "Microsoft YaHei", sans-serif;
+         display:flex; align-items:center; justify-content:center;
+         height:120px; background:#1f2430; color:#e8ecf3; }
+  .box { text-align:center; }
+  .t { font-size:18px; font-weight:600; }
+  .s { font-size:12px; opacity:.6; margin-top:6px; }
+</style></head>
+<body><div class="box">
+  <div class="t">Windmoon 渲染器自检</div>
+  <div class="s">这张图是面板渲染服务画的</div>
+</div></body></html>"""

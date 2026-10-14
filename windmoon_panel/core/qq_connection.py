@@ -99,6 +99,32 @@ def act_get_login_info() -> dict:
     return {"action": "get_login_info", "params": {}}
 
 
+# ---- 以下几条是 MC 桥接功能要用到的（群名片更改 / 数据管理 / 退群事件）----
+
+def act_set_group_card(group_id: int, user_id: int, card: str = "") -> dict:
+    """设置群名片。空字符串 = 清除名片（显示群昵称）。"""
+    return {"action": "set_group_card",
+            "params": {"group_id": group_id, "user_id": user_id, "card": card or ""}}
+
+
+def act_get_group_member_list(group_id: int, no_cache: bool = False) -> dict:
+    """取群成员列表。成员多的群返回体很大，只在需要时调。"""
+    return {"action": "get_group_member_list",
+            "params": {"group_id": group_id, "no_cache": bool(no_cache)}}
+
+
+def act_get_stranger_info(user_id: int, no_cache: bool = False) -> dict:
+    return {"action": "get_stranger_info",
+            "params": {"user_id": user_id, "no_cache": bool(no_cache)}}
+
+
+def act_set_friend_add_request(flag: str, approve: bool = True, remark: str = "") -> dict:
+    params = {"flag": flag, "approve": bool(approve)}
+    if remark:
+        params["remark"] = remark
+    return {"action": "set_friend_add_request", "params": params}
+
+
 class QQNotConnected(RuntimeError):
     """QQ 未连接时调用出站接口抛出。刻意不做静默排队 —— 面板上点了按钮没反应，
     用户会以为是 bug，明确报「未连接」更好排查。"""
@@ -143,13 +169,16 @@ class QQConnection:
         qq.disconnected     连接断开
         qq.group_message    群消息       字段: gid uid raw text cmd message_id sender data conn
         qq.private_message  私聊消息      字段: uid raw text cmd sub_type message_id sender data conn
-        qq.group_increase   群成员增加    字段: gid uid conn data
+        qq.group_increase   群成员增加    字段: gid uid sub_type conn data
+        qq.group_decrease   群成员减少    字段: gid uid sub_type operator_id conn data
+        qq.group_card       群名片变更    字段: gid uid card_new card_old conn data
+        qq.group_admin      群管理变更    字段: gid uid sub_type conn data
         qq.group_request    入群申请      字段: gid uid sub_type comment flag data conn
         qq.raw              所有原始事件（未过滤，调试用）  字段: data conn
 
-    **scope 只作用于带群号的三种事件**：`group_message`、`group_increase`、
-    `group_request`。私聊没有群号可筛，所以 `private_message` 一律放行 ——
-    收不收由插件自己按 uid / 来源群判断。
+    **scope 只作用于带群号的几种事件**：`group_message`、`group_increase`、
+    `group_decrease`、`group_card`、`group_admin`、`group_request`。私聊没有群号可筛，
+    所以 `private_message` 一律放行 —— 收不收由插件自己按 uid / 来源群判断。
 
     > 由此产生的一条约束：`scope` 非空时，**被审批的目标群必须列在里面**，
     > 否则入群申请根本送不到插件，而且不报错（plugins/quiz_system 靠这条路径放人入群）。
@@ -374,6 +403,39 @@ class QQConnection:
                 return
             await self._emit("qq.group_increase",
                              gid=gid, uid=data.get("user_id"),
+                             sub_type=data.get("sub_type"),
+                             operator_id=data.get("operator_id"),
+                             data=data, conn=self)
+
+        elif post_type == "notice" and data.get("notice_type") == "group_decrease":
+            # 退群 / 被踢 / 自己退。sub_type: leave(主动退) kick(被踢) kick_me(机器人被踢)。
+            # 「退群事件」功能就是挂在这条上：发告别消息 + 可选解绑。
+            gid = data.get("group_id")
+            if not self.in_scope(gid):
+                return
+            await self._emit("qq.group_decrease",
+                             gid=gid, uid=data.get("user_id"),
+                             sub_type=data.get("sub_type"),
+                             operator_id=data.get("operator_id"),
+                             data=data, conn=self)
+
+        elif post_type == "notice" and data.get("notice_type") == "group_card":
+            # 群名片被改。uid 是被改的人（也可能是机器人自己）。
+            gid = data.get("group_id")
+            if not self.in_scope(gid):
+                return
+            await self._emit("qq.group_card",
+                             gid=gid, uid=data.get("user_id"),
+                             card_new=data.get("card_new"), card_old=data.get("card_old"),
+                             data=data, conn=self)
+
+        elif post_type == "notice" and data.get("notice_type") == "group_admin":
+            gid = data.get("group_id")
+            if not self.in_scope(gid):
+                return
+            await self._emit("qq.group_admin",
+                             gid=gid, uid=data.get("user_id"),
+                             sub_type=data.get("sub_type"),
                              data=data, conn=self)
 
         elif post_type == "request" and data.get("request_type") == "group":
@@ -496,6 +558,28 @@ class QQConnection:
 
     async def get_login_info(self, timeout: float = 5.0) -> Optional[dict]:
         resp = await self.call_api(act_get_login_info(), timeout=timeout)
+        if not resp or resp.get("status") != "ok":
+            return None
+        return resp.get("data")
+
+    async def set_group_card(self, gid: int, uid: int, card: str = "",
+                             wait: bool = False, timeout: float = 5.0):
+        """设置群名片。`wait=False` 时不等回执（「群名片更改」一次要改很多人，
+        逐个等会把事件回调堵住）。"""
+        return await self.call_api(act_set_group_card(gid, uid, card),
+                                   timeout=timeout if wait else None)
+
+    async def get_group_member_list(self, gid: int,
+                                    timeout: float = 10.0) -> List[dict]:
+        """群成员列表。空的列表可能是「群里真没人」，也可能是查询失败 ——
+        两者都返回 []，调用方要区分的话自己看日志。"""
+        resp = await self.call_api(act_get_group_member_list(gid), timeout=timeout)
+        if not resp or resp.get("status") != "ok":
+            return []
+        return resp.get("data") or []
+
+    async def get_stranger_info(self, uid: int, timeout: float = 5.0) -> Optional[dict]:
+        resp = await self.call_api(act_get_stranger_info(uid), timeout=timeout)
         if not resp or resp.get("status") != "ok":
             return None
         return resp.get("data")

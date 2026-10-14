@@ -1,0 +1,92 @@
+"""
+事件运行时：把各功能模块挂到事件总线上
+======================================
+
+前面几个模块各自实现一件事，这个文件是它们唯一的装配点 —— `main.init()` 调一次
+`install(core_api)`，之后全部行为都由事件驱动。分成独立模块、集中注册，是为了
+「改了哪块行为」和「哪块在跑」这两件事都有唯一答案（在插件里散着写 `core.on(...)`
+的话，卸载重载时很容易漏掉一个监听器，而那类 bug 表现为「消息处理两遍」）。
+
+    qq.group_message    sync(互通) → commands(自定义命令) → template_triggers(图片模板)
+                        → binding(绑定/解绑/查询)
+    qq.group_decrease   退群事件
+    qq.group_increase   入群欢迎语
+    qq.group_card/admin 群成员变了 → 清群名片判定的缓存
+    mc.player_join      binding(拦截发码) → nickname(群名片)
+    mc.chat/death/…     sync(推群 + 跨服广播)
+
+## 优先级是干什么用的
+
+数值小的先跑，`ev.stop()` 会拦掉后面所有的监听器。所以：
+
+  - **互通**排最前（50）：带触发词的消息是「专门发给游戏」的，处理完就该拦住，
+    不然「大厅消息 你好」还会被命令引擎当命令去匹配一遍。
+  - **命令 / 模板 / 绑定 / 查询**都是 100：它们的关键词互不重叠，谁先谁后都不
+    影响结果。（同一个数值时按注册顺序跑，所以这里的注册顺序就是实际执行顺序。）
+  - **跨服广播**排在最后（500）：它读的是同一份事件数据，不需要跟谁抢 ——
+    排最后是为了「即使推群那边抛了异常，广播照样走」。
+  - **群名片**排在绑定之后（100 但注册在后）：绑定可能把人拦下，被拦的玩家不改名片。
+"""
+
+from . import binding, commands, nickname, quit_events, sync, template_triggers
+
+PRIORITY_FIRST = 50      # 互通：带触发词的消息要抢在命令引擎前面
+PRIORITY_NORMAL = 100    # 普通业务
+PRIORITY_LAST = 500      # 跨服广播
+
+
+def install(core_api) -> int:
+    """挂上所有监听器，返回挂了几条（日志里报一下，热重载时看得见）。"""
+    on = core_api.on
+    count = 0
+
+    # ---- QQ 群消息 ----
+    on("qq.group_message", sync.on_group_message, priority=PRIORITY_FIRST)
+    on("qq.group_message", commands.on_group_message, priority=PRIORITY_NORMAL)
+    # 模板关键词排在命令之后：同一个词既配了命令又配了模板时，命令先跑并 ev.stop()
+    # 把它拦住 —— 出图的延迟明显比回文本高，用户配了命令说明他要的是那个文本结果。
+    on("qq.group_message", template_triggers.on_group_message, priority=PRIORITY_NORMAL)
+    on("qq.group_message", binding.on_group_message, priority=PRIORITY_NORMAL)
+    on("qq.group_message", binding.on_unbind_message, priority=PRIORITY_NORMAL)
+    on("qq.group_message", binding.on_query_message, priority=PRIORITY_NORMAL)
+    count += 6
+
+    # ---- QQ 群成员变动 ----
+    on("qq.group_decrease", quit_events.on_group_decrease, priority=PRIORITY_NORMAL)
+    on("qq.group_increase", quit_events.on_group_increase, priority=PRIORITY_NORMAL)
+    # 名片/身份变了就把缓存作废 —— 否则「群里有没有同名」会读到旧名单（见 nickname）
+    on("qq.group_card", nickname.on_group_card, priority=PRIORITY_NORMAL)
+    on("qq.group_admin", nickname.on_group_admin, priority=PRIORITY_NORMAL)
+    count += 4
+
+    # ---- MC 侧 ----
+    on("mc.player_join", binding.on_player_join, priority=PRIORITY_FIRST)
+    on("mc.player_join", nickname.on_player_join, priority=PRIORITY_NORMAL)
+    count += 2
+
+    on("mc.chat", sync.on_chat, priority=PRIORITY_NORMAL)
+    on("mc.chat", sync.on_chat_broadcast, priority=PRIORITY_LAST)
+    on("mc.death", sync.on_death, priority=PRIORITY_NORMAL)
+    on("mc.death", sync.on_death_broadcast, priority=PRIORITY_LAST)
+    on("mc.enter", sync.on_enter, priority=PRIORITY_NORMAL)
+    on("mc.enter", sync.on_enter_broadcast, priority=PRIORITY_LAST)
+    on("mc.exit", sync.on_exit, priority=PRIORITY_NORMAL)
+    on("mc.exit", sync.on_exit_broadcast, priority=PRIORITY_LAST)
+    count += 10
+
+    return count
+
+
+def uninstall(core_api) -> int:
+    """摘掉本插件注册的全部监听器。
+
+    框架在卸载插件时会按 owner 自动摘（`on()` 记的就是当前插件名），所以正常
+    卸载不用调这个。它存在是为了「热重载时手动清一遍」—— 万一某次注册发生在
+    插件上下文之外（owner 为空），那条监听器就会活过重载，变成重复处理。
+    """
+    removed = 0
+    for event in ("qq.group_message", "qq.group_decrease", "qq.group_increase",
+                  "qq.group_card", "qq.group_admin",
+                  "mc.player_join", "mc.chat", "mc.death", "mc.enter", "mc.exit"):
+        removed += core_api.off(event, owner="mc_bridge")
+    return removed

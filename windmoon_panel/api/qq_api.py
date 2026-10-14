@@ -111,6 +111,19 @@ class QQAPI:
     async def get_login_info(self, timeout: float = 5.0) -> Optional[dict]:
         return await self._require().get_login_info(timeout=timeout)
 
+    async def set_group_card(self, gid: int, uid: int, card: str = "",
+                             wait: bool = False, timeout: float = 5.0):
+        """设置群名片（空字符串 = 清除）。"""
+        return await self._require().set_group_card(gid, uid, card,
+                                                    wait=wait, timeout=timeout)
+
+    async def get_group_member_list(self, gid: int,
+                                    timeout: float = 10.0) -> List[dict]:
+        return await self._require().get_group_member_list(gid, timeout=timeout)
+
+    async def get_stranger_info(self, uid: int, timeout: float = 5.0) -> Optional[dict]:
+        return await self._require().get_stranger_info(uid, timeout=timeout)
+
 
 class QQSyncAPI:
     """
@@ -180,3 +193,13 @@ class QQSyncAPI:
 
     def get_login_info(self, timeout: float = 5.0):
         return self._call(self._api.get_login_info(timeout), "获取登录信息")
+
+    def set_group_card(self, gid: int, uid: int, card: str = "",
+                       wait: bool = False, timeout: float = 5.0):
+        return self._call(self._api.set_group_card(gid, uid, card, wait, timeout), "设置群名片")
+
+    def get_group_member_list(self, gid: int, timeout: float = 10.0):
+        return self._call(self._api.get_group_member_list(gid, timeout), "获取群成员列表")
+
+    def get_stranger_info(self, uid: int, timeout: float = 5.0):
+        return self._call(self._api.get_stranger_info(uid, timeout), "获取陌生人信息")

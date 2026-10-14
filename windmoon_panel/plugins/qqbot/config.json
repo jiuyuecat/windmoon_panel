@@ -6,7 +6,7 @@
     "main_def": "main",
     "description": "全能QQbot插件",
     "use": true,
-    "version": "1.0.9"
+    "version": "1.0.10"
   },
   "qqbot": {
     "bottle": {

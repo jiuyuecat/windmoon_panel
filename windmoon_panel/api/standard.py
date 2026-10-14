@@ -105,12 +105,28 @@ class MainAppAPI:
         return True
 
     # ---- 侧边栏管理 ----
-    def register_sidebar(self, name: str, icon: str, page_name: str):
-        """注册新的侧边栏"""
+    def register_sidebar(self, name: str, icon: str, page_name: str,
+                         group: Optional[str] = None,
+                         children: Optional[List[dict]] = None):
+        """注册新的侧边栏条目。
+
+        `group` 指定这个条目落到哪个分组（如 "mc"）。不传则按页面名走面板的固定
+        映射、否则落到「插件与功能」。分组名必须是面板认识的那几个，否则会被忽略。
+
+        `children` 让这个条目变成一个**可展开的父节点**（本身不是页面，点它只开合）。
+        每个子项形如 {'name','icon','page'}，同样带 owner 归属，卸载时会被一并摘掉。
+        """
         owner = current_plugin()
         entry = {'name': name, 'icon': icon, 'page': page_name}
         if owner:
             entry['owner'] = owner
+        if group:
+            entry['group'] = group
+        if children:
+            entry['children'] = [
+                {**child, **({'owner': owner} if owner else {})}
+                for child in children
+            ]
         self.state.sidebar_data['menu'].append(entry)
         self.log.info(f"侧边栏已注册: {name}")
         return True

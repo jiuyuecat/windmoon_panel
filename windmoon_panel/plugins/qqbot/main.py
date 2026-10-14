@@ -435,8 +435,10 @@ def init(api_obj, core_api_obj):
     import web_api as _web_api
     _web_api.register_all(api_obj, sys.modules[__name__])
 
-    # 渲染帮助图片（启动时一次性生成，缓存到内存）
-    help_image.init_help_image(COMMAND_REGISTRY, logger)
+    # 渲染帮助图片（启动时一次性生成，缓存到内存）。渲染走**面板系统级的渲染服务**
+    # （core_api.render_html_sync），与 mc_bridge 的图片模板同一个渲染器 ——
+    # 本插件不再自带浏览器探测 / html2image / PIL 那几套。
+    help_image.init_help_image(COMMAND_REGISTRY, logger, core_api_obj)
 
 
 # ---------------------------------------------------------------------

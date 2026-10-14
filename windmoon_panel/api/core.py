@@ -54,6 +54,13 @@ class CoreAPI:
         self.admin_guard = None
         self.plugin_permission = None
 
+        # ---- 系统级图片渲染服务（全插件共用）----
+        # 由 main.py 注入。插件**只读不写**：渲染设置属于面板全局设置，
+        # 在「面板设置 → 系统设置 → 图片渲染」里改。插件需要渲染就调
+        # `await core_api.render_html(...)`（异步上下文）或
+        # `core_api.render_html_sync(...)`（Flask 线程）。
+        self.render = None
+
         # ---- 群聊控制组件 ----
         self.group_control = GroupControlManager(self, plugin_log)
 
@@ -90,6 +97,50 @@ class CoreAPI:
         请求里的 feature 现查。
         """
         self.plugin_permission = check
+
+    def attach_render(self, service) -> None:
+        """注入系统级图片渲染服务（core/render.py 的 RenderService 实例）。
+
+        之后插件就能用 `core_api.render_html(...)` 把 HTML 截成 PNG。
+        没注入时那些接口会抛 RuntimeError —— 明确报错好过静默返回空图。
+        """
+        self.render = service
+
+    # ==================================================================
+    # 图片渲染（系统级服务，全插件共用）
+    # ==================================================================
+
+    def _need_render(self):
+        if self.render is None:
+            raise RuntimeError("图片渲染服务不可用（面板未启动渲染服务）")
+        return self.render
+
+    async def render_html(self, html: str, **kwargs) -> bytes:
+        """异步渲染 HTML → PNG 字节。**在事件回调里用这个。**
+
+        渲染是同步阻塞的重活（起浏览器、等渲染），所以必须丢线程池，
+        否则会卡住全体插件共享的那个事件循环：
+
+            png = await core_api.render_html(html, width=900, scale=2)
+            await qq.send_group_msg(gid, f"[CQ:image,base64,{b64}]")
+
+        渲染不出来会抛 RenderError（core/render.py），调用方自己决定降级。
+        """
+        service = self._need_render()
+        return await self.run_blocking(service.render, html, **kwargs)
+
+    def render_html_sync(self, html: str, **kwargs) -> bytes:
+        """同步渲染 HTML → PNG 字节。**在 Flask 请求线程里用这个。**
+
+        绝不能在有事件循环的线程里调（会死锁）—— 那种情况用 `await
+        core_api.render_html(...)`。
+        """
+        return self._need_render().render(html, **kwargs)
+
+    def render_status(self) -> dict:
+        """渲染器当前状态（引擎、浏览器、并发、最近错误）。给页面用。"""
+        service = self._need_render()
+        return service.status()
 
     # ==================================================================
     # 群聊控制
@@ -393,13 +444,21 @@ class CoreAPI:
         return True
 
     def modify_routing(self, rule: str, endpoint: str, view_func: Callable, methods: Optional[List[str]] = None):
-        """直接修改路由规则"""
+        """直接修改路由规则。
+
+        端点已存在时**只替换视图函数**，不再去删路由表里的旧规则 ——
+        Werkzeug 3.x 的 `url_map._rules` 是个每次现算的 property，
+        `_rules.remove(...)` 是空操作（删不掉），紧接着的 `add_url_rule` 就会因为
+        端点重名抛 AssertionError。这和 MainAppAPI.register_webpage 是同一套处理。
+
+        局限：`methods` 只在端点**首次**注册时生效，改不了已注册路由的方法集合。
+        """
         if methods is None:
             methods = ['GET']
-        # 先移除可能存在的相同端点路由
-        for url_rule in list(self.main_app.url_map.iter_rules()):
-            if url_rule.endpoint == endpoint:
-                self.main_app.url_map._rules.remove(url_rule)
+        if endpoint in self.main_app.view_functions:
+            self.main_app.view_functions[endpoint] = view_func
+            self.log.info(f"路由视图已替换: {rule} -> {endpoint}")
+            return True
         self.main_app.add_url_rule(rule, endpoint, view_func, methods=methods)
         self.log.info(f"路由已修改: {rule} -> {endpoint}")
         return True

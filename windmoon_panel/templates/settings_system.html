@@ -83,6 +83,66 @@
   </div>
 </div>
 
+<!-- ===================== 图片渲染 ===================== -->
+<div class="card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-eye"></use></svg>
+    <div><h3>图片渲染</h3><p>把网页截成图片 —— 插件发到 QQ 群里的卡片都靠它</p></div>
+    <div class="actions">
+      <button class="btn btn--sm" id="sys-render-probe" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-play"></use></svg>自检
+      </button>
+      <button class="btn btn--sm btn--primary" id="sys-render-save" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存
+      </button>
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="row wrap gap-3 items-center" style="margin-bottom:12px">
+      <span class="badge" id="sys-render-badge">读取中…</span>
+      <span class="hint grow" id="sys-render-state"></span>
+    </div>
+    <div class="row wrap gap-3 items-center" style="margin-bottom:10px">
+      <span style="min-width:96px"><b>渲染引擎</b></span>
+      <span class="hint grow">Playwright —— 面板只用这一个引擎，装没装由服务自己探测，
+        状态见上方徽标。装法：在面板用的那个 Python 里执行
+        <code>pip install playwright</code>（只要包本身，不用再下载浏览器，
+        面板会复用本机的 Chrome / Edge）。</span>
+    </div>
+    <div class="row wrap gap-3 items-center" style="margin-bottom:10px">
+      <span style="min-width:96px"><b>浏览器</b></span>
+      <input class="input grow" id="sys-render-chrome" type="text"
+             placeholder="留空 = 自动探测（Chrome / Edge / Chromium）"
+             style="min-width:240px" aria-label="浏览器路径">
+      <button class="btn btn--sm" id="sys-render-detect" type="button">重新探测</button>
+    </div>
+    <div class="row wrap gap-4 items-center">
+      <label class="row gap-2 items-center">
+        <span class="hint">并发数</span>
+        <input class="input" id="sys-render-conc" type="number" min="1" max="8"
+               style="width:72px" aria-label="并发数">
+      </label>
+      <label class="row gap-2 items-center">
+        <span class="hint">超时(ms)</span>
+        <input class="input" id="sys-render-timeout" type="number" min="1000" max="120000"
+               style="width:96px" aria-label="超时">
+      </label>
+      <label class="row gap-2 items-center">
+        <span class="hint">像素倍率</span>
+        <input class="input" id="sys-render-scale" type="number" min="1" max="4"
+               style="width:64px" aria-label="像素倍率">
+      </label>
+      <label class="switch-row" style="flex:none">
+        <span class="txt"><b>无头运行</b><span>服务器上必须开</span></span>
+        <span class="switch"><input type="checkbox" id="sys-render-headless"><i></i></span>
+      </label>
+    </div>
+  </div>
+  <div class="card-foot">
+    <span class="hint" id="sys-render-note"></span>
+  </div>
+</div>
+
 <script>
 (function () {
   'use strict';
@@ -399,6 +459,106 @@
       });
   });
 
+  /* ==================== 图片渲染 ==================== */
+
+  // 引擎只有一个（Playwright），所以页面上没有可选项，只有状态。
+  function paintRender(status) {
+    status = status || {};
+    var badge = $('sys-render-badge');
+    var state = $('sys-render-state');
+    var ok = !!status.engine_effective && !!status.browser_found;
+
+    badge.className = ok ? 'badge badge--ok' : 'badge badge--danger';
+    badge.textContent = ok
+      ? ('可用 · ' + status.engine_effective)
+      : '不可用';
+
+    var parts = [];
+    if (status.browser_found) {
+      parts.push('浏览器：' + status.browser);
+    } else {
+      parts.push('没有找到浏览器（Chrome / Edge / Chromium 都没有）');
+    }
+    // 依赖缺失单独说一句：用户看到「不可用」时最需要知道的就是缺哪一样
+    if (!status.playwright) {
+      parts.push('没装 Playwright（pip install playwright）');
+    }
+    if (status.stats && status.stats.ok) {
+      parts.push('已渲染 ' + status.stats.ok + ' 张，最近一张 ' + status.stats.last_ms + 'ms');
+    }
+    if (status.last_error) parts.push('最近出错：' + status.last_error);
+    state.textContent = parts.join(' · ');
+    // 面板没有 text-danger 这个工具类，直接用内联色 —— 不可用时这段提示要显眼
+    state.style.color = ok ? '' : 'var(--danger)';
+  }
+
+  function fillRender(panel, status) {
+    var r = (panel && panel.renderer) || {};
+    $('sys-render-chrome').value = r.chrome_path || '';
+    $('sys-render-conc').value = r.concurrency || 2;
+    $('sys-render-timeout').value = r.timeout_ms || 20000;
+    $('sys-render-scale').value = r.device_scale || 2;
+    $('sys-render-headless').checked = r.headless !== false;
+    paintRender(status);
+  }
+
+  function renderPatch() {
+    return {
+      chrome_path: $('sys-render-chrome').value.trim(),
+      concurrency: parseInt($('sys-render-conc').value, 10) || 2,
+      timeout_ms: parseInt($('sys-render-timeout').value, 10) || 20000,
+      device_scale: parseInt($('sys-render-scale').value, 10) || 2,
+      headless: $('sys-render-headless').checked
+    };
+  }
+
+  $('sys-render-detect').addEventListener('click', function () {
+    var btn = this;
+    var restore = WM.busy(btn, '探测中');
+    WM.fetchJSON('/api/admin/render/browsers').then(function (res) {
+      restore();
+      if (!res.ok) { WM.toast(res.message || '探测失败', 'danger'); return; }
+      paintRender(res.data.status);
+      // 用户填了路径却没探测到，要**明说**。只显示自动探测的结果会让人以为
+      // 路径填错了但看不出错在哪 —— 而实际上服务端会一直用他填的那个。
+      var custom = res.data.custom || '';
+      if (custom && !res.data.custom_exists) {
+        WM.toast('填的这个路径不存在：' + custom, 'danger');
+      } else if (res.data.auto) {
+        WM.toast('探测到浏览器：' + res.data.auto);
+      } else {
+        WM.toast('没探测到任何浏览器', 'danger');
+      }
+    });
+  });
+
+  $('sys-render-save').addEventListener('click', function () {
+    var btn = this;
+    var restore = WM.busy(btn, '保存中');
+    WM.fetchJSON('/api/admin/panel', { method: 'POST', body: { renderer: renderPatch() } })
+      .then(function (res) {
+        restore();
+        if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
+        WM.toast('渲染设置已保存');
+        fillRender(res.data.panel, res.data.renderer);
+      });
+  });
+
+  $('sys-render-probe').addEventListener('click', function () {
+    var btn = this;
+    var restore = WM.busy(btn, '渲染中');
+    // 自检走的是**当前已经保存的**设置（不是表单里还没保存的内容）——
+    // 这样「自检通过」就真的代表现在这套配置能用。
+    WM.fetchJSON('/api/admin/render/test', { method: 'POST', body: {} })
+      .then(function (res) {
+        restore();
+        var d = res.data || {};
+        WM.toast(d.message || (res.ok ? '完成' : '自检失败'),
+                 d.ok ? 'ok' : 'danger');
+        paintRender(d.status);
+      });
+  });
+
   /* ==================== 收尾 ==================== */
   // 本页的监听器都挂在页面内的元素上，会随 innerHTML 被替换一起消失，
   // 不像挂在 document 上那种需要 WM.onPageCleanup 摘 —— 这里没有要清的。
@@ -421,6 +581,7 @@
       fillOptions(res.data.net || {});
       fillCharts(p.dashboard_charts || []);
       fillDisks(lastDisks, p.dashboard_disks_hidden || []);
+      fillRender(p, res.data.renderer);
     });
   }
 

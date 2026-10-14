@@ -4,6 +4,7 @@
 def get_html():
     # 用 r''' 原样字符串：JS 字符串里的 \n 不能被 Python 先吃掉
     return r'''
+<div id="mc-root">
 <div class="page-head">
   <div>
     <h1>MC 服务器</h1>
@@ -88,6 +89,8 @@ def get_html():
       </button>
     </div>
   </div>
+</div>
+
 </div>
 
 <script>

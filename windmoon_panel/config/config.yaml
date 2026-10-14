@@ -4,8 +4,8 @@ panel:
   name: "windmoon panel"
   # 面板版本。网页上显示的就是这个值（仪表盘「系统信息」卡片的「面板版本」），
   # 发新版时和 更新日志/ 里那份一起改。
-  version: "3.4.2"
-  author: "xiaoliang"
+  version: "3.5.0"
+  author: "jiuyuecat"
 
 # 调试模式（开发环境开启，生产环境关闭）
 debug: false
