@@ -332,14 +332,25 @@ def get_html():
   }
 
   function showKeyModal(server, isNew) {
+    // 面板网页地址就是浏览器现在这个地址 —— 用户怎么访问面板，插件就怎么访问。
+    // 桥的端口跟网页端口**不是同一个**（网页那个是 Flask，不认 WebSocket），
+    // 所以单独列出来，值取插件设置里的 ws_port。
+    var origin = location.origin || '';
+    var wsPort = (S.settings && S.settings.ws_port) || 26990;
+    var snippet = 'panel:\n  url: "' + origin + '"\n  key: "' + server.key + '"\n\nbridge:\n  port: ' + wsPort;
     var body =
-      '<p class="text-sm muted">把下面这两行填进服务器上的 <code class="mono">plugins/WindmoonBridge/config.yml</code>：</p>' +
-      '<pre class="console" style="margin:10px 0;white-space:pre-wrap">panel:\n  key: "' + WM.esc(server.key) + '"</pre>' +
+      '<p class="text-sm muted">把下面这段填进服务器上的 <code class="mono">plugins/WindmoonBridge/config.yml</code>：</p>' +
+      '<pre class="console" style="margin:10px 0;white-space:pre-wrap">' + WM.esc(snippet) + '</pre>' +
       '<div class="row gap-2 items-center">' +
         '<code class="mono truncate" style="flex:1" title="' + WM.esc(server.key) + '">' + WM.esc(server.key) + '</code>' +
         '<button class="btn btn--sm" id="mc-key-copy" type="button">复制密钥</button>' +
       '</div>' +
-      '<p class="hint mt-1">每台服务器一把密钥；面板地址填同一个。之后也能在服务器卡片上复制。</p>';
+      '<p class="hint mt-1">每台服务器一把密钥。' +
+        '<code class="mono">panel.url</code> 是面板网页地址（HTTP 上报也走它）；' +
+        '<code class="mono">bridge.port</code> 是双向桥的端口，和网页端口不同 —— ' +
+        '填错了表现是「状态能上报，但远程命令 / 绑定 / 群服互通都不好使」。' +
+        'MC 服不在面板这台机器上时，把 <code class="mono">url</code> 里的 127.0.0.1 ' +
+        '换成面板的局域网 / 公网 IP。之后也能在服务器卡片上复制。</p>';
     var m = WM.modal({ title: isNew ? '服务器已添加' : '新的密钥', icon: 'key', body: body });
     var copyBtn = m.el.querySelector('#mc-key-copy');
     if (copyBtn) copyBtn.addEventListener('click', function () {
