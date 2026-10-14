@@ -34,8 +34,12 @@ HANDSHAKE_TIMEOUT = 15.0
 #: 一次跨服请求（跑命令、查变量）默认等多久
 REQUEST_TIMEOUT = 15.0
 
-# 默认端口。EasyBot 用的是 26990，沿用下来 —— 换面板时防火墙规则不用动。
-DEFAULT_PORT = 26990
+# 默认端口。**和面板网页端口（`config/server.yaml` 的 `server.port`，默认 56789）
+# 不是一回事** —— 网页那个是 Flask，不认 WebSocket 升级。桥单独占一个端口，
+# 插件侧的 `bridge.url` 直接指向它，不需要「网页地址 + 桥端口」拼两段。
+# 换这个值要同步的地方：本文件、`main._bridge_port()`、`core/settings.py` 的
+# DEFAULTS、`config.json` 的 ws_port、`web/page.py` 的配置片段、`tools/mc_fake_client.py`。
+DEFAULT_PORT = 24770
 DEFAULT_INTERVAL = 30
 
 
@@ -450,6 +454,7 @@ class BridgeServer:
             P.EXEC_CONFIRM_BIND: self._ev_confirm_bind,
             P.EXEC_START_BIND: self._ev_start_bind,
             P.EXEC_IS_AUTHENTICATED: self._ev_is_authenticated,
+            P.EXEC_SUBMIT_TICKET: self._ev_submit_ticket,
         }
         handler = handlers.get(exec_op)
         if handler is None:
@@ -686,6 +691,40 @@ class BridgeServer:
                 "player_name": player.get("name") or name,
                 "social_name": (acc or {}).get("name") or "",
                 "social_uuid": (acc or {}).get("uuid") or ""}
+
+    async def _ev_submit_ticket(self, session: Session, frame: dict) -> Optional[dict]:
+        """玩家在游戏里提交工单（`/wm feedback`，2.1 插件走这条）。
+
+        语义和 1.x 的 HTTP `/api/mc/ticket` 一致（那条只给没升级的服务器兜底）：
+        **转发 QQ 失败不算提交失败** —— 工单已经存进面板了，回头可以在页面上手动
+        补发，所以 success 依旧是 True，只把失败原因写进 message。
+        """
+        from .. import main, store
+
+        issue = str(frame.get("issue") or "").strip()
+        if not issue:
+            return {"success": False, "message": "问题描述不能为空"}
+        if len(issue) > 500:
+            issue = issue[:500] + "…"
+
+        # `server` 是玩家自己填的服务器名（跨服反馈时可能不是本服），
+        # `reported_by` 记真正发来这条的那台服务器。
+        ticket = await self.core.run_blocking(
+            store.add_ticket,
+            player=str(frame.get("player") or "").strip(),
+            server=str(frame.get("server") or "").strip(),
+            issue=issue,
+            reported_by=session.server_name,
+            time_=frame.get("time"),
+        )
+        ok, err = await main.forward_ticket_async(ticket)
+        await self.core.run_blocking(
+            store.update_ticket, ticket["id"], forwarded=ok, forward_error=err)
+
+        if ok:
+            return {"success": True, "message": "工单已提交，管理团队将尽快处理！"}
+        return {"success": True,
+                "message": f"工单已记录到面板，但转发 QQ 失败：{err}"}
 
     # ==================================================================
     # 面板 → MC 插件

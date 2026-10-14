@@ -14,6 +14,8 @@
     qq.group_card/admin 群成员变了 → 清群名片判定的缓存
     mc.player_join      binding(拦截发码) → nickname(群名片)
     mc.chat/death/…     sync(推群 + 跨服广播)
+    mc.server_online    群通知（明确从离线变在线时；2.1 插件走 WS）
+    mc.disconnected     群通知（与面板断开连接时）
 
 ## 优先级是干什么用的
 
@@ -28,11 +30,46 @@
   - **群名片**排在绑定之后（100 但注册在后）：绑定可能把人拦下，被拦的玩家不改名片。
 """
 
-from . import binding, commands, nickname, quit_events, sync, template_triggers
+from . import binding, commands, ctx, nickname, quit_events, sync, template_triggers
 
 PRIORITY_FIRST = 50      # 互通：带触发词的消息要抢在命令引擎前面
 PRIORITY_NORMAL = 100    # 普通业务
 PRIORITY_LAST = 500      # 跨服广播
+
+
+async def on_server_online(ev) -> None:
+    """服务器「明确从离线变在线」→ 往转发群发一条上线通知。
+
+    首次上报（面板重启后第一次连上）不算 —— `_ev_server_state` 只在 `was_online`
+    明确为 False 时才 emit，这里不用再判。
+    """
+    from .. import main
+    if not main._setting("notify_online", True):
+        return
+    group = main._forward_group()
+    if not group:
+        return
+    name = str(ev.server_name or "未知服务器")
+    await ctx.asend_group(group, f"✅ 服务器「{name}」已上线")
+
+
+async def on_disconnected(ev) -> None:
+    """会话断开（插件断线 / 心跳超时 / 被新连接顶掉）→ 往转发群发一条离线通知。
+
+    这里和 `main._check_offline`（HTTP 上报超时那条定时检测）不会重复报：
+    断开时 `bridge._mark_offline` 已经把 `online` 置成 False，而
+    `store.mark_offline` 只挑 `online` 为真的服务器改 —— 等 30 秒后定时任务
+    再跑，这台服务器已经不满足条件，`changed` 里没有它，自然不会再发一次。
+    1.x 老插件不走 WS，也就不会进这条通知，由定时检测兜住。
+    """
+    from .. import main
+    if not main._setting("notify_offline", True):
+        return
+    group = main._forward_group()
+    if not group:
+        return
+    name = str(ev.server_name or "未知服务器")
+    await ctx.asend_group(group, f"⚠️ 服务器「{name}」已离线（与面板断开连接）")
 
 
 def install(core_api) -> int:
@@ -74,6 +111,13 @@ def install(core_api) -> int:
     on("mc.exit", sync.on_exit_broadcast, priority=PRIORITY_LAST)
     count += 10
 
+    # ---- 服务器上下线群通知（2.1 插件走 WS）----
+    # 上线：`_ev_server_state` 在明确从离线变在线时 emit；离线：会话断开时 emit。
+    # 都排在最后，和别的监听器不抢。
+    on("mc.server_online", on_server_online, priority=PRIORITY_LAST)
+    on("mc.disconnected", on_disconnected, priority=PRIORITY_LAST)
+    count += 2
+
     return count
 
 
@@ -87,6 +131,7 @@ def uninstall(core_api) -> int:
     removed = 0
     for event in ("qq.group_message", "qq.group_decrease", "qq.group_increase",
                   "qq.group_card", "qq.group_admin",
-                  "mc.player_join", "mc.chat", "mc.death", "mc.enter", "mc.exit"):
+                  "mc.player_join", "mc.chat", "mc.death", "mc.enter", "mc.exit",
+                  "mc.server_online", "mc.disconnected"):
         removed += core_api.off(event, owner="mc_bridge")
     return removed

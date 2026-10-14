@@ -4,23 +4,29 @@ MC 服务器桥（mc_bridge）
 
 **这个插件现在接管了 EasyBot** —— EasyBot 不再需要运行，它的全部功能（图片模板、
 数据管理、绑定、命令、群服互通、退群事件、群名片、软件信息……）都搬进了面板。
-详见 `文件地图.md`（目录导航）与 `更新日志/2026.10.14-2.0.0-mc_bridge.md`（这一版做了什么）。
+详见 `文件地图.md`（目录导航）与 `更新日志/2026.10.15-2.1.0-mc_bridge.md`（这一版做了什么）。
 
 本文件只干三件事：配置读写、注册页面与路由、起停双向桥。功能逻辑在 `core/`，
 接口在 `routes/`，页面在 `web/pages/`。
 
-## 跟 MC 服务器的两条路
+## 跟 MC 服务器的一条路
 
-    HTTP 上报   POST /api/mc/report   —— 状态（在线人数 / TPS / MOTD），只留最新一份
-    HTTP 工单   POST /api/mc/ticket   —— 存进面板，同时转发到 QQ 群
-    双向 WS     ws://<面板>:26990/mc/bridge  —— 命令下发 / PAPI 查询 / 玩家进退事件
+    双向 WS   ws://<面板>:24770/mc/bridge  —— 状态上报 / 工单提交 / 命令下发 /
+                                               PAPI 查询 / 玩家进退事件
 
-两个 HTTP 入口都用**服务器密钥**鉴权（请求头 X-Windmoon-Key），不走面板登录 ——
-因为发请求的是游戏服务器上的插件，不是浏览器。密钥在面板「MC 服务器」页生成，
+2.1 插件**全部走这一条**（状态、工单都压在 WS 上）—— 插件侧配置里只有一个完整
+地址，不再有「网页地址 + 桥端口」拼两段这回事。密钥在面板「MC 服务器」页生成，
 每台服务器一把，泄露只影响一台，随时可以重新生成。
 
-**HTTP 那两条是给旧版 WindmoonBridge 留的**（老服务器不用升级也不会断线）。
-双向功能（绑定拦截、群服互通、远程命令、图片模板里的 PAPI 变量）需要
+另外两条 HTTP 路由是给**没升级到 2.1 的服务器**兜底的，2.1 插件一次都不走：
+
+    POST /api/mc/report   状态（在线人数 / TPS / MOTD），只留最新一份
+    POST /api/mc/ticket   存进面板，同时转发到 QQ 群
+
+（1.x 的状态与工单都走它们；2.0 的状态已改走 WS，工单还是走 HTTP。）
+它们用**服务器密钥**鉴权（请求头 X-Windmoon-Key），不走面板登录 —— 因为发请求的
+是游戏服务器上的插件，不是浏览器。老服务器不升级也不会断线，只是用不了双向功能
+（绑定拦截、群服互通、远程命令、图片模板里的 PAPI 变量），那些需要
 WindmoonBridge ≥ 2.0.0。
 
 管理接口挂在 /api/mc/admin/* 下，这些是给面板页面用的，走面板自己的管理员校验
@@ -59,7 +65,7 @@ FEATURE = "mc_bridge"
 SIDEBAR_NAME = "MC 服务器"
 SIDEBAR_ICON = "fa-server"
 AJAX_PAGE = "mc_bridge_page"
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 
 DEFAULT_TEMPLATE = (
     "收到服务器内反馈：\n时间：{time}\nID/QQ：{player}\n服务器：{server}\n问题：{issue}"
@@ -123,9 +129,9 @@ def _bridge_host():
 
 def _bridge_port():
     try:
-        return max(1, min(65535, int(_setting("ws_port", 26990) or 26990)))
+        return max(1, min(65535, int(_setting("ws_port", 24770) or 24770)))
     except (TypeError, ValueError):
-        return 26990
+        return 24770
 
 
 # ======================================================================
@@ -168,6 +174,24 @@ def _forward_ticket(t):
     return _send_group(_forward_group(), _render_ticket(t))
 
 
+async def forward_ticket_async(t):
+    """异步侧转发工单（桥的处理函数跑在系统 asyncio 循环线程上）。
+
+    和同步的 `_forward_ticket` 逻辑一样，但**必须**走 `core_ctx.asend_group` ——
+    同步门面在循环线程里调等于自己等自己。两者共用 `_render_ticket`，模板只维护一份。
+    返回 (ok, error)，语义和同步那条一致。
+    """
+    if not _setting("forward_enabled", True):
+        return False, "转发功能已关闭"
+    group = _forward_group()
+    if not group:
+        return False, "没有配置转发群号"
+    ok = await core_ctx.asend_group(group, _render_ticket(t))
+    if ok:
+        return True, ""
+    return False, "QQ 发送失败（QQ 未连接或接口报错，详见面板日志）"
+
+
 # ======================================================================
 # 上报入口（服务器密钥鉴权）
 # ======================================================================
@@ -182,6 +206,12 @@ def _reject_bad_key():
 
 
 def api_report():
+    """1.x 老插件的 HTTP 状态上报入口（保留兜底）。
+
+    2.0 插件的状态改走 WS 的 `SERVER_STATE_CHANGED`（`core/bridge.py` 的
+    `_ev_server_state`），和这里的上线通知**互斥** —— 同一台服务器只会走其中
+    一条路，不会两条都报。这条只为没升级的服务器留着。
+    """
     server = _auth_server()
     if server is None:
         return _reject_bad_key()
@@ -202,6 +232,12 @@ def api_report():
 
 
 def api_ticket():
+    """没升级到 2.1 的服务器的 HTTP 工单入口（保留兜底）。
+
+    2.1 插件的 `/wm feedback` 改走 WS 的 `SUBMIT_TICKET`（`core/bridge.py` 的
+    `_ev_submit_ticket`），这条只为老服务器留着。语义一致：转发 QQ 失败
+    也算提交成功（工单已存进面板，回头可在页面上手动补发）。
+    """
     server = _auth_server()
     if server is None:
         return _reject_bad_key()

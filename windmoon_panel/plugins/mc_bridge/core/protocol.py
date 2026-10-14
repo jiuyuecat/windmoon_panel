@@ -60,6 +60,9 @@ EXEC_START_BIND = "START_BIND"
 EXEC_CONFIRM_BIND = "CONFIRM_BIND"
 EXEC_GET_BIND_INFO = "GET_BIND_INFO"
 EXEC_IS_AUTHENTICATED = "IS_AUTHENTICATED"
+#: 玩家在游戏里提交工单（`/wm feedback`）。带 callback_id，面板回
+#: `{success, message}` —— 玩家看得见的那句话由面板给，文案只维护一份。
+EXEC_SUBMIT_TICKET = "SUBMIT_TICKET"
 
 #: 面板回给 MC 插件的错误码。插件用它区分「面板明确拒绝了」和「网络断了」——
 #: 前者不该重试，后者该重连。

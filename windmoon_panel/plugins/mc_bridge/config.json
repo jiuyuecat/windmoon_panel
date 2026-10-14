@@ -7,7 +7,7 @@
     "description": "MC 服务器桥 —— 接管 EasyBot：双向 WebSocket 连接 MC 服务器，提供绑定、群服互通、命令、图片模板等",
     "use": true,
     "load_level": 2,
-    "version": "2.0.0",
+    "version": "2.1.0",
     "author": "windmoon",
     "priority": 90,
     "dependencies": [],
@@ -22,7 +22,7 @@
     "ticket_template": "收到服务器内反馈：\n时间：{time}\nID/QQ：{player}\n服务器：{server}\n问题：{issue}",
     "ws_enabled": true,
     "ws_host": "0.0.0.0",
-    "ws_port": 26990,
+    "ws_port": 24770,
     "heartbeat_timeout": 180
   }
 }

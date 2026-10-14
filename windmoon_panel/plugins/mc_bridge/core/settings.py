@@ -86,7 +86,7 @@ DEFAULTS: Dict[str, Any] = {
     "bridge": {
         "ws_enabled": True,
         "ws_host": "0.0.0.0",
-        "ws_port": 26990,
+        "ws_port": 24770,
         "heartbeat_timeout": 180,      # 秒；超过没心跳当作掉线
         "kick_unbound": True,          # 未绑定玩家进服是否拦下（绑定验证码流程的开关）
         "notify_bind": True,           # 绑定成功/解绑时通知游戏内

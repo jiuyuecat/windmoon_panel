@@ -6,7 +6,7 @@ MC 桥接协议的假客户端（测试用）
 握手 → 心跳 → 上报状态 → 上报事件 → 响应面板下发的命令。
 
     # 先拿到一台服务器的密钥（面板 → MC 服务器 → 复制密钥）
-    python tools/mc_fake_client.py --url ws://127.0.0.1:26990/mc/bridge --key wm_xxx
+    python tools/mc_fake_client.py --url ws://127.0.0.1:24770/mc/bridge --key wm_xxx
 
     # 只想看握手，不想持续上报
     python tools/mc_fake_client.py --key wm_xxx --no-loop
@@ -321,7 +321,7 @@ async def _repl(client: FakeServer) -> None:
 
 async def main() -> None:
     ap = argparse.ArgumentParser(description="MC 桥接协议假客户端")
-    ap.add_argument("--url", default="ws://127.0.0.1:26990/mc/bridge",
+    ap.add_argument("--url", default="ws://127.0.0.1:24770/mc/bridge",
                     help="面板 MC 桥地址")
     ap.add_argument("--key", required=True, help="服务器密钥（面板上生成）")
     ap.add_argument("--name", default="测试服", help="服务器名（仅用于显示）")
