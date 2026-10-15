@@ -376,7 +376,7 @@ def console_run():
     """
     bridge = ctx.bridge()
     if bridge is None:
-        return fail("双向桥未启用（MC 服务器 → 转发设置里可以打开）")
+        return fail("双向桥未启用（MC 服务器 → 桥接参数里可以打开）")
 
     payload = body()
     command = str(payload.get("command") or "").strip()

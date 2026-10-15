@@ -38,7 +38,9 @@ REQUEST_TIMEOUT = 15.0
 # 不是一回事** —— 网页那个是 Flask，不认 WebSocket 升级。桥单独占一个端口，
 # 插件侧的 `bridge.url` 直接指向它，不需要「网页地址 + 桥端口」拼两段。
 # 换这个值要同步的地方：本文件、`main._bridge_port()`、`core/settings.py` 的
-# DEFAULTS、`config.json` 的 ws_port、`web/page.py` 的配置片段、`tools/mc_fake_client.py`。
+# DEFAULTS、`web/page.py` 里输入框的占位与 JS 兜底、`tools/mc_fake_client.py`，
+# 以及 `config.json` 那段已废弃的字段说明（只为读起来一致）。
+# 真实生效的值存在 `data/mc_core.db`（键 bridge），面板「MC 服务器 → 桥接参数」可改。
 DEFAULT_PORT = 24770
 DEFAULT_INTERVAL = 30
 
@@ -121,13 +123,23 @@ class BridgeServer:
     # 生命周期
     # ==================================================================
 
+    def _deliver(self, coro, what: str) -> None:
+        """把协程投回循环。投不进去就**显式 close 掉** —— 丢着不管它会以
+        「coroutine was never awaited」的形式冒到日志里，看着像是桥本身出了事，
+        其实是投递这一步就没成。"""
+        try:
+            self.core.run_task(coro, what=what)
+        except Exception:
+            coro.close()
+            raise
+
     def start(self) -> bool:
         """起服务端。返回是否成功（失败只记日志，不能让插件加载失败）。"""
         if self._server is not None or self._starting:
             return True
         self._starting = True
         try:
-            self.core.run_task(self._serve(), what="MC桥接服务端")
+            self._deliver(self._serve(), "MC桥接服务端")
             return True
         except Exception as exc:
             self._starting = False
@@ -158,7 +170,7 @@ class BridgeServer:
             self._starting = False
             self._last_error = f"端口 {self.port} 占用或无法绑定: {exc}"
             self._error(f"MC 桥接无法启动：{self._last_error}"
-                        f"（改端口：面板 → 插件与功能 → mc_bridge → 服务器参数）")
+                        f"（改端口：面板 → MC 服务器 → 桥接参数）")
             return
         except Exception as exc:
             self._starting = False
@@ -209,7 +221,7 @@ class BridgeServer:
             self._server = None
             return
         try:
-            self.core.run_task(self._shutdown(), what="MC桥接停止")
+            self._deliver(self._shutdown(), "MC桥接停止")
         except Exception as exc:
             self._warn(f"停止 MC 桥接失败: {exc}")
 
@@ -764,8 +776,8 @@ class BridgeServer:
         sess = self._sessions.get(server_id)
         if sess is None:
             return False
-        self.core.run_task(self._send_async(sess, frame),
-                           what=f"MC下发 {frame.get('exec_op') or frame.get('op')}")
+        self._deliver(self._send_async(sess, frame),
+                      f"MC下发 {frame.get('exec_op') or frame.get('op')}")
         return True
 
     async def _send_async(self, session: Session, frame: dict) -> None:

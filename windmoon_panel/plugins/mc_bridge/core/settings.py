@@ -82,15 +82,31 @@ def check_permission(level: int, *, is_panel_admin: bool = False,
 # ======================================================================
 
 DEFAULTS: Dict[str, Any] = {
-    # ---- 面板自有：WS 桥 ----
+    # ---- 面板自有：WS 桥 + 工单转发 ----
+    # 这些是「每台服自己的设置」，**不进仓库** —— 和别的配置一样落在
+    # `data/mc_core.db`（已 gitignore，且 update.py 的保护清单里有
+    # `plugins/*/data/*`，永不写删）。2.3.0 之前它们写在插件的 `config.json` 里，
+    # 而那个文件跟着仓库走，每次更新都会被仓库里的占位值盖掉。
     "bridge": {
+        # 双向桥监听（改完要重启桥才生效，页面上点「保存」会自动重启）
         "ws_enabled": True,
         "ws_host": "0.0.0.0",
         "ws_port": 24770,
         "heartbeat_timeout": 180,      # 秒；超过没心跳当作掉线
+        # 进服 / 绑定行为
         "kick_unbound": True,          # 未绑定玩家进服是否拦下（绑定验证码流程的开关）
         "notify_bind": True,           # 绑定成功/解绑时通知游戏内
         "console_max": 500,            # 每台服务器保留多少条控制台记录
+        # 工单转发（MC 服务器内提交的反馈转到 QQ 群）
+        "forward_enabled": True,
+        "forward_group": 0,            # 转发到哪个 QQ 群；0 = 还没配
+        "notify_online": True,         # 服务器上线往转发群说一声
+        "notify_offline": True,        # 掉线也说一声
+        # 工单文本模板；占位符 {time} {player} {server} {issue} {reported_by}
+        "ticket_template": (
+            "收到服务器内反馈：\n时间：{time}\nID/QQ：{player}\n"
+            "服务器：{server}\n问题：{issue}"
+        ),
     },
 
     # ---- 软件设置（对应 dp/app_options）----

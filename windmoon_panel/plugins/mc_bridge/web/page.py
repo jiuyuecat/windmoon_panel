@@ -1,4 +1,4 @@
-"""「MC 服务器」管理页 —— 服务器状态、玩家工单、密钥与转发设置。"""
+"""「MC 服务器」管理页 —— 服务器状态、玩家工单、密钥、转发设置与桥接参数。"""
 
 
 def get_html():
@@ -81,6 +81,51 @@ def get_html():
     <div class="row mt-1" style="margin-top:16px">
       <button class="btn btn--primary" id="mc-save" type="button">
         <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存设置
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- 桥接参数 -->
+<div class="card" style="margin-top:16px">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-sliders"></use></svg>
+    <div><h3>桥接参数</h3><p>双向 WS 桥的监听地址与心跳。改端口后会自动重启桥</p></div>
+  </div>
+  <div class="card-body">
+    <div class="grid cols-2" style="gap:16px 24px">
+      <div class="row between items-center">
+        <div>
+          <div class="text-sm">启用双向桥</div>
+          <div class="hint">关掉后面板不再监听桥端口，MC 服务器将无法连接</div>
+        </div>
+        <span class="switch shrink-0"><input type="checkbox" id="mc-ws-enabled"><i></i></span>
+      </div>
+      <div>
+        <label class="text-sm" for="mc-ws-port">监听端口</label>
+        <input class="input mt-1" id="mc-ws-port" type="text" inputmode="numeric" placeholder="24770">
+      </div>
+      <div>
+        <label class="text-sm" for="mc-ws-host">监听地址</label>
+        <input class="input mt-1" id="mc-ws-host" type="text" placeholder="0.0.0.0">
+        <div class="hint mt-1">0.0.0.0 = 所有网卡都收；填内网 IP 可限制只让本机网络连</div>
+      </div>
+      <div>
+        <label class="text-sm" for="mc-hb">心跳超时（秒）</label>
+        <input class="input mt-1" id="mc-hb" type="text" inputmode="numeric" placeholder="180">
+        <div class="hint mt-1">超过这么久没收到心跳就当作掉线，最小 30 秒</div>
+      </div>
+    </div>
+    <div class="mt-1" style="margin-top:16px">
+      <label class="text-sm" for="mc-tpl">工单文本模板</label>
+      <textarea class="input mt-1" id="mc-tpl" rows="4" style="width:100%;font-family:monospace"></textarea>
+      <div class="hint mt-1">
+        可用占位符：{time} {player} {server} {issue} {reported_by}
+      </div>
+    </div>
+    <div class="row mt-1" style="margin-top:16px">
+      <button class="btn btn--primary" id="mc-save-bridge" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存并重启桥
       </button>
     </div>
   </div>
@@ -266,6 +311,12 @@ def get_html():
     $('mc-group').value = c.forward_group || '';
     $('mc-notify-online').checked = c.notify_online !== false;
     $('mc-notify-offline').checked = c.notify_offline !== false;
+
+    $('mc-ws-enabled').checked = c.ws_enabled !== false;
+    $('mc-ws-port').value = c.ws_port || 24770;
+    $('mc-ws-host').value = c.ws_host || '0.0.0.0';
+    $('mc-hb').value = c.heartbeat_timeout || 180;
+    $('mc-tpl').value = c.ticket_template || '';
 
     var badge = $('mc-qq-badge');
     if (S.qqConnected) {
@@ -483,6 +534,21 @@ def get_html():
       notify_offline: $('mc-notify-offline').checked
     };
     WM.busy($('mc-save'), '保存中');
+    WM.fetchJSON(API.settings, { method: 'POST', body: body }).then(function (res) {
+      WM.toast(res.message, res.ok ? 'ok' : 'danger');
+      if (res.ok) load(false);
+    });
+  });
+
+  $('mc-save-bridge').addEventListener('click', function () {
+    var body = {
+      ws_enabled: $('mc-ws-enabled').checked,
+      ws_port: ($('mc-ws-port').value || '').trim(),
+      ws_host: ($('mc-ws-host').value || '').trim(),
+      heartbeat_timeout: ($('mc-hb').value || '').trim(),
+      ticket_template: $('mc-tpl').value
+    };
+    WM.busy($('mc-save-bridge'), '保存中');
     WM.fetchJSON(API.settings, { method: 'POST', body: body }).then(function (res) {
       WM.toast(res.message, res.ok ? 'ok' : 'danger');
       if (res.ok) load(false);

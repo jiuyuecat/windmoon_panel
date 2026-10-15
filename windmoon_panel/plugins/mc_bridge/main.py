@@ -34,6 +34,7 @@ HTTP 上报，而面板已经不收 —— 表现是根本连不上，状态、�
 「转发失败」，回头可以手动补发）。
 """
 
+import glob
 import json
 import os
 import time
@@ -43,7 +44,7 @@ from flask import request, jsonify
 
 from . import store
 from .core import ctx as core_ctx
-from .core import db, migrate
+from .core import db, migrate, settings
 from .core import runtime
 from .core.bridge import BridgeServer
 from .routes import register_all as register_routes
@@ -52,7 +53,6 @@ from .web import pages
 # ---- 由 init() 注入 ----
 _core = None
 _log = None
-_config_path = None
 _active = False
 _bridge = None      # BridgeServer 实例
 
@@ -60,42 +60,130 @@ FEATURE = "mc_bridge"
 SIDEBAR_NAME = "MC 服务器"
 SIDEBAR_ICON = "fa-server"
 AJAX_PAGE = "mc_bridge_page"
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 
-DEFAULT_TEMPLATE = (
-    "收到服务器内反馈：\n时间：{time}\nID/QQ：{player}\n服务器：{server}\n问题：{issue}"
-)
+# 2.3.0 之前仓库版 config.json 里占位的转发群号。只用于迁移时识别「这是示例值、
+# 不是真配置」，识别到就丢掉（见 _migrate_bridge_cfg）。
+LEGACY_PLACEHOLDER_GROUP = 123456
+
+# 工单模板的默认值定义在 core/settings.py 的 `bridge.ticket_template` 里（那份配置
+# 是要落库的），这里取个短名 —— 渲染兜底和页面的「恢复默认」都用它。
+DEFAULT_TEMPLATE = settings.defaults("bridge")["ticket_template"]
 
 
 # ======================================================================
-# 配置读写（每次现读文件，面板上改了设置不用重载插件）
+# 桥设置（存在本地库，不在 config.json 里）
 # ======================================================================
+#
+# `config.json` 跟着仓库走、每次 update.py 都会按仓库版覆盖，所以**凡是「每台服
+# 自己的」值都不能放那儿** —— 否则转发群号、监听端口这些改一次丢一次。
+# 它们现在统一落在 `data/mc_core.db` 的 config 表里（key = "bridge"）：
+# 那个文件在 .gitignore 里，update.py 的保护清单（RUNTIME_PATTERNS）也覆盖了
+# `plugins/*/data/*`，所以既不进 Gitea，也永不写删。
+#
+# `config.json` 从此只剩插件清单（main 段）和一份没人读的说明。
 
-def _read_config():
-    try:
-        with open(_config_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except Exception as e:
-        _warn(f"读取 config.json 失败: {e}")
-        return {}
+def _legacy_candidates():
+    """升级前那份可能写着真实桥设置的 config.json，按可信度从高到低列出。
+
+    - `_backup/<时间戳>/.../config.json`：走 `update.py` 升级时，它会**先用仓库
+      版覆盖 config.json，覆盖前把旧文件备份到这儿** —— 所以真实设置通常只在
+      备份里，而且越新的备份越接近现状。按时间倒序排。
+    - 插件目录里那份 `config.json`：手工升级（git pull / 手动覆盖文件）时，如果
+      用户还没重启过面板，它就还是旧的。
+    """
+    workspace = os.path.dirname(os.path.dirname(core_ctx.plugin_dir()))
+    pattern = os.path.join(workspace, "_backup", "*", "plugins", "mc_bridge", "config.json")
+    paths = sorted(glob.glob(pattern), reverse=True)        # 新的在前
+    paths.append(os.path.join(core_ctx.plugin_dir(), "config.json"))
+
+    for path in paths:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception:
+            continue
+        section = data.get("bridge") if isinstance(data, dict) else None
+        if isinstance(section, dict) and section:
+            yield path, section
+
+
+def _worth_migrating(section):
+    """这份 bridge 段值不值得搬 —— 还是说它就等于仓库里那份占位默认值。
+
+    只看**默认值里认得出来的键**：认不出的（配置里 `_readme` 这类说明、老版本
+    删掉的字段）一律不算数，搬进库只会是垃圾。逐键和默认值比，一模一样就不值
+    得搬 —— 默认值本来就会补上。唯一的例外是转发群号：仓库版写的是个示例号
+    （`LEGACY_PLACEHOLDER_GROUP`），它和默认值不同，但它是「示例」不是「谁配
+    的」，不能当成真实设置搬进库。
+    """
+    defaults = settings.defaults("bridge") or {}
+    for key, default in defaults.items():
+        value = section.get(key)
+        if key == "forward_group" and value in (0, None, LEGACY_PLACEHOLDER_GROUP):
+            continue
+        if value is not None and value != default:
+            return True
+    return False
+
+
+def _legacy_bridge_section():
+    """挑出升级前那份真正写着桥设置的 bridge 段；没有值得搬的就返回 None。"""
+    known = settings.defaults("bridge") or {}
+    for path, section in _legacy_candidates():
+        if not _worth_migrating(section):
+            continue
+        # 只搬现在还认识的键 —— 老版本删掉的字段（比如 2.2.0 拿掉的
+        # `offline_after_seconds`）不该因为一次搬家又活过来。
+        keep = {k: v for k, v in section.items()
+                if k in known and k != "forward_group"}
+        # 转发群号单独判：仓库里的示例号要丢掉（搬过去就成了一个看着像真的、
+        # 其实发不出去的群号），真配过的才留。
+        group = section.get("forward_group")
+        if group not in (None, 0, LEGACY_PLACEHOLDER_GROUP):
+            keep["forward_group"] = group
+        if not keep:
+            continue
+        _info(f"从 {path} 找回升级前的桥设置")
+        return keep
+    return None
+
+
+def _migrate_bridge_cfg():
+    """把老 config.json 的 bridge 段搬进本地库（只做一次）。
+
+    2.3.0 起桥设置存 `data/mc_core.db` —— 那个文件不进仓库，update.py 也永不
+    写删，所以「每台服自己的」设置从此改一次就一直在。这里只负责把老版本留在
+    config.json 里的那一份捞出来；库里已经有值就不动（免得覆盖用户后来改的）。
+    """
+    if db.get_config("bridge") is not None:
+        return False
+    section = _legacy_bridge_section()
+    if not section:
+        return False
+    settings.save("bridge", section)
+    _info(f"桥设置已从 config.json 迁入数据库（{', '.join(sorted(section))}）")
+    return True
 
 
 def _bridge_cfg():
-    section = _read_config().get("bridge")
-    return section if isinstance(section, dict) else {}
+    """当前的桥设置。库里有就深合并到默认值上，缺键不会 KeyError。"""
+    try:
+        return settings.get("bridge") or {}
+    except Exception as e:
+        # 数据库暂时读不出来（盘满、被别的进程锁住）也不该让整个页面 500 ——
+        # 退回默认值，至少桥和页面还能用。
+        _warn(f"读取桥设置失败，先用默认值: {e}")
+        return settings.defaults("bridge") or {}
 
 
 def _save_bridge_cfg(section):
-    """只替换 bridge 段，保留 main 段（插件管理页要靠它）。原子写。"""
-    data = _read_config()
-    data["bridge"] = section
-    tmp = _config_path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, _config_path)
+    """整段写入桥设置（落本地库，原子写由 db 层负责）。
+
+    `settings.save` 是**顶层浅合并**；这里传进来的本来就是一份完整的 bridge 段
+    （上游先 `_bridge_cfg()` 读出来再改），所以效果等同整段替换。
+    """
+    return settings.save("bridge", section)
 
 
 def _setting(key, default=None):
@@ -401,15 +489,42 @@ def api_settings_save():
     except Exception as e:
         return jsonify({"success": False, "message": f"保存失败: {e}"}), 500
 
-    # 改了监听地址/端口就顺手重启桥，否则「保存了但没生效」会让人以为改坏了
-    if any(k in body for k in ("ws_host", "ws_port")) and _bridge is not None:
+    # 桥参数改完要立刻对上，否则「保存了但没生效」会让人以为改坏了。
+    # 按用户现在的意图分三种：关掉的要停、刚打开的要点、改了地址的要重启。
+    if _bridge is None:
+        return jsonify({"success": True, "message": "设置已保存"})
+
+    enabled = section.get("ws_enabled", True) is not False
+    running = bool(_bridge.status().get("running"))
+    host, port = _bridge_host(), _bridge_port()
+
+    def _restart():
+        """把重启投回事件循环。投递失败要显式 close 掉协程 —— 不关的话它会以
+        「coroutine was never awaited」的形式在日志里冒出来，看着像桥出事了。"""
+        coro = _bridge.restart(host=host, port=port)
         try:
-            _core.call_in_loop(_bridge.restart(host=_bridge_host(), port=_bridge_port()),
-                               timeout=15, what="重启 MC 桥")
-        except Exception as e:
+            _core.call_in_loop(coro, timeout=15, what="重启 MC 桥")
+        except Exception:
+            coro.close()
+            raise
+
+    try:
+        if not enabled:
+            # stop() 是同步的，它自己把关闭协程投回事件循环
+            if running:
+                _bridge.stop()
+            return jsonify({"success": True, "message": "设置已保存，双向桥已停止"})
+        if not running:
+            _restart()
             return jsonify({"success": True,
-                            "message": f"设置已保存，但重启桥失败：{e}（可手动重启）"})
-        return jsonify({"success": True, "message": "设置已保存，双向桥已按新地址重启"})
+                            "message": f"设置已保存，双向桥已启动（{host}:{port}）"})
+        if any(k in body for k in ("ws_host", "ws_port")):
+            _restart()
+            return jsonify({"success": True,
+                            "message": f"设置已保存，双向桥已重启（{host}:{port}）"})
+    except Exception as e:
+        return jsonify({"success": True,
+                        "message": f"设置已保存，但桥没能跟着调整：{e}（稍后重启面板即可）"})
 
     return jsonify({"success": True, "message": "设置已保存"})
 
@@ -419,7 +534,7 @@ def api_settings_save():
 # ======================================================================
 
 def init(api_obj, core_api_obj):
-    global _core, _log, _config_path, _active, _bridge
+    global _core, _log, _active, _bridge
     _core = core_api_obj
     _log = api_obj.get_Logger()
     _active = True
@@ -428,7 +543,6 @@ def init(api_obj, core_api_obj):
     # 「当前正在加载的插件」这个线程局部变量）。模板包目录、出图落盘目录这些
     # 却是运行期才用的，所以这里抄一份绝对路径存进 ctx，之后一律走 ctx。
     core_ctx.bind_dirs(core_api_obj.plugin_dir(), core_api_obj.plugin_data_dir())
-    _config_path = os.path.join(core_ctx.plugin_dir(), "config.json")
 
     store.bind(core_ctx.data_dir(),
                core_api_obj.load_json, core_api_obj.save_json)
@@ -438,6 +552,14 @@ def init(api_obj, core_api_obj):
     # （面板页面、双向桥的状态落库都按它读写）；这边是我们接管 EasyBot 之后新增
     # 的业务数据。迁移**不自动跑**：那是一次写库上千行的操作，得由人在页面上点。
     db.bind(core_ctx.data_dir(), _log)
+
+    # 2.3.0 的搬家：老版本把桥设置写在 config.json 里，那个文件跟着仓库走、每次
+    # 更新都被覆盖。趁第一次跑新版把它捞进本地库（详见 _migrate_bridge_cfg）。
+    # 必须夹在 db.bind 之后、下面任何一次 _bridge_cfg() 之前。
+    try:
+        _migrate_bridge_cfg()
+    except Exception as e:
+        _warn(f"桥设置迁移失败（继续用默认值）: {type(e).__name__}: {e}")
 
     # ---- 管理接口 ----
     # 不再另外挂管理员校验：panel 的全局守卫已经按「这个插件在不在你的名单里」
@@ -466,7 +588,7 @@ def init(api_obj, core_api_obj):
     if _setting("ws_enabled", True) is not False:
         _bridge.start()
     else:
-        _log.info("双向桥已在设置里关闭（MC 服务器 → 转发设置）")
+        _log.info("双向桥已在设置里关闭（MC 服务器 → 桥接参数）")
 
     _log.info(f"mc_bridge 已加载（{route_count} 个接口）")
 def main(api, core_api):
