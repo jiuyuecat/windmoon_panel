@@ -34,9 +34,6 @@ HTTP 上报，而面板已经不收 —— 表现是根本连不上，状态、�
 「转发失败」，回头可以手动补发）。
 """
 
-import glob
-import json
-import os
 import time
 from datetime import datetime
 
@@ -62,10 +59,6 @@ SIDEBAR_ICON = "fa-server"
 AJAX_PAGE = "mc_bridge_page"
 VERSION = "2.3.0"
 
-# 2.3.0 之前仓库版 config.json 里占位的转发群号。只用于迁移时识别「这是示例值、
-# 不是真配置」，识别到就丢掉（见 _migrate_bridge_cfg）。
-LEGACY_PLACEHOLDER_GROUP = 123456
-
 # 工单模板的默认值定义在 core/settings.py 的 `bridge.ticket_template` 里（那份配置
 # 是要落库的），这里取个短名 —— 渲染兜底和页面的「恢复默认」都用它。
 DEFAULT_TEMPLATE = settings.defaults("bridge")["ticket_template"]
@@ -82,89 +75,6 @@ DEFAULT_TEMPLATE = settings.defaults("bridge")["ticket_template"]
 # `plugins/*/data/*`，所以既不进 Gitea，也永不写删。
 #
 # `config.json` 从此只剩插件清单（main 段）和一份没人读的说明。
-
-def _legacy_candidates():
-    """升级前那份可能写着真实桥设置的 config.json，按可信度从高到低列出。
-
-    - `_backup/<时间戳>/.../config.json`：走 `update.py` 升级时，它会**先用仓库
-      版覆盖 config.json，覆盖前把旧文件备份到这儿** —— 所以真实设置通常只在
-      备份里，而且越新的备份越接近现状。按时间倒序排。
-    - 插件目录里那份 `config.json`：手工升级（git pull / 手动覆盖文件）时，如果
-      用户还没重启过面板，它就还是旧的。
-    """
-    workspace = os.path.dirname(os.path.dirname(core_ctx.plugin_dir()))
-    pattern = os.path.join(workspace, "_backup", "*", "plugins", "mc_bridge", "config.json")
-    paths = sorted(glob.glob(pattern), reverse=True)        # 新的在前
-    paths.append(os.path.join(core_ctx.plugin_dir(), "config.json"))
-
-    for path in paths:
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except Exception:
-            continue
-        section = data.get("bridge") if isinstance(data, dict) else None
-        if isinstance(section, dict) and section:
-            yield path, section
-
-
-def _worth_migrating(section):
-    """这份 bridge 段值不值得搬 —— 还是说它就等于仓库里那份占位默认值。
-
-    只看**默认值里认得出来的键**：认不出的（配置里 `_readme` 这类说明、老版本
-    删掉的字段）一律不算数，搬进库只会是垃圾。逐键和默认值比，一模一样就不值
-    得搬 —— 默认值本来就会补上。唯一的例外是转发群号：仓库版写的是个示例号
-    （`LEGACY_PLACEHOLDER_GROUP`），它和默认值不同，但它是「示例」不是「谁配
-    的」，不能当成真实设置搬进库。
-    """
-    defaults = settings.defaults("bridge") or {}
-    for key, default in defaults.items():
-        value = section.get(key)
-        if key == "forward_group" and value in (0, None, LEGACY_PLACEHOLDER_GROUP):
-            continue
-        if value is not None and value != default:
-            return True
-    return False
-
-
-def _legacy_bridge_section():
-    """挑出升级前那份真正写着桥设置的 bridge 段；没有值得搬的就返回 None。"""
-    known = settings.defaults("bridge") or {}
-    for path, section in _legacy_candidates():
-        if not _worth_migrating(section):
-            continue
-        # 只搬现在还认识的键 —— 老版本删掉的字段（比如 2.2.0 拿掉的
-        # `offline_after_seconds`）不该因为一次搬家又活过来。
-        keep = {k: v for k, v in section.items()
-                if k in known and k != "forward_group"}
-        # 转发群号单独判：仓库里的示例号要丢掉（搬过去就成了一个看着像真的、
-        # 其实发不出去的群号），真配过的才留。
-        group = section.get("forward_group")
-        if group not in (None, 0, LEGACY_PLACEHOLDER_GROUP):
-            keep["forward_group"] = group
-        if not keep:
-            continue
-        _info(f"从 {path} 找回升级前的桥设置")
-        return keep
-    return None
-
-
-def _migrate_bridge_cfg():
-    """把老 config.json 的 bridge 段搬进本地库（只做一次）。
-
-    2.3.0 起桥设置存 `data/mc_core.db` —— 那个文件不进仓库，update.py 也永不
-    写删，所以「每台服自己的」设置从此改一次就一直在。这里只负责把老版本留在
-    config.json 里的那一份捞出来；库里已经有值就不动（免得覆盖用户后来改的）。
-    """
-    if db.get_config("bridge") is not None:
-        return False
-    section = _legacy_bridge_section()
-    if not section:
-        return False
-    settings.save("bridge", section)
-    _info(f"桥设置已从 config.json 迁入数据库（{', '.join(sorted(section))}）")
-    return True
-
 
 def _bridge_cfg():
     """当前的桥设置。库里有就深合并到默认值上，缺键不会 KeyError。"""
@@ -552,14 +462,6 @@ def init(api_obj, core_api_obj):
     # （面板页面、双向桥的状态落库都按它读写）；这边是我们接管 EasyBot 之后新增
     # 的业务数据。迁移**不自动跑**：那是一次写库上千行的操作，得由人在页面上点。
     db.bind(core_ctx.data_dir(), _log)
-
-    # 2.3.0 的搬家：老版本把桥设置写在 config.json 里，那个文件跟着仓库走、每次
-    # 更新都被覆盖。趁第一次跑新版把它捞进本地库（详见 _migrate_bridge_cfg）。
-    # 必须夹在 db.bind 之后、下面任何一次 _bridge_cfg() 之前。
-    try:
-        _migrate_bridge_cfg()
-    except Exception as e:
-        _warn(f"桥设置迁移失败（继续用默认值）: {type(e).__name__}: {e}")
 
     # ---- 管理接口 ----
     # 不再另外挂管理员校验：panel 的全局守卫已经按「这个插件在不在你的名单里」
