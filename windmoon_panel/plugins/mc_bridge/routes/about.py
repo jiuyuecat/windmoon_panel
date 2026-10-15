@@ -95,15 +95,14 @@ def about():
         db={"path": db.db_path(), "dir": data_dir, "file": db_file, "counts": counts},
         servers=server_rows,
         config_files=[
-            # 2.3.0 起「插件配置」这个标签只对了一半：config.json 现在只是插件清单
-            # （宿主按固定路径读它加载插件），桥设置已经搬进下面那个库里。
-            # 路径走 normpath —— 不然页面上会显示成 `…\data\..\config.json`。
+            # 2.4.0 起只剩两个文件了：config.json 是插件清单（宿主按固定路径读它加载
+            # 插件，没有可改的），其余全部数据（桥设置、服务器清单、工单、玩家……）
+            # 都在同一个库里。路径走 normpath —— 不然页面上会显示成
+            # `…\data\..\config.json`。
             {"name": "插件清单",
              "path": os.path.normpath(os.path.join(os.path.dirname(db.db_path()), "..",
                                                    "config.json"))},
-            {"name": "桥设置", "path": db.db_path()},
-            {"name": "服务器清单", "path": os.path.join(data_dir, "servers.json")},
-            {"name": "玩家工单", "path": os.path.join(data_dir, "tickets.json")},
+            {"name": "数据库", "path": db.db_path()},
         ],
         migration=migrate.status(),
     )

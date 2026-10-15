@@ -113,8 +113,8 @@ CREATE TABLE IF NOT EXISTS social_account (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_social_platform_uuid
     ON social_account(platform, uuid);
 
--- 玩家归属的 MC 服务器。server_id 是面板服务器清单（servers.json）里的 id，
--- 不再是自增整数 —— 两套服务器id 只会让人对不上。
+-- 玩家归属的 MC 服务器。server_id 是面板服务器清单（见 store.py，落在 store_doc 表）
+-- 里的 id，不再是自增整数 —— 两套服务器 id 只会让人对不上。
 CREATE TABLE IF NOT EXISTS player_server (
     player_id INTEGER NOT NULL,
     server_id TEXT    NOT NULL,
@@ -218,6 +218,18 @@ CREATE TABLE IF NOT EXISTS config (
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT
+);
+
+-- 面板自己用的两份清单（键名：servers / tickets），值是整份 JSON。
+-- 和 config 表一个道理：形态是嵌套结构（服务器条目里带 status、还可能带迁移
+-- 过来的额外字段），而且每次都是整份读、整份写，拆成关系表两头都更麻烦。
+-- 2.4.0 之前这是 data/ 下的 servers.json 和 tickets.json 两个文件，并进来是因为
+-- 「一份数据库备份」要能覆盖全部（服务器密钥是最不能丢的东西），
+-- 且 data 目录只剩一个文件、搬机器不用记着别漏。
+CREATE TABLE IF NOT EXISTS store_doc (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL DEFAULT '{}',
+    updated_at INTEGER NOT NULL DEFAULT 0
 );
 """
 
@@ -352,6 +364,37 @@ def set_meta(key: str, value: str) -> None:
         conn.execute(
             "INSERT INTO meta(key, value) VALUES(?,?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, str(value)))
+    _exec_write(_run)
+
+
+# ======================================================================
+# store_doc：服务器清单与工单（见 store.py）
+# ======================================================================
+
+def get_doc(key: str, default: Any = None) -> Any:
+    """读一份文档。库里没有就返回 default（读取不写回、没有副作用）。"""
+    with connect() as conn:
+        row = conn.execute("SELECT value FROM store_doc WHERE key=?", (key,)).fetchone()
+    if row is None:
+        return default
+    try:
+        return json.loads(row["value"])
+    except (TypeError, ValueError):
+        if _log:
+            _log.warning(f"store_doc.{key} 内容不是合法 JSON，按默认值处理")
+        return default
+
+
+def set_doc(key: str, value: Any) -> None:
+    payload = json.dumps(value, ensure_ascii=False, indent=2)
+
+    def _run(conn):
+        conn.execute(
+            "INSERT INTO store_doc(key, value, updated_at) VALUES(?,?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value, "
+            "updated_at=excluded.updated_at",
+            (key, payload, int(time.time())))
+
     _exec_write(_run)
 
 

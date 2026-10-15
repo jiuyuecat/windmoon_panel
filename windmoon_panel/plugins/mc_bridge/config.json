@@ -7,7 +7,7 @@
     "description": "MC 服务器桥 —— 接管 EasyBot：双向 WebSocket 连接 MC 服务器，提供绑定、群服互通、命令、图片模板等",
     "use": true,
     "load_level": 2,
-    "version": "2.3.0",
+    "version": "2.4.0",
     "author": "windmoon",
     "priority": 90,
     "dependencies": [],

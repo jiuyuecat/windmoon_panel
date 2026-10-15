@@ -689,27 +689,17 @@ def _cli(argv=None) -> int:
 
     # CLI 里没有面板，得自己把数据目录绑上（等价于 main.init() 干的那两步）。
     # 默认按「插件目录旁边的 data/」找 —— 和面板给的是同一个。
+    # 顺序也和 main.init() 一致：库先绑，store 后绑（它会把老 json 并进库）。
     from .. import store
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     data_dir = os.path.abspath(args.data_dir) if args.data_dir else os.path.join(here, "data")
     os.makedirs(data_dir, exist_ok=True)
 
-    def load_json(path, default=None):
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return default if default is not None else {}
-
-    def save_json(path, data):
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-
-    store.bind(data_dir, load_json, save_json)
-    db.bind(data_dir)
-
     logger = logging.getLogger("migrate")
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+
+    db.bind(data_dir)
+    store.bind(data_dir, logger)
     logger.info(f"面板数据库: {db.db_path()}")
 
     if args.clear_records:

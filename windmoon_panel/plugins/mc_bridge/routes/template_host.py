@@ -193,7 +193,7 @@ def api_servers(pid: str):
     字符串回传给 `/players`，和渲染上下文里的 `from_server_token` 是同一个东西。
     **密钥绝不能出现在这里**：这条路由是公开的（无头浏览器没登录态）。
 
-    `is_online` 看**双向桥此刻有没有连上**（而不是 servers.json 里那个状态上报
+    `is_online` 看**双向桥此刻有没有连上**（而不是服务器清单里那个状态上报
     的标记）：模板拿到 true 就会去问玩家列表，只有桥连着才问得通。
     """
     if templates.get_package(pid) is None:

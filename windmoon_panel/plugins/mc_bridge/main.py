@@ -57,7 +57,7 @@ FEATURE = "mc_bridge"
 SIDEBAR_NAME = "MC 服务器"
 SIDEBAR_ICON = "fa-server"
 AJAX_PAGE = "mc_bridge_page"
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 
 # 工单模板的默认值定义在 core/settings.py 的 `bridge.ticket_template` 里（那份配置
 # 是要落库的），这里取个短名 —— 渲染兜底和页面的「恢复默认」都用它。
@@ -454,14 +454,12 @@ def init(api_obj, core_api_obj):
     # 却是运行期才用的，所以这里抄一份绝对路径存进 ctx，之后一律走 ctx。
     core_ctx.bind_dirs(core_api_obj.plugin_dir(), core_api_obj.plugin_data_dir())
 
-    store.bind(core_ctx.data_dir(),
-               core_api_obj.load_json, core_api_obj.save_json)
-
-    # ---- 数据库（玩家 / 社交账号 / 群组 / 配置） ----
-    # 和 servers.json 分开：那边是「面板自己也要认的服务器清单」，格式不能动
-    # （面板页面、双向桥的状态落库都按它读写）；这边是我们接管 EasyBot 之后新增
-    # 的业务数据。迁移**不自动跑**：那是一次写库上千行的操作，得由人在页面上点。
+    # ---- 数据库（玩家 / 社交账号 / 群组 / 配置 / 服务器清单 / 工单） ----
+    # 2.4.0 起服务器清单与工单也在这个库里（2.3.x 及以前是 data/ 下两个 json），
+    # 所以**先绑 db 再绑 store** —— store.bind() 会顺手把老 json 并进来。
+    # EasyBot 的数据迁移**不自动跑**：那是一次写库上千行的操作，得由人在页面上点。
     db.bind(core_ctx.data_dir(), _log)
+    store.bind(core_ctx.data_dir(), _log)
 
     # ---- 管理接口 ----
     # 不再另外挂管理员校验：panel 的全局守卫已经按「这个插件在不在你的名单里」
