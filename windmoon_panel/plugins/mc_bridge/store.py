@@ -12,8 +12,8 @@ mc_bridge 的数据层（服务器清单与工单）
 
 **为什么整个模块加一把锁**：这些文件是「读-改-写」模式（读全量 → 改一条 → 写全量）。
 面板接管了双向桥之后，同一个文件会被两个线程同时碰 —— Flask 请求线程（页面上点
-按钮）和系统异步循环线程（MC 服务器上报、心跳、离线检测）。两个「读-改-写」交错
-执行时后写的那次会覆盖前一次，表现是「刚加的服务器过一会儿自己没了」这种偶发丢
+按钮）和系统异步循环线程（MC 服务器的状态上报、心跳、进退服事件）。两个「读-改-写」
+交错执行时后写的那次会覆盖前一次，表现是「刚加的服务器过一会儿自己没了」这种偶发丢
 数据。锁的粒度是整段操作，排队几乎无开销（这些操作都很轻），但彻底消除丢更新。
 """
 
@@ -225,32 +225,6 @@ def update_status(sid, payload):
                 _save_servers(servers)
                 return s, was_online
         return None, None
-
-
-def mark_offline(timeout_seconds, skip_ids=()):
-    """把超过 timeout 秒没上报的服务器标成离线，返回这次新变化的服务器列表。
-
-    `skip_ids`：这些服务器**不要**动。双向桥连着的服务器就属于这种 ——
-    它的心跳走 WS，不刷新这里的 `last_seen`。不跳过的话会出现「明明连着、
-    页面上却显示离线」，而且 90 秒后每次检测都闪一次离线通知。
-    """
-    skip = set(skip_ids)
-    now = int(time.time())
-    with _lock:
-        servers = list_servers()
-        changed = []
-        dirty = False
-        for s in servers:
-            if s.get("id") in skip:
-                continue
-            last = _int(s.get("last_seen"))
-            if s.get("online") and last and (now - last) > timeout_seconds:
-                s["online"] = False
-                changed.append(s)
-                dirty = True
-        if dirty:
-            _save_servers(servers)
-        return changed
 
 
 # ======================================================================

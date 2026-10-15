@@ -68,11 +68,6 @@ def get_html():
         <input class="input mt-1" id="mc-group" type="text" inputmode="numeric" placeholder="例如 967257195">
       </div>
       <div>
-        <label class="text-sm" for="mc-offline">离线判定（秒）</label>
-        <input class="input mt-1" id="mc-offline" type="number" min="30" placeholder="90">
-        <p class="hint mt-1">超过这么久没收到上报就标为离线</p>
-      </div>
-      <div>
         <div class="row between items-center">
           <div class="text-sm">服务器上线通知</div>
           <span class="switch shrink-0"><input type="checkbox" id="mc-notify-online"><i></i></span>
@@ -269,7 +264,6 @@ def get_html():
     var c = S.settings || {};
     $('mc-fwd-enabled').checked = c.forward_enabled !== false;
     $('mc-group').value = c.forward_group || '';
-    $('mc-offline').value = c.offline_after_seconds || 90;
     $('mc-notify-online').checked = c.notify_online !== false;
     $('mc-notify-offline').checked = c.notify_offline !== false;
 
@@ -485,7 +479,6 @@ def get_html():
     var body = {
       forward_enabled: $('mc-fwd-enabled').checked,
       forward_group: ($('mc-group').value || '').trim(),
-      offline_after_seconds: $('mc-offline').value,
       notify_online: $('mc-notify-online').checked,
       notify_offline: $('mc-notify-offline').checked
     };

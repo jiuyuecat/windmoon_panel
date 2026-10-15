@@ -14,7 +14,7 @@
     qq.group_card/admin 群成员变了 → 清群名片判定的缓存
     mc.player_join      binding(拦截发码) → nickname(群名片)
     mc.chat/death/…     sync(推群 + 跨服广播)
-    mc.server_online    群通知（明确从离线变在线时；2.1 插件走 WS）
+    mc.server_online    群通知（明确从离线变在线时）
     mc.disconnected     群通知（与面板断开连接时）
 
 ## 优先级是干什么用的
@@ -56,11 +56,10 @@ async def on_server_online(ev) -> None:
 async def on_disconnected(ev) -> None:
     """会话断开（插件断线 / 心跳超时 / 被新连接顶掉）→ 往转发群发一条离线通知。
 
-    这里和 `main._check_offline`（HTTP 上报超时那条定时检测）不会重复报：
-    断开时 `bridge._mark_offline` 已经把 `online` 置成 False，而
-    `store.mark_offline` 只挑 `online` 为真的服务器改 —— 等 30 秒后定时任务
-    再跑，这台服务器已经不满足条件，`changed` 里没有它，自然不会再发一次。
-    1.x 老插件不走 WS，也就不会进这条通知，由定时检测兜住。
+    离线通知**只有这一条路**：断开时 `bridge._mark_offline` 就把该服务器置成
+    `online=False` 并 emit `mc.disconnected`，这里直接发通知即可。面板不再有
+    「超过 N 秒没上报就标离线」的定时检测（2.2.0 已删除），所以不会有第二条
+    路径重复报同一次离线。
     """
     from .. import main
     if not main._setting("notify_offline", True):
@@ -111,7 +110,7 @@ def install(core_api) -> int:
     on("mc.exit", sync.on_exit_broadcast, priority=PRIORITY_LAST)
     count += 10
 
-    # ---- 服务器上下线群通知（2.1 插件走 WS）----
+    # ---- 服务器上下线群通知 ----
     # 上线：`_ev_server_state` 在明确从离线变在线时 emit；离线：会话断开时 emit。
     # 都排在最后，和别的监听器不抢。
     on("mc.server_online", on_server_online, priority=PRIORITY_LAST)

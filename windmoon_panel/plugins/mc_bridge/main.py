@@ -14,23 +14,18 @@ MC 服务器桥（mc_bridge）
     双向 WS   ws://<面板>:24770/mc/bridge  —— 状态上报 / 工单提交 / 命令下发 /
                                                PAPI 查询 / 玩家进退事件
 
-2.1 插件**全部走这一条**（状态、工单都压在 WS 上）—— 插件侧配置里只有一个完整
-地址，不再有「网页地址 + 桥端口」拼两段这回事。密钥在面板「MC 服务器」页生成，
-每台服务器一把，泄露只影响一台，随时可以重新生成。
+面板与 MC 服务器之间**只有这一条**：状态、工单、玩家事件统统从这条 WS 进来，
+面板上没有任何 HTTP 上报入口。插件侧配置里只有一个完整地址，不再有「网页地址 +
+桥端口」拼两段这回事。密钥在面板「MC 服务器」页生成，每台服务器一把，泄露只
+影响一台，随时可以重新生成。
 
-另外两条 HTTP 路由是给**没升级到 2.1 的服务器**兜底的，2.1 插件一次都不走：
-
-    POST /api/mc/report   状态（在线人数 / TPS / MOTD），只留最新一份
-    POST /api/mc/ticket   存进面板，同时转发到 QQ 群
-
-（1.x 的状态与工单都走它们；2.0 的状态已改走 WS，工单还是走 HTTP。）
-它们用**服务器密钥**鉴权（请求头 X-Windmoon-Key），不走面板登录 —— 因为发请求的
-是游戏服务器上的插件，不是浏览器。老服务器不升级也不会断线，只是用不了双向功能
-（绑定拦截、群服互通、远程命令、图片模板里的 PAPI 变量），那些需要
-WindmoonBridge ≥ 2.0.0。
+因此 MC 服务器上的 WindmoonBridge **必须是 2.1.0 或更高**：低于 2.1 的版本只会走
+HTTP 上报，而面板已经不收 —— 表现是根本连不上，状态、在线人数、工单都不会有。
+服务器在线与否也只看双向桥的会话在不在（`core/bridge.py` 的 `_mark_offline` 在
+会话断开时置 `online=False`）。
 
 管理接口挂在 /api/mc/admin/* 下，这些是给面板页面用的，走面板自己的管理员校验
-（core_api.admin_guard），和上报接口是两套。
+（core_api.admin_guard）。
 
 ## 和老插件 WindmoonTicket 的区别
 
@@ -65,7 +60,7 @@ FEATURE = "mc_bridge"
 SIDEBAR_NAME = "MC 服务器"
 SIDEBAR_ICON = "fa-server"
 AJAX_PAGE = "mc_bridge_page"
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 
 DEFAULT_TEMPLATE = (
     "收到服务器内反馈：\n时间：{time}\nID/QQ：{player}\n服务器：{server}\n问题：{issue}"
@@ -113,13 +108,6 @@ def _forward_group():
         return int(_setting("forward_group", 0) or 0)
     except (TypeError, ValueError):
         return 0
-
-
-def _offline_after():
-    try:
-        return max(30, int(_setting("offline_after_seconds", 90) or 90))
-    except (TypeError, ValueError):
-        return 90
 
 
 def _bridge_host():
@@ -193,86 +181,6 @@ async def forward_ticket_async(t):
 
 
 # ======================================================================
-# 上报入口（服务器密钥鉴权）
-# ======================================================================
-
-def _auth_server():
-    key = (request.headers.get("X-Windmoon-Key") or "").strip()
-    return store.find_by_key(key)
-
-
-def _reject_bad_key():
-    return jsonify({"success": False, "message": "服务器密钥无效、已停用或未登记"}), 401
-
-
-def api_report():
-    """1.x 老插件的 HTTP 状态上报入口（保留兜底）。
-
-    2.0 插件的状态改走 WS 的 `SERVER_STATE_CHANGED`（`core/bridge.py` 的
-    `_ev_server_state`），和这里的上线通知**互斥** —— 同一台服务器只会走其中
-    一条路，不会两条都报。这条只为没升级的服务器留着。
-    """
-    server = _auth_server()
-    if server is None:
-        return _reject_bad_key()
-
-    payload = request.get_json(silent=True)
-    if not isinstance(payload, dict):
-        return jsonify({"success": False, "message": "请求体必须是 JSON 对象"}), 400
-
-    updated, was_online = store.update_status(server["id"], payload)
-    if updated is None:
-        return jsonify({"success": False, "message": "服务器已被删除"}), 404
-
-    # 只在「明确从离线变成在线」时通知，首次上报不算
-    if was_online is False and _setting("notify_online", True):
-        _send_group(_forward_group(), f"✅ 服务器「{updated['name']}」已上线")
-
-    return jsonify({"success": True, "message": "ok"})
-
-
-def api_ticket():
-    """没升级到 2.1 的服务器的 HTTP 工单入口（保留兜底）。
-
-    2.1 插件的 `/wm feedback` 改走 WS 的 `SUBMIT_TICKET`（`core/bridge.py` 的
-    `_ev_submit_ticket`），这条只为老服务器留着。语义一致：转发 QQ 失败
-    也算提交成功（工单已存进面板，回头可在页面上手动补发）。
-    """
-    server = _auth_server()
-    if server is None:
-        return _reject_bad_key()
-
-    payload = request.get_json(silent=True)
-    if not isinstance(payload, dict):
-        return jsonify({"success": False, "message": "请求体必须是 JSON 对象"}), 400
-
-    issue = str(payload.get("issue") or "").strip()
-    if not issue:
-        return jsonify({"success": False, "message": "问题描述不能为空"}), 400
-    if len(issue) > 500:
-        issue = issue[:500] + "…"
-
-    ticket = store.add_ticket(
-        player=str(payload.get("player") or "").strip(),
-        server=str(payload.get("server") or "").strip(),
-        issue=issue,
-        reported_by=server["name"],
-        time_=payload.get("time"),
-    )
-
-    ok, err = _forward_ticket(ticket)
-    store.update_ticket(ticket["id"], forwarded=ok, forward_error=err)
-
-    if ok:
-        return jsonify({"success": True, "message": "工单已提交并转发到 QQ 群"})
-    # 转发失败也算提交成功 —— 工单已经存进面板了，回头可以在页面上手动补发
-    return jsonify({
-        "success": True,
-        "message": f"工单已记录到面板，但转发 QQ 失败：{err}",
-    })
-
-
-# ======================================================================
 # 管理接口
 # ======================================================================
 # 鉴权统一由 panel 的全局守卫负责（见 register_webpage 那段的说明），
@@ -316,7 +224,6 @@ def api_state():
         "tickets": tickets,
         "settings": _bridge_cfg(),
         "qq_connected": qq_connected,
-        "offline_after": _offline_after(),
         "bridge": _bridge.status() if _bridge else {"running": False, "servers": []},
     })
 
@@ -463,12 +370,6 @@ def api_settings_save():
             except (TypeError, ValueError):
                 return jsonify({"success": False, "message": "群号必须是数字"}), 400
 
-    if "offline_after_seconds" in body:
-        try:
-            section["offline_after_seconds"] = max(30, int(body["offline_after_seconds"]))
-        except (TypeError, ValueError):
-            return jsonify({"success": False, "message": "离线判定秒数必须是数字"}), 400
-
     if "ticket_template" in body:
         template = str(body.get("ticket_template") or "").strip()
         section["ticket_template"] = template or DEFAULT_TEMPLATE
@@ -514,39 +415,6 @@ def api_settings_save():
 
 
 # ======================================================================
-# 离线检测（跑在系统异步循环上）
-# ======================================================================
-
-async def _check_offline():
-    # 插件卸载后这个循环还在（框架没有单任务取消），主动空转，别去碰已经换掉的模块
-    if not _active:
-        return
-
-    timeout = _offline_after()
-    notify = bool(_setting("notify_offline", True))
-    group = _forward_group()
-
-    # 双向桥连着的服务器不算「靠上报活着」—— 它们的心跳走 WS，不刷新 last_seen。
-    # 不排除的话会误判离线（页面显示离线、还反复发离线通知）。
-    live_ids = [s["server_id"] for s in (_bridge.sessions() if _bridge else [])]
-
-    try:
-        changed = await _core.run_blocking(store.mark_offline, timeout, live_ids)
-    except Exception as e:
-        _warn(f"离线检测失败: {e}")
-        return
-
-    if not changed or not notify or not group:
-        return
-    for server in changed:
-        try:
-            await _core.qq.send_group_msg(
-                group, f"⚠️ 服务器「{server['name']}」已离线（超过 {timeout} 秒没有上报）")
-        except Exception as e:
-            _warn(f"离线通知发送失败: {e}")
-
-
-# ======================================================================
 # 生命周期
 # ======================================================================
 
@@ -567,27 +435,20 @@ def init(api_obj, core_api_obj):
 
     # ---- 数据库（玩家 / 社交账号 / 群组 / 配置） ----
     # 和 servers.json 分开：那边是「面板自己也要认的服务器清单」，格式不能动
-    # （老插件还按它上报）；这边是我们接管 EasyBot 之后新增的业务数据。
-    # 迁移**不自动跑**：那是一次写库上千行的操作，得由人在页面上点。
+    # （面板页面、双向桥的状态落库都按它读写）；这边是我们接管 EasyBot 之后新增
+    # 的业务数据。迁移**不自动跑**：那是一次写库上千行的操作，得由人在页面上点。
     db.bind(core_ctx.data_dir(), _log)
-
-    # ---- 上报入口（密钥鉴权） ----
-    # public=True：这两条走请求头里的 X-Windmoon-Key，不查面板登录态。
-    # 不标的话 panel 的全局守卫会把游戏服务器挡在门外（它可没有面板账号）。
-    # 双向桥上来之后这两条**依旧保留**：没升级插件的服务器还能用。
-    api_obj.register_webpage(api_report, "/api/mc/report", methods=["POST"], public=True)
-    api_obj.register_webpage(api_ticket, "/api/mc/ticket", methods=["POST"], public=True)
 
     # ---- 管理接口 ----
     # 不再另外挂管理员校验：panel 的全局守卫已经按「这个插件在不在你的名单里」
     # 拦过了。再叠一层 admin_guard 等于要求「既被授予了 mc_bridge、又得是管理员」，
     # 那管理员特意把 mc_bridge 勾给某个人就没意义了（页面能开、按钮全 403）。
     #
-    # 老的两条上报入口和这一批管理接口分开注册：前者 public=True 走密钥鉴权，
-    # 后者在 routes/ 里按模块自报（见 routes/__init__.py 的 ROUTES）。
+    # 上报入口一条都没有了：状态、工单、玩家事件全部走双向 WS，路由清单在
+    # routes/ 里按模块自报（见 routes/__init__.py 的 ROUTES）。
     core_ctx.bind(core_api_obj, _log)
     count = register_routes(api_obj)
-    route_count = count + 2
+    route_count = count
 
     # ---- 事件运行时（绑定/互通/命令/退群/群名片）----
     # 装配点在 core/runtime.py 里，这里只调一次。挂上之后全部行为都由事件驱动。
@@ -605,10 +466,7 @@ def init(api_obj, core_api_obj):
     if _setting("ws_enabled", True) is not False:
         _bridge.start()
     else:
-        _log.info("双向桥已在设置里关闭（MC 服务器 → 转发设置），只保留 HTTP 上报")
-
-    # ---- 离线检测 ----
-    core_api_obj.schedule_every(30, _check_offline, name="MC服务器离线检测")
+        _log.info("双向桥已在设置里关闭（MC 服务器 → 转发设置）")
 
     _log.info(f"mc_bridge 已加载（{route_count} 个接口）")
 def main(api, core_api):
