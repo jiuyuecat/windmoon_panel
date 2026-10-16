@@ -2,20 +2,22 @@
 mc_bridge 的数据层（服务器清单与工单）
 =====================================
 
-两份清单，都存在 `data/mc_core.db` 的 `store_doc` 表里，值是整份 JSON，格式与
-2.4.0 之前的那两个文件一致：
+两份清单，都存在 `data/mc_core.db` 的 `store_doc` 表里，值是整份 JSON：
 
     servers —— 服务器清单，含每台的密钥与最近一次状态
     tickets —— 玩家提交的工单
 
-**为什么要并进库**（2.4.0 之前是 data/servers.json + data/tickets.json 两个文件）：
+**为什么并进库**（2.4.0 之前是 data/servers.json + data/tickets.json 两个文件）：
 
-1. 备份要能覆盖全部。导入前自动备份（`migrate.backup_db`）只复制库文件，那两个
-   json 一直不在备份里 —— 而服务器密钥是最不能丢的东西（丢了每台 MC 服务器都得
-   重新配密钥）；
+1. 备份要能覆盖全部。导入前自动备份只复制库文件，那两个 json 一直不在备份里 ——
+   而服务器密钥是最不能丢的东西（丢了每台 MC 服务器都得重新配密钥）；
 2. 状态上报是最热的写路径（每隔几秒一次），写文件是整份序列化 + fsync + rename，
    写库是一行 UPDATE；
 3. data 目录只剩一个文件，搬机器、备份都不用记着「别漏了那个 json」。
+
+**不做旧文件搬家**：升级到 2.4.0 时 data/ 里要是还留着 2.3.x 的 servers.json /
+tickets.json，面板**不读、也不搬**（和 2.3.0 的桥设置一个处理方式）—— 去「MC 服务器」
+页把服务器重新添加一遍即可。这里不养一套只为「从旧版升上来」服务的常驻代码。
 
 **为什么整个模块还要一把锁**：这些操作是「读-改-写」（读全量 → 改一条 → 写全量）。
 面板接管了双向桥之后，同一份清单会被两个线程同时碰 —— Flask 请求线程（页面上点
@@ -23,15 +25,8 @@ mc_bridge 的数据层（服务器清单与工单）
 交错执行时后写的那次会覆盖前一次，表现是「刚加的服务器过一会儿自己没了」这种偶发
 丢数据。库自己的写锁只保护单条 INSERT/UPDATE，罩不住「读-改-写」这一整段，
 所以这把锁还得留着。锁的粒度是整段操作，排队几乎无开销（这些操作都很轻）。
-
-**旧文件怎么搬**：升级到 2.4.0 时 data/ 里如果还留着 servers.json / tickets.json，
-第一次加载就自动并进库（只在「库里还没有这份清单」时导，所以重复触发也安全），
-导完把旧文件改名成 `.bak-<时间戳>` —— 既是退路，也免得它继续躺在 data/ 里让人以为
-改它有用。不自动导的话，升级后服务器的密钥会「凭空消失」，每台 MC 服务器都得重新配。
 """
 
-import json
-import os
 import secrets
 import threading
 import time
@@ -39,32 +34,15 @@ from datetime import datetime
 
 from .core import db
 
-_DATA_DIR = None
-_log = None
-
-#: 两份清单在 `store_doc` 表里的键名（2.4.0 之前是 data/ 下两个文件的名字）。
+#: 两份清单在 `store_doc` 表里的键名。
 SERVERS_KEY = "servers"
 TICKETS_KEY = "tickets"
-
-#: 键名 → 旧文件名。升级时按这张表找有没有要并进来的东西。
-_LEGACY_FILES = ((SERVERS_KEY, "servers.json"), (TICKETS_KEY, "tickets.json"))
 
 # 工单最多留这么多条，超了从最旧的开始丢。不设上限的话会一直长。
 MAX_TICKETS = 2000
 
 # 所有对这两份清单的读-改-写都在这把锁里串行。RLock 允许嵌套（公开方法之间互调）。
 _lock = threading.RLock()
-
-
-def bind(data_dir=None, log=None):
-    """由 main.init() 调用：定下数据目录（找旧 json 用）、日志，并做旧文件搬家。
-
-    **必须在 db.bind() 之后调** —— 搬家是往库里写。
-    """
-    global _DATA_DIR, _log
-    _DATA_DIR = data_dir
-    _log = log
-    _import_legacy_files()
 
 
 # ======================================================================
@@ -102,54 +80,6 @@ def _num(v):
 def new_key():
     """生成一个服务器密钥：wm_ + 32 位十六进制。"""
     return "wm_" + secrets.token_hex(16)
-
-
-# ======================================================================
-# 2.4.0：把 data/ 里的两个 json 并进库（只做一次）
-# ======================================================================
-
-def _read_json_file(path):
-    """自己读文件，不走面板注入的 load_json —— 那个读失败会静静给默认值，
-    分不出「文件是空的」和「文件坏了」，而坏文件不能往库里搬。"""
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError, UnicodeDecodeError):
-        return None
-
-
-def _import_legacy_files():
-    """把旧 json 并进库。库里已经有这份清单就跳过 —— 导过一次之后再触发也安全。"""
-    if not _DATA_DIR:
-        return
-    for key, name in _LEGACY_FILES:
-        path = os.path.join(_DATA_DIR, name)
-        if not os.path.exists(path):
-            continue
-        if db.get_doc(key) is not None:
-            # 库里已经有（多半是已经导过一次）。这种文件躺在这儿只会让人以为改它有用，
-            # 说一声 —— 但不动它，谁知道是不是人家刚从备份里捞回来的。
-            if _log:
-                _log.warning(f"{name} 被忽略了：库里已经有这份清单，面板只读库里的")
-            continue
-        data = _read_json_file(path)
-        if isinstance(data, list):
-            data = {key: data}          # 更早的版本直接写过数组
-        if not isinstance(data, dict):
-            if _log:
-                _log.warning(f"{name} 读不出内容，没并进数据库；"
-                             f"改好或删掉它，下次加载会重试")
-            continue
-        with _lock:
-            db.set_doc(key, data)
-        dst = f"{path}.bak-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
-        try:
-            os.replace(path, dst)
-            moved = os.path.basename(dst)
-        except OSError:
-            moved = name
-        if _log:
-            _log.info(f"旧文件 {name} 已并进数据库，原文件改存为 {moved}")
 
 
 # ======================================================================

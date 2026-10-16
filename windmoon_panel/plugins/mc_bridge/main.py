@@ -455,11 +455,10 @@ def init(api_obj, core_api_obj):
     core_ctx.bind_dirs(core_api_obj.plugin_dir(), core_api_obj.plugin_data_dir())
 
     # ---- 数据库（玩家 / 社交账号 / 群组 / 配置 / 服务器清单 / 工单） ----
-    # 2.4.0 起服务器清单与工单也在这个库里（2.3.x 及以前是 data/ 下两个 json），
-    # 所以**先绑 db 再绑 store** —— store.bind() 会顺手把老 json 并进来。
+    # 2.4.0 起服务器清单与工单也在这个库里（2.3.x 及以前是 data/ 下两个 json）。
+    # 老 json **不搬**：面板只读库里的，升级后去「MC 服务器」页重填一次服务器。
     # EasyBot 的数据迁移**不自动跑**：那是一次写库上千行的操作，得由人在页面上点。
     db.bind(core_ctx.data_dir(), _log)
-    store.bind(core_ctx.data_dir(), _log)
 
     # ---- 管理接口 ----
     # 不再另外挂管理员校验：panel 的全局守卫已经按「这个插件在不在你的名单里」

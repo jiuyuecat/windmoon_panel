@@ -472,14 +472,23 @@ def _read_json(path: str):
 
 
 def backup_db() -> Optional[str]:
-    """迁移前把我们的库备份一份（带时间戳），返回备份路径。"""
+    """迁移前把我们的库备份一份，返回备份路径。
+
+    备份放**系统临时目录**（`<临时目录>/mc_bridge-backup/`），不放 data/ ——
+    那个目录要保持只有一个库文件（数据全在里面，旁边再堆几个 .bak 只会让人分不清
+    哪个是活的）。临时目录可能被系统清理，要长期留着就自己复制走。
+    """
     src = db.db_path()
     if not src or not os.path.exists(src):
         return None
+    import shutil
+    import tempfile
     from datetime import datetime
-    dst = src + ".bak-" + datetime.now().strftime("%Y%m%d-%H%M%S")
+    folder = os.path.join(tempfile.gettempdir(), "mc_bridge-backup")
+    dst = os.path.join(folder, os.path.basename(src) + ".bak-" +
+                       datetime.now().strftime("%Y%m%d-%H%M%S"))
     try:
-        import shutil
+        os.makedirs(folder, exist_ok=True)
         shutil.copy2(src, dst)
         return dst
     except OSError:
@@ -689,7 +698,6 @@ def _cli(argv=None) -> int:
 
     # CLI 里没有面板，得自己把数据目录绑上（等价于 main.init() 干的那两步）。
     # 默认按「插件目录旁边的 data/」找 —— 和面板给的是同一个。
-    # 顺序也和 main.init() 一致：库先绑，store 后绑（它会把老 json 并进库）。
     from .. import store
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     data_dir = os.path.abspath(args.data_dir) if args.data_dir else os.path.join(here, "data")
@@ -699,7 +707,6 @@ def _cli(argv=None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     db.bind(data_dir)
-    store.bind(data_dir, logger)
     logger.info(f"面板数据库: {db.db_path()}")
 
     if args.clear_records:
