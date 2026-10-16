@@ -525,6 +525,9 @@
     var nav = document.getElementById('sidebar-nav');
     var content = document.getElementById('content-container');
     var DEFAULT_PAGE = 'dashboard';
+    // #content-container 里**眼下真的渲染着**的是哪一页。loadContent 渲染成功才赋值，
+    // 开始加载 / 加载失败时清空。navigateTo 靠它区分「首次加载」和「又点了一次当前项」。
+    var shownPage = null;
 
     function getPageFromHash() {
       try { return decodeURIComponent(location.hash.replace(/^#\/?/, '')) || null; }
@@ -561,6 +564,7 @@
 
     function loadContent(page) {
       runPageCleanups();      // 先让上一页收尾（清定时器 / 摘监听器）
+      shownPage = null;       // 内容马上被换成「加载中」，DOM 里已经没有原来那页了
       content.setAttribute('aria-busy', 'true');
       loadingInto(content, '页面加载中...');
       fetch('/page/' + encodeURIComponent(page))
@@ -580,6 +584,7 @@
           executeScripts(content);
           content.scrollIntoView({ block: 'start' });
           window.scrollTo(0, 0);
+          shownPage = page;     // 渲染成功，记下「现在 DOM 里是哪一页」
         })
         .catch(function (e) {
           content.removeAttribute('aria-busy');
@@ -589,11 +594,30 @@
         });
     }
 
+    /* 跳页的公共入口。一条总规矩：**DOM 里已经渲染着这一页，就别再加载一遍** ——
+       重新加载 = 重新 fetch + 重建 DOM + 重跑页面脚本，输入框里的内容、滚动位置、
+       页面内的展开状态全被冲掉，而用户可能只是又点了一下同一个菜单项。
+       能不能跳过看 shownPage：它只在 loadContent 渲染成功后才赋值，所以「还没渲染过」
+       （首次加载）和「上次加载失败了」（loadContent 开头已清空）都照旧加载。 */
     function navigateTo(page, opts) {
       var updateHash = !opts || opts.updateHash !== false;
-      if (!updateHash) { loadContent(page); setActive(page); return; }
+      if (!updateHash) {
+        // hashchange 走这条。hash 变了不等于页要换：首屏 URL 上没有 hash 时，点一下
+        // 当前项会把 hash 从空补成 #/dashboard（见下面的 else），要渲染的正是 DOM 里
+        // 那一页，跳过即可（setActive 照旧，高亮不受影响）。
+        if (shownPage !== page) loadContent(page);
+        setActive(page);
+        return;
+      }
       var target = '#/' + page;
-      if (location.hash === target) { loadContent(page); setActive(page); }
+      if (location.hash === target) {
+        // 这条分支有两位来客：①刷新时带着合法 hash 的**首次加载**（启动那句
+        // navigateTo(hashPage, {updateHash: true}) 走的正是这里，hash 本来就是对的）；
+        // ②用户又点了一次当前页。两位的 hash 长得一模一样，只能靠 shownPage 区分 ——
+        // 不区分就是 ② 白刷一页，也就是这次报的 bug。
+        if (shownPage !== page) loadContent(page);
+        setActive(page);
+      }
       else location.hash = target;                 // 交给 hashchange 统一处理，避免重复加载
     }
 

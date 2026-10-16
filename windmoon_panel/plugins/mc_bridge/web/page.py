@@ -32,8 +32,10 @@ def get_html():
 <!-- 服务器卡片 -->
 <div id="mc-servers"></div>
 
-<!-- 转发设置 -->
-<div class="card">
+<!-- 转发设置。它是本页第一张「兄弟不是 .card」的卡：#mc-servers 是个普通 div
+     （卡片由 JS 画进它里面的网格），CSS 的 .card + .card 够不着这里，16px 上间距
+     得自己带。2.5.0 把夹在中间的工单卡搬走时漏了这一条，两张卡就贴一起了。 -->
+<div class="card" style="margin-top:16px">
   <div class="card-head">
     <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-sliders"></use></svg>
     <div><h3>转发设置</h3><p>玩家反馈和上下线通知发到哪个 QQ 群</p></div>
@@ -71,8 +73,9 @@ def get_html():
   </div>
 </div>
 
-<!-- 桥接参数 -->
-<div class="card" style="margin-top:16px">
+<!-- 桥接参数。上一张就是 .card（转发设置），16px 由 CSS 的 .card + .card 给；
+     行内那句 margin-top:16px 一直和它重复，顺手去掉，免得两个来源各写一份。 -->
+<div class="card">
   <div class="card-head">
     <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-sliders"></use></svg>
     <div><h3>桥接参数</h3><p>双向 WS 桥的监听地址与心跳。改端口后会自动重启桥</p></div>

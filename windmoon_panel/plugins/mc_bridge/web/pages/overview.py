@@ -20,7 +20,6 @@ STAT_HINTS = {
                      ("社交账号", "socials")],
     "mc_page_ext": [("群组", "groups"), ("已启用机器人", "groups_enabled"),
                     ("历史记录", "records")],
-    "mc_page_soft": [("玩家", "players"), ("历史记录", "records")],
 }
 
 _JS = r'''

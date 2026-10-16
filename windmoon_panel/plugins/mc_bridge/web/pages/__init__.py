@@ -2,13 +2,16 @@
 mc_bridge 的页面与侧边栏注册
 ============================
 
-侧边栏「MC 服务器」栏目下挂两层：一级是分类，二级是各功能页。面板的侧边栏渲染
-要求**每个一级项自己也有一个页面**（`main.permitted()` 在没有 `page` 时直接返回
-False，整个条目会消失），所以每个分类都配了一个「分类总览」页 —— 一张卡片网格，
+侧边栏「MC 服务器」栏目下大多是两层：一级是分类，二级是各功能页。面板的侧边栏
+渲染要求**每个一级项自己也有一个页面**（`main.permitted()` 在没有 `page` 时直接
+返回 False，整个条目会消失），所以分类都配了一个「分类总览」页 —— 一张卡片网格，
 既是分类的落地页，也是那些子页面的入口。
 
+一级项不一定是分类：功能页自己撑得起一个一级项时就直挂 `TREE` 顶层（「软件信息」），
+没有子项；`TREE` 里没写 `_LOADERS` 的一级项才落到总览页。
+
 分类与子页的划分照 `需要迁移的功能.txt` 里的清单（那是用户给的验收口径），
-顺序也一致。`TREE` 里没写 `_LOADERS` 的一级项自动落到总览页。
+顺序也一致。
 
 页面 key 统一 `mc_page_*` 前缀。新增页面要动两处：`TREE` 里加一条、下面的
 `_LOADERS` 里把 key 对上模块的 `get_html`。
@@ -40,10 +43,10 @@ _LOADERS = {
     "mc_page_ext_rename": nickname.get_html,
     "mc_page_ext_sync": sync.get_html,
 
-    "mc_page_soft_about": about.get_html,
+    "mc_page_about": about.get_html,
 }
 
-# 侧边栏结构：一级 = 分类（自己也有页面），二级 = 功能页
+# 侧边栏结构：一级 = 分类或直接的功能页（自己也有页面），二级 = 功能页
 TREE = [
     {
         "name": "MC 服务器", "icon": "fa-server", "page": "mc_bridge_page",
@@ -98,12 +101,8 @@ TREE = [
         ],
     },
     {
-        "name": "软件相关", "icon": "fa-info-circle", "page": "mc_page_soft",
-        "desc": "各子系统运行状态与数据导入",
-        "children": [
-            {"name": "软件信息", "icon": "fa-heartbeat", "page": "mc_page_soft_about",
-             "desc": "版本、连接状态、数据统计，以及从 EasyBot 导入"},
-        ],
+        "name": "软件信息", "icon": "fa-heartbeat", "page": "mc_page_about",
+        "desc": "版本、连接状态、数据统计，以及从 EasyBot 导入",
     },
 ]
 

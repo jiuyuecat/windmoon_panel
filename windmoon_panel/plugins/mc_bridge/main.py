@@ -57,7 +57,7 @@ FEATURE = "mc_bridge"
 SIDEBAR_NAME = "MC 服务器"
 SIDEBAR_ICON = "fa-server"
 AJAX_PAGE = "mc_bridge_page"
-VERSION = "2.5.0"
+VERSION = "2.6.0"
 
 # 工单模板的默认值定义在 core/settings.py 的 `bridge.ticket_template` 里（那份配置
 # 是要落库的），这里取个短名 —— 渲染兜底和页面的「恢复默认」都用它。
