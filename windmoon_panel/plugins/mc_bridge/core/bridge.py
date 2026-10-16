@@ -34,7 +34,7 @@ HANDSHAKE_TIMEOUT = 15.0
 #: 一次跨服请求（跑命令、查变量）默认等多久
 REQUEST_TIMEOUT = 15.0
 
-# 默认端口。**和面板网页端口（`config/server.yaml` 的 `server.port`，默认 56789）
+# 默认端口。**和面板网页端口（`config/config.yaml` 的 `server.port`，默认 56789）
 # 不是一回事** —— 网页那个是 Flask，不认 WebSocket 升级。桥单独占一个端口，
 # 插件侧的 `bridge.url` 直接指向它，不需要「网页地址 + 桥端口」拼两段。
 # 换这个值要同步的地方：本文件、`main._bridge_port()`、`core/settings.py` 的

@@ -1,38 +1,34 @@
-# Windmoon Panel 通用配置
-
+# Windmoon Panel 配置
 panel:
   name: "windmoon panel"
-  # 面板版本。网页上显示的就是这个值（仪表盘「系统信息」卡片的「面板版本」），
-  # 发新版时和 更新日志/ 里那份一起改。
-  version: "3.6.0"
+  version: "3.7.0"
   author: "jiuyuecat"
 
-# 调试模式（开发环境开启，生产环境关闭）
+# 调试模式（开发环境开，生产关）
 debug: false
 
-# 认证与账户系统配置
+# 账户系统
 auth:
-  # 许可证验证公钥
-  public_key: |
-    -----BEGIN PUBLIC KEY-----
-    MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtgXn6ut7K4hpasdBWs97
-    ChvHcKXvvx5Wewkp2Ms5pg9XxQFedt/8rAcUrdzo+jD1pY0VzA33T9WR1igP7h0F
-    gAGxRJQsSqGDfZ52p0jF2GH515UB52eWTle4Uq27jAFqSj4tRk6YqarCxae3iq46
-    Vy6qXkQZFdfp9PgHquHMLA8VzZfCyxdvBZxFnWlIy6BJ3yCOLRf2QgRXXJRZ2VA+
-    zz5dJNWDrqUbpp+/DDoeya68iC2E4OOMNsUlM6pufA8ubRj9ZcmXP/K7r/pobgy5
-    I+IqCSHPIePCDY6fzH5AXEcfNmAQuNCA33FJu4WU2ls36181THsH3Q/+Dw8KVYfv
-    PwIDAQAB
-    -----END PUBLIC KEY-----
-
-  # 是否开放注册（关闭后只能通过管理员创建账户）
+  # 关掉后只能由管理员建号
   enable_registration: true
   # 新注册用户的默认角色: user / admin
   default_role: "user"
+  # 关掉后注册不需要邀请码
+  require_invite: true
 
 # 插件目录
 plugin_dir: "plugins"
 
-# =====================================================================
-# QQ 机器人连接设置 → 已移到 config/qqbot.yaml
-# =====================================================================
-# 面板「仪表盘 → QQ 连接」卡片会读写那个文件。改这里不生效。
+# 网页监听
+server:
+  host: "0.0.0.0"
+  port: 56789
+
+# 日志
+logging:
+  # DEBUG / INFO / WARNING / ERROR / CRITICAL
+  level: "INFO"
+  colored: true
+  file_logging: true
+  log_dir: "logs"
+  rotate_by_date: true

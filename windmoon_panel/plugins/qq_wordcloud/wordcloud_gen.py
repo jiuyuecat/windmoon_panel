@@ -93,7 +93,7 @@ def _honor_panel_logging():
 
         [16:57:59,441] [jieba / INFO] > Building prefix dict from the default dictionary ...
 
-    面板级别调高（`config/logging.yaml` 的 level，比如 WARNING）时会自动跟着变安静
+    面板级别调高（`config/config.yaml` 里 `logging.level`，比如 WARNING）时会自动跟着变安静
     —— 记录被抬到 INFO 后仍过不了 WARNING 级的 handler，正是想要的效果。
     """
     try:

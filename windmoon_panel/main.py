@@ -20,8 +20,6 @@ import logging
 import colorlog
 from datetime import datetime, timedelta
 from gevent import pywsgi
-# ---------- 导入认证客户端 ----------
-import client_auth
 
 # ---------- 导入插件系统 ----------
 import lplugins
@@ -65,7 +63,7 @@ _log_cfg = get_logging_config()
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.6.0")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.7.0")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
@@ -74,9 +72,6 @@ _PANEL_START = time.time()
 
 # 调试模式
 ENABLE_DEBUG = _cfg.get("debug", False)
-
-# 认证公钥
-PUBLIC_KEY = _cfg.get("auth", {}).get("public_key", "")
 
 # 账户系统配置
 AUTH_CONFIG = _cfg.get("auth", {})
@@ -101,7 +96,10 @@ LOG_ROTATE_BY_DATE = _log_cfg.get("logging", {}).get("rotate_by_date", True)
 # ==应用状态==
 app_state = AppState()
 
-app = flask.Flask(__name__)
+# 前端资源与页面模板放在 core/ 下（跟这层代码一个包），URL 前缀仍是 /static ——
+# 页面与插件里写死的是 URL，不是文件路径，所以搬目录不需要动任何 HTML/JS。
+app = flask.Flask(__name__, static_folder="core/static", static_url_path="/static",
+                  template_folder="core/templates")
 app.secret_key = os.urandom(64)
 
 log = logging.getLogger(__name__)
@@ -1847,8 +1845,6 @@ class MainApplication:
 
         # ---- 管理路由结束 ----
 
-        self.auth = client_auth.AuthManager(PUBLIC_KEY)
-
     # =================================================================
     # 启动后置：面板已经能服务了，再碰需要联网 / 第三方库的东西
     # =================================================================
@@ -2050,30 +2046,6 @@ class MainApplication:
 
     def run(self):
         log.info("喵呜~我来啦!")
-        USE_AUTH = False
-        if USE_AUTH:
-            log.info("正在验证许可证...")
-            auth_result = self.auth.check_auth()
-
-            while True:
-                if not auth_result.valid:
-                    log.info(f"机器指纹: {self.auth.get_fingerprint()}")
-                    log.info("请将此指纹发送给管理员获取解锁码\n")
-                    code = input("请输入解锁码: ").strip()
-                    result = self.auth.activate(code)
-                    log.info(f"激活结果: {result.message}")
-                    if result.valid:
-                        log.info("激活成功!")
-                        if result.expires_at:
-                            log.info(f"到期时间: {result.expires_at.strftime('%Y-%m-%d %H:%M')}")
-                            break
-                    else:
-                      log.warning("激活失败，请重试")
-                else:
-                    log.info("许可证验证成功!")
-                    if auth_result.expires_at:
-                        log.info(f"到期时间: {auth_result.expires_at.strftime('%Y-%m-%d %H:%M')}")
-                    break
         if not os.path.exists(PLUGIN_DIR):
             os.makedirs(PLUGIN_DIR)
             log.info(f"插件目录 {PLUGIN_DIR} 不存在，已创建")

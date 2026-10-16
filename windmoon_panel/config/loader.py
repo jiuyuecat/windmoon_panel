@@ -36,87 +36,83 @@ def _load_yaml(path: Path) -> dict:
 
 
 # ---- 默认配置内容 ----
+# 面板自身、网页监听、日志都在这一个文件里。qqbot / layout / panel 是「每台机器
+# 自己的」配置，仍旧各自独立（见下面各节），别合并进来。
 
-_DEFAULT_CONFIG = """# Windmoon Panel 通用配置
-
+_DEFAULT_CONFIG = """# Windmoon Panel 配置
 panel:
   name: "windmoon panel"
-  version: "1.0.0"
-  author: "xiaoliang"
+  version: "3.7.0"
+  author: "jiuyuecat"
 
-# 调试模式（开发环境开启，生产环境关闭）
-debug: true
+# 调试模式（开发环境开，生产关）
+debug: false
 
-# 认证公钥（许可证验证使用）
-# 如需更换公钥，请直接修改此处
+# 账户系统
 auth:
-  public_key: |
-    -----BEGIN PUBLIC KEY-----
-    MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtgXn6ut7K4hpasdBWs97
-    ChvHcKXvvx5Wewkp2Ms5pg9XxQFedt/8rAcUrdzo+jD1pY0VzA33T9WR1igP7h0F
-    gAGxRJQsSqGDfZ52p0jF2GH515UB52eWTle4Uq27jAFqSj4tRk6YqarCxae3iq46
-    Vy6qXkQZFdfp9PgHquHMLA8VzZfCyxdvBZxFnWlIy6BJ3yCOLRf2QgRXXJRZ2VA+
-    zz5dJNWDrqUbpp+/DDoeya68iC2E4OOMNsUlM6pufA8ubRj9ZcmXP/K7r/pobgy5
-    I+IqCSHPIePCDY6fzH5AXEcfNmAQuNCA33FJu4WU2ls36181THsH3Q/+Dw8KVYfv
-    PwIDAQAB
-    -----END PUBLIC KEY-----
+  # 关掉后只能由管理员建号
+  enable_registration: true
+  # 新注册用户的默认角色: user / admin
+  default_role: "user"
+  # 关掉后注册不需要邀请码
+  require_invite: true
 
 # 插件目录
 plugin_dir: "plugins"
 
-# 账户系统配置
-auth:
-  enable_registration: true
-  default_role: "user"
-  require_invite: true
-"""
-
-_DEFAULT_SERVER = """# Windmoon Panel 服务器配置
-
+# 网页监听
 server:
   host: "0.0.0.0"
   port: 56789
-"""
 
-_DEFAULT_LOGGING = """# Windmoon Panel 日志配置
-
+# 日志
 logging:
-  # 日志级别: DEBUG, INFO, WARNING, ERROR, CRITICAL
+  # DEBUG / INFO / WARNING / ERROR / CRITICAL
   level: "INFO"
-
-  # 是否启用彩色日志（控制台）
   colored: true
-
-  # 是否启用文件日志
   file_logging: true
-
-  # 日志文件目录
   log_dir: "logs"
-
-  # 是否按日期分割日志
   rotate_by_date: true
 """
 
+# config.yaml 里少了 server / logging 段时的兜底值，与上面那份模板一致。
+_DEFAULT_SERVER = {"host": "0.0.0.0", "port": 56789}
+
+_DEFAULT_LOGGING = {
+    "level": "INFO",
+    "colored": True,
+    "file_logging": True,
+    "log_dir": "logs",
+    "rotate_by_date": True,
+}
+
+
+def _section(name: str) -> dict:
+    """取 config.yaml 里的一个配置段。段不存在、或被人手改成了非字典，都当成
+    「没配」返回空字典，由调用方用默认值兜底 —— 一个手滑的配置不该让面板起不来。"""
+    value = get_config().get(name)
+    return value if isinstance(value, dict) else {}
+
 
 def get_config() -> dict:
-    """获取通用配置"""
+    """获取通用配置（config/config.yaml）"""
     path = CONFIG_DIR / "config.yaml"
     _ensure_file(path, _DEFAULT_CONFIG)
     return _load_yaml(path)
 
 
 def get_server_config() -> dict:
-    """获取服务器配置"""
-    path = CONFIG_DIR / "server.yaml"
-    _ensure_file(path, _DEFAULT_SERVER)
-    return _load_yaml(path)
+    """获取网页监听配置（config.yaml 的 server 段）。
+
+    返回形状仍是 {"server": {"host": ..., "port": ...}}，main.py 按这个形状取值；
+    文件里没写这一段时退回默认值。
+    """
+    return {"server": {**_DEFAULT_SERVER, **_section("server")}}
 
 
 def get_logging_config() -> dict:
-    """获取日志配置"""
-    path = CONFIG_DIR / "logging.yaml"
-    _ensure_file(path, _DEFAULT_LOGGING)
-    return _load_yaml(path)
+    """获取日志配置（config.yaml 的 logging 段），形状仍是 {"logging": {...}}。"""
+    return {"logging": {**_DEFAULT_LOGGING, **_section("logging")}}
 
 
 # =====================================================================

@@ -335,9 +335,9 @@ def panel_base_url() -> str:
 
     - **用 127.0.0.1 而不是配置里的 host**：host 通常是 0.0.0.0（监听所有网卡），
       那不是能访问的地址；而且渲染在本机跑，走回环最稳、不经过防火墙。
-    - 端口从 `config/server.yaml` 现读（面板根目录 = 插件目录往上三级）。
-      读不到就按面板默认 56789 算 —— 总比整个功能不可用强，真撞上了渲染会
-      报连接错误，改配置即可。
+    - 端口从 `config/config.yaml` 的 `server.port` 现读（面板根目录 = 插件目录
+      往上三级）。读不到就按面板默认 56789 算 —— 总比整个功能不可用强，
+      真撞上了渲染会报连接错误，改配置即可。
     """
     cached = getattr(panel_base_url, "_cache", None)
     if cached:
@@ -346,7 +346,7 @@ def panel_base_url() -> str:
     try:
         import yaml
         root = os.path.dirname(os.path.dirname(os.path.dirname(plugin_dir())))
-        with open(os.path.join(root, "config", "server.yaml"), encoding="utf-8") as f:
+        with open(os.path.join(root, "config", "config.yaml"), encoding="utf-8") as f:
             cfg = yaml.safe_load(f) or {}
         port = int((cfg.get("server") or {}).get("port") or 56789)
     except Exception as e:
