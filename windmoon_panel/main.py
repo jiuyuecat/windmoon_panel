@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 from gevent import pywsgi
 
 # ---------- 导入插件系统 ----------
-import lplugins
+from core import lplugins
 
 # ---------- 导入 API 层 ----------
 from api import CoreAPI, MainAppAPI
@@ -63,7 +63,7 @@ _log_cfg = get_logging_config()
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.7.1")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.7.2")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
