@@ -14,8 +14,8 @@ False，整个条目会消失），所以每个分类都配了一个「分类总
 `_LOADERS` 里把 key 对上模块的 `get_html`。
 """
 
-from . import (about, bind_query, bind_settings, commands, console, groups,
-               nickname, overview, players, quit_events, social, sync,
+from . import (about, bind_query, bind_settings, commands, console, feedback,
+               groups, nickname, overview, players, quit_events, social, sync,
                template)  # noqa: F401
 from ..page import get_html as servers_html
 
@@ -24,6 +24,7 @@ _LOADERS = {
     "mc_bridge_page": servers_html,
 
     "mc_page_ext_template": template.get_html,
+    "mc_page_ext_feedback": feedback.get_html,
 
     "mc_page_data_social": social.get_html,
     "mc_page_data_players": players.get_html,
@@ -35,9 +36,9 @@ _LOADERS = {
     "mc_page_cmd_custom": commands.get_html,
     "mc_page_cmd_console": console.get_html,
 
-    "mc_page_core_quit": quit_events.get_html,
-    "mc_page_core_rename": nickname.get_html,
-    "mc_page_core_sync": sync.get_html,
+    "mc_page_ext_quit": quit_events.get_html,
+    "mc_page_ext_rename": nickname.get_html,
+    "mc_page_ext_sync": sync.get_html,
 
     "mc_page_soft_about": about.get_html,
 }
@@ -50,10 +51,18 @@ TREE = [
     },
     {
         "name": "扩展管理", "icon": "fa-puzzle-piece", "page": "mc_page_ext",
-        "desc": "图片模板包（渲染器在面板的「系统设置」里配）",
+        "desc": "图片模板、玩家反馈与各项扩展功能（渲染器在面板的「系统设置」里配）",
         "children": [
             {"name": "图片模板", "icon": "fa-th-large", "page": "mc_page_ext_template",
              "desc": "上传模板包、配触发词、试渲染一张看看效果"},
+            {"name": "玩家反馈", "icon": "fa-ticket", "page": "mc_page_ext_feedback",
+             "desc": "玩家在游戏里提交的反馈，处理与补发都在这"},
+            {"name": "退群事件", "icon": "fa-sign-out", "page": "mc_page_ext_quit",
+             "desc": "有人退群时发什么消息、要不要顺手解绑"},
+            {"name": "群名片更改", "icon": "fa-font", "page": "mc_page_ext_rename",
+             "desc": "进服时把群名片改成游戏名，以及谁可以放行"},
+            {"name": "群服互通", "icon": "fa-refresh", "page": "mc_page_ext_sync",
+             "desc": "游戏与 QQ 群的消息双向转发、跨服广播与违禁词"},
         ],
     },
     {
@@ -86,18 +95,6 @@ TREE = [
              "desc": "群里发关键词 → 服务器执行 → 结果（或图片）发回群"},
             {"name": "远程命令", "icon": "fa-terminal", "page": "mc_page_cmd_console",
              "desc": "面板上给服务器下发命令，看回显与历史"},
-        ],
-    },
-    {
-        "name": "核心设置", "icon": "fa-cog", "page": "mc_page_core",
-        "desc": "退群事件、群名片与群服互通",
-        "children": [
-            {"name": "退群事件", "icon": "fa-sign-out", "page": "mc_page_core_quit",
-             "desc": "有人退群时发什么消息、要不要顺手解绑"},
-            {"name": "群名片更改", "icon": "fa-font", "page": "mc_page_core_rename",
-             "desc": "进服时把群名片改成游戏名，以及谁可以放行"},
-            {"name": "群服互通", "icon": "fa-refresh", "page": "mc_page_core_sync",
-             "desc": "游戏与 QQ 群的消息双向转发、跨服广播与违禁词"},
         ],
     },
     {

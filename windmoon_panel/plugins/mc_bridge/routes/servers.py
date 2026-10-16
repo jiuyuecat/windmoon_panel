@@ -22,6 +22,7 @@ def routes():
         (main.api_server_add, "/api/mc/admin/server/add", ["POST"]),
         (main.api_server_update, "/api/mc/admin/server/update", ["POST"]),
         (main.api_server_delete, "/api/mc/admin/server/delete", ["POST"]),
+        (main.api_tickets, "/api/mc/admin/tickets", ["GET"]),
         (main.api_ticket_update, "/api/mc/admin/ticket/update", ["POST"]),
         (main.api_ticket_delete, "/api/mc/admin/ticket/delete", ["POST"]),
         (main.api_ticket_forward, "/api/mc/admin/ticket/forward", ["POST"]),

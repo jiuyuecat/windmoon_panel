@@ -1,4 +1,9 @@
-"""「MC 服务器」管理页 —— 服务器状态、玩家工单、密钥、转发设置与桥接参数。"""
+"""「MC 服务器」管理页 —— 服务器清单、密钥、在线状态、转发设置与桥接参数。
+
+玩家反馈（原「玩家工单」）在 2.5.0 拆去了「扩展管理 → 玩家反馈」，这一页只留
+和服务器本身有关的东西。数据接口没变（`/api/mc/admin/ticket/*` 还在），只是
+页面上不再有那一块。
+"""
 
 
 def get_html():
@@ -8,7 +13,7 @@ def get_html():
 <div class="page-head">
   <div>
     <h1>MC 服务器</h1>
-    <p>服务器状态、玩家工单与 QQ 转发</p>
+    <p>服务器清单、密钥与 QQ 转发（玩家反馈在「扩展管理 → 玩家反馈」）</p>
   </div>
   <div class="actions">
     <label class="row gap-2 text-sm muted" style="cursor:pointer">
@@ -27,31 +32,11 @@ def get_html():
 <!-- 服务器卡片 -->
 <div id="mc-servers"></div>
 
-<!-- 工单 -->
-<div class="card" style="margin-top:16px">
-  <div class="card-head">
-    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-ticket"></use></svg>
-    <div><h3>玩家工单</h3><p id="mc-ticket-hint">加载中…</p></div>
-    <div class="actions">
-      <div class="segmented" role="group" aria-label="按处理状态筛选">
-        <button type="button" class="on" data-filter="pending">未处理</button>
-        <button type="button" data-filter="done">已处理</button>
-        <button type="button" data-filter="all">全部</button>
-      </div>
-      <button class="btn btn--sm btn--danger-ghost" id="mc-clear" type="button">
-        <svg class="ic ic-13"><use href="/static/icons.svg#i-trash-o"></use></svg>清空已处理
-      </button>
-    </div>
-  </div>
-  <div id="mc-tickets" class="card-body tight"></div>
-  <div class="card-foot" id="mc-foot" hidden></div>
-</div>
-
 <!-- 转发设置 -->
 <div class="card">
   <div class="card-head">
     <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-sliders"></use></svg>
-    <div><h3>转发设置</h3><p>工单和上下线通知发到哪个 QQ 群</p></div>
+    <div><h3>转发设置</h3><p>玩家反馈和上下线通知发到哪个 QQ 群</p></div>
     <span class="badge" id="mc-qq-badge" style="margin-left:auto">–</span>
   </div>
   <div class="card-body">
@@ -59,7 +44,7 @@ def get_html():
       <div class="row between items-center">
         <div>
           <div class="text-sm">转发到 QQ 群</div>
-          <div class="hint">关闭后工单只留在面板，不再发群消息</div>
+          <div class="hint">关闭后反馈只留在面板，不再发群消息</div>
         </div>
         <span class="switch shrink-0"><input type="checkbox" id="mc-fwd-enabled"><i></i></span>
       </div>
@@ -117,7 +102,7 @@ def get_html():
       </div>
     </div>
     <div class="mt-1" style="margin-top:16px">
-      <label class="text-sm" for="mc-tpl">工单文本模板</label>
+      <label class="text-sm" for="mc-tpl">反馈文本模板</label>
       <textarea class="input mt-1" id="mc-tpl" rows="4" style="width:100%;font-family:monospace"></textarea>
       <div class="hint mt-1">
         可用占位符：{time} {player} {server} {issue} {reported_by}
@@ -143,17 +128,10 @@ def get_html():
     sAdd:     '/api/mc/admin/server/add',
     sUpdate:  '/api/mc/admin/server/update',
     sDelete:  '/api/mc/admin/server/delete',
-    tUpdate:  '/api/mc/admin/ticket/update',
-    tDelete:  '/api/mc/admin/ticket/delete',
-    tForward: '/api/mc/admin/ticket/forward',
-    tClear:   '/api/mc/admin/ticket/clear',
     settings: '/api/mc/admin/settings'
   };
-  var PER_PAGE = 20;
 
-  var S = { servers: [], tickets: [], settings: {}, qqConnected: false };
-  var filter = 'pending';
-  var page = 1;
+  var S = { servers: [], settings: {}, qqConnected: false };
   var timer = null;
 
   /* ---------------- 服务器卡片 ---------------- */
@@ -227,82 +205,6 @@ def get_html():
     }).join('') + '</div>';
   }
 
-  /* ---------------- 工单列表 ---------------- */
-
-  var MATCH = {
-    pending: function (t) { return !t.handled; },
-    done: function (t) { return t.handled; },
-    all: function () { return true; }
-  };
-
-  function filtered() {
-    return S.tickets.filter(MATCH[filter] || MATCH.all);
-  }
-
-  function paintTickets() {
-    var box = $('mc-tickets');
-    var rows = filtered();
-    var pending = S.tickets.filter(MATCH.pending).length;
-    $('mc-ticket-hint').textContent = S.tickets.length
-      ? ('共 ' + S.tickets.length + ' 条 · 未处理 ' + pending + ' 条')
-      : '还没有收到工单';
-
-    if (!rows.length) {
-      WM.emptyInto(box, S.tickets.length ? '这一类里没有工单' : '还没有收到工单',
-                   S.tickets.length ? '' : '玩家在游戏里用 /wm feedback 提交后会出现在这里', 'ticket');
-      $('mc-foot').hidden = true;
-      return;
-    }
-
-    var start = (page - 1) * PER_PAGE;
-    var slice = rows.slice(start, start + PER_PAGE);
-
-    box.innerHTML = slice.map(function (t) {
-      var badge = t.handled
-        ? '<span class="badge badge--ok" style="margin-top:2px">已处理</span>'
-        : '<span class="badge badge--warn" style="margin-top:2px">待处理</span>';
-      var fwd = t.forwarded ? ''
-        : '<span class="badge badge--danger" title="' + WM.esc(t.forward_error || '未转发') + '">未转发</span>';
-      var handledNote = t.handled && t.handled_at
-        ? '<span class="subtle text-xs">' + WM.esc(WM.fmtTime(t.handled_at, true)) + ' 处理</span>' : '';
-      return '<div class="list-item" style="align-items:flex-start">' +
-          badge +
-          '<div class="grow" style="min-width:0">' +
-            '<div class="flex gap-2 wrap items-center">' +
-              '<b class="text-sm">' + WM.esc(t.player || '-') + '</b>' +
-              '<span class="badge">' + WM.esc(t.server || '-') + '</span>' +
-              fwd +
-              '<span class="subtle text-xs">' + WM.esc(WM.fmtTime(t.time, true)) + '</span>' +
-              handledNote +
-            '</div>' +
-            '<div class="mt-1" style="word-break:break-word">' + WM.esc(t.issue || '') + '</div>' +
-            '<div class="hint mt-1">上报自 ' + WM.esc(t.reported_by || '-') + '</div>' +
-          '</div>' +
-          '<div class="row gap-2 shrink-0">' +
-            '<button class="btn btn--sm" data-t="handle" data-id="' + WM.esc(t.id) + '" data-val="' + (t.handled ? '0' : '1') + '" type="button">' +
-              (t.handled ? '标记未处理' : '标记已处理') + '</button>' +
-            (t.forwarded ? '' :
-              '<button class="btn btn--sm" data-t="forward" data-id="' + WM.esc(t.id) + '" type="button">' +
-              '<svg class="ic ic-13"><use href="/static/icons.svg#i-external-link"></use></svg>补发</button>') +
-            '<button class="btn btn--sm btn--ghost" data-t="delete" data-id="' + WM.esc(t.id) + '" type="button" aria-label="删除">' +
-              '<svg class="ic ic-13"><use href="/static/icons.svg#i-trash-o"></use></svg></button>' +
-          '</div>' +
-        '</div>';
-    }).join('');
-
-    var foot = $('mc-foot');
-    if (rows.length <= PER_PAGE) { foot.hidden = true; return; }
-    foot.hidden = false;
-    foot.innerHTML = '';
-    foot.appendChild(WM.el('span', 'text-sm muted', '共 ' + rows.length + ' 条'));
-    var pager = WM.pagination({
-      page: page, total: rows.length, perPage: PER_PAGE,
-      onChange: function (p) { page = p; paintTickets(); }
-    });
-    pager.style.marginLeft = 'auto';
-    foot.appendChild(pager);
-  }
-
   /* ---------------- 设置表单 ---------------- */
 
   function paintSettings() {
@@ -332,18 +234,15 @@ def get_html():
 
   function load(showLoading) {
     if (!$('mc-servers')) { stopTimer(); return; }
-    if (showLoading) WM.loadingInto($('mc-tickets'), '加载中…');
     WM.fetchJSON(API.state).then(function (res) {
       // 请求发出后页面可能已经被换掉了，回调里再确认一次
       if (!$('mc-servers')) { stopTimer(); return; }
-      if (!res.ok) { WM.errorInto($('mc-tickets'), res.message); return; }
+      if (!res.ok) { WM.toast(res.message || '读取失败', 'danger'); return; }
       S.servers = res.data.servers || [];
-      S.tickets = res.data.tickets || [];
       S.settings = res.data.settings || {};
       S.qqConnected = !!res.data.qq_connected;
       paintServers();
       paintSettings();
-      paintTickets();
     });
   }
 
@@ -459,7 +358,7 @@ def get_html():
     if (act === 'delete') {
       WM.confirm({
         title: '删除服务器', danger: true, okText: '删除',
-        body: '将删除「' + s.name + '」及其密钥。已经收到的工单会保留。'
+        body: '将删除「' + s.name + '」及其密钥。已经收到的反馈会保留。'
       }).then(function (yes) {
         if (!yes) return;
         WM.fetchJSON(API.sDelete, { method: 'POST', body: { id: id } })
@@ -480,50 +379,6 @@ def get_html():
     }
     var btn = e.target.closest('[data-act]');
     if (btn) serverAction(btn.dataset.act, btn.dataset.id);
-  });
-
-  $('mc-tickets').addEventListener('click', function (e) {
-    var btn = e.target.closest('[data-t]');
-    if (!btn) return;
-    var id = btn.dataset.id;
-    var kind = btn.dataset.t;
-
-    if (kind === 'handle') {
-      WM.fetchJSON(API.tUpdate, { method: 'POST', body: { id: id, handled: btn.dataset.val === '1' } })
-        .then(function (res) { WM.toast(res.message, res.ok ? 'ok' : 'danger'); load(false); });
-    } else if (kind === 'forward') {
-      WM.busy(btn, '发送中');
-      WM.fetchJSON(API.tForward, { method: 'POST', body: { id: id } })
-        .then(function (res) { WM.toast(res.message, res.ok ? 'ok' : 'danger'); load(false); });
-    } else if (kind === 'delete') {
-      WM.confirm({ title: '删除工单', danger: true, okText: '删除', body: '删除后不可恢复。' })
-        .then(function (yes) {
-          if (!yes) return;
-          WM.fetchJSON(API.tDelete, { method: 'POST', body: { id: id } })
-            .then(function (res) { WM.toast(res.message, res.ok ? 'ok' : 'danger'); load(false); });
-        });
-    }
-  });
-
-  document.querySelectorAll('[data-filter]').forEach(function (b) {
-    b.addEventListener('click', function () {
-      document.querySelectorAll('[data-filter]').forEach(function (x) { x.classList.remove('on'); });
-      b.classList.add('on');
-      filter = b.dataset.filter;
-      page = 1;
-      paintTickets();
-    });
-  });
-
-  $('mc-clear').addEventListener('click', function () {
-    WM.confirm({
-      title: '清空已处理工单', danger: true, okText: '清空',
-      body: '只清已标记为「已处理」的，未处理的会保留。'
-    }).then(function (yes) {
-      if (!yes) return;
-      WM.fetchJSON(API.tClear, { method: 'POST', body: { mode: 'handled' } })
-        .then(function (res) { WM.toast(res.message, res.ok ? 'ok' : 'danger'); page = 1; load(false); });
-    });
   });
 
   $('mc-save').addEventListener('click', function () {

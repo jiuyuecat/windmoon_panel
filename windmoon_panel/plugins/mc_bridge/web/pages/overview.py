@@ -18,8 +18,8 @@ STAT_HINTS = {
                      ("社交账号", "socials"), ("群组", "groups")],
     "mc_page_bind": [("已绑定玩家", "players_bound"), ("待用验证码", "codes"),
                      ("社交账号", "socials")],
-    "mc_page_core": [("群组", "groups"), ("已启用机器人", "groups_enabled"),
-                     ("历史记录", "records")],
+    "mc_page_ext": [("群组", "groups"), ("已启用机器人", "groups_enabled"),
+                    ("历史记录", "records")],
     "mc_page_soft": [("玩家", "players"), ("历史记录", "records")],
 }
 

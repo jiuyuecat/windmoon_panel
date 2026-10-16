@@ -57,7 +57,7 @@ FEATURE = "mc_bridge"
 SIDEBAR_NAME = "MC 服务器"
 SIDEBAR_ICON = "fa-server"
 AJAX_PAGE = "mc_bridge_page"
-VERSION = "2.4.0"
+VERSION = "2.5.0"
 
 # 工单模板的默认值定义在 core/settings.py 的 `bridge.ticket_template` 里（那份配置
 # 是要落库的），这里取个短名 —— 渲染兜底和页面的「恢复默认」都用它。
@@ -308,6 +308,49 @@ def api_server_delete():
     if not store.delete_server(str(body.get("id") or "")):
         return jsonify({"success": False, "message": "服务器不存在"}), 404
     return jsonify({"success": True, "message": "已删除"})
+
+
+def api_tickets():
+    """玩家反馈列表（「扩展管理 → 玩家反馈」页用）。
+
+    参数：`filter` = pending(默认) / done / all，`page`、`limit`。
+    返回 `{items, total, page, counts}` —— counts 是两种状态的总数，卡片头那句
+    「共 N 条 · 待处理 M 条」用它（所以它不跟着筛选变）。
+
+    这一条是从 `api_state` 里**分出来**的：反馈页只需要反馈，没必要为了它把
+    服务器清单、桥状态、转发设置整包拉一遍；而且列表要做服务端筛选与分页。
+    """
+    args = request.args
+
+    def _int(name, default, low, high):
+        try:
+            value = int(args.get(name) or default)
+        except (TypeError, ValueError):
+            return default
+        return max(low, min(high, value))
+
+    mode = (args.get("filter") or "pending").strip()
+    page = _int("page", 1, 1, 10 ** 6)
+    limit = _int("limit", 20, 1, 200)
+
+    tickets = list(reversed(store.list_tickets()))      # 新的在前
+    counts = {
+        "pending": sum(1 for t in tickets if not t.get("handled")),
+        "done": sum(1 for t in tickets if t.get("handled")),
+    }
+    if mode == "pending":
+        tickets = [t for t in tickets if not t.get("handled")]
+    elif mode == "done":
+        tickets = [t for t in tickets if t.get("handled")]
+
+    start = (page - 1) * limit
+    return jsonify({
+        "success": True,
+        "items": tickets[start:start + limit],
+        "total": len(tickets),
+        "page": page,
+        "counts": counts,
+    })
 
 
 def api_ticket_update():
