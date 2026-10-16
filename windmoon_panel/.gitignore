@@ -28,6 +28,8 @@ _backup/
 data/auth.yaml
 data/invites.yaml
 data/qq_group_cache.json
+# data/browsers/          面板「下载浏览器核心」装的内核（一百多兆二进制，别进仓库）
+data/browsers/
 config/qqbot.yaml
 config/layout.yaml
 config/panel.yaml

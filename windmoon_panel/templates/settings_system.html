@@ -105,9 +105,9 @@
     <div class="row wrap gap-3 items-center" style="margin-bottom:10px">
       <span style="min-width:96px"><b>渲染引擎</b></span>
       <span class="hint grow">Playwright —— 面板只用这一个引擎，装没装由服务自己探测，
-        状态见上方徽标。装法：在面板用的那个 Python 里执行
-        <code>pip install playwright</code>（只要包本身，不用再下载浏览器，
-        面板会复用本机的 Chrome / Edge）。</span>
+        状态见上方徽标。装法：点下面的「下载浏览器核心」（面板会把 Playwright
+        与浏览器内核一起装好），或者在面板用的那个 Python 里执行
+        <code>pip install playwright</code>。</span>
     </div>
     <div class="row wrap gap-3 items-center" style="margin-bottom:10px">
       <span style="min-width:96px"><b>浏览器</b></span>
@@ -115,6 +115,34 @@
              placeholder="留空 = 自动探测（Chrome / Edge / Chromium）"
              style="min-width:240px" aria-label="浏览器路径">
       <button class="btn btn--sm" id="sys-render-detect" type="button">重新探测</button>
+    </div>
+    <div class="row wrap gap-3 items-center" style="margin-bottom:10px">
+      <span style="min-width:96px"><b>浏览器核心</b></span>
+      <select class="input" id="sys-render-mirror" style="width:auto;min-width:150px"
+              aria-label="下载源"></select>
+      <input class="input" id="sys-render-version" type="text" style="width:215px"
+             placeholder="版本（留空用推荐）" aria-label="内核版本号">
+      <button class="btn btn--sm" id="sys-render-install" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-download"></use></svg>下载浏览器核心
+      </button>
+      <button class="btn btn--sm btn--danger-ghost" id="sys-render-install-cancel"
+              type="button" style="display:none">取消</button>
+    </div>
+    <div id="sys-render-install-box" style="display:none;margin:0 0 10px 0">
+      <div class="row gap-3 items-center" style="margin-bottom:6px">
+        <span class="hint grow" id="sys-render-install-msg"></span>
+        <span class="hint" id="sys-render-install-pct"></span>
+      </div>
+      <div style="height:6px;border-radius:999px;background:var(--border);overflow:hidden">
+        <div id="sys-render-install-bar"
+             style="height:100%;width:0;background:var(--primary);transition:width .2s"></div>
+      </div>
+    </div>
+    <div class="row wrap gap-3 items-center" style="margin-bottom:10px">
+      <span style="min-width:96px"></span>
+      <span class="hint grow">服务器上既没有 Chrome / Edge 又没装 Playwright 时点这个：
+        面板会把内核下到 <code>data/browsers/</code>（更新面板不会丢），
+        下完点「重新探测」或上面的「自检」。</span>
     </div>
     <div class="row wrap gap-4 items-center">
       <label class="row gap-2 items-center">
@@ -515,17 +543,18 @@
   $('sys-render-detect').addEventListener('click', function () {
     var btn = this;
     var restore = WM.busy(btn, '探测中');
-    WM.fetchJSON('/api/admin/render/browsers').then(function (res) {
+    refreshBrowsers().then(function (d) {
       restore();
-      if (!res.ok) { WM.toast(res.message || '探测失败', 'danger'); return; }
-      paintRender(res.data.status);
+      if (!d) { WM.toast('探测失败', 'danger'); return; }
       // 用户填了路径却没探测到，要**明说**。只显示自动探测的结果会让人以为
       // 路径填错了但看不出错在哪 —— 而实际上服务端会一直用他填的那个。
-      var custom = res.data.custom || '';
-      if (custom && !res.data.custom_exists) {
+      var custom = d.custom || '';
+      var status = d.status || {};
+      if (custom && !d.custom_exists) {
         WM.toast('填的这个路径不存在：' + custom, 'danger');
-      } else if (res.data.auto) {
-        WM.toast('探测到浏览器：' + res.data.auto);
+      } else if (d.auto) {
+        var where = status.browser_source === 'panel' ? '（面板下载的内核）' : '';
+        WM.toast('探测到浏览器' + where + '：' + d.auto);
       } else {
         WM.toast('没探测到任何浏览器', 'danger');
       }
@@ -559,9 +588,138 @@
       });
   });
 
+  /* ==================== 浏览器核心下载 ==================== */
+
+  var installTimer = null;
+
+  function fmtSize(n) {
+    n = parseInt(n, 10) || 0;
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+    if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
+    return n ? n + ' B' : '';
+  }
+
+  var STEP_NAMES = { pip: '安装 Playwright', download: '下载内核',
+                     unpack: '解压', verify: '验证' };
+
+  // 把任务状态画到进度条上。终态（成功/失败/取消）也留着显示 —— 用户要看到
+  // 「失败了，为什么失败」，下次开跑时再被覆盖。
+  function paintInstall(st) {
+    st = st || {};
+    var running = st.state === 'running';
+    var btn = $('sys-render-install');
+    var cancel = $('sys-render-install-cancel');
+    if (!btn || !cancel) return;
+    btn.disabled = running;
+    cancel.style.display = running ? '' : 'none';
+
+    var box = $('sys-render-install-box');
+    if (st.state === 'idle' && !st.message) { box.style.display = 'none'; return; }
+    box.style.display = '';
+
+    var step = STEP_NAMES[st.step] || '';
+    var text = st.message || '';
+    // 失败时把原因一起显示：只写「下载失败」等于让用户去猜（原因可能是
+    // 404、连不上、没权限……处理办法完全不同）
+    if (st.state === 'failed' && st.error) text = (text || '下载失败') + '：' + st.error;
+    $('sys-render-install-msg').textContent = (step ? '[' + step + '] ' : '') + text;
+    if (st.total) {
+      $('sys-render-install-pct').textContent =
+        fmtSize(st.received) + ' / ' + fmtSize(st.total) +
+        (st.percent != null ? '（' + st.percent + '%）' : '');
+    } else {
+      $('sys-render-install-pct').textContent = fmtSize(st.received);
+    }
+    var bar = $('sys-render-install-bar');
+    var width = st.percent != null ? st.percent
+              : (st.state === 'done' ? 100 : (running ? 8 : 0));
+    bar.style.width = width + '%';
+    bar.style.background = st.state === 'failed' ? 'var(--danger)'
+                         : st.state === 'cancelled' ? 'var(--muted)'
+                         : 'var(--primary)';
+  }
+
+  function stopInstallPoll() {
+    if (installTimer) { clearInterval(installTimer); installTimer = null; }
+  }
+
+  function startInstallPoll() {
+    stopInstallPoll();
+    installTimer = setInterval(pollInstall, 1000);
+  }
+
+  function pollInstall() {
+    WM.fetchJSON('/api/admin/render/browser/install').then(function (res) {
+      if (!$('sys-render-install-box')) { stopInstallPoll(); return; }
+      if (!res.ok) return;
+      var st = (res.data || {}).install || {};
+      paintInstall(st);
+      if (res.data.renderer) paintRender(res.data.renderer);
+      if (st.state === 'running') return;
+      stopInstallPoll();
+      if (st.state === 'done') {
+        WM.toast('浏览器核心已装好，点「自检」试试出图');
+        refreshBrowsers();            // 把「浏览器」那行刷成刚装好的内核
+      } else if (st.state === 'failed') {
+        WM.toast('下载失败：' + (st.error || st.message || ''), 'danger');
+      }
+    });
+  }
+
+  // 下载源下拉 + 版本占位 + 任务状态一起刷新（点「重新探测」也走这条）
+  function refreshBrowsers() {
+    return WM.fetchJSON('/api/admin/render/browsers').then(function (res) {
+      if (!$('sys-render-mirror')) return null;      // 请求期间用户切走了
+      if (!res.ok) return null;
+      var d = res.data || {};
+      paintRender(d.status);
+      var sel = $('sys-render-mirror');
+      if (sel && sel.dataset.filled !== '1' && (d.mirrors || []).length) {
+        sel.innerHTML = d.mirrors.map(function (m) {
+          return '<option value="' + WM.esc(m.id) + '"' +
+                 (m.id === d.default_mirror ? ' selected' : '') + '>' +
+                 WM.esc(m.name) + '</option>';
+        }).join('');
+        sel.title = d.mirrors.map(function (m) {
+          return m.name + '：' + m.desc;
+        }).join('\n');
+        sel.dataset.filled = '1';
+        var v = $('sys-render-version');
+        if (v) v.placeholder = '版本（留空用 ' + (d.default_version || '推荐值') + '）';
+      }
+      paintInstall(d.install);
+      // 打开页面时任务还在跑（切走又切回来）→ 接着轮询
+      if ((d.install || {}).state === 'running') startInstallPoll();
+      return d;
+    });
+  }
+
+  $('sys-render-install').addEventListener('click', function () {
+    var btn = this;
+    var restore = WM.busy(btn, '提交中');
+    WM.fetchJSON('/api/admin/render/browser/install', {
+      method: 'POST',
+      body: { mirror: $('sys-render-mirror').value,
+              version: $('sys-render-version').value.trim() }
+    }).then(function (res) {
+      restore();
+      if (!res.ok) { WM.toast(res.message || '提交失败', 'danger'); return; }
+      paintInstall(res.data.install);
+      startInstallPoll();
+    });
+  });
+
+  $('sys-render-install-cancel').addEventListener('click', function () {
+    var btn = this;
+    var restore = WM.busy(btn, '取消中');
+    WM.fetchJSON('/api/admin/render/browser/install/cancel', { method: 'POST', body: {} })
+      .then(function (res) { restore(); if (res.ok) pollInstall(); });
+  });
+
   /* ==================== 收尾 ==================== */
-  // 本页的监听器都挂在页面内的元素上，会随 innerHTML 被替换一起消失，
-  // 不像挂在 document 上那种需要 WM.onPageCleanup 摘 —— 这里没有要清的。
+  // 页面里的监听器都挂在页面内元素上（随 innerHTML 换掉一起消失），但
+  // **轮询定时器是活的**：切页前必须清掉，否则它会在别的页面上继续打接口。
+  WM.onPageCleanup(stopInstallPoll);
 
   function loadAll() {
     WM.fetchJSON('/api/admin/panel').then(function (res) {
@@ -582,6 +740,8 @@
       fillCharts(p.dashboard_charts || []);
       fillDisks(lastDisks, p.dashboard_disks_hidden || []);
       fillRender(p, res.data.renderer);
+      // 「下载浏览器核心」那块的控件与任务状态在另一个接口里
+      refreshBrowsers();
     });
   }
 

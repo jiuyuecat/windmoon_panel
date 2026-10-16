@@ -48,6 +48,7 @@
 """
 
 import os
+import platform
 import shutil
 import sys
 import threading
@@ -97,6 +98,74 @@ def _candidates() -> list:
     return [os.path.expandvars(p) for p in raw]
 
 
+# ---- 面板自己下载的浏览器核心 -----------------------------------------------
+# 服务器上常常没有任何系统浏览器。设置 → 系统设置 → 图片渲染 里那个「下载浏览器核心」
+# 会把 Chrome for Testing 解压到这个目录，布局固定：
+#
+#     <面板根>/data/browsers/chrome-<版本>-<平台>/chrome-<平台>/chrome
+#
+# 放 data/ 下是因为它同时被 `.gitignore` 和 `update.py` 的 RUNTIME_PATTERNS 护着 ——
+# 更新面板不会把它删掉。
+
+PANEL_BROWSERS_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "browsers")
+
+
+def panel_browser_dir() -> str:
+    return PANEL_BROWSERS_DIR
+
+
+def set_browser_dir(path: str) -> None:
+    """改面板浏览器目录。测试用，正常运行不用调。"""
+    global PANEL_BROWSERS_DIR
+    PANEL_BROWSERS_DIR = str(path or "")
+
+
+def platform_tag() -> str:
+    """chrome-for-testing 的平台名（也是它压缩包与目录名里的那个）。"""
+    if sys.platform.startswith("win"):
+        return "win64" if sys.maxsize > 2 ** 32 else "win32"
+    if sys.platform == "darwin":
+        return "mac-arm64" if platform.machine().lower() in ("arm64", "aarch64")             else "mac-x64"
+    return "linux64"
+
+
+def exe_in_package(tag: str) -> str:
+    """解压出来之后，可执行文件在包内的相对路径。"""
+    if tag.startswith("win"):
+        return os.path.join(f"chrome-{tag}", "chrome.exe")
+    if tag.startswith("mac"):
+        return os.path.join(f"chrome-{tag}", "Google Chrome for Testing.app",
+                            "Contents", "MacOS", "Google Chrome for Testing")
+    return os.path.join(f"chrome-{tag}", "chrome")
+
+
+def find_panel_browser() -> Optional[str]:
+    """面板自己下载的内核（装了多个就挑版本最新的那个）。找不到返回 None。"""
+    root = panel_browser_dir()
+    if not root or not os.path.isdir(root):
+        return None
+    rel = exe_in_package(platform_tag())
+    found = []
+    for name in os.listdir(root):
+        if name.startswith(".") or not name.startswith("chrome-"):
+            continue
+        path = os.path.join(root, name, rel)
+        if os.path.isfile(path):
+            found.append((name, path))
+    if not found:
+        return None
+    found.sort(reverse=True)          # chrome-<版本>-<平台>，按名字倒序 = 新版本在前
+    return found[0][1]
+
+
+def _under_panel_dir(path: str) -> bool:
+    root = panel_browser_dir()
+    if not root or not path:
+        return False
+    return os.path.abspath(path).startswith(os.path.abspath(root) + os.sep)
+
+
 def find_browser(explicit: str = "") -> Optional[str]:
     """找可用的浏览器可执行文件。返回绝对路径，找不到返回 None。
 
@@ -111,6 +180,10 @@ def find_browser(explicit: str = "") -> Optional[str]:
     for path in _candidates():
         if os.path.isfile(path):
             return path
+    # 系统里没有，就轮到面板自己下载的那个内核（设置页「下载浏览器核心」装的）
+    downloaded = find_panel_browser()
+    if downloaded:
+        return downloaded
     # 最后再试 PATH 里的名字（有些发行版装在非标准位置）
     for name in ("google-chrome", "google-chrome-stable", "chromium",
                  "chromium-browser", "chrome", "msedge"):
@@ -190,7 +263,17 @@ class RenderService:
     def status(self) -> dict:
         """给系统设置页看的当前状态。"""
         cfg = self.settings()
+        explicit = str(cfg.get("chrome_path") or "").strip()
         browser = find_browser(cfg.get("chrome_path"))
+        panel_browser = find_panel_browser() or ""
+        if browser and explicit:
+            source = "custom"
+        elif browser and panel_browser and os.path.abspath(browser) == os.path.abspath(panel_browser):
+            source = "panel"
+        elif browser:
+            source = "system"
+        else:
+            source = ""
         engine = self._pick_engine()
         # 先把信号量跟当前配置对齐再报并发数。只在 render() 里对齐的话，
         # 用户在系统设置里把并发从 2 改成 8 之后，页面上的「并发」还显示 2，
@@ -200,6 +283,10 @@ class RenderService:
             "engine_effective": engine,
             "browser": browser or "",
             "browser_found": bool(browser),
+            "browser_source": source,
+            # 面板自己下载的那个（不管这次实际用的是不是它）—— 页面要能显示
+            # 「已经下过一个内核了」，用户才知道「重新探测」为什么没换浏览器
+            "panel_browser": panel_browser,
             "playwright": _has_module("playwright"),
             "concurrency": self._sem_size,
             "timeout_ms": cfg.get("timeout_ms"),
@@ -257,11 +344,13 @@ class RenderService:
             # 含糊成一句「都没装或者没找到浏览器」等于让人自己猜。
             if not _has_module("playwright"):
                 message = ("没有可用的渲染引擎：playwright 没装。"
-                           "在面板用的那个 Python 里执行 pip install playwright"
-                           "后重启面板。")
+                           "去「面板设置 → 系统设置 → 图片渲染」点「下载浏览器核心」"
+                           "（面板会连包带浏览器一起装好），"
+                           "或者在面板用的那个 Python 里执行 pip install playwright。")
             else:
                 message = ("渲染引擎装了，但没找到本机的 Chrome / Edge。"
-                           "去「面板设置 → 系统设置 → 图片渲染」手动填浏览器路径。")
+                           "去「面板设置 → 系统设置 → 图片渲染」点「下载浏览器核心」，"
+                           "或者在那里手动填浏览器路径。")
             self._set_error(f"RenderUnavailable: {message}")
             with self._lock:
                 self._stats["fail"] += 1
@@ -302,7 +391,10 @@ class RenderService:
                     "height": int(height) if height else 600}
         with sync_playwright() as pw:
             launch_kwargs = {"headless": bool(cfg.get("headless", True))}
-            if cfg.get("chrome_path"):
+            if cfg.get("chrome_path") or _under_panel_dir(browser_path):
+                # 用户指定的路径、或面板自己下载的内核 —— 直接指可执行文件。
+                # 这两种都不能走 channel：channel 只认系统装的 Chrome，服务器上
+                # 没有系统浏览器，试一次就是白等一个失败的进程。
                 launch_kwargs["executable_path"] = browser_path
             else:
                 # 走 channel 复用系统 Chrome，比 executable_path 更省心

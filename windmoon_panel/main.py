@@ -46,6 +46,9 @@ from core.qq_connection import QQConnection
 # 面板不会因为「没装渲染引擎」而起不来，只会在渲染时明确报错。
 from core.render import RenderService as _RenderService
 from core import render as _render_lib
+# 浏览器核心下载（设置 → 系统设置 → 图片渲染 里那个按钮）。同理：只用标准库，
+# 下载动作跑在它自己起的后台线程里，面板不会因为它在下载而卡住。
+from core import browser_install as _browser_install
 
 # ---------- 导入配置系统 ----------
 from config import (
@@ -62,7 +65,7 @@ _log_cfg = get_logging_config()
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.4.2")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.6.0")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
@@ -1387,6 +1390,8 @@ class MainApplication:
         # 「为什么渲染不了」。真渲染时才报错。
         self.render_service = _RenderService(log, config_loader=_config_loader)
         self.core_api.attach_render(self.render_service)
+        # 「下载浏览器核心」的执行者。状态就存在它自己身上（单进程，不落盘）
+        self.browser_installer = _browser_install.BrowserInstaller(log)
         _render_now = self.render_service.status()
         log.info(f"图片渲染服务已挂载（引擎: {_render_now.get('engine_effective') or '不可用'}"
                  f"，浏览器: {_render_now.get('browser') or '未找到'}）")
@@ -1759,12 +1764,65 @@ class MainApplication:
                 'custom_exists': bool(explicit and os.path.isfile(
                     os.path.expandvars(os.path.expanduser(explicit)))),
                 'status': self.render_service.status(),
+                # 「下载浏览器核心」那一块要的东西：可选下载源、推荐版本、
+                # 内核装到哪、当前有没有任务在跑（页面加载时直接照着画）
+                'mirrors': _browser_install.mirrors(),
+                'default_mirror': _browser_install.DEFAULT_MIRROR,
+                'default_version': (_browser_install.playwright_chrome_version()
+                                    or _browser_install.FALLBACK_VERSION),
+                'browser_dir': self.browser_installer.browser_dir(),
+                'install': self.browser_installer.status(),
             })
 
         app.add_url_rule('/api/admin/render/test', 'admin_render_test',
                          require_admin(_admin_render_test), methods=['POST'])
         app.add_url_rule('/api/admin/render/browsers', 'admin_render_browsers',
                          require_admin(_admin_render_browsers), methods=['GET'])
+
+        # ---- 浏览器核心下载（服务器上没有 Chrome / 没装 Playwright 时的救命按钮）----
+        # 照 EasyBot 的「管理渲染器 → 安装专用浏览器」做的：选下载源 → 下载 →
+        # 页面上看进度。三件事都必须在后台线程里干（面板是 gevent 且没 monkey
+        # patch，请求里下载一百多兆会把整个面板冻住），所以是「POST 起任务，
+        # 页面轮询 GET」两步。
+        def _admin_render_install_start():
+            body = flask.request.get_json(silent=True) or {}
+            try:
+                state = self.browser_installer.start(
+                    mirror=str(body.get('mirror') or ''),
+                    version=str(body.get('version') or ''),
+                    base_url=str(body.get('base_url') or ''))
+            except RuntimeError as exc:
+                # 已经有一个在跑：不是错误用法，只是「现在不行」，用 409 让前端能分开处理
+                return flask.jsonify({'success': False, 'message': str(exc)}), 409
+            return flask.jsonify({'success': True, 'message': '已开始下载',
+                                  'install': state})
+
+        def _admin_render_install_status():
+            """轮询用：任务状态 + 渲染器状态一起回，页面一次请求把徽标和进度都刷新。"""
+            return flask.jsonify({
+                'success': True,
+                'install': self.browser_installer.status(),
+                'renderer': self.render_service.status(),
+            })
+
+        def _admin_render_install_cancel():
+            stopped = self.browser_installer.cancel()
+            return flask.jsonify({
+                'success': True,
+                'cancelled': stopped,
+                'message': '已请求取消' if stopped else '当前没有在跑的任务',
+                'install': self.browser_installer.status(),
+            })
+
+        app.add_url_rule('/api/admin/render/browser/install',
+                         'admin_render_install_start',
+                         require_admin(_admin_render_install_start), methods=['POST'])
+        app.add_url_rule('/api/admin/render/browser/install',
+                         'admin_render_install_status',
+                         require_admin(_admin_render_install_status), methods=['GET'])
+        app.add_url_rule('/api/admin/render/browser/install/cancel',
+                         'admin_render_install_cancel',
+                         require_admin(_admin_render_install_cancel), methods=['POST'])
 
         # ---- 实时日志（「面板设置 → 实时日志」用）----
         def _admin_logs():

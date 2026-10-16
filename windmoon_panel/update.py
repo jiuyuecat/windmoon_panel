@@ -63,6 +63,7 @@ RUNTIME_PATTERNS = [
     "tools/private_key.pem",
     "plugins/quiz_system/questions.json",
     "plugins/*/data/*",          # 插件 data/ 下一切（含嵌套的 cache/、wordcloud_picture/）
+    "data/browsers/*",           # 「下载浏览器核心」装的浏览器内核（一百多兆，绝不删）
 ]
 # 上面 glob 的例外：静态只读、跟着仓库走的一言库（* 会跨 / 匹配，所以要显式放行）
 RUNTIME_KEEP = {
