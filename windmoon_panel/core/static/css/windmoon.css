@@ -349,7 +349,11 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 
 /* 开关 */
 .switch { position: relative; display: inline-block; width: 38px; height: 22px; flex: none; }
-.switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+/* input 铺满整个开关并压在滑块上层：点可见的滑块命中的就是 checkbox 本身。
+   不能只靠 <label> 转发点击 —— 全站绝大多数开关写的是 <span class="switch">，
+   那不是 label，点它不会勾选里面的 checkbox（表现就是开关怎么点都不动）。 */
+.switch input { position: absolute; inset: 0; z-index: 1; opacity: 0;
+                width: 100%; height: 100%; margin: 0; cursor: pointer; }
 .switch i {
   position: absolute; inset: 0; border-radius: 999px; background: var(--border-strong);
   transition: background .16s; display: block;

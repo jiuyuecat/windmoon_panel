@@ -491,9 +491,12 @@
   }
 
   /* ==================== 开关（纯 CSS，无需 JS） ==================== */
-  /* .switch 的结构是 <label class="switch"><input type=checkbox><i></i></label>，
-     勾选态完全由 CSS 的 :checked 处理，所以这里**不需要**任何代码 ——
-     原来每个页面手写的 updateToggleState() 统统删掉。 */
+  /* 勾选态完全由 CSS 的 :checked 处理，所以这里**不需要**任何代码 ——
+     原来每个页面手写的 updateToggleState() 统统删掉。
+
+     结构可以是 <span class="switch"> 也可以是 <label>：能不能点中靠的是 CSS
+     把 input 铺满整个开关（见 windmoon.css 的 .switch input），**不靠** label
+     转发点击。全站绝大多数开关写的是 span，而 span 不会转发。 */
 
   /* ==================== 页面收尾 ==================== */
   /* 页面片段里的 setInterval / document 级监听器**不会**随 innerHTML 被替换而消失。

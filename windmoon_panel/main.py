@@ -102,6 +102,25 @@ app = flask.Flask(__name__, static_folder="core/static", static_url_path="/stati
                   template_folder="core/templates")
 app.secret_key = os.urandom(64)
 
+
+def _static_ver(rel_path: str) -> str:
+    """静态资源的版本号（文件 mtime）。
+
+    改了 windmoon.css 之后，浏览器手里那份缓存可能还是旧的（没有 Cache-Control
+    时浏览器会按 Last-Modified 做启发式缓存），表现就是「改了没生效」。给 URL
+    挂上 `?v=`，文件一变 URL 就变，缓存自然失效。
+    """
+    try:
+        return str(int(os.path.getmtime(os.path.join("core/static", rel_path))))
+    except OSError:
+        return "0"
+
+
+@app.context_processor
+def _inject_static_ver() -> dict:
+    return {"css_ver": _static_ver("css/windmoon.css"),
+            "js_ver": _static_ver("js/windmoon.js")}
+
 log = logging.getLogger(__name__)
 
 # =====================================================================
