@@ -213,7 +213,7 @@ _JS = r'''
     });
   });
 
-  /* ---------------- 在线玩家：点了就填进「以玩家身份」 ---------------- */
+  /* ---------------- 在线玩家：点了就填进「变量解析玩家」 ---------------- */
 
   function loadPlayers() {
     var box = document.getElementById('mc-con-players');
@@ -248,7 +248,7 @@ _JS = r'''
     var btn = e.target.closest('[data-player]');
     if (!btn) return;
     document.getElementById('mc-con-player').value = btn.dataset.player;
-    WM.toast('将以「' + btn.dataset.player + '」的身份执行', 'info');
+    WM.toast('命令里的 %变量% 将按「' + btn.dataset.player + '」解析', 'info');
   });
 
   /* ---------------- 设置与分组 ---------------- */
@@ -471,12 +471,12 @@ def get_html() -> str:
              'background:var(--surface-2);border-radius:8px;padding:10px"></div>'
              '<div class="row gap-2" style="margin-top:10px">'
              '<input class="input mono grow" id="mc-con-in" placeholder="输入命令，例如：list">'
-             '<input class="input" id="mc-con-player" placeholder="以玩家身份执行（选填）" style="width:180px">'
+             '<input class="input" id="mc-con-player" placeholder="变量用谁解析（选填）" style="width:180px">'
              '<button class="btn btn--primary" id="mc-con-send" type="button">发送</button>'
              '</div>',
     ) + '</div>'
     body += '<div>' + card(
-        "在线玩家", "选中一台服务器后显示；点名字 = 以他的身份执行命令",
+        "在线玩家", "选中一台服务器后显示；点名字 = 命令里的 %变量% 按他解析",
         icon="users", tight=True,
         body='<div id="mc-con-players" class="card-body">—</div>',
     ) + '</div>'

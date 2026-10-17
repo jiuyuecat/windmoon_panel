@@ -19,6 +19,7 @@ from flask import request
 
 from ..core import commands as engine
 from ..core import ctx, db, settings, words
+from ..core.render import strip_colors
 from .common import atoi, body, fail, ok, truthy
 
 #: 命令类型：0 回文本 / 1 执行命令 / 2 PAPI 文本（见 core/commands.py 的说明）
@@ -417,7 +418,10 @@ def console_run():
                             "result": out, "online": False})
             continue
         try:
-            resp = ctx.call(bridge.run_command(sid, command, player_name=player),
+            # 命令一律以控制台身份执行（这样回显才能被插件捕获、回帧带回）；
+            # player 只作为 PAPI 变量的解析上下文，填了就顺带解析 %xxx%
+            resp = ctx.call(bridge.run_command(sid, command, player_name=player,
+                                               enable_papi=bool(player)),
                             timeout=20, what="远程命令")
         except Exception as e:
             out = f"下发失败：{type(e).__name__}: {e}"
@@ -433,7 +437,9 @@ def console_run():
                             "result": out, "online": True})
             continue
 
-        text = str(resp.get("result") or resp.get("message") or "")
+        # 插件回的是命令的原始回显，带 § 颜色码 —— 网页控制台是纯文本，
+        # 不洗就显示成 §a 这种字面量
+        text = strip_colors(str(resp.get("result") or resp.get("message") or ""))
         good = bool(resp.get("success", True))
         db.add_console(sid, kind="out", content=text or "（无输出）", operator="服务器")
         results.append({"server_id": sid, "name": label, "success": good,

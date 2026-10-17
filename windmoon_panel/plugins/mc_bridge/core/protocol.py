@@ -32,7 +32,8 @@ OP_PACKET = 4
 OP_CALLBACK = 5
 
 # ---- 面板 → MC 插件（`exec_op`）----
-#: 让服务端跑一条命令。`player_name` 为空表示走控制台。
+#: 让服务端跑一条命令。命令一律以**控制台身份**执行，回帧的 `result` 是命令回显；
+#: `player_name` 只是 PAPI 变量的解析上下文（`enable_papi=true` 时生效）。
 EXEC_RUN_COMMAND = "RUN_COMMAND"
 EXEC_GET_SERVER_INFO = "GET_SERVER_INFO"
 EXEC_PLAYER_LIST = "PLAYER_LIST"
@@ -137,10 +138,15 @@ def error_callback(callback_id: str, code: str, message: str) -> dict:
 # ---- 具体动作（只包一层，省得调用方自己拼字段名）----
 
 def run_command(command: str, player_name: str = "", enable_papi: bool = False,
-                callback_id: Optional[str] = None) -> dict:
-    """让服务端执行命令。player_name 非空时以该玩家身份执行。"""
+                as_player: bool = False, callback_id: Optional[str] = None) -> dict:
+    """让服务端执行命令，回帧带命令回显（`result`）。
+
+    `player_name` 是 PAPI 变量的解析上下文，不是执行身份；确实需要玩家身份才跑得
+    起来的命令才传 `as_player=True`（那条路的回显进玩家聊天栏，面板拿不到）。
+    """
     return packet(EXEC_RUN_COMMAND, callback_id,
-                  command=command, player_name=player_name or "", enable_papi=bool(enable_papi))
+                  command=command, player_name=player_name or "",
+                  enable_papi=bool(enable_papi), as_player=bool(as_player))
 
 
 def papi_query(query_text: str, player_name: str = "", callback_id: Optional[str] = None) -> dict:

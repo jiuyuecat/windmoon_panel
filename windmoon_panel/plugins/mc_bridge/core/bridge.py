@@ -822,11 +822,16 @@ class BridgeServer:
             sess.pending.pop(cbid, None)
 
     async def run_command(self, server_id: str, command: str,
-                          player_name: str = "", timeout: float = REQUEST_TIMEOUT):
-        """让某台服务器执行一条命令。返回回帧（含 result 字段）或 None。"""
+                          player_name: str = "", enable_papi: bool = False,
+                          as_player: bool = False, timeout: float = REQUEST_TIMEOUT):
+        """让某台服务器执行一条命令。返回回帧（含 `result` 命令回显）或 None。
+
+        `player_name` 只作为 PAPI 变量上下文；要玩家身份执行传 `as_player=True`。
+        """
         return await self.request(
             server_id,
-            P.run_command(command, player_name=player_name, enable_papi=bool(player_name)),
+            P.run_command(command, player_name=player_name,
+                          enable_papi=bool(enable_papi), as_player=bool(as_player)),
             timeout=timeout)
 
     async def papi_query(self, server_id: str, text: str, player_name: str = "",

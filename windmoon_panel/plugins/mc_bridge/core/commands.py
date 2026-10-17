@@ -326,15 +326,19 @@ def _unwrap(resp: Optional[dict], fallback: str) -> Optional[str]:
     三种回帧字段名都得认：PAPI 查询回 `text`，跑命令回 `result`，
     出错回 `message`。漏掉哪个都会让「命令明明执行了、群里却显示原样变量」
     这种看起来像没生效的现象。
+
+    取出来还要洗掉 MC 颜色码（`§a` 这类）：插件回的是命令的**原始回显**，
+    带色；群里是纯文本，不洗就显示成 `§a签到成功` 这种字面量。
     """
     if resp is None:
         return "（服务器没有响应）"
     if resp.get("success") is False:
         return str(resp.get("message") or "（执行失败）")
+    from .render import strip_colors
     for key in ("result", "text", "message"):
         value = resp.get(key)
         if value:
-            return str(value)
+            return strip_colors(str(value))
     return fallback
 
 

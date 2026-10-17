@@ -237,8 +237,10 @@ class FakeServer:
 
         if exec_op == "RUN_COMMAND":
             cmd = frame.get("command")
+            ctx = frame.get("player_name")
             self.log(f"🖥 面板要求执行命令：{cmd}"
-                     f"{'（以 ' + frame['player_name'] + ' 身份）' if frame.get('player_name') else '（控制台）'}")
+                     f"{'（变量按 ' + ctx + ' 解析）' if ctx else ''}"
+                     f"{'（以玩家身份执行）' if frame.get('as_player') else '（控制台身份）'}")
             if cbid:
                 await self.send({"op": 5, "callback_id": cbid,
                                  "success": True, "result": f"[假装执行了] {cmd}"})
