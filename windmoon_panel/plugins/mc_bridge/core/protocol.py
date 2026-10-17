@@ -96,11 +96,17 @@ def hello(version: str, interval: int, session_id: str, system: str = "windmoon-
     }
 
 
-def identify_success(server_name: str) -> dict:
+def identify_success(server_name: str, servers: Optional[list] = None) -> dict:
+    """密钥校验通过的回应。
+
+    `servers` 是面板里的服务器清单（`[{id, name}, …]`）—— 插件拿它做
+    `/wm feedback` 的 Tab 补全：连上就有候选，连不上就没有，玩家照样能手打。
+    """
     return {
         "op": OP_IDENTIFY_SUCCESS,
         "server_name": server_name,
         "support_get_plugin_list": False,
+        "servers": list(servers or []),
     }
 
 

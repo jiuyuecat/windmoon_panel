@@ -298,8 +298,15 @@ class BridgeServer:
                 self._warn(f"来自 {peer} 的连接被拒：密钥无效")
                 return
 
-            await ws.send(json.dumps(P.identify_success(session.server_name),
-                                     ensure_ascii=False))
+            # 服务器清单跟着握手一起下去：插件拿它做 /wm feedback 的 Tab 补全。
+            # 每次都重读一遍库，所以插件重连一次就能拿到最新的清单。
+            from .. import store
+            servers = await self.core.run_blocking(store.list_servers)
+            await ws.send(json.dumps(
+                P.identify_success(session.server_name,
+                                   servers=[{"id": s.get("id"), "name": s.get("name")}
+                                            for s in servers if s.get("name")]),
+                ensure_ascii=False))
             self._info(f"服务器「{session.server_name}」已接入 MC 桥"
                        f"（插件版本 {session.plugin_version or '未知'}，来自 {peer}）")
             await self.core.emit("mc.connected", session=session.describe(),
