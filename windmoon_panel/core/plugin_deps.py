@@ -4,7 +4,8 @@
 插件 pip 依赖管理
 
 每个插件可以在自己目录下放 requirements.txt。插件加载前调用 ensure_sync()：
-  · 缺包 / 版本不满足 → 用阿里云源装进面板自己的 .venv；
+  · 缺包 / 版本不满足 → 先给几个国内 PyPI 源测速，从最快的开始装进面板自己的
+    .venv，装失败自动换下一个源；
   · 装之前先 pip --dry-run --report 预检：会改动面板核心依赖、或别的插件
     已经拥有的包 → 直接拒绝并说明原因，绝不动手；
   · 装完把「这次真正新装/升级的包」（含传递依赖）记到 data/plugin_deps.json，
@@ -38,10 +39,24 @@ except Exception:  # pragma: no cover - packaging 应该由面板 requirements �
         return str(name).lower().replace("_", "-").replace(".", "-")
 
 
-ALIYUN_INDEX = "https://mirrors.aliyun.com/pypi/simple/"
+DEFAULT_INDEX = "https://mirrors.aliyun.com/pypi/simple/"
 MANIFEST_NAME = "plugin_deps.json"
 # 这几个是 Python 环境自身的工具，任何插件都不许通过依赖安装去动它们
 PROTECTED_NAMES = {"pip", "setuptools", "wheel"}
+
+
+def _load_pip_mirrors(root: Path):
+    """按文件路径加载项目根目录的 pip_mirrors.py。
+
+    不用 `import pip_mirrors`：core/ 是包、pip_mirrors.py 在项目根，靠 sys.path
+    能不能碰到取决于从哪启动（被 tests/ 或别处导入时就可能碰不到）。
+    """
+    import importlib.util
+    path = Path(root) / "pip_mirrors.py"
+    spec = importlib.util.spec_from_file_location("_wm_pip_mirrors", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 @dataclass
@@ -63,7 +78,7 @@ class PluginDepManager:
     """线程安全：manifest 用 RLock；真正跑 pip 用单独的 install lock，同一时刻只有一个。"""
 
     def __init__(self, root_dir: str, plugin_dir: str, log=None,
-                 index_url: str = ALIYUN_INDEX):
+                 index_url: str = DEFAULT_INDEX):
         self.root = Path(root_dir).resolve()
         plugin_path = Path(plugin_dir)
         self.plugin_dir = plugin_path if plugin_path.is_absolute() else self.root / plugin_path
@@ -75,6 +90,8 @@ class PluginDepManager:
         self._install_lock = threading.Lock()
         self._states: Dict[str, dict] = {}
         self._state_lock = threading.Lock()
+        self._index_lock = threading.Lock()
+        self._indexes_cache: Optional[List[dict]] = None
         self._manifest = self._load_manifest()
         self._core_names = self._read_core_names()
 
@@ -112,6 +129,32 @@ class PluginDepManager:
                 problems.append(f"{req.name} 已装 {installed}，要求 {req.specifier}")
         return DepCheck(ok=not problems, needs_install=bool(problems), problems=problems)
 
+    def _indexes(self) -> List[dict]:
+        """按测速结果排好序的源列表（最快在前），进程内只算一次。
+
+        测速结果本身由 pip_mirrors 缓存 12 小时，所以同一台机器一天只测一次。
+        """
+        with self._index_lock:
+            if self._indexes_cache is not None:
+                return self._indexes_cache
+            try:
+                ranked = _load_pip_mirrors(self.root).rank_indexes(
+                    self.root, log=lambda s: self._say_global(s))
+            except Exception as e:
+                if self.log:
+                    self.log.warning(f"[插件依赖] 源测速失败，用默认源: {e}")
+                ranked = [{"name": "默认源", "url": self.index_url}]
+            # 环境变量强制指定时以它为准，测速列表只当兜底
+            if os.environ.get("WINDMOON_PIP_INDEX"):
+                ranked = [{"name": "指定的源", "url": self.index_url}]
+            self._indexes_cache = ranked
+            return ranked
+
+    def _say_global(self, line: str) -> None:
+        """测速日志没有具体插件归属，写面板日志。"""
+        if self.log:
+            self.log.info(f"[插件依赖] {line}")
+
     def ensure_sync(self, plugin_dir_name: str) -> DepResult:
         """同步确保依赖就绪。启动阶段/后台线程里调用。"""
         path = self.requirements_path(plugin_dir_name)
@@ -134,30 +177,50 @@ class PluginDepManager:
                 self._claim_requirements(plugin_dir_name, reqs)
                 return DepResult(ok=True)
 
-            conflicts = self._preflight(plugin_dir_name, path)
-            if conflicts:
-                msg = "依赖冲突，拒绝安装：" + "；".join(conflicts)
-                self._say(plugin_dir_name, msg)
-                return DepResult(ok=False, message=msg, conflicts=conflicts)
-
+            # 预检和安装必须用同一个源，否则「预检通过、安装时版本又变了」。
+            # 所以先定源，再拿这个源做预检；装失败才换下一个源重来。
+            last_error = ""
+            # 快照要在所有尝试之前拍：万一第一个源装了一半才失败，换源补装的部分
+            # 也得算进「这次新装的」，否则记账会漏。
             before = self._snapshot()
-            self._say(plugin_dir_name, "开始安装（阿里云源）…")
-            code, output = self._run_pip(plugin_dir_name, [
-                str(sys.executable), "-m", "pip", "install", "-r", str(path),
-                "-i", self.index_url, "--disable-pip-version-check", "--no-cache-dir",
-            ])
-            if code != 0:
-                tail = " | ".join(output[-6:]) if output else f"pip 退出码 {code}"
-                msg = f"依赖安装失败：{tail}"
-                self._say(plugin_dir_name, msg)
-                return DepResult(ok=False, message=msg)
+            for item in self._indexes():
+                index = item["url"]
+                label = item.get("name") or index
+                speed = f"（{item['mbps']} MB/s）" if item.get("mbps") else ""
 
-            after = self._snapshot()
-            installed = self._record_install(plugin_dir_name, before, after)
-            self._claim_requirements(plugin_dir_name, reqs)
-            self._say(plugin_dir_name, "依赖安装完成" +
-                      (f"：{', '.join(installed)}" if installed else ""))
-            return DepResult(ok=True, message="依赖安装完成", installed=installed)
+                conflicts = self._preflight(plugin_dir_name, path, index)
+                if conflicts["conflicts"]:
+                    msg = "依赖冲突，拒绝安装：" + "；".join(conflicts["conflicts"])
+                    self._say(plugin_dir_name, msg)
+                    return DepResult(ok=False, message=msg,
+                                     conflicts=conflicts["conflicts"])
+                if conflicts["error"]:
+                    # 预检没跑通（多半是这个源连不上），换下一个源，别误报成依赖冲突
+                    last_error = f"{label}：{conflicts['error']}"
+                    self._say(plugin_dir_name, f"{label} 预检失败，换下一个源…")
+                    continue
+
+                self._say(plugin_dir_name, f"开始安装（{label}{speed}）…")
+                code, output = self._run_pip(plugin_dir_name, [
+                    str(sys.executable), "-m", "pip", "install", "-r", str(path),
+                    "-i", index, "--disable-pip-version-check", "--no-cache-dir",
+                ])
+                if code != 0:
+                    tail = " | ".join(output[-4:]) if output else f"pip 退出码 {code}"
+                    last_error = f"{label}：{tail}"
+                    self._say(plugin_dir_name, f"{label} 安装失败，换下一个源…")
+                    continue
+
+                after = self._snapshot()
+                installed = self._record_install(plugin_dir_name, before, after)
+                self._claim_requirements(plugin_dir_name, reqs)
+                self._say(plugin_dir_name, "依赖安装完成" +
+                          (f"：{', '.join(installed)}" if installed else ""))
+                return DepResult(ok=True, message="依赖安装完成", installed=installed)
+
+            msg = f"依赖安装失败：所有源都试过了。最后一次：{last_error}"
+            self._say(plugin_dir_name, msg)
+            return DepResult(ok=False, message=msg)
 
     def start_install(self, plugin_dir_name: str, on_done: Optional[Callable] = None) -> dict:
         """后台线程安装。返回当前状态；装完调用 on_done(DepResult)。"""
@@ -368,22 +431,29 @@ class PluginDepManager:
     # 内部：预检 / 安装 / 记账
     # ------------------------------------------------------------------
 
-    def _preflight(self, plugin_dir_name: str, requirements: Path) -> List[str]:
-        """pip --dry-run --report，返回冲突说明；空列表表示可以装。"""
+    def _preflight(self, plugin_dir_name: str, requirements: Path,
+                   index: str) -> dict:
+        """pip --dry-run --report 预检。
+
+        返回 {"conflicts": [...], "error": "..."}：
+          · conflicts 非空 → 真的会动核心包/别的插件的包，拒绝安装；
+          · error 非空     → 预检本身没跑通（源连不上、解析失败），可以换源重试，
+                            不能当成依赖冲突。
+        """
         report_path = None
         try:
             fd, report_path = tempfile.mkstemp(prefix="wm-pip-report-", suffix=".json")
             os.close(fd)
             cmd = [str(sys.executable), "-m", "pip", "install", "-r", str(requirements),
                    "--dry-run", "--report", report_path,
-                   "-i", self.index_url, "--disable-pip-version-check", "--no-cache-dir"]
+                   "-i", index, "--disable-pip-version-check", "--no-cache-dir"]
             code, output = self._run_pip(plugin_dir_name, cmd, quiet=True)
             if code != 0:
                 tail = " | ".join(output[-4:]) if output else f"pip 退出码 {code}"
-                return [f"预检失败：{tail}"]
+                return {"conflicts": [], "error": f"预检失败：{tail}"}
             data = json.loads(Path(report_path).read_text(encoding="utf-8"))
         except Exception as e:
-            return [f"预检异常：{type(e).__name__}: {e}"]
+            return {"conflicts": [], "error": f"预检异常：{type(e).__name__}: {e}"}
         finally:
             if report_path:
                 try:
@@ -419,7 +489,7 @@ class PluginDepManager:
                 conflicts.append(
                     f"{name} 是手动安装的，不在依赖记录里（当前 {current}，"
                     f"本插件要求 {version}）")
-        return conflicts
+        return {"conflicts": conflicts, "error": ""}
 
     def _run_pip(self, plugin_dir_name: str, cmd: List[str], quiet: bool = False):
         output = []

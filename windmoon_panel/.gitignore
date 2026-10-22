@@ -33,8 +33,10 @@ data/invites.yaml
 data/qq_group_cache.json
 # data/plugin_deps.json   插件 pip 依赖账本：装了哪些包、哪个插件在用
 # data/plugin_trash/      删除插件时把插件目录挪到这里（保留原样，不自动清）
+# data/pip_mirror.json     PyPI 源测速结果（12 小时过期，各机器速度不一样）
 data/plugin_deps.json
 data/plugin_trash/
+data/pip_mirror.json
 # data/browsers/          面板「下载浏览器核心」装的内核（一百多兆二进制，别进仓库）
 data/browsers/
 config/qqbot.yaml

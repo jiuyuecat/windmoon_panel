@@ -5,7 +5,8 @@
 
 目标：直接 `python main.py` 就行 ——
   1. 不在项目自己的 .venv 里？创建（没有的话）并用它重新启动 main.py；
-  2. 在 .venv 里但 requirements.txt 里有包没装？自动用阿里云源补齐；
+  2. 在 .venv 里但 requirements.txt 里有包没装？先给几个国内 PyPI 源测速，
+     从最快的开始装，装失败自动换下一个源；
   3. 都齐了就直接返回，main.py 继续正常启动，不再碰 pip。
 
 依赖全部装在 <项目>/.venv/Lib/site-packages（Linux 是 .venv/lib/...），
@@ -20,8 +21,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-# 统一用阿里云源；想换源就改这里（或设置环境变量 WINDMOON_PIP_INDEX）
-ALIYUN_INDEX = "https://mirrors.aliyun.com/pypi/simple/"
+# 默认源（测速都失败时的兜底）；想强制指定就设置环境变量 WINDMOON_PIP_INDEX
+DEFAULT_INDEX = "https://mirrors.aliyun.com/pypi/simple/"
 
 _REQ_NAME = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)")
 
@@ -89,21 +90,39 @@ def _relaunch(venv_python: Path, script: Path, root: Path) -> None:
 
 def _install_missing(venv_python: Path, requirements: Path, root: Path,
                      missing: list[str]) -> None:
-    index = os.environ.get("WINDMOON_PIP_INDEX", ALIYUN_INDEX)
     print(f"[自举] .venv 里缺少 {len(missing)} 个包：{', '.join(missing)}", flush=True)
-    print(f"[自举] 正在从 {index} 安装（只有缺包时才会执行这一步）…", flush=True)
-    cmd = [str(venv_python), "-m", "pip", "install",
-           "-r", str(requirements), "-i", index,
-           "--disable-pip-version-check", "--no-cache-dir"]
+
+    # 国内几个源速度差十几倍（同一台机器上阿里云 0.5 MB/s、华为云 4 MB/s 很常见），
+    # 所以先测速挑最快的；测完把结果缓存 12 小时，下次启动不再等。
     try:
-        subprocess.check_call(cmd, cwd=str(root))
-    except subprocess.CalledProcessError:
-        manual = subprocess.list2cmdline(cmd) if os.name == "nt" else " ".join(cmd)
-        raise SystemExit(
-            "[自举] 依赖安装失败，请检查网络后重试。\n"
-            f"  手动安装命令：{manual}")
-    # 让当前进程也能立刻看到新装的包（一般用不到，稳妥起见）。
-    importlib.invalidate_caches()
+        import pip_mirrors
+        ranked = pip_mirrors.rank_indexes(
+            root, log=lambda s: print(f"[自举] {s}", flush=True))
+    except Exception as e:
+        print(f"[自举] 测速失败（{e}），直接用默认源", flush=True)
+        ranked = [{"name": "默认源", "url": DEFAULT_INDEX}]
+
+    last_error = ""
+    for item in ranked:
+        index = item["url"]
+        print(f"[自举] 正在从 {index} 安装（只有缺包时才会执行这一步）…", flush=True)
+        cmd = [str(venv_python), "-m", "pip", "install",
+               "-r", str(requirements), "-i", index,
+               "--disable-pip-version-check", "--no-cache-dir"]
+        try:
+            subprocess.check_call(cmd, cwd=str(root))
+            # 让当前进程也能立刻看到新装的包（一般用不到，稳妥起见）。
+            importlib.invalidate_caches()
+            return
+        except (subprocess.CalledProcessError, OSError) as e:
+            last_error = str(e)
+            print(f"[自举] {item.get('name') or index} 安装失败，换下一个源…", flush=True)
+
+    manual = subprocess.list2cmdline(cmd) if os.name == "nt" else " ".join(cmd)
+    raise SystemExit(
+        "[自举] 所有源都装失败了，请检查网络后重试。\n"
+        f"  最后一次错误：{last_error}\n"
+        f"  手动安装命令：{manual}")
 
 
 def ensure_runtime(script_path: str) -> None:
