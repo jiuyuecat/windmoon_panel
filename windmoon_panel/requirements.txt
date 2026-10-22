@@ -1,0 +1,19 @@
+# Windmoon Panel runtime dependencies
+# Usage: just run main.py. bootstrap.py creates .venv
+# and installs only the missing packages into it, using the Aliyun mirror by default.
+# Manual: .venv\Scripts\python -m pip install -r requirements.txt
+#
+# 这里只放「面板本体」用的包。插件自己的 pip 依赖写在 plugins/<插件>/requirements.txt，
+# 加载插件时自动安装（见 core/plugin_deps.py）。插件装的包也不会覆盖这里的版本。
+
+# ---- Panel core ----
+Flask>=3.0
+gevent>=24.2
+colorlog>=6.7
+PyYAML>=6.0
+psutil>=5.9
+websockets>=12.0
+packaging>=23       # 插件依赖检查/清理用（core/plugin_deps.py）
+
+# ---- Optional: image rendering (browser kernel still comes from data/browsers/) ----
+playwright>=1.40

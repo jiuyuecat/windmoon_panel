@@ -174,6 +174,9 @@
     <div><h3>已加载插件</h3><p id="plugin-count-hint">加载中…</p></div>
     <div class="actions">
       <input id="plugin-file-input" type="file" accept=".zip" hidden>
+      <button id="deps-cleanup-btn" class="btn btn--sm" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-trash"></use></svg>清理依赖
+      </button>
       <button id="upload-plugin-btn" class="btn btn--sm btn--primary" type="button">
         <svg class="ic ic-13"><use href="/static/icons.svg#i-plus"></use></svg>上传插件
       </button>
@@ -212,8 +215,37 @@
           <button data-action="reload" data-cascade="true"><svg class="ic ic-14"><use href="/static/icons.svg#i-refresh"></use></svg>级联重载${dependents.length ? ` (${dependents.length})` : ''}</button>
           <div class="sep"></div>
           <button data-action="config"><svg class="ic ic-14"><use href="/static/icons.svg#i-file-text-o"></use></svg>配置文件</button>
+          <button data-action="delete" class="danger"><svg class="ic ic-14"><use href="/static/icons.svg#i-trash"></use></svg>删除插件</button>
         </div>
       </div>`;
+  }
+
+  /* 依赖状态：缺什么、正在装什么、装失败的原因，都写在卡片上。
+     failed 状态放在 missing 里面判断 —— 依赖已经满足时（用户改好了 requirements
+     或手动装了包）就该消失，不能一直挂着上次的失败记录。 */
+  function depHintOf(p) {
+    const ds = p.deps_status || {};
+    const requires = p.requires || [];
+    const missing = p.missing || [];
+    if (ds.state === 'running') {
+      return `<div class="desc" style="color:var(--primary)">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-spinner"></use></svg>
+          ${WM.esc(ds.message || '正在安装依赖…')}</div>`;
+    }
+    if (missing.length) {
+      if (ds.state === 'failed' && ds.error) {
+        return `<div class="desc" style="color:var(--danger)">
+            <svg class="ic ic-13"><use href="/static/icons.svg#i-exclamation-triangle"></use></svg>
+            依赖未就绪：${WM.esc(ds.error)}</div>`;
+      }
+      return `<div class="desc" style="color:var(--warn)">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-download"></use></svg>
+          缺依赖：${WM.esc(missing.join('；'))}（加载时自动安装）</div>`;
+    }
+    if (requires.length) {
+      return `<div class="desc">依赖：${WM.esc(requires.join('、'))}</div>`;
+    }
+    return '';
   }
 
   function renderPluginList(plugins, isAdmin) {
@@ -232,6 +264,10 @@
         ? '<span class="badge badge--ok">已启用</span>'
         : '<span class="badge badge--danger">已禁用</span>';
       const ver = p.version ? `<span class="badge">v${WM.esc(p.version)}</span>` : '';
+      const errHint = p.error
+        ? `<div class="desc" style="color:var(--danger)">
+             <svg class="ic ic-13"><use href="/static/icons.svg#i-exclamation-circle"></use></svg>
+             ${WM.esc(p.error)}</div>` : '';
       return `
         <div class="list-item">
           <div class="plugin-icon"><svg class="ic"><use href="/static/icons.svg#i-cube"></use></svg></div>
@@ -239,6 +275,8 @@
             <div class="title">${WM.esc(p.name)}</div>
             <div class="desc">${WM.esc(p.description || '无描述信息')}</div>
             ${depHint}
+            ${depHintOf(p)}
+            ${errHint}
           </div>
           ${ver}
           ${state}
@@ -291,6 +329,23 @@
       return;
     }
     const dependents = (pluginCache[name] || {}).dependents || [];
+    if (action === 'delete') {
+      WM.confirm({
+        title: '删除插件',
+        body: `确认删除插件「${name}」？目录会被移到 data/plugin_trash/（可反悔），`
+            + `它装的 pip 依赖不会自动删，之后可在「清理依赖」里查看。`
+            + (dependents.length ? `<br><b>注意：${dependents.join('、')} 依赖它。</b>` : ''),
+        danger: true,
+      }).then(yes => {
+        if (!yes) return;
+        WM.fetchJSON(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/delete`, { method: 'POST' })
+          .then(res => {
+            WM.toast(res.message || (res.ok ? '已删除' : '删除失败'), res.ok ? 'ok' : 'danger');
+            loadPluginData();
+          });
+      });
+      return;
+    }
     let what = { load: '加载', unload: '卸载', toggle: '启用/禁用切换', reload: '重载' }[action] || action;
     if (action === 'reload') {
       what = cascade ? '级联重载' : '重载';
@@ -307,9 +362,94 @@
       WM.fetchJSON(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/${action}`, init).then(res => {
         WM.toast(res.message || (res.ok ? '操作成功' : '操作失败'), res.ok ? 'ok' : 'danger');
         loadPluginData();
+        // 依赖在后台装，装完插件才真正加载 —— 轮询几次把状态刷出来
+        if (action === 'load' && res.data && res.data.installing) pollPluginDeps(40);
       });
     });
   }
+
+  /* 依赖安装中：定期刷新插件列表，直到没有 running 的依赖状态 */
+  let depPollTimer = null;
+  function pollPluginDeps(times) {
+    if (depPollTimer) clearTimeout(depPollTimer);
+    if (times <= 0) return;
+    depPollTimer = setTimeout(() => {
+      loadPluginData();
+      const busy = Object.values(pluginCache).some(
+        p => (p.deps_status || {}).state === 'running');
+      pollPluginDeps(busy ? times - 1 : 0);
+    }, 2000);
+  }
+
+  /* ==================== 清理依赖 ==================== */
+
+  function openDepsCleanup() {
+    WM.fetchJSON(`${ADMIN_PLUGINS_URL}/deps/cleanup`).then(res => {
+      if (!res.ok) { WM.toast(res.message || '读取失败', 'danger'); return; }
+      const { deletable = [], blocked = [] } = res.data || {};
+      if (!deletable.length && !blocked.length) {
+        WM.toast('没有插件装过的依赖残留', 'ok');
+        return;
+      }
+      const form = WM.el('div');
+      form.innerHTML = `
+        <p class="hint">只列出「装过但已经没有插件在用」的包。面板核心依赖、
+          安装插件前就存在的包、还被别的包依赖的包都不会出现在可删列表里。</p>
+        <div class="field">
+          <label>可安全删除（${deletable.length}）</label>
+          <div id="deps-deletable"></div>
+        </div>
+        ${blocked.length ? `<div class="field">
+          <label>不能删（${blocked.length}）</label>
+          <div id="deps-blocked"></div>
+        </div>` : ''}`;
+
+      const delBox = form.querySelector('#deps-deletable');
+      if (deletable.length) {
+        delBox.innerHTML = deletable.map(d => `
+          <label class="flex gap-2" style="align-items:center;padding:2px 0">
+            <input type="checkbox" value="${WM.esc(d.key)}" checked>
+            <span class="mono">${WM.esc(d.name)}</span>
+            <span class="badge">${WM.esc(d.version || '?')}</span>
+            ${d.note ? `<span class="desc" style="color:var(--warn)">${WM.esc(d.note)}</span>` : ''}
+          </label>`).join('');
+      } else {
+        delBox.innerHTML = '<p class="hint">没有可安全删除的包。</p>';
+      }
+      const blkBox = form.querySelector('#deps-blocked');
+      if (blkBox) {
+        blkBox.innerHTML = blocked.map(b => `
+          <div class="desc">${WM.esc(b.name)} ${WM.esc(b.version || '')}
+            —— ${WM.esc(b.reason || '')}</div>`).join('');
+      }
+
+      const foot = WM.el('div', 'flex gap-2');
+      const cancel = WM.el('button', 'btn', '取消'); cancel.type = 'button';
+      const run = WM.el('button', 'btn btn--danger', '删除选中'); run.type = 'button';
+      run.disabled = !deletable.length;
+      foot.appendChild(cancel); foot.appendChild(run);
+
+      const m = WM.modal({
+        title: '清理插件依赖', size: 'lg', icon: 'trash',
+        body: form, footer: foot,
+      });
+      cancel.addEventListener('click', m.close);
+      run.addEventListener('click', () => {
+        const picked = [...delBox.querySelectorAll('input:checked')].map(x => x.value);
+        if (!picked.length) { WM.toast('没有选中任何包', 'danger'); return; }
+        const restore = WM.busy(run, '删除中...');
+        WM.fetchJSON(`${ADMIN_PLUGINS_URL}/deps/cleanup`,
+          { method: 'POST', body: { packages: picked } }).then(r => {
+            restore();
+            WM.toast(r.message || (r.ok ? '已删除' : '删除失败'), r.ok ? 'ok' : 'danger');
+            if (r.ok) { m.close(); loadPluginData(); }
+          });
+      });
+    });
+  }
+
+  const cleanupBtn = $('deps-cleanup-btn');
+  if (cleanupBtn) cleanupBtn.addEventListener('click', openDepsCleanup);
 
   /* ==================== 配置编辑器 ==================== */
 

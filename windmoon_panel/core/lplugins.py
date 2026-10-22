@@ -114,6 +114,7 @@ class PluginController:
         main_api=None,
         core_api=None,
         plugin_dir: str = "plugins",
+        dep_manager=None,
     ):
         self.plugin_list: List[Plugin] = []
         self.plugin_map: Dict[str, Plugin] = {}
@@ -121,6 +122,10 @@ class PluginController:
         self.main_api = main_api
         self.core_api = core_api
         self.log = log
+        # 插件 pip 依赖管理器（core.plugin_deps.PluginDepManager）；
+        # 传 None 表示不管理依赖（框架可以脱离面板单独用）。
+        self.dep_manager = dep_manager
+        self._load_errors: Dict[str, str] = {}
 
         self._lock = threading.RLock()
         self._scanned_configs: Dict[str, PluginConfig] = {}
@@ -291,6 +296,7 @@ class PluginController:
         except Exception as e:
             self.log.error(f"插件 {plugin.name} 模块导入失败: {e}")
             plugin.error_info = f"模块导入失败: {e}"
+            self._load_errors[plugin.name] = plugin.error_info
             return False
 
     def _call_hook(self, func: Callable, plugin: "Plugin") -> None:
@@ -382,8 +388,19 @@ class PluginController:
                     self.log.error(f"插件 {name} 的依赖 {dep} 未加载，无法加载 {name}")
                     return False
 
-            # 构建 Plugin 实例
             plugin_dir = os.path.join(self.plugin_dir, config.plugin_dir_name)
+
+            # pip 依赖检查：插件目录下的 requirements.txt。缺包会在这一步装好；
+            # 冲突/装失败只记录并跳过本插件，绝不影响面板和其它插件。
+            if self.dep_manager is not None:
+                result = self.dep_manager.ensure_sync(config.plugin_dir_name)
+                if not result.ok:
+                    msg = f"pip 依赖未就绪: {result.message}"
+                    self.log.error(f"插件 {name} {msg}")
+                    self._load_errors[name] = msg
+                    return False
+
+            # 构建 Plugin 实例
             plugin = Plugin(plugin_dir, config, self)
 
             # 模块导入
@@ -415,6 +432,7 @@ class PluginController:
             plugin._load_time = time.time()
             self.plugin_list.append(plugin)
             self.plugin_map[name] = plugin
+            self._load_errors.pop(name, None)
             # 返回值反映 init/main 是否真的跑成功。以前这里无条件 return True，
             # 于是 init 抛异常的插件在界面上照样显示「加载成功」—— 页面没注册、
             # 监听器没挂上，用户却以为一切正常。plugin_manager 那个「从来没工作过
@@ -754,6 +772,10 @@ class PluginController:
     def is_loaded(self, name: str) -> bool:
         """判断插件是否已加载"""
         return name in self.plugin_map
+
+    def get_load_error(self, name: str) -> str:
+        """最近一次加载失败的原因（成功加载后会清掉）。"""
+        return self._load_errors.get(name, "")
 
     def has_dependency(self, plugin_name: str, dependency_name: str) -> bool:
         """判断某插件是否依赖另一插件"""

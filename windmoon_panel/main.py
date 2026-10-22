@@ -3,6 +3,13 @@ Windmoon Panel 主程序
 内置登录、账户管理与邀请码系统
 2025/9/20
 '''
+# ---- 运行时自举：保证跑在项目 .venv 里、依赖齐全 ----
+# 必须在下面导入 flask/gevent 之前执行。只有直接运行 main.py 时触发，
+# 被别的模块 import 时（比如测试）不碰虚拟环境。
+if __name__ == "__main__":
+    from bootstrap import ensure_runtime
+    ensure_runtime(__file__)
+
 import os
 import sys
 import json
@@ -47,6 +54,8 @@ from core import render as _render_lib
 # 浏览器核心下载（设置 → 系统设置 → 图片渲染 里那个按钮）。同理：只用标准库，
 # 下载动作跑在它自己起的后台线程里，面板不会因为它在下载而卡住。
 from core import browser_install as _browser_install
+# 插件 pip 依赖：插件目录下的 requirements.txt，加载插件时自动装进面板的 .venv
+from core.plugin_deps import PluginDepManager as _PluginDepManager
 
 # ---------- 导入配置系统 ----------
 from config import (
@@ -63,7 +72,7 @@ _log_cfg = get_logging_config()
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.7.3")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.8.0")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
@@ -1415,11 +1424,20 @@ class MainApplication:
 
         self.qq_connection = None
 
+        # 插件依赖管理器：读各插件目录的 requirements.txt，缺包时装进面板 .venv。
+        # 记录写在 data/plugin_deps.json（运行时数据，不进仓库、更新不覆盖）。
+        self.plugin_dep_manager = _PluginDepManager(
+            root_dir=os.path.dirname(os.path.abspath(__file__)),
+            plugin_dir=PLUGIN_DIR,
+            log=log,
+        )
+
         self.plugin_controller = lplugins.PluginController(
             log,
             main_api=self.api,
             core_api=self.core_api,
             plugin_dir=PLUGIN_DIR,
+            dep_manager=self.plugin_dep_manager,
         )
 
         # ---- 管理路由：插件管理 (需要管理员权限) ----
@@ -1442,6 +1460,7 @@ class MainApplication:
             items = []
             for name, cfg in configs.items():
                 status = self.plugin_controller.get_plugin_status(name)
+                dep_check = self.plugin_dep_manager.check(cfg.plugin_dir_name)
                 items.append({
                     'name': cfg.name,
                     'description': cfg.description,
@@ -1453,16 +1472,53 @@ class MainApplication:
                     'dependencies': cfg.dependencies,
                     'dependents': dependents.get(name, []),
                     'plugin_dir': cfg.plugin_dir_name,
+                    'requires': self.plugin_dep_manager.read_requirements(cfg.plugin_dir_name),
+                    'missing': dep_check.problems,
+                    'deps_status': self.plugin_dep_manager.status(cfg.plugin_dir_name),
+                    'error': self.plugin_controller.get_load_error(name),
                 })
             return flask.jsonify({'success': True, 'plugins': items})
 
         app.add_url_rule('/api/admin/plugins', 'admin_plugins_list', require_admin(_admin_plugins_list), methods=['GET'])
 
         def _admin_plugin_load(name):
+            """
+            加载插件。
+
+            有缺的 pip 依赖时不在这里同步装 —— 面板是 gevent WSGI，在请求里跑 pip
+            会把整个面板卡死。改成后台线程安装，装完自动加载；前端轮询插件列表里的
+            deps_status 看进度。冲突/失败会写进 deps_status.error，插件不会被加载。
+            """
+            configs = self.plugin_controller._scanned_configs
+            if not configs:
+                configs = self.plugin_controller.scan_plugins()
+            cfg = configs.get(name)
+            if not cfg:
+                return flask.jsonify({'success': False, 'message': '未找到该插件'}), 404
+
+            dep_check = self.plugin_dep_manager.check(cfg.plugin_dir_name)
+            if dep_check.needs_install:
+                state = self.plugin_dep_manager.status(cfg.plugin_dir_name)
+                if state.get('state') == 'running':
+                    return flask.jsonify({'success': True, 'installing': True,
+                                          'message': '依赖安装中，装完会自动加载'})
+
+                def _after_install(result, plugin_name=name):
+                    if result.ok:
+                        self.plugin_controller.load_plugin(plugin_name)
+
+                self.plugin_dep_manager.start_install(cfg.plugin_dir_name, on_done=_after_install)
+                return flask.jsonify({
+                    'success': True, 'installing': True,
+                    'message': '缺少依赖（' + '；'.join(dep_check.problems) + '），'
+                               '正在后台安装，装完自动加载',
+                })
+
             ok = self.plugin_controller.load_plugin(name)
             if ok:
                 return flask.jsonify({'success': True, 'message': f'插件 {name} 加载成功'})
-            return flask.jsonify({'success': False, 'message': f'插件 {name} 加载失败'}), 500
+            err = self.plugin_controller.get_load_error(name)
+            return flask.jsonify({'success': False, 'message': err or f'插件 {name} 加载失败'}), 500
 
         app.add_url_rule('/api/admin/plugins/<name>/load', 'admin_plugin_load', require_admin(_admin_plugin_load), methods=['POST'])
 
@@ -1473,6 +1529,72 @@ class MainApplication:
             return flask.jsonify({'success': False, 'message': f'插件 {name} 卸载失败'}), 500
 
         app.add_url_rule('/api/admin/plugins/<name>/unload', 'admin_plugin_unload', require_admin(_admin_plugin_unload), methods=['POST'])
+
+        def _admin_plugin_delete(name):
+            """
+            删除插件：先卸载，再把目录移到 data/plugin_trash/（不硬删，能反悔）。
+            它装的 pip 包不自动删 —— 在「清理依赖」里预览后手动清，避免误删
+            别的插件或面板还在用的包。
+            """
+            import shutil
+
+            configs = self.plugin_controller._scanned_configs
+            if not configs:
+                configs = self.plugin_controller.scan_plugins()
+            cfg = configs.get(name)
+            if not cfg:
+                return flask.jsonify({'success': False, 'message': '未找到该插件'}), 404
+
+            if self.plugin_controller.is_loaded(name):
+                self.plugin_controller.unload_plugin(name)
+
+            src = os.path.join(self.plugin_controller.plugin_dir, cfg.plugin_dir_name)
+            if not os.path.isdir(src):
+                return flask.jsonify({'success': False, 'message': '插件目录不存在'}), 404
+
+            trash_root = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                      'data', 'plugin_trash')
+            os.makedirs(trash_root, exist_ok=True)
+            dst = os.path.join(
+                trash_root,
+                f"{cfg.plugin_dir_name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}")
+            try:
+                shutil.move(src, dst)
+            except Exception as e:
+                log.error(f'删除插件 {name} 失败: {e}')
+                return flask.jsonify({'success': False, 'message': f'删除失败：{e}'}), 500
+
+            self.plugin_dep_manager.release_plugin(cfg.plugin_dir_name)
+            self.plugin_controller._scanned_configs.pop(name, None)
+            self.plugin_controller.scan_plugins()
+            return flask.jsonify({
+                'success': True,
+                'message': f'插件 {name} 已删除（目录移到 data/plugin_trash/）。'
+                           f'它装的依赖可在「清理依赖」里查看并删除。',
+            })
+
+        app.add_url_rule('/api/admin/plugins/<name>/delete', 'admin_plugin_delete', require_admin(_admin_plugin_delete), methods=['POST'])
+
+        def _admin_deps_cleanup_preview():
+            return flask.jsonify({'success': True, **self.plugin_dep_manager.cleanup_preview()})
+
+        app.add_url_rule('/api/admin/plugins/deps/cleanup', 'admin_plugin_deps_cleanup_preview',
+                         require_admin(_admin_deps_cleanup_preview), methods=['GET'])
+
+        def _admin_deps_cleanup():
+            payload = flask.request.get_json(silent=True) or {}
+            packages = payload.get('packages') or []
+            if not isinstance(packages, list):
+                return flask.jsonify({'success': False, 'message': 'packages 必须是数组'}), 400
+            result = self.plugin_dep_manager.cleanup(packages)
+            return flask.jsonify({
+                'success': result['ok'],
+                'message': result['message'],
+                'removed': result.get('removed', []),
+            }), (200 if result['ok'] else 500)
+
+        app.add_url_rule('/api/admin/plugins/deps/cleanup', 'admin_plugin_deps_cleanup',
+                         require_admin(_admin_deps_cleanup), methods=['POST'])
 
         def _admin_plugin_reload(name):
             """
@@ -1607,23 +1729,36 @@ class MainApplication:
                 import tempfile
 
                 filename = secure_filename(file.filename)
-                tmpdir = tempfile.mkdtemp()
-                tmp_path = os.path.join(tmpdir, filename)
-                file.save(tmp_path)
+                # 临时目录用完就清 —— 以前只 mkdtemp 不删，每上传一次就在临时目录里
+                # 留一个 zip（系统盘上攒着，谁也不会去清）。
+                with tempfile.TemporaryDirectory(prefix='wm-plugin-upload-') as tmpdir:
+                    tmp_path = os.path.join(tmpdir, filename)
+                    file.save(tmp_path)
 
-                if zipfile.is_zipfile(tmp_path):
+                    if not zipfile.is_zipfile(tmp_path):
+                        return flask.jsonify({'success': False, 'message': '仅支持 ZIP 格式'}), 400
+
                     with zipfile.ZipFile(tmp_path, 'r') as zf:
+                        names = zf.namelist()
                         # 防止路径穿越
-                        for member in zf.namelist():
+                        for member in names:
                             if member.startswith('/') or '..' in member.split('/'):
                                 return flask.jsonify({'success': False, 'message': '压缩包包含非法路径'}), 400
+
+                        # 插件包必须只有一个顶层目录：否则散文件会直接铺在 plugins/ 根下，
+                        # 和其它插件混在一起，事后既分不清归属也删不干净。
+                        tops = {n.split('/', 1)[0] for n in names if n.strip('/')}
+                        if len(tops) != 1:
+                            return flask.jsonify({
+                                'success': False,
+                                'message': '压缩包必须只包含一个插件目录（当前顶层项：'
+                                           + '、'.join(sorted(tops)[:5]) + '）',
+                            }), 400
                         zf.extractall(self.plugin_controller.plugin_dir)
 
-                    # 重新扫描插件
-                    self.plugin_controller.scan_plugins()
-                    return flask.jsonify({'success': True, 'message': '上传并解压成功，请在插件列表中加载'} )
-                else:
-                    return flask.jsonify({'success': False, 'message': '仅支持 ZIP 格式'}), 400
+                # 重新扫描插件
+                self.plugin_controller.scan_plugins()
+                return flask.jsonify({'success': True, 'message': '上传并解压成功，请在插件列表中加载'} )
             except Exception as e:
                 log.error(f'插件上传失败: {e}')
                 return flask.jsonify({'success': False, 'message': '上传失败'}), 500

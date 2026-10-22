@@ -59,6 +59,8 @@ RUNTIME_PATTERNS = [
     "data/auth.yaml",
     "data/invites.yaml",
     "data/qq_group_cache.json",
+    "data/plugin_deps.json",     # 插件 pip 依赖账本（哪台机器装了哪些包、谁在用）
+    "data/plugin_trash/*",       # 删除插件时移进来的插件目录
     "config/qqbot.yaml",
     "tools/private_key.pem",
     "plugins/quiz_system/questions.json",
