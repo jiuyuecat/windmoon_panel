@@ -3,6 +3,10 @@
 """
 面板的运行时自举（只依赖标准库，必须在导入 flask 等第三方包之前调用）。
 
+由 main.py 在最顶上以 `from core.bootstrap import ensure_runtime` 引入 ——
+这个包的 __init__ 也必须是「不碰第三方包」的，否则新机器上第一次启动会
+还没开始自举就先 ImportError（见 core/__init__.py）。
+
 目标：直接 `python main.py` 就行 ——
   1. 不在项目自己的 .venv 里？创建（没有的话）并用它重新启动 main.py；
   2. 在 .venv 里但 requirements.txt 里有包没装？先给几个国内 PyPI 源测速，
@@ -95,7 +99,7 @@ def _install_missing(venv_python: Path, requirements: Path, root: Path,
     # 国内几个源速度差十几倍（同一台机器上阿里云 0.5 MB/s、华为云 4 MB/s 很常见），
     # 所以先测速挑最快的；测完把结果缓存 12 小时，下次启动不再等。
     try:
-        import pip_mirrors
+        from . import pip_mirrors
         ranked = pip_mirrors.rank_indexes(
             root, log=lambda s: print(f"[自举] {s}", flush=True))
     except Exception as e:

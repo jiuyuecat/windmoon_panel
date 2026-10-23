@@ -1,5 +1,5 @@
 # Windmoon Panel runtime dependencies
-# Usage: just run main.py. bootstrap.py creates .venv
+# Usage: just run main.py. core/bootstrap.py creates .venv
 # and installs only the missing packages into it, using the Aliyun mirror by default.
 # Manual: .venv\Scripts\python -m pip install -r requirements.txt
 #

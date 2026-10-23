@@ -46,17 +46,13 @@ PROTECTED_NAMES = {"pip", "setuptools", "wheel"}
 
 
 def _load_pip_mirrors(root: Path):
-    """按文件路径加载项目根目录的 pip_mirrors.py。
+    """返回 core/pip_mirrors 模块（保留这个薄封装，方便测试时替换）。
 
-    不用 `import pip_mirrors`：core/ 是包、pip_mirrors.py 在项目根，靠 sys.path
-    能不能碰到取决于从哪启动（被 tests/ 或别处导入时就可能碰不到）。
+    以前按文件路径加载项目根的 pip_mirrors.py；模块搬进 core/ 后直接相对导入，
+    不会再受「从哪个目录启动」影响。
     """
-    import importlib.util
-    path = Path(root) / "pip_mirrors.py"
-    spec = importlib.util.spec_from_file_location("_wm_pip_mirrors", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    from . import pip_mirrors
+    return pip_mirrors
 
 
 @dataclass

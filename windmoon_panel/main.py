@@ -7,7 +7,7 @@ Windmoon Panel 主程序
 # 必须在下面导入 flask/gevent 之前执行。只有直接运行 main.py 时触发，
 # 被别的模块 import 时（比如测试）不碰虚拟环境。
 if __name__ == "__main__":
-    from bootstrap import ensure_runtime
+    from core.bootstrap import ensure_runtime
     ensure_runtime(__file__)
 
 import os
