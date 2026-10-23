@@ -4,7 +4,7 @@
 
 HTML 模板在 `assets/help_image.html`，**渲染交给面板系统级的渲染服务**
 （`core/render.py` 的 `RenderService`，走 playwright + 本机已有的 Chrome / Edge）。
-和 mc_bridge 的图片模板、以及「面板设置 → 系统设置 → 图片渲染」里那个自检按钮，
+和 mc_console 的图片模板、以及「面板设置 → 系统设置 → 图片渲染」里那个自检按钮，
 用的是**同一个渲染器**。
 
 这里原本自带两套渲染：一份 html2image 截图、一份 PIL 纯 Python 兜底。都删了。

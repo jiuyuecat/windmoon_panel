@@ -658,11 +658,18 @@
       return a;
     }
 
-    /** 带子项的条目：整行是个开合按钮，**不跳转**（它是分组，不是一个页面）。 */
+    /** 带子项的条目：默认整行是个开合按钮，不跳转（它是分组，不是一个页面）。
+     *  但功能模块的分类总览（item.overview）自己也是一页：点它先跳过去并展开，
+     *  已经停在该总览页时再点一次才是收合。「面板设置」那种纯分组不传 overview，
+     *  行为不变。 */
     function parentNode(item, kids, activePage) {
       var wrap = el('div', 'nav-parent');
       var head = el('button', 'nav-item nav-item--parent');
       head.type = 'button';
+      if (item.overview && item.page) {
+        head.dataset.page = item.page;
+        head.dataset.name = item.name;
+      }
       head.innerHTML = icon(String(item.icon || 'fa-cube').replace(/^fa-/, '')) +
                        '<span>' + esc(item.name) + '</span>' +
                        icon('chevron-down', 'nav-caret');
@@ -679,6 +686,12 @@
       var onActive = kids.some(function (c) { return c.page === activePage; });
       setOpen(onActive || navOpenSet().indexOf(item.page) >= 0);
       head.addEventListener('click', function () {
+        if (item.overview && item.page && getPageFromHash() !== item.page) {
+          setOpen(true);
+          navSetOpen(item.page, true);
+          navigateTo(item.page);
+          return;
+        }
         var on = !wrap.classList.contains('open');
         setOpen(on);
         navSetOpen(item.page, on);

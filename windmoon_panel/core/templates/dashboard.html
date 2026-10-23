@@ -853,20 +853,94 @@
     const uploadBtn = $('upload-plugin-btn');
     const fileInput = $('plugin-file-input');
     uploadBtn.addEventListener('click', () => fileInput.click());
+
+    /* 上传确认文案：按后端 dry_run 返回的 plan.action 分支。
+       plan 里可能带后端拼好的 warning（版本缺省、旧目录配置读不出来等），
+       这里只在 install 分支额外展示，避免和升级/降级的正文重复。 */
+    function uploadConfirmHtml(plan, fileName) {
+      const esc = WM.esc;
+      const name = plan.name || plan.top || fileName;
+      const oldV = plan.old_version || '未知版本';
+      const newV = plan.new_version || '0.0.0';
+      const migs = Array.isArray(plan.migrations) ? plan.migrations : [];
+      let body = '';
+      if (plan.action === 'upgrade') {
+        body = `插件「${esc(name)}」将从 v${esc(oldV)} 升级到 v${esc(newV)}。`;
+        body += migs.length
+          ? `<br>将执行 ${migs.length} 个迁移脚本：<span class="mono">${esc(migs.join('、'))}</span>`
+          : '<br>没有需要执行的迁移脚本';
+        body += '。升级前旧插件目录会移到 data/plugin_trash/ 备份。';
+      } else if (plan.action === 'install') {
+        body = `安装插件「${esc(name)}」v${esc(newV)}。`;
+        if (plan.warning) {
+          body += `<br><span style="color:var(--warn)">${esc(plan.warning)}</span>`;
+        }
+      } else if (plan.action === 'downgrade') {
+        body = `这是旧版本（v${esc(oldV)} → v${esc(newV)}），不会执行迁移，`
+             + '数据可能不兼容。确定要覆盖当前版本吗？';
+      } else if (plan.action === 'same') {
+        body = `插件「${esc(name)}」已是 v${esc(newV)}（同版本），`
+             + '将直接覆盖，不会执行迁移。';
+      }
+      return body;
+    }
+
+    /* 正式上传：multipart file；dry_run / confirm_downgrade 走查询参数。 */
+    function postPluginUpload(file, plan, restore) {
+      const fd = new FormData();
+      fd.append('file', file);
+      const url = '/api/admin/plugins/upload'
+                + (plan.action === 'downgrade' ? '?confirm_downgrade=1' : '');
+      WM.fetchJSON(url, { method: 'POST', form: fd }).then(res => {
+        restore();
+        WM.toast(res.message || (res.ok ? '上传成功' : '上传失败'), res.ok ? 'ok' : 'danger');
+        loadPluginData();
+      });
+    }
+
     fileInput.addEventListener('change', function () {
       const file = this.files[0];
       if (!file) return;
-      const input = this;
-      WM.confirm({ title: '上传插件', body: `确认上传并解压插件包「${file.name}」？` }).then(yes => {
-        input.value = '';
-        if (!yes) return;
-        const fd = new FormData();
-        fd.append('file', file);
-        WM.fetchJSON('/api/admin/plugins/upload', { method: 'POST', form: fd }).then(res => {
-          WM.toast(res.message || (res.ok ? '上传成功' : '上传失败'), res.ok ? 'ok' : 'danger');
-          loadPluginData();
+      this.value = '';                       // 允许再次选择同一个文件
+
+      // 第一步：dry_run，让后端判断 install / upgrade / downgrade / same
+      const fd = new FormData();
+      fd.append('file', file);
+      const restore = WM.busy(uploadBtn, '检查版本...');
+      WM.fetchJSON('/api/admin/plugins/upload?dry_run=1', { method: 'POST', form: fd })
+        .then(res => {
+          restore();
+          if (!res.ok) {
+            WM.toast(res.message || '读取插件版本失败', 'danger');
+            return;
+          }
+          const plan = res.data && res.data.plan;
+          if (!plan || !plan.action) {
+            WM.toast('后端未返回版本信息，无法继续上传', 'danger');
+            return;
+          }
+          if (['install', 'upgrade', 'downgrade', 'same'].indexOf(plan.action) < 0) {
+            WM.toast('未知的版本状态：' + plan.action, 'danger');
+            return;
+          }
+
+          const title = {
+            install: '安装插件',
+            upgrade: '升级插件',
+            downgrade: '降级警告',
+            same: '覆盖插件',
+          }[plan.action];
+          WM.confirm({
+            title,
+            html: uploadConfirmHtml(plan, file.name),
+            danger: plan.action === 'downgrade',
+            okText: plan.action === 'upgrade' ? '升级'
+                  : plan.action === 'downgrade' ? '仍然覆盖' : '确定',
+          }).then(yes => {
+            if (!yes) return;
+            postPluginUpload(file, plan, WM.busy(uploadBtn, '上传中...'));
+          });
         });
-      });
     });
 
     // 首次加载：true = 拿到响应后按服务端配的间隔开自动刷新

@@ -39,6 +39,10 @@ data/plugin_trash/
 data/pip_mirror.json
 # data/browsers/          面板「下载浏览器核心」装的内核（一百多兆二进制，别进仓库）
 data/browsers/
+# data/mc/                mc_console 的库、模板包、出图临时文件（从 mc_bridge 搬来）
+data/mc/
+# data/migrations.json    面板版本迁移的执行记录（update.py 维护）
+data/migrations.json
 config/qqbot.yaml
 config/layout.yaml
 config/panel.yaml

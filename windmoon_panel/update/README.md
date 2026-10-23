@@ -1,0 +1,42 @@
+# update/ —— 更新工具与版本迁移
+
+`update.py` 留在仓库根目录，是用户手动运行的整仓更新脚本。本目录只放与更新相关的文件，不参与面板运行。
+
+## 迁移脚本放哪
+
+`update/migrations/<版本>.py`，文件名就是目标版本号，例如 `3.9.0.py`。
+`3.9.0` 是第一个迁移脚本（mc_bridge 插件数据 → 核心 mc_console 的 `data/mc/`）。
+
+## 何时执行
+
+`update.py` 每次更新时：
+
+1. 同步**前**读工作区 `config/config.yaml` 的 `panel.version` 作为旧版本；
+2. 从 Gitea 同步整仓文件；
+3. 同步**后**再读一次作为新版本；
+4. 只有版本发生变化时，才按语义版本排序执行满足 `旧版本 < 脚本版本 <= 新版本` 且未记录在 `data/migrations.json` 的脚本。版本没变就不加载、不执行任何迁移。
+
+读不到 `panel.version` 时打印 WARN 并跳过迁移。
+
+相关命令：
+
+- `python update.py --no-migrate`：只同步文件，不执行迁移；
+- `python update.py --migrate-only`：不下载、不覆盖文件，只按当前版本执行尚未记录的迁移（迁移失败后重跑用）。
+
+`workspace` 参数可以省略，默认是 `update.py` 所在目录（在面板根目录直接运行即可）。
+
+迁移失败时：打印 ERROR、不把该版本写入 `data/migrations.json`、停止后续迁移；文件同步已经完成，退出码为 2。
+
+`data/mc/*` 和 `data/migrations.json` 是运行时数据，更新器永不覆盖或删除。
+
+## 脚本约定
+
+- 入口：调用 `run(ctx)`。ctx 字段：
+  - `workspace` (`Path`)：工作区根目录；
+  - `old_version` (`str`)：同步前的版本（`--migrate-only` 时为 `"0.0.0"`）；
+  - `new_version` (`str`)：同步后的版本（即当前版本）；
+  - `data_dir` (`Path`)：`workspace/data`；
+  - `log` (可调用对象)：`log(level, msg)`，level 如 `"INFO"` / `"OK"` / `"WARN"` / `"ERROR"`。
+- **必须幂等**：重复执行不能产生重复数据或报错（目标已存在就跳过）。
+- **只用标准库**：不要 import 面板代码或第三方包。
+- 不碰其他插件的数据，迁移结果打印清楚。

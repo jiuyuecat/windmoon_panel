@@ -57,6 +57,14 @@ from core import browser_install as _browser_install
 # 插件 pip 依赖：插件目录下的 requirements.txt，加载插件时自动装进面板的 .venv
 from core.plugin_deps import PluginDepManager as _PluginDepManager
 
+# ---------- 面板内置的 MC 社区管理模块（mc_console）----------
+# 它不是插件：没有 config.json、不经 PluginController 加载，初始化与启停都由
+# 本文件直接调用（见 core/mc/service.py 顶部说明）。
+from core.mc import service as mc_console
+from core.mc.routes import PUBLIC_PREFIXES as MC_PUBLIC_PREFIXES
+# 插件上传：版本比较、插件自带的 update/migrations 执行、旧版本覆盖确认
+from core import plugin_update as _plugin_update
+
 # ---------- 导入配置系统 ----------
 from config import (
     get_config, get_server_config, get_logging_config, get_qqbot_config,
@@ -70,9 +78,12 @@ _cfg = get_config()
 _srv_cfg = get_server_config()
 _log_cfg = get_logging_config()
 
+# 面板根目录（本文件所在目录）。data/、plugins/、update/ 都相对它定位。
+PANEL_ROOT = os.path.dirname(os.path.abspath(__file__))
+
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.8.1")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.9.0")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
@@ -306,6 +317,14 @@ ADMIN_ONLY_PAGES = {
     'settings_layout', 'settings_system', 'settings_logs',
 }
 
+# mc_console 是核心模块，它的接口不在插件归属表（web_endpoint_owners）里，
+# 按前缀整块只给管理员 —— 页面被 ADMIN_ONLY_GROUPS 拦住后，接口也不能漏。
+ADMIN_ONLY_PREFIXES = ('/api/mc/admin/',)
+
+# mc_console 的模板渲染接口：使用者是无头浏览器里的模板，没有面板登录 cookie。
+# 安全边界由路径穿越检查 + 渲染上下文 token 兜住（见 core/mc/routes/template_host.py）。
+PUBLIC_PREFIXES = MC_PUBLIC_PREFIXES
+
 # 未登录时该跳登录页的规则 —— 只有这几个是给人看的 HTML 页面。
 # 其余一律 401 JSON：插件接口全是 AJAX 调的，回一个 302 会让 fetch 跟着跳到
 # 登录页、拿到一坨 HTML 再去 JSON.parse，报出来的错和真正的原因八竿子打不着。
@@ -327,6 +346,8 @@ def _guard_request():
     path = rule.rule
     if path in PUBLIC_RULES or path in app_state.public_endpoints:
         return None
+    if path.startswith(PUBLIC_PREFIXES):
+        return None
 
     username = session.get('username')
     if not username:
@@ -338,6 +359,10 @@ def _guard_request():
         return None
 
     # ---- 以下只针对普通用户 ----
+
+    # 核心模块的管理接口（mc_console）：按前缀整块关闭，和页面一样只给管理员
+    if path.startswith(ADMIN_ONLY_PREFIXES):
+        return _forbidden('该模块只对管理员开放')
 
     # 插件页面：/page/<page_name>
     if path == '/page/<page_name>':
@@ -501,10 +526,15 @@ def load_page(page_name):
     }
     if page_name in templates_map:
         return render_template(templates_map[page_name])
-    elif page_name in app_state.ajax_webpages:
+
+    # mc_console（核心模块）的页面：显式走它的取 HTML 接口，不经过插件注册表。
+    html = mc_console.page_html(page_name)
+    if html is not None:
+        return html
+
+    if page_name in app_state.ajax_webpages:
         return app_state.ajax_webpages[page_name]
-    else:
-        return render_template('404.html')
+    return render_template('404.html')
 
 
 @app.route('/api/sidebar')
@@ -1273,6 +1303,8 @@ def build_sidebar_items(username: Optional[str] = None):
             "page": page,
             "hidden": page in hidden,
             "required": page in SIDEBAR_REQUIRED,
+            # 父项自己也是一页（分类总览）时前端才给跳转，见 windmoon.js 的 parentNode
+            "overview": bool(item.get("overview")),
             "children": kids,
         }
 
@@ -1424,10 +1456,33 @@ class MainApplication:
 
         self.qq_connection = None
 
+        # ---- 面板内置的 MC 社区管理模块（mc_console）----
+        # 在插件之前初始化：管理接口先挂上、库先建好、事件监听先按优先级排好；
+        # 双向桥等插件加载完再起（run() 里调 start_bridge）。
+        # 起不来只影响这个模块，面板照常服务（和运行时/渲染服务的降级策略一致）。
+        try:
+            mc_console.init(
+                app=app,
+                runtime=self.runtime,
+                bus=app_state.event_bus,
+                qq=self.core_api.qq,
+                qq_sync=self.core_api.qq_sync,
+                render=self.render_service,
+                log=log,
+                panel_root=PANEL_ROOT,
+                panel_port=SERVER_PORT,
+                panel_version=PANEL_VERSION,
+                package_dir=os.path.join(PANEL_ROOT, "core", "mc"),
+                data_dir=os.path.join(PANEL_ROOT, "data", "mc"),
+            )
+        except Exception as e:
+            log.error(f"{mc_console.NAME} 初始化失败（模块不可用，面板继续运行）: "
+                      f"{type(e).__name__}: {e}")
+
         # 插件依赖管理器：读各插件目录的 requirements.txt，缺包时装进面板 .venv。
         # 记录写在 data/plugin_deps.json（运行时数据，不进仓库、更新不覆盖）。
         self.plugin_dep_manager = _PluginDepManager(
-            root_dir=os.path.dirname(os.path.abspath(__file__)),
+            root_dir=PANEL_ROOT,
             plugin_dir=PLUGIN_DIR,
             log=log,
         )
@@ -1552,8 +1607,7 @@ class MainApplication:
             if not os.path.isdir(src):
                 return flask.jsonify({'success': False, 'message': '插件目录不存在'}), 404
 
-            trash_root = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                      'data', 'plugin_trash')
+            trash_root = os.path.join(PANEL_ROOT, 'data', 'plugin_trash')
             os.makedirs(trash_root, exist_ok=True)
             dst = os.path.join(
                 trash_root,
@@ -1717,51 +1771,70 @@ class MainApplication:
         app.add_url_rule('/api/admin/plugins/<name>/config', 'admin_plugin_config_save', require_admin(_admin_plugin_config_save), methods=['POST'])
 
         def _admin_plugin_upload():
+            """上传插件包：先判版本（dry_run），确认后再落盘。
+
+            新版本 → 自动执行插件自带的 update/migrations；
+            旧版本 → 前端先弹警告，带 confirm_downgrade=1 回来才覆盖，且不跑迁移。
+            判断与落盘都在 core/plugin_update.py 里（纯逻辑、可单测）。
+            """
             if 'file' not in request.files:
                 return flask.jsonify({'success': False, 'message': '未提交文件'}), 400
             file = request.files.get('file')
             if not file or file.filename == '':
                 return flask.jsonify({'success': False, 'message': '未选择文件'}), 400
 
+            dry_run = str(request.args.get('dry_run') or '').lower() in ('1', 'true', 'yes')
+            confirmed = str(request.args.get('confirm_downgrade') or '').lower() in ('1', 'true', 'yes')
+
             try:
                 from werkzeug.utils import secure_filename
-                import zipfile
                 import tempfile
 
-                filename = secure_filename(file.filename)
+                filename = secure_filename(file.filename) or 'plugin.zip'
                 # 临时目录用完就清 —— 以前只 mkdtemp 不删，每上传一次就在临时目录里
                 # 留一个 zip（系统盘上攒着，谁也不会去清）。
                 with tempfile.TemporaryDirectory(prefix='wm-plugin-upload-') as tmpdir:
                     tmp_path = os.path.join(tmpdir, filename)
                     file.save(tmp_path)
 
-                    if not zipfile.is_zipfile(tmp_path):
-                        return flask.jsonify({'success': False, 'message': '仅支持 ZIP 格式'}), 400
+                    plugin_dir = self.plugin_controller.plugin_dir
+                    plan = _plugin_update.plan_upload(tmp_path, plugin_dir)
 
-                    with zipfile.ZipFile(tmp_path, 'r') as zf:
-                        names = zf.namelist()
-                        # 防止路径穿越
-                        for member in names:
-                            if member.startswith('/') or '..' in member.split('/'):
-                                return flask.jsonify({'success': False, 'message': '压缩包包含非法路径'}), 400
+                    if dry_run:
+                        return flask.jsonify({
+                            'success': True, 'plan': plan,
+                            'message': plan.get('warning') or '',
+                        })
 
-                        # 插件包必须只有一个顶层目录：否则散文件会直接铺在 plugins/ 根下，
-                        # 和其它插件混在一起，事后既分不清归属也删不干净。
-                        tops = {n.split('/', 1)[0] for n in names if n.strip('/')}
-                        if len(tops) != 1:
-                            return flask.jsonify({
-                                'success': False,
-                                'message': '压缩包必须只包含一个插件目录（当前顶层项：'
-                                           + '、'.join(sorted(tops)[:5]) + '）',
-                            }), 400
-                        zf.extractall(self.plugin_controller.plugin_dir)
+                    # 降级必须由用户明确同意（前端弹过警告了）——直接覆盖会把
+                    # 新版本的数据交给旧代码读，风险让用户自己知情后承担。
+                    if plan['action'] == 'downgrade' and not confirmed:
+                        return flask.jsonify({
+                            'success': False, 'need_confirm': True, 'plan': plan,
+                            'message': (plan.get('warning') or '') + '；确认覆盖请重试',
+                        }), 409
 
-                # 重新扫描插件
-                self.plugin_controller.scan_plugins()
-                return flask.jsonify({'success': True, 'message': '上传并解压成功，请在插件列表中加载'} )
+                    result = _plugin_update.apply_upload(
+                        tmp_path, plugin_dir,
+                        os.path.join(PANEL_ROOT, 'data', 'plugin_trash'),
+                        plan, controller=self.plugin_controller, logger=log)
+
+                return flask.jsonify({
+                    'success': bool(result.get('ok')),
+                    'message': result.get('message') or
+                               ('上传成功' if result.get('ok') else '上传失败'),
+                    'plan': plan,
+                    **{k: result.get(k) for k in
+                       ('action', 'name', 'old_version', 'new_version',
+                        'migrations', 'backup_dir', 'rollback')
+                       if result.get(k) is not None},
+                }), (200 if result.get('ok') else 500)
+            except _plugin_update.PluginPackageError as e:
+                return flask.jsonify({'success': False, 'message': str(e)}), 400
             except Exception as e:
-                log.error(f'插件上传失败: {e}')
-                return flask.jsonify({'success': False, 'message': '上传失败'}), 500
+                log.error(f'插件上传失败: {type(e).__name__}: {e}')
+                return flask.jsonify({'success': False,
+                                      'message': f'上传失败：{e}'}), 500
 
         app.add_url_rule('/api/admin/plugins/upload', 'admin_plugin_upload', require_admin(_admin_plugin_upload), methods=['POST'])
 
@@ -2230,6 +2303,12 @@ class MainApplication:
         })
         log.info("已注册用户管理 / 面板设置侧边栏")
 
+        # ---- mc_console 的侧边栏（核心模块，不走插件注册表）----
+        # 条目自带 group="mc"，不写 owner —— 它不参与插件权限/清理。
+        for item in mc_console.sidebar_items():
+            app_state.sidebar_data['menu'].append(item)
+        log.info(f"{mc_console.NAME} 侧边栏已注册（{len(mc_console.sidebar_items())} 项）")
+
         log.info("插件系统初始化完成，开始加载插件!")
         self.plugin_controller.plugins_loads()
         app_state.plugins_num = self.plugin_controller.get_plugin_num()
@@ -2246,6 +2325,13 @@ class MainApplication:
         )
         log.info("喵唔~! Flask 启动!")
 
+        # 插件都挂完监听器了，这时再起双向桥 —— 服务器上线/状态事件不会漏给任何一方。
+        try:
+            mc_console.start_bridge()
+        except Exception as e:
+            log.error(f"{mc_console.NAME} 双向桥启动失败（可在 MC 服务器页面重启）: "
+                      f"{type(e).__name__}: {e}")
+
         try:
             # after_listen: 端口绑定之后、进入阻塞服务循环之前执行 ——
             # 「面板先起来，QQ 后连」就落在这里。
@@ -2253,6 +2339,14 @@ class MainApplication:
                      after_listen=self._on_panel_listening)
         except KeyboardInterrupt:
             log.info("主程序退出")
+        finally:
+            # 停服收尾：摘掉 mc_console 的事件监听、关掉双向桥，再停异步运行时。
+            try:
+                mc_console.stop()
+            except Exception as e:
+                log.warning(f"{mc_console.NAME} 停止时出错: {type(e).__name__}: {e}")
+            if self.runtime is not None:
+                self.runtime.shutdown()
 
 
 # =====================================================================

@@ -25,6 +25,13 @@ from enum import Enum
 
 from core.plugin_context import loading_plugin
 
+# 已经搬进面板核心的功能：mc_console 现在是 core/mc/（不再是插件）。
+# 老版本在 plugins/ 里留下的同名目录不能再加载 —— 否则同一个功能会被注册两遍
+# （页面、接口、侧边栏、事件监听全冲突）。数据由 update/migrations/3.9.0.py 搬走，
+# 目录留着没用，用户可以直接删。
+CORE_FEATURE_DIRS = {"mc_bridge", "mc_console"}
+CORE_FEATURE_NAMES = {"mc_console", "mc_bridge"}
+
 
 class LoadLevel(Enum):
     """插件加载层级"""
@@ -206,6 +213,13 @@ class PluginController:
 
             config = self._parse_config(config_path, dir_name)
             if not config:
+                continue
+
+            if dir_name in CORE_FEATURE_DIRS or config.name in CORE_FEATURE_NAMES:
+                self.log.warning(
+                    f"跳过插件 {config.name}（{dir_name}）：它已经是面板核心功能"
+                    f"（core/mc/），不能再作为插件加载"
+                )
                 continue
 
             if config.name in configs:
