@@ -5,81 +5,87 @@
   </div>
 </div>
 
-<!-- ===================== 主题 ===================== -->
-<div class="card">
-  <div class="card-head">
-    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-moon-o"></use></svg>
-    <div><h3>主题</h3><p>保存在本机浏览器，不影响其他人</p></div>
-  </div>
-  <div class="card-body">
-    <div class="row wrap gap-3 items-center">
-      <div class="segmented" role="group" aria-label="主题">
-        <button type="button" data-theme-choice="light">浅色</button>
-        <button type="button" data-theme-choice="dark">深色</button>
-        <button type="button" data-theme-choice="auto">跟随系统</button>
+<!-- ===================== 主题 + 仪表盘网卡（左窄右宽一行） ===================== -->
+<div class="grid split">
+  <!-- ===================== 主题 ===================== -->
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-moon-o"></use></svg>
+      <div><h3>主题</h3><p>保存在本机浏览器，不影响其他人</p></div>
+    </div>
+    <div class="card-body">
+      <div class="row wrap gap-3 items-center">
+        <div class="segmented" role="group" aria-label="主题">
+          <button type="button" data-theme-choice="light">浅色</button>
+          <button type="button" data-theme-choice="dark">深色</button>
+          <button type="button" data-theme-choice="auto">跟随系统</button>
+        </div>
+        <span class="hint">也可以点右上角的月亮图标快速切换。</span>
       </div>
-      <span class="hint">也可以点右上角的月亮图标快速切换。</span>
+    </div>
+  </div>
+
+  <!-- ===================== 仪表盘网卡 ===================== -->
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-dashboard"></use></svg>
+      <div><h3>仪表盘网卡</h3><p>网速曲线看哪块网卡</p></div>
+    </div>
+    <div class="card-body">
+      <div class="row wrap gap-3 items-center">
+        <span class="grow"><b>网卡</b>
+          <span class="hint" id="sys-net-hint">仪表盘上「网卡」那条曲线取哪块网卡的流量</span></span>
+        <select class="select" id="sys-net" style="width:auto" aria-label="仪表盘网卡"></select>
+        <button class="btn btn--sm btn--primary" id="sys-net-save" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存
+        </button>
+      </div>
     </div>
   </div>
 </div>
 
-<!-- ===================== 仪表盘网卡 ===================== -->
-<div class="card">
-  <div class="card-head">
-    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-dashboard"></use></svg>
-    <div><h3>仪表盘网卡</h3><p>网速曲线看哪块网卡</p></div>
-  </div>
-  <div class="card-body">
-    <div class="row wrap gap-3 items-center">
-      <span class="grow"><b>网卡</b>
-        <span class="hint" id="sys-net-hint">仪表盘上「网卡」那条曲线取哪块网卡的流量</span></span>
-      <select class="select" id="sys-net" style="width:auto" aria-label="仪表盘网卡"></select>
-      <button class="btn btn--sm btn--primary" id="sys-net-save" type="button">
-        <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存
-      </button>
+<!-- ===================== 仪表盘曲线 + 仪表盘磁盘（左窄右宽一行） ===================== -->
+<div class="grid split">
+  <!-- ===================== 仪表盘曲线 ===================== -->
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-line-chart"></use></svg>
+      <div><h3>仪表盘曲线</h3><p>三条资源曲线的顺序、开关和颜色</p></div>
+      <div class="actions">
+        <button class="btn btn--sm" id="sys-chart-reset" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-undo"></use></svg>恢复默认
+        </button>
+        <button class="btn btn--sm btn--primary" id="sys-chart-save" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存曲线
+        </button>
+      </div>
+    </div>
+    <div class="card-body" id="sys-charts"></div>
+    <div class="card-foot">
+      <span class="hint" id="sys-chart-note"></span>
     </div>
   </div>
-</div>
 
-<!-- ===================== 仪表盘曲线 ===================== -->
-<div class="card">
-  <div class="card-head">
-    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-line-chart"></use></svg>
-    <div><h3>仪表盘曲线</h3><p>三条资源曲线的顺序、开关和颜色</p></div>
-    <div class="actions">
-      <button class="btn btn--sm" id="sys-chart-reset" type="button">
-        <svg class="ic ic-13"><use href="/static/icons.svg#i-undo"></use></svg>恢复默认
-      </button>
-      <button class="btn btn--sm btn--primary" id="sys-chart-save" type="button">
-        <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存曲线
-      </button>
+  <!-- ===================== 仪表盘磁盘 ===================== -->
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
+      <div><h3>仪表盘磁盘</h3><p>哪几块盘出现在仪表盘上</p></div>
+      <div class="actions">
+        <button class="btn btn--sm" id="sys-disk-all" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-check-circle-o"></use></svg>全选
+        </button>
+        <button class="btn btn--sm btn--primary" id="sys-disk-save" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存
+        </button>
+      </div>
     </div>
-  </div>
-  <div class="card-body" id="sys-charts"></div>
-  <div class="card-foot">
-    <span class="hint" id="sys-chart-note"></span>
-  </div>
-</div>
-
-<!-- ===================== 仪表盘磁盘 ===================== -->
-<div class="card">
-  <div class="card-head">
-    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
-    <div><h3>仪表盘磁盘</h3><p>哪几块盘出现在仪表盘上</p></div>
-    <div class="actions">
-      <button class="btn btn--sm" id="sys-disk-all" type="button">
-        <svg class="ic ic-13"><use href="/static/icons.svg#i-check-circle-o"></use></svg>全选
-      </button>
-      <button class="btn btn--sm btn--primary" id="sys-disk-save" type="button">
-        <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存
-      </button>
+    <div class="card-body">
+      <div class="disk-pick" id="sys-disks"></div>
     </div>
-  </div>
-  <div class="card-body">
-    <div class="disk-pick" id="sys-disks"></div>
-  </div>
-  <div class="card-foot">
-    <span class="hint" id="sys-disk-note"></span>
+    <div class="card-foot">
+      <span class="hint" id="sys-disk-note"></span>
+    </div>
   </div>
 </div>
 

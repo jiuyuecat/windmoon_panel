@@ -113,7 +113,7 @@ async def on_group_message(ev) -> None:
         await ctx.asend_group(
             gid, "面板还没配好图片渲染器，模板出不了图。"
                  "请让管理员在面板那个 Python 里装好 Playwright（pip install playwright），"
-                 "再到「面板设置 → 系统设置 → 图片渲染」看状态。")
+                 "再到「系统设置 → 图片渲染」看状态。")
         return
 
     if len(hits) > MAX_IMAGES:

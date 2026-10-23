@@ -60,8 +60,8 @@
   }
 
   /** 取出某个「容器」底下的条目数组。
-   *  容器既可能是一个分组（main / admin / plugin），也可能是带子项的父页面
-   *  （settings）—— 两种在界面上长得一样，都是「同一层里能互相挪动的一串」。 */
+   *  容器既可能是一个分组 key（main / mc / plugin），也可能是插件注册的带子项
+   *  父页面 —— 两种在界面上长得一样，都是「同一层里能互相挪动的一串」。 */
   function siblingsOf(key) {
     for (var i = 0; i < lay.length; i++) {
       if (lay[i].key === key) return lay[i].items;
@@ -237,7 +237,7 @@
 
   $('lay-save').addEventListener('click', function () {
     if (!layDirty) { WM.toast('没有改动'); return; }
-    // order 的键既可以是分组，也可以是带子项的父页面（settings）——
+    // order 的键既可以是分组，也可以是带子项的父页面（插件注册的那种）——
     // 两者都只是「一个容器」，值都是它底下那串页面名
     var order = {}, hidden = [];
     lay.forEach(function (g) {

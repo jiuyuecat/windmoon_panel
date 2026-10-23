@@ -83,7 +83,7 @@ PANEL_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.9.1")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.9.2")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
@@ -193,7 +193,7 @@ if LOG_FILE_ENABLED:
 
 
 # =====================================================================
-# 日志内存缓冲（「面板设置 → 实时日志」用）
+# 日志内存缓冲（「实时日志」页用）
 # =====================================================================
 # 落盘的日志文件只能事后翻，面板里看不到「现在正在发生什么」。这里在统一出口
 # （本模块的 logger）上再挂一个环形缓冲 handler，最近 N 条留在内存里。
@@ -206,7 +206,7 @@ _LOG_RING_SIZE = 500
 
 
 class _RingLogHandler(logging.Handler):
-    """把最近 N 条日志留在内存里，供「面板设置 → 实时日志」增量读取。
+    """把最近 N 条日志留在内存里，供「实时日志」页增量读取。
 
     每条带一个自增的 `seq`：前端拿着上次的 seq 当 `since` 再取，
     就不会重复也不会漏 —— 光比时间戳的话，同一秒里的多条日志会打架。
@@ -313,11 +313,10 @@ PUBLIC_RULES = {
 }
 
 # 面板自带的管理页：只对管理员开放（普通用户连页面壳都拿不到）。
-# 它们挂在「主菜单」里（3.9.1 起没有「系统管理」分组了），但权限跟分组无关，
-# 这里按**页面名**逐条拦 —— 用户管理、面板设置及其三个子页。
+# 它们挂在「主菜单」里（3.9.1 起没有「系统管理」分组，「面板设置」中间层也拆了），
+# 但权限跟分组无关，这里按**页面名**逐条拦 —— 用户管理 + 三个设置页。
 ADMIN_ONLY_PAGES = {
     'admin_users',
-    'settings',                                        # 父项自己不加载内容，但名字一并列上
     'settings_layout', 'settings_system', 'settings_logs',
 }
 
@@ -815,7 +814,7 @@ def api_system():
         except Exception:
             cpu_freq = None
 
-        # 面板设置只读一次：刷新间隔和「看哪块网卡」都在里面，别为了两个键读两遍文件。
+        # 面板配置只读一次：刷新间隔和「看哪块网卡」都在里面，别为了两个键读两遍文件。
         panel_cfg = get_panel_config()
         interfaces = _net_interfaces()
         iface = _pick_interface(
@@ -1149,13 +1148,16 @@ SIDEBAR_GROUPS = [
 ]
 
 # 面板自带页面归哪个组。按 page 名判断而不是注册顺序 —— 插件加载顺序不保证。
-# 只登记**顶层**条目；子页不在表里，它们跟着父项走（见 build_sidebar_items）。
-# 「用户管理」「面板设置」直接在主菜单里（3.9.1 起取消了「系统管理」分组）——
-# 分组只影响画在哪、不影响权限，这两页仍然只对管理员开放，见 ADMIN_ONLY_PAGES。
+# 只登记**顶层**条目；跟着父项走的子页不在表里（见 build_sidebar_items）。
+# 「用户管理」「布局管理」「系统设置」「实时日志」都直接挂在主菜单里（3.9.1 起
+# 先取消「系统管理」分组，随后又拆掉了「面板设置」这个中间层）—— 分组只影响
+# 画在哪、不影响权限，这几页仍然只对管理员开放，见 ADMIN_ONLY_PAGES。
 SIDEBAR_BUILTIN_GROUP = {
     "dashboard": "main",
     "admin_users": "main",
-    "settings": "main",
+    "settings_layout": "main",
+    "settings_system": "main",
+    "settings_logs": "main",
 }
 
 # 整组只对管理员开放的组。
@@ -1169,13 +1171,13 @@ ADMIN_ONLY_GROUPS = {"mc"}
 SIDEBAR_KNOWN_GROUPS = {g["key"] for g in SIDEBAR_GROUPS}
 
 # 这几个页面不允许隐藏：藏了就再也点不回来，只能去改配置文件。
-# 「用户管理」也列上 —— 它是唯一入口；面板设置的几个子页同理。
+# 「用户管理」和三个设置页都是各自唯一的入口，一律列上。
 SIDEBAR_REQUIRED = {
-    "dashboard", "admin_users", "settings",
+    "dashboard", "admin_users",
     "settings_layout", "settings_system", "settings_logs",
 }
 
-# 面板设置（config/panel.yaml）里允许从网页改的键。白名单，别的键一概不收 ——
+# 面板配置（config/panel.yaml）里允许从网页改的键。白名单，别的键一概不收 ——
 # 免得一个手滑的请求就把垃圾写进配置文件。
 #   dashboard_refresh_seconds —— 「布局管理」页，仪表盘多久刷一次
 #   dashboard_net_interface   —— 「系统设置」页，仪表盘的网速曲线看哪块网卡，
@@ -1250,7 +1252,7 @@ def build_sidebar_items(username: Optional[str] = None):
     空分组直接跳过（否则侧边栏会留一个光秃秃的组标题）。
 
     条目可以是两级：带 `children` 的父项本身不是页面，只是侧边栏里的一个可展开
-    节点（「面板设置」和 MC 的几个分类都是这样）。子项跟着父项走，不参与顶层分组。
+    节点（目前只有 MC 的几个分类是这样）。子项跟着父项走，不参与顶层分组。
 
     `hidden` 里的页面照藏，但 `SIDEBAR_REQUIRED` 的例外 —— 这些页是唯一的入口
     （仪表盘、用户管理……），藏起来就没有地方把它放回来了，配置里翻出来也不认。
@@ -1259,7 +1261,8 @@ def build_sidebar_items(username: Optional[str] = None):
     注册顺序、排在后面。所以装个新插件不会把你调好的顺序打乱。
 
     `username` 传当前登录用户时按权限筛：普通用户看不到面板自带的管理页（用户管理 /
-    面板设置），也看不到自己没权限的插件项；管理员和 None（布局管理页要完整列表）不筛。
+    布局管理 / 系统设置 / 实时日志），也看不到自己没权限的插件项；管理员和 None
+    （布局管理页要完整列表）不筛。
     """
     menu = app_state.sidebar_data.get("menu") or []
     layout = get_layout_config()
@@ -1277,7 +1280,7 @@ def build_sidebar_items(username: Optional[str] = None):
             return False
         if is_admin:
             return True
-        # 面板自带的管理页（用户管理 / 面板设置）只给管理员
+        # 面板自带的管理页（用户管理 / 布局管理 / 系统设置 / 实时日志）只给管理员
         if page in ADMIN_ONLY_PAGES:
             return False
         # 整组管理员可见的模块（MC 服务器栏目）同理，整组不给普通用户
@@ -1448,7 +1451,7 @@ class MainApplication:
         # ---- 系统级图片渲染服务 ----
         # 全插件共用一份：找浏览器、起无头进程、等渲染、截图、收尾都是同一件事，
         # 让每个插件各做一遍既费内存又难排查。设置从 config/panel.yaml 的
-        # renderer 段现读，在「面板设置 → 系统设置」改完不用重启。
+        # renderer 段现读，在「系统设置」改完不用重启。
         #
         # 找不到浏览器/引擎也要建 —— 面板得照常服务，页面才有地方告诉用户
         # 「为什么渲染不了」。真渲染时才报错。
@@ -1848,7 +1851,7 @@ class MainApplication:
         app.add_url_rule('/api/health', 'api_health',
                          require_auth(self.build_health), methods=['GET'])
 
-        # ---- 侧边栏布局（「面板设置 → 布局管理」用）----
+        # ---- 侧边栏布局（「布局管理」页用）----
         def _admin_layout_get():
             return flask.jsonify({
                 'success': True,
@@ -1915,7 +1918,7 @@ class MainApplication:
 
         # ---- 面板全局设置（「布局管理」的刷新间隔、「系统设置」的仪表盘那几项）----
         def _admin_panel_get():
-            """面板设置 + 网卡清单 + 实际生效的那块 + 磁盘清单 + 出厂曲线配置 +
+            """面板全局设置 + 网卡清单 + 实际生效的那块 + 磁盘清单 + 出厂曲线配置 +
             渲染器状态。「系统设置」页要拿网卡清单填下拉框、拿磁盘清单填勾选框，
             还要告诉用户「自动」时到底挑中了谁；「恢复默认」按钮直接提交
             charts_default，默认顺序 / 默认开关就只用在这里写一份。
@@ -1946,7 +1949,7 @@ class MainApplication:
             if not patch:
                 return flask.jsonify({'success': False, 'message': '没有可保存的设置'}), 400
             saved = save_panel_config({**get_panel_config(), **patch})
-            log.info(f"面板设置已更新: {saved}")
+            log.info(f"面板配置已更新: {saved}")
             return flask.jsonify({
                 'success': True,
                 'message': '设置已保存',
@@ -2055,7 +2058,7 @@ class MainApplication:
                          'admin_render_install_cancel',
                          require_admin(_admin_render_install_cancel), methods=['POST'])
 
-        # ---- 实时日志（「面板设置 → 实时日志」用）----
+        # ---- 实时日志（「实时日志」页用）----
         def _admin_logs():
             """增量取日志：带 since=上次拿到的最大 seq，只回新的那些。"""
             try:
@@ -2278,33 +2281,32 @@ class MainApplication:
             log.warning(f"广播 panel_ready 失败: {type(e).__name__}: {e}")
 
     def register_builtin_sidebar(self):
-        """登记面板自带的侧边栏（用户管理 / 面板设置 / mc_console 那一栏）。
+        """登记面板自带的侧边栏（用户管理 / 三个设置页 / mc_console 那一栏）。
 
         这些页面由本文件的路由和核心模块提供（见 load_page 的 templates_map），
         不属于任何插件，所以要在这里手动登记，否则侧边栏里根本点不到。
         抽成方法是为了能单独调 —— `run()` 会一直阻塞在服务循环里，测试没法只跑
         前半段。
         """
-        # 3.9.1 起「用户管理」「面板设置」都挂在「主菜单」里，「系统管理」分组
-        # 已取消 —— 分组只决定画在哪一栏，权限仍由 ADMIN_ONLY_PAGES 按页面名拦。
+        # 全部平铺在主菜单里，和「仪表盘」同一层。分组只决定画在哪一栏，
+        # 权限仍由 ADMIN_ONLY_PAGES 按页面名拦。
         app_state.sidebar_data['menu'].append({
             'name': '用户管理',
             'icon': 'fa-users',
             'page': 'admin_users'
         })
-        # 「面板设置」自己不是一个页面，只是侧边栏里的一个可展开节点（点它只开合、
-        # 不加载内容），真正的内容在下面几个子页里。
-        app_state.sidebar_data['menu'].append({
-            'name': '面板设置',
-            'icon': 'fa-cog',
-            'page': 'settings',
-            'children': [
-                {'name': '布局管理', 'icon': 'fa-th-large',  'page': 'settings_layout'},
-                {'name': '系统设置', 'icon': 'fa-sliders',   'page': 'settings_system'},
-                {'name': '实时日志', 'icon': 'fa-terminal',  'page': 'settings_logs'},
-            ],
-        })
-        log.info("已注册用户管理 / 面板设置侧边栏")
+        # 「面板设置」这个中间层已经拆掉：三项各自是独立页面、直接可点。
+        for name, icon, page in (
+            ('布局管理', 'fa-th-large', 'settings_layout'),
+            ('系统设置', 'fa-sliders',  'settings_system'),
+            ('实时日志', 'fa-terminal', 'settings_logs'),
+        ):
+            app_state.sidebar_data['menu'].append({
+                'name': name,
+                'icon': icon,
+                'page': page,
+            })
+        log.info("已注册用户管理 / 布局管理 / 系统设置 / 实时日志侧边栏")
 
         # ---- mc_console 的侧边栏（核心模块，不走插件注册表）----
         # 条目自带 group="mc"，不写 owner —— 它不参与插件权限/清理。

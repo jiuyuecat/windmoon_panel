@@ -58,7 +58,7 @@
 
   function pad(n) { return String(n).padStart(2, '0'); }
 
-  /** 日志行只需要 HH:MM:SS —— 日期在「面板设置」里看没意义，还占地方。 */
+  /** 日志行只需要 HH:MM:SS —— 日期在这一页里看没意义，还占地方。 */
   function clockOf(epoch) {
     var d = new Date((Number(epoch) || 0) * 1000);
     if (isNaN(d.getTime())) return '--:--:--';

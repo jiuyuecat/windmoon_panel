@@ -56,7 +56,7 @@ class CoreAPI:
 
         # ---- 系统级图片渲染服务（全插件共用）----
         # 由 main.py 注入。插件**只读不写**：渲染设置属于面板全局设置，
-        # 在「面板设置 → 系统设置 → 图片渲染」里改。插件需要渲染就调
+        # 在「系统设置 → 图片渲染」里改。插件需要渲染就调
         # `await core_api.render_html(...)`（异步上下文）或
         # `core_api.render_html_sync(...)`（Flask 线程）。
         self.render = None

@@ -659,7 +659,7 @@
     }
 
     /** 带子项的条目：整行是个开合按钮，不跳转 —— 它是分组，不是一个页面。
-     *  「面板设置」和「MC 服务器」下的几个分类都走这里。 */
+     *  「MC 服务器」下的几个分类都走这里。 */
     function parentNode(item, kids, activePage) {
       var wrap = el('div', 'nav-parent');
       var head = el('button', 'nav-item nav-item--parent');

@@ -344,12 +344,12 @@ class RenderService:
             # 含糊成一句「都没装或者没找到浏览器」等于让人自己猜。
             if not _has_module("playwright"):
                 message = ("没有可用的渲染引擎：playwright 没装。"
-                           "去「面板设置 → 系统设置 → 图片渲染」点「下载浏览器核心」"
+                           "去「系统设置 → 图片渲染」点「下载浏览器核心」"
                            "（面板会连包带浏览器一起装好），"
                            "或者在面板用的那个 Python 里执行 pip install playwright。")
             else:
                 message = ("渲染引擎装了，但没找到本机的 Chrome / Edge。"
-                           "去「面板设置 → 系统设置 → 图片渲染」点「下载浏览器核心」，"
+                           "去「系统设置 → 图片渲染」点「下载浏览器核心」，"
                            "或者在那里手动填浏览器路径。")
             self._set_error(f"RenderUnavailable: {message}")
             with self._lock:

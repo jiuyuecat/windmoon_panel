@@ -202,7 +202,7 @@ def templates_preview():
         return fail("面板没有启用图片渲染服务")
     status = service.status()
     if not status.get("engine_effective"):
-        return fail("还没有可用的渲染引擎，先去「面板设置 → 系统设置 → 图片渲染」配好")
+        return fail("还没有可用的渲染引擎，先去「系统设置 → 图片渲染」配好")
 
     try:
         # 渲染是阻塞的（无头浏览器几秒起步），而这里是 Flask 线程 —— 既不能自己

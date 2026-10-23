@@ -96,7 +96,7 @@ _JS = r'''
       ? (S.renderer.browser ? ('浏览器：' + K.esc(S.renderer.browser)) : '浏览器未指定') +
         ' · 并发 ' + (S.renderer.concurrency || 1)
       : '没有可用的渲染引擎，模板出不了图。多半是没装 Playwright（pip install playwright），' +
-        '或没找到本机浏览器 —— 到「面板设置 → 系统设置 → 图片渲染」看具体原因。';
+        '或没找到本机浏览器 —— 到「系统设置 → 图片渲染」看具体原因。';
     box.innerHTML =
       '<div class="row gap-2 items-center">' +
         K.dot(ok, '渲染就绪', '渲染不可用') +
