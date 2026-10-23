@@ -29,6 +29,17 @@
 
 `data/mc/*` 和 `data/migrations.json` 是运行时数据，更新器永不覆盖或删除。
 
+## 3.9.0 迁移的防呆
+
+升级到 3.9.0 时，如果**先启动了面板、后跑迁移**，`data/mc/mc_core.db` 会被面板
+建出一个只有表结构的空库。`3.9.0.py` 能识别这种情况：把空库备份成
+`mc_core.db.empty-<时间戳>`，再用 `plugins/mc_bridge/data/mc_core.db` 顶上。
+新库里已经有业务数据时一律跳过，绝不覆盖。正确的顺序仍是先迁移、再启动：
+
+```bash
+python update.py . --migrate-only   # 或不带 --migrate-only 的正常更新
+```
+
 ## 脚本约定
 
 - 入口：调用 `run(ctx)`。ctx 字段：

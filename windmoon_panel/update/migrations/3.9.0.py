@@ -6,7 +6,9 @@
 
 搬什么：
   1) plugins/mc_bridge/data/mc_core.db -> data/mc/mc_core.db
-     目标已存在则跳过；复制后做 sqlite 校验；旧文件保留不删。
+     复制后做 sqlite 校验；旧文件保留不删。目标已存在时：有数据就跳过；
+     只是个空库（迁移前先启动过面板）就把空库备份后替换掉，避免「升级后
+     数据看起来全没了」。
   2) plugins/mc_bridge/templates/<包>/ -> data/mc/templates/<包>/
      目标已存在则跳过。
   3) core/mc/templates/<包>/（内置包）-> data/mc/templates/<包>/
@@ -19,6 +21,7 @@
 import os
 import shutil
 import sqlite3
+import time
 from pathlib import Path
 
 VERSION = "3.9.0"
@@ -51,14 +54,58 @@ def _check_sqlite(path: Path):
     return count, integrity
 
 
+#: 判断库「有没有内容」看的这几张表（面板启动时会建表，但不会填数据）
+_DATA_TABLES = ("player", "social_account", "group_info", "store_doc",
+                "server_state", "bind_code", "player_record")
+
+
+def _db_has_data(path: Path) -> bool:
+    """库里有任何一张业务表存在数据 → True。
+
+    空的/损坏的/还没建表的库一律返回 False —— 调用方只在「新库是空的、老库有
+    内容」时才动新库，判错方向只会漏迁移，不会覆盖真数据。
+    """
+    try:
+        conn = sqlite3.connect(str(path))
+    except sqlite3.Error:
+        return False
+    try:
+        for table in _DATA_TABLES:
+            try:
+                n = conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+            except sqlite3.Error:
+                continue
+            if n:
+                return True
+        return False
+    finally:
+        conn.close()
+
+
 def _migrate_database(ctx, workspace: Path, data_dir: Path) -> None:
     old_db = workspace / "plugins" / "mc_bridge" / "data" / "mc_core.db"
     new_db = data_dir / "mc" / "mc_core.db"
 
     if new_db.exists():
-        _log(ctx, "INFO", "data/mc/mc_core.db 已存在，跳过数据库迁移")
-        return
-    if not old_db.is_file():
+        if not old_db.is_file() or not _db_has_data(old_db):
+            _log(ctx, "INFO", "data/mc/mc_core.db 已存在，跳过数据库迁移")
+            return
+        if _db_has_data(new_db):
+            _log(ctx, "INFO", "data/mc/mc_core.db 已有数据，跳过数据库迁移")
+            return
+        # 新库是空的、老库有数据：典型情况是「迁移前先启动过一次面板」，那次启动
+        # 建了一个只有表结构的空库。空库备份走再用老库顶上 —— 不这么做的话迁移
+        # 会一直跳过，用户看到的就是「升级后数据全没了」。
+        backup = new_db.with_name(
+            new_db.name + ".empty-" + time.strftime("%Y%m%d-%H%M%S"))
+        try:
+            os.replace(new_db, backup)
+        except OSError as e:
+            _log(ctx, "ERROR", f"空库备份失败，未做替换: {e}")
+            return
+        _log(ctx, "WARN", "data/mc/mc_core.db 是空库（迁移前启动过面板），"
+                          f"已备份为 {backup.name}，改用老库")
+    elif not old_db.is_file():
         _log(ctx, "INFO", "没有旧的 mc_bridge 数据库，跳过数据库迁移")
         return
 
