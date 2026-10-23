@@ -83,7 +83,7 @@ PANEL_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.9.0")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.9.1")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
@@ -312,7 +312,9 @@ PUBLIC_RULES = {
     '/static/<path:filename>',
 }
 
-# 「系统管理」分组里的页面：整组只对管理员开放（普通用户连页面壳都拿不到）
+# 面板自带的管理页：只对管理员开放（普通用户连页面壳都拿不到）。
+# 它们挂在「主菜单」里（3.9.1 起没有「系统管理」分组了），但权限跟分组无关，
+# 这里按**页面名**逐条拦 —— 用户管理、面板设置及其三个子页。
 ADMIN_ONLY_PAGES = {
     'admin_users',
     'settings',                                        # 父项自己不加载内容，但名字一并列上
@@ -544,7 +546,7 @@ def load_page(page_name):
 def get_sidebar():
     # 分组、组内顺序、显示/隐藏都在服务端算好（见 build_sidebar_items），
     # 前端只管照着渲染 —— 布局是存在服务端的，不能让每个浏览器各算各的。
-    # 按角色筛也在这里：普通用户看不到「系统管理」和没权限的插件。
+    # 按角色筛也在这里：普通用户看不到面板管理页和没权限的插件。
     return jsonify({'groups': build_sidebar_items(session.get('username'))})
 
 
@@ -1142,21 +1144,22 @@ def handle_404(error):
 
 SIDEBAR_GROUPS = [
     {"key": "main",   "label": "主菜单"},
-    {"key": "admin",  "label": "系统管理"},
     {"key": "mc",     "label": "MC 服务器"},
     {"key": "plugin", "label": "插件与功能"},
 ]
 
 # 面板自带页面归哪个组。按 page 名判断而不是注册顺序 —— 插件加载顺序不保证。
 # 只登记**顶层**条目；子页不在表里，它们跟着父项走（见 build_sidebar_items）。
+# 「用户管理」「面板设置」直接在主菜单里（3.9.1 起取消了「系统管理」分组）——
+# 分组只影响画在哪、不影响权限，这两页仍然只对管理员开放，见 ADMIN_ONLY_PAGES。
 SIDEBAR_BUILTIN_GROUP = {
     "dashboard": "main",
-    "admin_users": "admin",
-    "settings": "admin",
+    "admin_users": "main",
+    "settings": "main",
 }
 
 # 整组只对管理员开放的组。
-# 「MC 服务器」里全是玩家 / 社交账号 / 绑定关系这类隐私数据，和「系统管理」同级别，
+# 「MC 服务器」里全是玩家 / 社交账号 / 绑定关系这类隐私数据，和面板自带的管理页同级别，
 # 所以默认整组不给普通用户看见 —— 页面壳和接口都进不去（见 permitted 与 _guard_request）。
 # 想让某个普通用户用，把 "mc" 从这里删掉即可，那时它按插件白名单授权。
 ADMIN_ONLY_GROUPS = {"mc"}
@@ -1166,9 +1169,9 @@ ADMIN_ONLY_GROUPS = {"mc"}
 SIDEBAR_KNOWN_GROUPS = {g["key"] for g in SIDEBAR_GROUPS}
 
 # 这几个页面不允许隐藏：藏了就再也点不回来，只能去改配置文件。
-# 面板设置的几个子页也一并列上 —— 少一个就少一个入口，同样只能改文件救回来。
+# 「用户管理」也列上 —— 它是唯一入口；面板设置的几个子页同理。
 SIDEBAR_REQUIRED = {
-    "dashboard", "settings",
+    "dashboard", "admin_users", "settings",
     "settings_layout", "settings_system", "settings_logs",
 }
 
@@ -1247,13 +1250,16 @@ def build_sidebar_items(username: Optional[str] = None):
     空分组直接跳过（否则侧边栏会留一个光秃秃的组标题）。
 
     条目可以是两级：带 `children` 的父项本身不是页面，只是侧边栏里的一个可展开
-    节点（目前只有「面板设置」是这样）。子项跟着父项走，不参与顶层分组。
+    节点（「面板设置」和 MC 的几个分类都是这样）。子项跟着父项走，不参与顶层分组。
+
+    `hidden` 里的页面照藏，但 `SIDEBAR_REQUIRED` 的例外 —— 这些页是唯一的入口
+    （仪表盘、用户管理……），藏起来就没有地方把它放回来了，配置里翻出来也不认。
 
     排序是**稳定的**：只按存下来的顺序排，没存过的（比如新装的插件）保持
     注册顺序、排在后面。所以装个新插件不会把你调好的顺序打乱。
 
-    `username` 传当前登录用户时按权限筛：普通用户看不到「系统管理」整组，
-    也看不到自己没权限的插件项；管理员和 None（布局管理页要完整列表）不筛。
+    `username` 传当前登录用户时按权限筛：普通用户看不到面板自带的管理页（用户管理 /
+    面板设置），也看不到自己没权限的插件项；管理员和 None（布局管理页要完整列表）不筛。
     """
     menu = app_state.sidebar_data.get("menu") or []
     layout = get_layout_config()
@@ -1271,7 +1277,7 @@ def build_sidebar_items(username: Optional[str] = None):
             return False
         if is_admin:
             return True
-        # 「系统管理」整组（用户管理 / 面板设置）只给管理员
+        # 面板自带的管理页（用户管理 / 面板设置）只给管理员
         if page in ADMIN_ONLY_PAGES:
             return False
         # 整组管理员可见的模块（MC 服务器栏目）同理，整组不给普通用户
@@ -1303,10 +1309,8 @@ def build_sidebar_items(username: Optional[str] = None):
             "name": item.get("name"),
             "icon": item.get("icon") or "fa-cube",
             "page": page,
-            "hidden": page in hidden,
+            "hidden": page in hidden and page not in SIDEBAR_REQUIRED,
             "required": page in SIDEBAR_REQUIRED,
-            # 父项自己也是一页（分类总览）时前端才给跳转，见 windmoon.js 的 parentNode
-            "overview": bool(item.get("overview")),
             "children": kids,
         }
 
@@ -1854,7 +1858,7 @@ class MainApplication:
 
         def _admin_layout_save():
             body = flask.request.get_json(silent=True) or {}
-            # 子页也算「存在的页面」—— order 的键既可能是分组（main/admin/plugin），
+            # 子页也算「存在的页面」—— order 的键既可能是分组（main/mc/plugin），
             # 也可能是父项（settings），值都是它底下那些页面名。
             known = set(_iter_pages(
                 it for group in build_sidebar_items(session.get('username'))
@@ -2273,26 +2277,23 @@ class MainApplication:
         except Exception as e:
             log.warning(f"广播 panel_ready 失败: {type(e).__name__}: {e}")
 
-    def run(self):
-        log.info("喵呜~我来啦!")
-        if not os.path.exists(PLUGIN_DIR):
-            os.makedirs(PLUGIN_DIR)
-            log.info(f"插件目录 {PLUGIN_DIR} 不存在，已创建")
+    def register_builtin_sidebar(self):
+        """登记面板自带的侧边栏（用户管理 / 面板设置 / mc_console 那一栏）。
 
-        # ---- 自动注册面板自带的侧边栏 ----
-        # 这两个页面由本文件的路由提供（见 load_page 的 templates_map），不属于任何插件，
-        # 所以要在这里手动登记，否则侧边栏里根本点不到。
+        这些页面由本文件的路由和核心模块提供（见 load_page 的 templates_map），
+        不属于任何插件，所以要在这里手动登记，否则侧边栏里根本点不到。
+        抽成方法是为了能单独调 —— `run()` 会一直阻塞在服务循环里，测试没法只跑
+        前半段。
+        """
+        # 3.9.1 起「用户管理」「面板设置」都挂在「主菜单」里，「系统管理」分组
+        # 已取消 —— 分组只决定画在哪一栏，权限仍由 ADMIN_ONLY_PAGES 按页面名拦。
         app_state.sidebar_data['menu'].append({
             'name': '用户管理',
             'icon': 'fa-users',
             'page': 'admin_users'
         })
         # 「面板设置」自己不是一个页面，只是侧边栏里的一个可展开节点（点它只开合、
-        # 不加载内容），真正的内容在下面几个子页里。这样面板设置的分类就从页面
-        # 顶部的标签挪进了左侧列表。
-        # 原来还有一个「系统信息」子页，本轮把它并进了仪表盘的「系统信息」卡片；
-        # 原来叫「外观」的那个子页（settings_theme）现在叫「系统设置」
-        # （settings_system）—— 里头除了主题，还多了仪表盘看哪块网卡。
+        # 不加载内容），真正的内容在下面几个子页里。
         app_state.sidebar_data['menu'].append({
             'name': '面板设置',
             'icon': 'fa-cog',
@@ -2307,9 +2308,18 @@ class MainApplication:
 
         # ---- mc_console 的侧边栏（核心模块，不走插件注册表）----
         # 条目自带 group="mc"，不写 owner —— 它不参与插件权限/清理。
-        for item in mc_console.sidebar_items():
-            app_state.sidebar_data['menu'].append(item)
-        log.info(f"{mc_console.NAME} 侧边栏已注册（{len(mc_console.sidebar_items())} 项）")
+        items = mc_console.sidebar_items()
+        app_state.sidebar_data['menu'].extend(items)
+        log.info(f"{mc_console.NAME} 侧边栏已注册（{len(items)} 项）")
+
+    def run(self):
+        log.info("喵呜~我来啦!")
+        if not os.path.exists(PLUGIN_DIR):
+            os.makedirs(PLUGIN_DIR)
+            log.info(f"插件目录 {PLUGIN_DIR} 不存在，已创建")
+
+        # ---- 自动注册面板自带的侧边栏 ----
+        self.register_builtin_sidebar()
 
         log.info("插件系统初始化完成，开始加载插件!")
         self.plugin_controller.plugins_loads()
