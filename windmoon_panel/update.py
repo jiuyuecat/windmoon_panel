@@ -97,6 +97,24 @@ RUNTIME_KEEP = {
     "plugins/qq_wordcloud/data/hitokoto_all.json",
 }
 
+# --- 只对「删除」生效的保护名单 ---
+#
+# plugins/ 曾经是仓库跟踪的（85 个文件），后来整体改成「插件不进 git」。升级到
+# 那个版本时，工作区里的 .deploy_manifest.json 还是按旧跟踪集记的、全是插件文件，
+# 而新归档里没有它们 —— 没有这份名单，第二步删除会把服务器上的插件代码全部清空
+# （data/ 有 RUNTIME_PATTERNS 兜着，代码没有）。
+#
+# 注意：**不能**塞进 RUNTIME_PATTERNS。那份名单还负责「解压归档时筛掉不写」，
+# 塞进去等于以后连插件都不部署了；这里只需要「删的时候跳过」。
+NO_DELETE_PATTERNS = [
+    "plugins/*",
+]
+
+
+def is_no_delete(rel: str) -> bool:
+    """删除步骤专用：这些路径即使上次部署过、这次归档里没有，也不删。"""
+    return any(fnmatch.fnmatch(rel, pat) for pat in NO_DELETE_PATTERNS)
+
 
 def is_ignored(rel: str) -> bool:
     """rel 是归档内 / 工作区内的相对路径，用 / 分隔"""
@@ -426,7 +444,7 @@ class Updater:
 
             # 2) 删除上次部署过、这次归档里没有的文件
             for rel in sorted(old_files - new_set):
-                if is_ignored(rel):
+                if is_ignored(rel) or is_no_delete(rel):
                     continue
                 dest = self.workspace / rel
                 if not dest.exists():

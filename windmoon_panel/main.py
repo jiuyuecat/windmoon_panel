@@ -99,8 +99,10 @@ ENABLE_REGISTRATION = AUTH_CONFIG.get("enable_registration", True)
 DEFAULT_ROLE = AUTH_CONFIG.get("default_role", "user")
 REQUIRE_INVITE = AUTH_CONFIG.get("require_invite", True)  # 注册是否需要邀请码
 
-# 插件目录
-PLUGIN_DIR = _cfg.get("plugin_dir", "plugins")
+# 插件目录。转成绝对路径：插件用 core_api.plugin_dir() / plugin_data_dir() 拿到它
+# （文档里承诺是绝对路径），而且插件会把这些路径存进自己的 json，一旦进程切过 cwd
+# 相对路径就失效了。配置里写绝对路径也照样能用。
+PLUGIN_DIR = os.path.join(PANEL_ROOT, _cfg.get("plugin_dir", "plugins"))
 
 # 服务器配置
 SERVER_HOST = _srv_cfg.get("server", {}).get("host", "0.0.0.0")

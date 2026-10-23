@@ -51,16 +51,8 @@ config/panel.yaml
 # 注意：它已进过 git 历史，排除只能挡住以后，历史里那份要靠改写历史才能清。
 tools/private_key.pem
 
-# 插件 data/ 下的一切：运行时记录、词云历史图、缓存（含 block_words.json、cache/）
-plugins/*/data/*
-# 上面一条的两个例外：静态只读、能跟着仓库走的一言库
-!plugins/qq_hitokoto/data/hitokoto_all.json
-!plugins/qq_wordcloud/data/hitokoto_all.json
-
-# 题库：靠运行时积累
-plugins/quiz_system/questions.json
-
-# jieba 词典缓存（约 9MB）。能随时重算（实测冷启动 0.37s），没必要进仓库；
-# 更要紧的是：它一旦随部署盖到线上，文件属主可能变成部署用的账号，
-# jieba 就写不回去了 —— 那正是当初把缓存从 /tmp 挪到插件目录要修的问题。
-plugins/qq_wordcloud/data/cache/
+# 插件整个目录不进仓库：插件是「每台机器自己的东西」，版本由面板的上传功能管
+# （版本判断、迁移、备份回滚见 core/plugin_update.py）。面板更新也永不碰它，
+# 见 update.py 的 NO_DELETE_PATTERNS。
+# 要备份/分发插件请用面板上传的 zip，别指望 git。
+plugins/
