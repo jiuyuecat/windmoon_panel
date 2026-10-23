@@ -18,8 +18,9 @@ Windmoon Panel 整仓更新脚本
 版本迁移：
     迁移脚本放在 update/migrations/，命名 <版本>.py（如 3.9.0.py），规则见
     update/README.md。同步前、同步后各读一次工作区 config/config.yaml 里的
-    panel.version（正则解析，不依赖 PyYAML）；只有跨版本时才执行 old < 版本 <= new
-    且尚未记录在 data/migrations.json 的脚本。版本没变就不加载、不执行。
+    panel.version（正则解析，不依赖 PyYAML）；执行 old < 版本 <= new 且尚未记录在
+    data/migrations.json 的脚本。版本没变时也会检查一遍：有「版本不高于当前、却
+    还没记录」的脚本就补跑（从没有迁移机制的旧版 update.py 升上来时用得上）。
       · --no-migrate   只同步文件，不执行迁移
       · --migrate-only 不下载也不覆盖，只跑当前版本下还没记录的迁移（失败后可重跑）
     迁移失败时文件同步已完成，退出码用 2 区分，并提示如何重跑。
@@ -217,21 +218,27 @@ def _run_one_migration(version: str, script: Path, ctx) -> None:
     entry(ctx)
 
 
+def pending_migrations(workspace: Path, new_version: str,
+                       old_version: str = "0.0.0") -> list[tuple[str, Path]]:
+    """尚未记录、且版本落在 (old_version, new_version] 的迁移脚本。"""
+    old_key = version_key(old_version)
+    new_key = version_key(new_version)
+    applied_set = set(load_migration_state(workspace))
+    return [(v, p) for v, p in list_migrations(workspace)
+            if old_key < version_key(v) <= new_key and v not in applied_set]
+
+
 def run_migrations(workspace: Path, old_version: str, new_version: str) -> bool:
     """执行 old_version < v <= new_version 且尚未记录的迁移脚本。
 
     失败时打印 ERROR、不写入 applied、不再执行后续脚本，返回 False。
     """
-    old_key = version_key(old_version)
-    new_key = version_key(new_version)
-    if old_key >= new_key:
+    if version_key(old_version) >= version_key(new_version):
         log("INFO", f"版本未跨越（{old_version} -> {new_version}），不执行迁移。")
         return True
 
     applied = load_migration_state(workspace)
-    applied_set = set(applied)
-    pending = [(v, p) for v, p in list_migrations(workspace)
-               if old_key < version_key(v) <= new_key and v not in applied_set]
+    pending = pending_migrations(workspace, new_version, old_version)
 
     if not pending:
         log("INFO", f"没有待执行的迁移（{old_version} -> {new_version}）。")
@@ -468,15 +475,25 @@ class Updater:
             log("WARN", "同步后读不到 config/config.yaml 里的 panel.version，"
                         "跳过版本迁移。")
             return sync_code
-        if version_key(old_version) == version_key(new_version):
-            log("INFO", f"版本未变化（{new_version}），不执行迁移。")
-            return sync_code
 
-        log("INFO", f"版本变化: {old_version} -> {new_version}，检查待执行迁移。")
+        if version_key(old_version) == version_key(new_version):
+            # 版本没变、却有迁移没跑过：典型情况是上一版 update.py 还没有迁移机制
+            # （3.8.1 跑的是老脚本，只同步文件），补跑一遍免得用户卡在「数据没搬」。
+            pending = pending_migrations(self.workspace, new_version)
+            if not pending:
+                log("INFO", f"版本未变化（{new_version}），没有待执行的迁移。")
+                return sync_code
+            log("WARN", f"版本未变化（{new_version}），但有 {len(pending)} 个迁移尚未"
+                        f"执行（{'、'.join(v for v, _ in pending)}），现在补跑。")
+            migrate_from = "0.0.0"
+        else:
+            log("INFO", f"版本变化: {old_version} -> {new_version}，检查待执行迁移。")
+            migrate_from = old_version
+
         if sync_code != 0:
             log("WARN", "文件同步有失败项（见上面的警告）；仍继续执行迁移，"
                         "迁移只碰 data/，不受影响。")
-        if not run_migrations(self.workspace, old_version, new_version):
+        if not run_migrations(self.workspace, migrate_from, new_version):
             log("ERROR", "文件更新已成功，但版本迁移失败（退出码 2）。")
             log("ERROR", "修好上面报错的问题后，在面板根目录重跑迁移即可: "
                          "python update.py --migrate-only")
