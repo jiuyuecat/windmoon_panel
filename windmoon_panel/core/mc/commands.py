@@ -118,6 +118,9 @@ async def on_group_message(ev) -> None:
     nick = str(sender.get("card") or sender.get("nickname") or "")
     roles = await ctx.ablocking(settings.roles_all) or {}
 
+    # 绑定信息权限档（已绑定的用户）和执行阶段都要用，查一次库两边共用
+    players = await _players_of(uid)
+
     # 面板管理员在群里也享受最高权限（和 check_permission 的约定一致）
     is_admin = await _is_panel_admin(uid)
 
@@ -129,24 +132,26 @@ async def on_group_message(ev) -> None:
         if ran >= max(1, limit):
             ctx.info(f"[命令] 一次消息触发了多于 {limit} 条命令，剩下的不再执行")
             break
-        ok = permitted(cmd, is_admin, role, uid, roles)
+        ok = permitted(cmd, is_admin, role, uid, roles, has_bound=bool(players))
         if not ok:
             await ctx.asend_group(gid, f"你没有权限使用「{cmd.get('CommandName') or '该命令'}」")
             ran += 1
             continue
         ran += 1
         try:
-            await _run_command(cmd, found, ev, gid, uid, nick)
+            await _run_command(cmd, found, ev, gid, uid, nick, players=players)
         except Exception as e:
             ctx.error(f"[命令] 执行「{cmd.get('CommandName')}」出错: {type(e).__name__}: {e}")
             await ctx.asend_group(gid, f"执行「{cmd.get('CommandName')}」时出错：{e}")
 
 
-def permitted(cmd: dict, is_admin: bool, role: str, uid: str, roles: dict) -> bool:
+def permitted(cmd: dict, is_admin: bool, role: str, uid: str, roles: dict,
+              has_bound: bool = False) -> bool:
     """这条命令这个人能不能用。页面上的「试跑」也走这里 —— 判定只有一份。"""
     return settings.check_permission(
         cmd.get("Permissions", 0), is_panel_admin=is_admin,
-        group_role=role, custom_role_id=str(cmd.get("CustomRoleId") or ""), roles=roles)
+        group_role=role, custom_role_id=str(cmd.get("CustomRoleId") or ""),
+        roles=roles, has_bound=has_bound)
 
 
 def describe(cmd: dict, found: dict, *, sender_role: str = "",
@@ -203,13 +208,15 @@ async def _players_of(uid: str) -> list:
     return sorted(rows, key=lambda p: str(p.get("name") or ""))
 
 
-async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str) -> None:
+async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str,
+                       players: Optional[list] = None) -> None:
     kind = int(cmd.get("Type") or 0)
     scope = found["scope"]
     arg = found["arg"]
     servers = [str(s) for s in (scope.get("Servers") or [])]
 
-    players = await _players_of(uid)
+    if players is None:
+        players = await _players_of(uid)
     if cmd.get("CustomBindRequired") and not players:
         await ctx.asend_group(gid, f"「{cmd.get('CommandName')}」需要先绑定游戏账号，"
                                    f"请在群里发：绑定 <游戏名>")

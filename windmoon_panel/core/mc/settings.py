@@ -15,10 +15,11 @@ mc_console 的配置层
 EasyBot 那边 `Permissions` 是个整数枚举，我们沿用整数但把含义写清楚：
 
     0  所有人
-    1  群管理员
-    2  群主
-    3  自定义角色（在「自定义命令」页的角色区里配 QQ 号）
+    1  群主及群管理员
+    2  仅群主
+    3  自定义角色（QQ 号名单，建在「自定义命令」页的角色区里）
     4  仅面板管理员
+    5  已绑定的用户（名下至少绑了一个玩家；自定义命令页专用的新档位）
 
 `check_permission(level, ctx)` 是唯一的判定入口，别在业务代码里散着写 if。
 """
@@ -36,33 +37,45 @@ PERM_GROUP_ADMIN = 1
 PERM_GROUP_OWNER = 2
 PERM_CUSTOM_ROLE = 3
 PERM_PANEL_ADMIN = 4
+PERM_BOUND = 5
 
 PERM_LABELS = {
     PERM_EVERYONE: "所有人",
-    PERM_GROUP_ADMIN: "群管理员",
-    PERM_GROUP_OWNER: "群主",
+    PERM_GROUP_ADMIN: "群主及群管理员",
+    PERM_GROUP_OWNER: "仅群主",
     PERM_CUSTOM_ROLE: "自定义角色",
     PERM_PANEL_ADMIN: "仅面板管理员",
+    PERM_BOUND: "已绑定的用户",
 }
+
+#: 自定义命令编辑器里提供的档位（按这个顺序显示）。自定义角色 / 仅面板管理员
+#: 不再对命令开放 —— 但角色档本身留着，远程命令、群名片放行还在用它。
+COMMAND_PERMS = (PERM_EVERYONE, PERM_BOUND, PERM_GROUP_ADMIN, PERM_GROUP_OWNER)
 
 
 def check_permission(level: int, *, is_panel_admin: bool = False,
                      group_role: str = "", custom_role_id: str = "",
-                     roles: Optional[Dict[str, Any]] = None) -> bool:
+                     roles: Optional[Dict[str, Any]] = None,
+                     has_bound: bool = False) -> bool:
     """能不能执行。
 
     - level=4 只认面板管理员
     - level=3 要求这个人在 custom_role_id 对应的角色名单里
+    - level=5 要求这个 QQ 名下绑了至少一个玩家（has_bound 由调用方查库后传入）
     - level=1/2 看群身份（OneBot 的 role: owner / admin / member）
-    - 面板管理员**总是**放行（0-3 都放）。管理员被自己的机器挡住是最没道理的事。
+    - 面板管理员**总是**放行。管理员被自己的机器挡住是最没道理的事。
     """
     if is_panel_admin:
         return True
     level = int(level or 0)
-    if level >= PERM_PANEL_ADMIN:
-        return False
     if level == PERM_EVERYONE:
         return True
+    if level == PERM_BOUND:
+        return bool(has_bound)
+    if level == PERM_GROUP_ADMIN:
+        return group_role in ("owner", "admin")
+    if level == PERM_GROUP_OWNER:
+        return group_role == "owner"
     if level == PERM_CUSTOM_ROLE:
         if not custom_role_id or not roles:
             return False
@@ -70,11 +83,7 @@ def check_permission(level: int, *, is_panel_admin: bool = False,
         # 兼容两种存法：{"members": [...]} 或直接一个数组
         members = role.get("members") if isinstance(role, dict) else role
         return bool(members)
-    if level == PERM_GROUP_OWNER:
-        return group_role == "owner"
-    if level == PERM_GROUP_ADMIN:
-        return group_role in ("owner", "admin")
-    return False
+    return False          # 仅面板管理员档与未知档：除面板管理员外谁都不行
 
 
 # ======================================================================

@@ -62,7 +62,7 @@ _bridge = None      # BridgeServer 实例
 NAME = "mc_console"
 SIDEBAR_NAME = "MC 服务器"
 SIDEBAR_ICON = "fa-server"
-VERSION = "2.8.0"
+VERSION = "2.8.1"
 
 # 工单模板的默认值定义在 settings.py 的 `bridge.ticket_template` 里（那份配置
 # 是要落库的），这里取个短名 —— 渲染兜底和页面的「恢复默认」都用它。

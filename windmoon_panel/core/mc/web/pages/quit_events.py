@@ -8,7 +8,9 @@
     `#group_name` 群名）
   - 顺手把这个 QQ 号名下的玩家**全部解绑**（`social_account_unbind_on_exit`）
 
-「一键应用到全部」是有意保留的功能：新加群的时候逐个配太烦，多数人只想要一套统一策略。
+每个群一张卡，设置只在卡片上编辑、当场保存。「复制到全部群」是把某个群**当前
+填好的**设置原样套到所有群：弹窗只读确认、不能改值 —— 同一份设置只出现一个
+能编辑的地方，要改就回卡片上改。
 """
 
 from ..kit import JS_KIT, card, head
@@ -49,43 +51,42 @@ _JS = r'''
       return;
     }
     box.innerHTML = groups.map(function (g) {
-      return '<div class="card" style="box-shadow:none;margin-bottom:10px" data-gid="' + K.esc(g.group_id) + '">' +
+      var gid = K.esc(g.group_id);
+      return '<div class="card" style="box-shadow:none;margin-bottom:10px" data-gid="' + gid + '">' +
         '<div class="card-body">' +
-          '<div class="row gap-2 items-center" style="margin-bottom:10px">' +
-            K.avatar(g.name || g.group_id, '', 32) +
+          '<div class="row gap-2 items-center wrap" style="margin-bottom:12px">' +
+            K.avatar(g.name || g.group_id, '', 36) +
             '<div class="grow" style="min-width:0">' +
               '<b class="text-sm">' + K.esc(g.name || '(未取到群名)') + '</b>' +
-              '<div class="hint"><code class="mono">' + K.esc(g.group_id) + '</code>' +
+              '<div class="hint"><code class="mono">' + gid + '</code>' +
                 (g.member_count ? ' · ' + g.member_count + ' 人' : '') +
                 (g.enabled ? '' : ' · <span class="badge">机器人已停用</span>') + '</div>' +
             '</div>' +
-            '<button class="btn btn--sm" data-load="' + K.esc(g.group_id) + '" type="button">载入设置</button>' +
+            '<button class="btn btn--sm" data-copy="' + gid + '" type="button">复制到全部群</button>' +
+            '<button class="btn btn--sm btn--primary" data-save="' + gid + '" type="button">保存这个群</button>' +
           '</div>' +
           '<div class="grid cols-2" style="gap:12px 24px">' +
             '<div class="row between items-center">' +
               '<div><div class="text-sm">退群时发消息</div>' +
                 '<p class="hint">关闭则只记录，不发群消息</p></div>' +
-              '<span class="switch shrink-0"><input type="checkbox" data-f="send' + K.esc(g.group_id) + '"' +
+              '<span class="switch shrink-0"><input type="checkbox" data-f="send' + gid + '"' +
                 (g.send_quit_message ? ' checked' : '') + '><i></i></span>' +
             '</div>' +
             '<div class="row between items-center">' +
               '<div><div class="text-sm">退群时解绑</div>' +
                 '<p class="hint">把这人的玩家全部解绑（可能是误退，慎用）</p></div>' +
-              '<span class="switch shrink-0"><input type="checkbox" data-f="unbind' + K.esc(g.group_id) + '"' +
+              '<span class="switch shrink-0"><input type="checkbox" data-f="unbind' + gid + '"' +
                 (g.social_account_unbind_on_exit ? ' checked' : '') + '><i></i></span>' +
             '</div>' +
-            '<div style="grid-column:1/-1">' +
-              '<div class="row gap-2 items-center">' +
-                '<label class="text-sm">消息内容</label>' +
-                '<span class="hint">占位符 <code class="mono">' + PLACEHOLDERS + '</code></span>' +
-              '</div>' +
-              '<textarea class="input mt-1" data-f="msg' + K.esc(g.group_id) + '" rows="2" ' +
-                'placeholder="例如：#member_id 离开了，账号 #names 将自动解绑">' +
-                K.esc(g.message || '') + '</textarea>' +
-            '</div>' +
           '</div>' +
-          '<div class="row" style="margin-top:12px">' +
-            '<button class="btn btn--sm btn--primary" data-save="' + K.esc(g.group_id) + '" type="button">保存这个群</button>' +
+          '<div style="margin-top:12px">' +
+            '<div class="row gap-2 items-center">' +
+              '<label class="text-sm">消息内容</label>' +
+              '<span class="hint">占位符 <code class="mono">' + PLACEHOLDERS + '</code></span>' +
+            '</div>' +
+            '<textarea class="input mt-1" data-f="msg' + gid + '" rows="2" ' +
+              'placeholder="例如：#member_id 离开了，账号 #names 将自动解绑">' +
+              K.esc(g.message || '') + '</textarea>' +
           '</div>' +
         '</div>' +
       '</div>';
@@ -114,30 +115,33 @@ _JS = r'''
       return;
     }
 
-    /* 「载入设置」是给「先配好一个群、再复制到别的群」用的：
-       把源群的三项设置填进弹出框，保存后写进目标群。 */
-    var loadBtn = e.target.closest('[data-load]');
-    if (!loadBtn) return;
-    var from = loadBtn.dataset.load;
+    /* 「复制到全部群」：先在卡片上配好、保存，再整份套用到所有群。
+       弹窗只读确认，值取自卡片当下填的内容，不给改 —— 改值回卡片上改。 */
+    var copyBtn = e.target.closest('[data-copy]');
+    if (!copyBtn) return;
+    var from = copyBtn.dataset.copy;
+    var snapshot = {
+      send_quit_message: field(from, 'send').checked,
+      social_account_unbind_on_exit: field(from, 'unbind').checked,
+      message: field(from, 'msg').value
+    };
     K.formModal({
-      title: '把这个群的设置复制到别的群',
+      title: '复制退群设置到全部群',
       icon: 'cubes', size: '',
-      intro: '当前群：<code class="mono">' + K.esc(from) + '</code>',
+      intro: '把上面这份设置原样应用到面板里的所有群（含这个群自己），其他群已配的退群设置会被覆盖。',
       fields: [
-        { k: 'send', label: '退群时发消息', type: 'switch',
-          value: field(from, 'send').checked },
-        { k: 'unbind', label: '退群时解绑', type: 'switch',
-          value: field(from, 'unbind').checked },
-        { k: 'msg', label: '消息内容（占位符 ' + PLACEHOLDERS + '）',
-          type: 'textarea', rows: 3, value: field(from, 'msg').value }
+        { k: 'send', label: '退群时发消息', type: 'static',
+          value: K.dot(snapshot.send_quit_message, '开', '关') },
+        { k: 'unbind', label: '退群时解绑', type: 'static',
+          value: K.dot(snapshot.social_account_unbind_on_exit, '开', '关') },
+        { k: 'msg', label: '消息内容', type: 'static',
+          value: snapshot.message
+            ? '<div style="white-space:pre-wrap;word-break:break-word">' + K.esc(snapshot.message) + '</div>'
+            : '<span class="muted">（空 —— 就算开了「发消息」也不会发出内容）</span>' }
       ],
-      okText: '复制到其他群',
-      onSubmit: function (v) {
-        return K.post(API.saveAll, {
-          send_quit_message: v.send,
-          social_account_unbind_on_exit: v.unbind,
-          message: v.msg
-        }).then(function (res) {
+      okText: '应用到全部群',
+      onSubmit: function () {
+        return K.post(API.saveAll, snapshot).then(function (res) {
           WM.toast(res.message, res.ok ? 'ok' : 'danger');
           if (res.ok) load();
           return res.ok;
@@ -154,9 +158,11 @@ _JS = r'''
 def get_html() -> str:
     body = head("退群事件", "有人退群时发什么消息、要不要顺手解绑")
     body += card(
-        "每个群的退群处理", "",
+        "每个群的退群处理",
+        "每个群独立设置，填完点「保存这个群」；配好一个群后可用「复制到全部群」把这三项原样套到所有群。",
         icon="sign-out",
         actions='<span class="hint" id="mc-quit-hint"></span>',
-        body='<div id="mc-quit" class="card-body">加载中…</div>',
+        body='加载中…',
+        body_id='mc-quit',
     )
     return '<div id="mc-root">%s</div>\n<script>%s</script>' % (body, _JS)

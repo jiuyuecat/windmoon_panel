@@ -127,7 +127,7 @@ def command_save():
     if ctype in (1, 2) and not any(sc["Servers"] for sc in scopes):
         return fail("执行类命令至少要选一台服务器")
 
-    perm = atoi(payload.get("Permissions"), settings.PERM_EVERYONE, low=0, high=4)
+    perm = atoi(payload.get("Permissions"), settings.PERM_EVERYONE, low=0, high=5)
     role_id = str(payload.get("CustomRoleId") or "").strip()
     if perm == settings.PERM_CUSTOM_ROLE and role_id not in (settings.roles_all() or {}):
         return fail("选了「自定义角色」但没选具体角色（先在下面的角色区里建一个）")
@@ -209,12 +209,19 @@ def command_test():
     online = set(ctx.live_server_ids())
     names = {str(s["id"]): s["name"] for s in ctx.server_options()}
 
+    # 「已绑定的用户」档要查库；和群里跑命令一样，绑定 = 名下有玩家
+    has_bound = False
+    if uid:
+        social = db.find_social_account("qq", uid)
+        if social:
+            has_bound = bool(db.find_players_of_social("qq", str(social["uuid"])))
+
     hits = []
     for cmd in settings.command_list():
         found = engine.match_scope(cmd, text)
         if not found:
             continue
-        allowed = engine.permitted(cmd, is_admin, role, uid, roles)
+        allowed = engine.permitted(cmd, is_admin, role, uid, roles, has_bound=has_bound)
         perm = int(cmd.get("Permissions") or 0)
         hits.append({
             "id": cmd.get("id"),
