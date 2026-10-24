@@ -75,7 +75,6 @@ def about():
         },
         module={
             "name": "mc_console",
-            "version": _module_version(),
             "features": [
                 "服务器状态上报与工单", "双向 WebSocket 桥", "玩家 / 社交账号 / 群组数据",
                 "绑定验证码流程", "群服互通", "自定义命令", "远程命令控制台",
@@ -102,14 +101,6 @@ def about():
         ],
         migration=migrate.status(),
     )
-
-
-def _module_version() -> str:
-    try:
-        from .. import service
-        return getattr(service, "VERSION", "0.0.0")
-    except Exception:
-        return "0.0.0"
 
 
 def _panel_version() -> str:

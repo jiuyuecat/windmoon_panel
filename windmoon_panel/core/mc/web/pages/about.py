@@ -50,7 +50,7 @@ _JS = r'''
         tile('数据库', '<span class="badge">SQLite</span>',
              (counts.players != null ? counts.players + ' 玩家 · ' : '') +
              (counts.records != null ? counts.records + ' 记录' : '')) +
-        tile('运行时长', '<span class="badge">' + K.esc(mc.version || '?') + '</span>',
+        tile('运行时长', '<span class="badge">' + K.esc(panel.version || '?') + '</span>',
              '面板已运行 ' + K.esc(K.dur(panel.uptime))) +
       '</div>';
 
@@ -83,7 +83,6 @@ _JS = r'''
     var env =
       '<div class="grid cols-2" style="gap:12px 24px">' +
         K.field('面板版本', panel.version) +
-        K.field('模块版本', mc.name + ' ' + mc.version) +
         K.field('Python', panel.python) +
         K.field('系统', panel.platform) +
         K.field('启动时间', K.ts(panel.started_at)) +
