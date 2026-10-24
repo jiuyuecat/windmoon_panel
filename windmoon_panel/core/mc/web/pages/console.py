@@ -13,10 +13,10 @@
      真实数据里就是这么分的四组。
   3. **设置**：权限档、图片模式、回显群。
 
-`permissions` / `custom_role_id` 是从 EasyBot 迁过来的字段，用来控制**群内触发**
-远程命令的权限。EasyBot 的配置里没有触发词，我们无从得知它原本怎么触发，所以
-面板这边只保留字段、**不接群内触发** —— 页面上把它们标成「未启用」，免得改了
-半天没反应。要在群里执行命令，用「自定义命令」页配一条类型 1 的命令即可。
+`permissions` 是从 EasyBot 迁过来的字段，用来控制**群内触发**远程命令的权限。
+EasyBot 的配置里没有触发词，我们无从得知它原本怎么触发，所以面板这边只保留字段、
+**不接群内触发** —— 页面上把它标成「未启用」，免得改了半天没反应。要在群里执行
+命令，用「自定义命令」页配一条类型 1 的命令即可。
 
 自动刷新只在控制台页可见且没弹窗时跑，并且跟着页面清理走（`WM.onPageCleanup`）——
 不清理的话来回切几次就会有好几个定时器同时在拉历史。
@@ -256,7 +256,6 @@ _JS = r'''
   function paintSettings() {
     var c = (S.data && S.data.config) || {};
     var perms = (S.data && S.data.perm_labels) || {};
-    var roles = (S.data && S.data.roles) || [];
     var groups = (S.data && S.data.groups) || [];   // QQ 群（回显目标）
 
     var perm = String(c.permissions == null ? 1 : c.permissions);
@@ -283,18 +282,10 @@ _JS = r'''
               K.esc(perms[k]) + '</option>';
           }).join('') +
         '</select>' +
-        '<select class="input" id="mc-con-role" disabled>' +
-          '<option value="">（不指定角色）</option>' +
-          roles.map(function (r) {
-            return '<option value="' + K.esc(r.id) + '"' +
-              (String(r.id) === String(c.custom_role_id || '') ? ' selected' : '') + '>' +
-              K.esc(r.name) + '</option>';
-          }).join('') +
-        '</select>' +
       '</div>' +
-      '<p class="hint mt-1">这两项迁移自 EasyBot，用于「在群里直接执行命令」。' +
+      '<p class="hint mt-1">这项迁移自 EasyBot，用于「在群里直接执行命令」。' +
         'EasyBot 的配置里没有触发词，面板无从得知它原本怎么触发，所以**没有接群内触发**，' +
-        '改这两项现在不会有任何效果。要在群里执行命令，用「自定义命令」页的类型 1。</p>' +
+        '改它现在不会有任何效果。要在群里执行命令，用「自定义命令」页的类型 1。</p>' +
       '<button class="btn btn--sm btn--primary mt-2" id="mc-con-save" type="button">保存设置</button>';
 
     document.getElementById('mc-con-save').addEventListener('click', function () {

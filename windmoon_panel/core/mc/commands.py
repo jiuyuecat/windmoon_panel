@@ -7,7 +7,7 @@
     "bcc643b0-…": {
       "CommandId": "bcc643b0-…", "CommandName": "总人数-大厅",
       "ImageMode": false, "Type": 2, "EnablePapi": false,
-      "Permissions": 2, "CustomRoleId": null, "CustomBindRequired": false,
+      "Permissions": 2, "CustomBindRequired": false,
       "Scopes": [{"KeyWord": "总人数", "Servers": ["<服务器id>"], "EnableRegex": false}],
       "TextOptions": {"Text": ""},
       "RunOptions": {"Commands": [{"Command": ""}]},
@@ -116,7 +116,6 @@ async def on_group_message(ev) -> None:
     sender = ev.data.get("sender") or {}
     role = str(sender.get("role") or "member")
     nick = str(sender.get("card") or sender.get("nickname") or "")
-    roles = await ctx.ablocking(settings.roles_all) or {}
 
     # 绑定信息权限档（已绑定的用户）和执行阶段都要用，查一次库两边共用
     players = await _players_of(uid)
@@ -132,7 +131,7 @@ async def on_group_message(ev) -> None:
         if ran >= max(1, limit):
             ctx.info(f"[命令] 一次消息触发了多于 {limit} 条命令，剩下的不再执行")
             break
-        ok = permitted(cmd, is_admin, role, uid, roles, has_bound=bool(players))
+        ok = permitted(cmd, is_admin, role, uid, has_bound=bool(players))
         if not ok:
             await ctx.asend_group(gid, f"你没有权限使用「{cmd.get('CommandName') or '该命令'}」")
             ran += 1
@@ -145,40 +144,12 @@ async def on_group_message(ev) -> None:
             await ctx.asend_group(gid, f"执行「{cmd.get('CommandName')}」时出错：{e}")
 
 
-def permitted(cmd: dict, is_admin: bool, role: str, uid: str, roles: dict,
+def permitted(cmd: dict, is_admin: bool, role: str, uid: str,
               has_bound: bool = False) -> bool:
-    """这条命令这个人能不能用。页面上的「试跑」也走这里 —— 判定只有一份。"""
+    """这条命令这个人能不能用。"""
     return settings.check_permission(
         cmd.get("Permissions", 0), is_panel_admin=is_admin,
-        group_role=role, custom_role_id=str(cmd.get("CustomRoleId") or ""),
-        roles=roles, has_bound=has_bound)
-
-
-def describe(cmd: dict, found: dict, *, sender_role: str = "",
-             is_panel_admin: bool = False) -> str:
-    """一句话说明「这条命令会干什么」，给页面上的匹配测试用。
-
-    刻意用大白话复述 `_run_command` 的分支（而不是把逻辑再写一遍）：这里只要
-    「看得懂」，真正执行只有一条路（`_run_command`），说明文字对不上最多是文案问题。
-    """
-    scope = found.get("scope") or {}
-    arg = str(found.get("arg") or "")
-    servers = [str(s) for s in (scope.get("Servers") or [])]
-    kind = int(cmd.get("Type") or 0)
-    if kind == 0:
-        return "把固定文本发到群里"
-    if not servers:
-        return "没有指定服务器，不会执行任何东西"
-    where = f"{len(servers)} 台服务器"
-    if kind == 2:
-        return f"在{where}上解析 PAPI 文本，结果发回群"
-    lines = [str((i or {}).get("Command") or "") for i in
-             ((cmd.get("RunOptions") or {}).get("Commands") or [])]
-    lines = [l for l in lines if l.strip()]
-    tail = f"（命令：{lines[0]}{'…' if len(lines) > 1 else ''}）" if lines else ""
-    if arg:
-        tail += f"，参数「{arg}」会替换 {{arg}}"
-    return f"在{where}上执行 {len(lines)} 条命令{tail}"
+        group_role=role, has_bound=has_bound)
 
 
 async def _is_panel_admin(uid: str) -> bool:

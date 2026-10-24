@@ -128,8 +128,6 @@ def keywords_get():
         templates=[{"key": t["key"], "name": t["name"], "width": t["width"]}
                    for t in pkg["templates"]],
         servers=[{"id": s["id"], "name": s["name"]} for s in ctx.server_options()],
-        roles=[{"id": rid, "name": (r or {}).get("name") or rid}
-               for rid, r in (settings.roles_all() or {}).items()],
     )
 
 

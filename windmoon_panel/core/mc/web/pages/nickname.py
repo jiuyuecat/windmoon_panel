@@ -4,7 +4,7 @@
 
 玩家进服时，把他在 QQ 群里的名片改成游戏名（EasyBot `dp/robot.json` 的改名部分）。
 
-六个开关没有一个是自解释的，尤其「放行」那三个 —— EasyBot 的主程序不开源，
+五个开关没有一个是自解释的，尤其「放行」那两个 —— EasyBot 的主程序不开源，
 语义只能从字段名推断，所以页面上把每个开关的效果写成一句话放在旁边，
 另加一个**判定预览**：给个游戏名，把「会不会改名、卡在哪个开关上」逐步列出来。
 
@@ -45,7 +45,6 @@ _JS = r'''
       if (!res.ok) { WM.errorInto(document.getElementById('mc-rn-form'), res.message); return; }
       var d = res.data || {};
       var c = d.config || {};
-      var roles = d.roles || [];
 
       var box = document.getElementById('mc-rn-form');
       box.innerHTML =
@@ -57,20 +56,6 @@ _JS = r'''
               (c[t[0]] ? ' checked' : '') + '><i></i></span>' +
           '</div>';
         }).join('') +
-        '<div style="padding:8px 0">' +
-          '<label class="text-sm">自定义角色放行</label>' +
-          '<select class="input mt-1" data-t="renamePassCustomRoleId">' +
-            '<option value="">（不用角色放行）</option>' +
-            (roles.length
-              ? roles.map(function (r) {
-                  return '<option value="' + K.esc(r.id) + '"' +
-                    (String(c.renamePassCustomRoleId || '') === String(r.id) ? ' selected' : '') + '>' +
-                    K.esc(r.name) + '（' + r.count + ' 人）</option>';
-                }).join('')
-              : '<option value="" disabled>还没有自定义角色，去「自定义命令」页里建</option>') +
-          '</select>' +
-          '<p class="hint mt-1">选中的角色里的人不改名片</p>' +
-        '</div>' +
         (d.hint
           ? '<p class="hint" style="margin-top:12px;padding:10px;background:var(--surface-2);border-radius:8px">' +
             K.esc(d.hint) + '</p>'
@@ -85,8 +70,6 @@ _JS = r'''
       var el = root.querySelector('[data-t="' + t[0] + '"]');
       if (el) payload[t[0]] = el.checked;
     });
-    var roleSel = root.querySelector('[data-t="renamePassCustomRoleId"]');
-    payload.renamePassCustomRoleId = roleSel ? roleSel.value : '';
 
     K.run(btn, function () {
       return K.post(API.save, payload).then(function (res) {

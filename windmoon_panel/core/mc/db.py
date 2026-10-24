@@ -205,7 +205,7 @@ CREATE TABLE IF NOT EXISTS server_console (
 CREATE INDEX IF NOT EXISTS idx_console_server_time ON server_console(server_id, time DESC);
 
 -- 配置项（值是一份 JSON）。键名与 EasyBot 的 dp 文件名一一对应：
---   bind_config / bind_query / commands / roles / sync / quit_options /
+--   bind_config / bind_query / commands / sync / quit_options /
 --   rename_options / app_options / template_settings / template_keywords /
 --   renderer / bridge
 CREATE TABLE IF NOT EXISTS config (

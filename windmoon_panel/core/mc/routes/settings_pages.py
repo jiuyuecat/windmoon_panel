@@ -358,10 +358,6 @@ def rename_get():
     return ok(
         config=cfg,
         hint=RENAME_HINT,
-        roles=[{"id": rid,
-                "name": (r or {}).get("name") or rid,
-                "count": len((r or {}).get("members") or [])}
-               for rid, r in settings.roles_all().items() if isinstance(r, dict)],
         groups=[{"group_id": g["group_id"], "name": g["name"]} for g in db.list_groups()],
     )
 
@@ -374,8 +370,6 @@ def rename_save():
     for key in bool_keys:
         if key in payload:
             cfg[key] = truthy(payload.get(key))
-    if "renamePassCustomRoleId" in payload:
-        cfg["renamePassCustomRoleId"] = str(payload.get("renamePassCustomRoleId") or "").strip()
     settings.save("rename_options", cfg)
     return ok(message="群名片设置已保存", config=settings.get("rename_options"))
 
@@ -396,16 +390,10 @@ def rename_preview():
                   will_rename))
 
     if will_rename:
-        role_id = str(cfg.get("renamePassCustomRoleId") or "").strip()
         if cfg.get("renamePassOwner"):
             steps.append(("群主放行", "群主不改名片", None))
         if cfg.get("renamePassAdmin"):
             steps.append(("管理员放行", "管理员不改名片", None))
-        if role_id:
-            role = settings.roles_all().get(role_id) or {}
-            steps.append(("自定义角色放行",
-                          f"「{role.get('name') or role_id}」里的 {len(role.get('members') or [])} 人不改名片",
-                          None))
         steps.append(("同名处理",
                       "群里已有同名名片就跳过" if cfg.get("ignoreIfNameExists")
                       else "即使群里已有同名名片也照改", None))

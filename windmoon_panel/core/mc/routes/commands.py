@@ -38,27 +38,11 @@ TYPE_HINTS = {
 def commands_get():
     return ok(
         items=settings.command_list(),
-        roles=_role_options(),
         servers=ctx.server_options(),
         perm_labels={str(k): v for k, v in settings.PERM_LABELS.items()},
-        type_labels={str(k): v for k, v in TYPE_LABELS.items()},
-        type_hints={str(k): v for k, v in TYPE_HINTS.items()},
-        local_vars=list(engine.LOCAL_VARS),
         command_limit=int((settings.get("app_options") or {}).get("command_limit") or
                           engine.MAX_COMMANDS_PER_MESSAGE),
     )
-
-
-def _role_options() -> list:
-    out = []
-    for rid, role in (settings.roles_all() or {}).items():
-        if not isinstance(role, dict):
-            continue
-        out.append({"id": rid, "name": role.get("name") or rid,
-                    "members": list(role.get("members") or []),
-                    "count": len(role.get("members") or [])})
-    out.sort(key=lambda r: str(r.get("name") or ""))
-    return out
 
 
 def _clean_scopes(raw, server_ids) -> list:
@@ -127,10 +111,7 @@ def command_save():
     if ctype in (1, 2) and not any(sc["Servers"] for sc in scopes):
         return fail("执行类命令至少要选一台服务器")
 
-    perm = atoi(payload.get("Permissions"), settings.PERM_EVERYONE, low=0, high=5)
-    role_id = str(payload.get("CustomRoleId") or "").strip()
-    if perm == settings.PERM_CUSTOM_ROLE and role_id not in (settings.roles_all() or {}):
-        return fail("选了「自定义角色」但没选具体角色（先在下面的角色区里建一个）")
+    perm = atoi(payload.get("Permissions"), settings.PERM_EVERYONE, low=0, high=3)
 
     commands_map = dict(settings.commands_all())
     is_new = not cid or cid not in commands_map
@@ -144,7 +125,6 @@ def command_save():
         "Type": ctype,
         "EnablePapi": truthy(payload.get("EnablePapi")),
         "Permissions": perm,
-        "CustomRoleId": role_id or None,
         "CustomBindRequired": truthy(payload.get("CustomBindRequired")),
         "Scopes": scopes,
         "TextOptions": {"Text": str((payload.get("TextOptions") or {}).get("Text") or "")},
@@ -189,124 +169,6 @@ def command_duplicate():
     return ok(message="已复制", item=src)
 
 
-def command_test():
-    """试跑匹配：给一段群消息，看会命中哪些命令、权限判定结果如何。
-
-    **不真的下发到服务器**（那会真的在服务器上执行命令），只把「谁会被触发、
-    以什么权限、发给哪几台服」列出来。匹配和权限判定都直接调引擎里的同一份函数
-    （core/commands.py 的 match_scope / permitted），不重写一遍逻辑 ——
-    页面上试出来的结果和真实跑起来的必须一致，复制一份判定迟早会跑偏。
-    """
-    payload = body()
-    text = engine.plain_text(str(payload.get("text") or ""))
-    if not text:
-        return fail("请输入一段群消息")
-
-    role = str(payload.get("role") or "member")
-    is_admin = truthy(payload.get("is_admin"))
-    uid = str(payload.get("uid") or "").strip()
-    roles = settings.roles_all() or {}
-    online = set(ctx.live_server_ids())
-    names = {str(s["id"]): s["name"] for s in ctx.server_options()}
-
-    # 「已绑定的用户」档要查库；和群里跑命令一样，绑定 = 名下有玩家
-    has_bound = False
-    if uid:
-        social = db.find_social_account("qq", uid)
-        if social:
-            has_bound = bool(db.find_players_of_social("qq", str(social["uuid"])))
-
-    hits = []
-    for cmd in settings.command_list():
-        found = engine.match_scope(cmd, text)
-        if not found:
-            continue
-        allowed = engine.permitted(cmd, is_admin, role, uid, roles, has_bound=has_bound)
-        perm = int(cmd.get("Permissions") or 0)
-        hits.append({
-            "id": cmd.get("id"),
-            "name": cmd.get("CommandName"),
-            "keyword": found["scope"].get("KeyWord"),
-            "arg": found["arg"],
-            "type": int(cmd.get("Type") or 0),
-            "type_label": TYPE_LABELS.get(int(cmd.get("Type") or 0), "未知"),
-            "permission": perm,
-            "permission_label": settings.PERM_LABELS.get(perm, "未知"),
-            "allowed": allowed,
-            "describe": engine.describe(cmd, found, sender_role=role,
-                                        is_panel_admin=is_admin),
-            "servers": [{"id": s, "name": names.get(s, s), "online": s in online}
-                        for s in (found["scope"].get("Servers") or [])],
-        })
-
-    limit = int((settings.get("app_options") or {}).get("command_limit") or
-                engine.MAX_COMMANDS_PER_MESSAGE)
-    return ok(text=text, hits=hits, limit=limit,
-              will_run=sum(1 for h in hits if h["allowed"]),
-              truncated=max(0, len(hits) - max(1, limit)))
-
-
-# ======================================================================
-# 命令身份（自定义角色）
-# ======================================================================
-
-def role_save():
-    """新建/修改一个自定义角色。成员是一串 QQ 号。"""
-    payload = body()
-    name = str(payload.get("name") or "").strip()
-    if not name:
-        return fail("角色名不能为空")
-    if len(name) > 30:
-        return fail("角色名太长（最多 30 个字）")
-
-    members = payload.get("members")
-    if isinstance(members, str):
-        members = [x.strip() for x in members.replace("，", ",").replace("\n", ",").split(",")]
-    if not isinstance(members, list):
-        return fail("成员必须是 QQ 号列表")
-    members = [str(m).strip() for m in members if str(m).strip()]
-    if not members:
-        return fail("角色里至少要有一个 QQ 号")
-
-    roles = dict(settings.roles_all())
-    rid = str(payload.get("id") or "").strip()
-    is_new = not rid or rid not in roles
-    if is_new:
-        rid = str(uuid.uuid4())
-    roles[rid] = {"name": name, "members": members}
-    settings.save("roles", {"roles": roles})
-    return ok(message=("已新建" if is_new else "已保存") + f"角色「{name}」",
-              item={"id": rid, "name": name, "members": members})
-
-
-def role_delete():
-    payload = body()
-    rid = str(payload.get("id") or "")
-    roles = dict(settings.roles_all())
-    item = roles.pop(rid, None)
-    if item is None:
-        return fail("角色不存在", 404)
-
-    # 有没有命令/设置还在用这个角色？删掉之后它们会变成「所有人都不能用」，
-    # 这是个难查的状态（表现为那条命令突然不响应），所以先在回复里说清楚。
-    used_by = []
-    for cmd in settings.command_list():
-        if str(cmd.get("CustomRoleId") or "") == rid:
-            used_by.append(str(cmd.get("CommandName") or cmd.get("id")))
-    rename = settings.get("rename_options") or {}
-    if str(rename.get("renamePassCustomRoleId") or "") == rid:
-        used_by.append("群名片放行")
-    console = settings.get("console_options") or {}
-    if str(console.get("custom_role_id") or "") == rid:
-        used_by.append("远程命令")
-
-    settings.save("roles", {"roles": roles})
-    msg = f"已删除角色「{(item or {}).get('name') or rid}」"
-    if used_by:
-        msg += "，但下面这些地方还在引用它，记得改：「" + "、".join(used_by) + "」"
-    return ok(message=msg, used_by=used_by)
-
-
 # ======================================================================
 # 远程命令（面板控制台）
 # ======================================================================
@@ -329,7 +191,6 @@ def console_get():
         servers=servers,
         online=ctx.live_server_ids(),
         perm_labels={str(k): v for k, v in settings.PERM_LABELS.items()},
-        roles=_role_options(),
         groups=[{"group_id": g["group_id"], "name": g["name"]} for g in db.list_groups()],
         # 一次命令最多往服务器写多少条历史（面板侧截断，和 db.console_max 一致）
         max_lines=500,
@@ -360,18 +221,12 @@ def console_save():
         cfg["image_mode"] = truthy(payload.get("image_mode"))
     if "permissions" in payload:
         cfg["permissions"] = atoi(payload.get("permissions"), settings.PERM_GROUP_ADMIN,
-                                  low=0, high=4)
-    if "custom_role_id" in payload:
-        cfg["custom_role_id"] = str(payload.get("custom_role_id") or "").strip()
+                                  low=0, high=3)
     if "forward_group" in payload:
         cfg["forward_group"] = atoi(payload.get("forward_group"), 0, low=0)
 
     settings.save("console_options", cfg)
     saved = settings.get("console_options")
-    if int(saved.get("permissions") or 0) == settings.PERM_CUSTOM_ROLE \
-            and str(saved.get("custom_role_id") or "") not in (settings.roles_all() or {}):
-        return ok(message="已保存，但「自定义角色」还没选具体角色 —— 现在谁都不能用远程命令",
-                  config={**saved, "keys": saved.get("keys") or []})
     return ok(message="远程命令设置已保存", config={**saved, "keys": saved.get("keys") or []})
 
 
@@ -700,11 +555,6 @@ ROUTES = [
     (command_save, "/api/mc/admin/commands/save", ["POST"]),
     (command_delete, "/api/mc/admin/commands/delete", ["POST"]),
     (command_duplicate, "/api/mc/admin/commands/duplicate", ["POST"]),
-    (command_test, "/api/mc/admin/commands/test", ["POST"]),
-
-    (role_save, "/api/mc/admin/roles/save", ["POST"]),
-    (role_delete, "/api/mc/admin/roles/delete", ["POST"]),
-
     (console_get, "/api/mc/admin/console/options", ["GET"]),
     (console_save, "/api/mc/admin/console/options/save", ["POST"]),
     (console_run, "/api/mc/admin/console/run", ["POST"]),

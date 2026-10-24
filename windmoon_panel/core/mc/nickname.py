@@ -10,7 +10,6 @@
     ignoreIfNameExists            群里已经有同名名片就跳过（避免两个人看起来一样）
     renamePassOwner               群主**不改**
     renamePassAdmin               管理员**不改**
-    renamePassCustomRoleId        这个自定义角色里的人不改
 
 ## 关于「放行」的语义
 
@@ -91,13 +90,6 @@ async def decide(cfg: dict, name: str, info: dict, gid: str, uid: str) -> tuple:
         return False, "群主放行"
     if cfg.get("renamePassAdmin") and role == "admin":
         return False, "管理员放行"
-
-    role_id = str(cfg.get("renamePassCustomRoleId") or "").strip()
-    if role_id:
-        roles = await ctx.ablocking(settings.roles_all) or {}
-        members = [str(m) for m in ((roles.get(role_id) or {}).get("members") or [])]
-        if uid in members:
-            return False, "自定义角色放行"
 
     if card == name:
         # 已经是目标名片。开着「强制」时也再设一遍 —— 有些客户端会因为名片里有

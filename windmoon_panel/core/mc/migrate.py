@@ -33,7 +33,6 @@ _DP_CONFIGS = {
     "bind_config.json": "bind_config",
     "bind_query_config.json": "bind_query",
     "command.json": "commands",
-    "role_config.json": "roles",
     "sync.json": "sync",
     "quit_options.json": "quit_options",
     "template_keywords.json": "template_keywords",
@@ -335,7 +334,6 @@ def _migrate_configs(easybot_dir: str, report, server_map, logger) -> None:
             "forceModifyGroupNickName": bool(robot.get("forceModifyGroupNickName")),
             "ignoreIfNameExists": bool(robot.get("ignoreIfNameExists", True)),
             "renamePassOwner": bool(robot.get("renamePassOwner", True)),
-            "renamePassCustomRoleId": robot.get("renamePassCustomRoleId") or "",
             "renamePassAdmin": bool(robot.get("renamePassAdmin")),
         })
         # rconOptions.keys 里的 servers 存的是 EasyBot 的 Token，换成我们的服务器 id；
@@ -357,7 +355,6 @@ def _migrate_configs(easybot_dir: str, report, server_map, logger) -> None:
             "keys": keys,
             "image_mode": bool(rcon.get("image_mode")),
             "permissions": int(rcon.get("permissions", 1) or 1),
-            "custom_role_id": rcon.get("customRoleId") or "",
             "forward_group": 0,
         })
         report["configs"] += ["robot.json (rename_options)", "robot.json (console_options)"]
