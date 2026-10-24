@@ -16,7 +16,7 @@ mc_console 的页面与侧边栏
 """
 
 from . import (about, bind_query, bind_settings, commands, console, feedback,
-               groups, nickname, players, quit_events, social, sync,
+               groups, nickname, players, social, sync,
                template)  # noqa: F401
 from ..page import get_html as servers_html
 
@@ -37,7 +37,6 @@ _LOADERS = {
     "mc_page_cmd_custom": commands.get_html,
     "mc_page_cmd_console": console.get_html,
 
-    "mc_page_ext_quit": quit_events.get_html,
     "mc_page_ext_rename": nickname.get_html,
     "mc_page_ext_sync": sync.get_html,
 
@@ -55,7 +54,6 @@ TREE = [
         "children": [
             {"name": "图片模板", "icon": "fa-th-large", "page": "mc_page_ext_template"},
             {"name": "玩家反馈", "icon": "fa-ticket", "page": "mc_page_ext_feedback"},
-            {"name": "退群事件", "icon": "fa-sign-out", "page": "mc_page_ext_quit"},
             {"name": "群名片更改", "icon": "fa-font", "page": "mc_page_ext_rename"},
             {"name": "群服互通", "icon": "fa-refresh", "page": "mc_page_ext_sync"},
         ],

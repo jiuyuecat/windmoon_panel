@@ -2,18 +2,33 @@
 群组管理页
 ==========
 
-面板认识的 QQ 群，以及每个群的入群欢迎语。
+面板认识的 QQ 群，以及每个群的入群欢迎语与退群事件。
 
 **群是从 QQ 同步来的**，不是手填的：点「从 QQ 刷新」会调 OneBot 的
 `get_group_list`，把机器人所在的群整批写进来（新增的默认启用）。
-同步只更新名称、人数、头像 —— 启用开关和欢迎语是管理员的决定，
+同步只更新名称、人数、头像 —— 启用开关、欢迎语是管理员的决定，
 不能被一次刷新冲掉（`db.upsert_group` 里保证了这一点）。
 
+每行的按钮：
+
+  - **启用绑定**：机器人是否在这个群工作。开着时按钮是绿色、字变「停用绑定」，
+    鼠标悬停变红 —— 提示再点一下就会关掉。
+  - **退群事件 / 欢迎语**：弹窗里配置，配置过（开着或写了内容）按钮就是绿色。
+    退群事件以前是独立页（3.9.5 起合并到这里）。
+
 欢迎语支持 EasyBot 的那套占位符（`#at` 会 @ 新成员、`#image(路径)` 会发图），
-所以从 EasyBot 迁过来的欢迎语原样可用。
+从 EasyBot 迁过来的欢迎语原样可用；`#image` 的图片可以直接在弹窗里上传，
+文件落在面板 data/mc/uploads/welcome/ 下（跟着数据目录走，更新面板不丢）。
 """
 
 from ..kit import JS_KIT, card, head, search_box
+
+_CSS = """
+/* 启用绑定：开着 = 绿色，悬停 = 红（提醒再点一下就关）；配置类按钮绿色但不随悬停变色 */
+.btn.mcg-on { background: var(--ok); border-color: var(--ok); color: #fff; }
+.btn.mcg-on:hover { background: var(--danger); border-color: var(--danger); }
+.btn.mcg-on.mcg-hold:hover { background: var(--ok); border-color: var(--ok); }
+"""
 
 _JS = r'''
 (function () {
@@ -25,9 +40,10 @@ _JS = r'''
   var API = {
     list:    '/api/mc/admin/groups',
     update:  '/api/mc/admin/groups/update',
-    del:     '/api/mc/admin/groups/delete',
     refresh: '/api/mc/admin/groups/refresh',
-    members: '/api/mc/admin/groups/members'
+    upload:  '/api/mc/admin/groups/upload-image',
+    quit:    '/api/mc/admin/quit',
+    quitSave: '/api/mc/admin/quit/save'
   };
 
   var L = K.list({
@@ -37,15 +53,16 @@ _JS = r'''
              body: '点右上角「从 QQ 刷新」把机器人所在的群拉过来。' },
     row: function (g) {
       var welcome = (g.welcome || '').trim();
+      var welOn = !!g.welcome_enabled && !!welcome;
+      var quit = g.quit || {};
+      var quitOn = !!(quit.send_quit_message || quit.social_account_unbind_on_exit ||
+                      String(quit.message || '').trim());
       return '<div class="list-item" data-gid="' + K.esc(g.group_id) + '" style="align-items:flex-start">' +
         K.avatar(g.name || g.group_id, g.avatar, 40) +
         '<div class="grow" style="min-width:0">' +
           '<div class="row gap-2 items-center wrap">' +
             '<b class="text-sm">' + K.esc(g.name || '(未取到群名)') + '</b>' +
             '<code class="mono text-xs muted">' + K.esc(g.group_id) + '</code>' +
-            (g.enabled ? K.badge('已启用', 'ok') : K.badge('已停用')) +
-            (g.quit && g.quit.send_quit_message ? K.badge('退群提醒') : '') +
-            (g.quit && g.quit.social_account_unbind_on_exit ? K.badge('退群解绑') : '') +
           '</div>' +
           '<div class="hint mt-1">' +
             (g.member_count
@@ -57,15 +74,16 @@ _JS = r'''
             ? '<div class="text-xs muted mt-1" style="display:-webkit-box;-webkit-line-clamp:2;' +
               '-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap">' +
               K.esc(welcome) + '</div>'
-            : '<div class="hint mt-1">没有配置入群欢迎语</div>') +
+            : '') +
         '</div>' +
         '<div class="row gap-2 shrink-0">' +
-          '<button class="btn btn--sm" data-g="toggle" data-gid="' + K.esc(g.group_id) + '" type="button">' +
-            (g.enabled ? '停用' : '启用') + '</button>' +
-          '<button class="btn btn--sm" data-g="welcome" data-gid="' + K.esc(g.group_id) + '" type="button">欢迎语</button>' +
-          '<button class="btn btn--sm" data-g="members" data-gid="' + K.esc(g.group_id) + '" type="button">成员</button>' +
-          '<button class="btn btn--sm btn--ghost" data-g="del" data-gid="' + K.esc(g.group_id) + '" ' +
-            'type="button" title="从面板移除"><svg class="ic ic-13"><use href="/static/icons.svg#i-trash-o"></use></svg></button>' +
+          '<button class="btn btn--sm' + (g.enabled ? ' mcg-on' : '') + '" data-g="toggle" ' +
+            'data-gid="' + K.esc(g.group_id) + '" type="button">' +
+            (g.enabled ? '停用绑定' : '启用绑定') + '</button>' +
+          '<button class="btn btn--sm' + (quitOn ? ' mcg-on mcg-hold' : '') + '" data-g="quit" ' +
+            'data-gid="' + K.esc(g.group_id) + '" type="button">退群事件</button>' +
+          '<button class="btn btn--sm' + (welOn ? ' mcg-on mcg-hold' : '') + '" data-g="welcome" ' +
+            'data-gid="' + K.esc(g.group_id) + '" type="button">欢迎语</button>' +
         '</div>' +
       '</div>';
     },
@@ -75,7 +93,7 @@ _JS = r'''
       if (hint) {
         var on = d.items.filter(function (g) { return g.enabled; }).length;
         hint.textContent = d.items.length
-          ? ('共 ' + d.items.length + ' 个群，启用 ' + on + ' 个')
+          ? ('共 ' + d.items.length + ' 个群，启用绑定 ' + on + ' 个')
           : '面板里还没有群';
       }
       if (qq) {
@@ -112,18 +130,29 @@ _JS = r'''
     return null;
   }
 
+  /* 欢迎语弹窗：开关 + 文本 + 上传图片（图片存进 data，自动插成 #image(路径)） */
   function editWelcome(g) {
     var m = K.formModal({
       title: '入群欢迎语 · ' + (g.name || g.group_id),
       icon: 'gift', size: '',
       intro: '有人加群时机器人发的第一条消息。可用占位符：' +
-             '<code class="mono">#at</code> 会 @ 新成员，' +
-             '<code class="mono">#image(路径或网址)</code> 会发一张图。',
-      fields: [{ k: 'welcome', label: '欢迎语', type: 'textarea', rows: 8,
-                 value: g.welcome || '',
-                 placeholder: '例如：#at 欢迎加入～\n有问题可以直接找管理反馈' }],
+             '<code class="mono">#at</code> 会 @ 新成员；上传的图片会自动插成' +
+             ' <code class="mono">#image(路径)</code>，也能手写。',
+      fields: [
+        { k: 'enabled', label: '启用欢迎语', type: 'switch',
+          value: g.welcome_enabled !== false, hint: '关了就先不发，文字留着' },
+        { k: 'welcome', label: '欢迎语', type: 'textarea', rows: 8,
+          value: g.welcome || '',
+          placeholder: '例如：#at 欢迎加入～\n有问题可以直接找管理反馈' },
+        { k: 'upload', label: '上传图片', type: 'static',
+          value: '<input type="file" id="mc-wel-file" accept=".png,.jpg,.jpeg,.gif,.webp" style="display:none">' +
+                 '<button class="btn btn--sm" id="mc-wel-upload" type="button">上传图片</button>' +
+                 ' <span class="hint" id="mc-wel-uphint">png / jpg / gif / webp，5MB 以内，' +
+                 '传完自动在欢迎语末尾插一行 #image(路径)</span>' }
+      ],
       onSubmit: function (v) {
-        return K.post(API.update, { group_id: g.group_id, welcome: v.welcome })
+        return K.post(API.update, { group_id: g.group_id, welcome: v.welcome,
+                                    welcome_enabled: v.enabled })
           .then(function (res) {
             WM.toast(res.message, res.ok ? 'ok' : 'danger');
             if (res.ok) L.refresh();
@@ -131,47 +160,62 @@ _JS = r'''
           });
       }
     });
+    var file = m.el.querySelector('#mc-wel-file');
+    var upBtn = m.el.querySelector('#mc-wel-upload');
+    var upHint = m.el.querySelector('#mc-wel-uphint');
+    upBtn.addEventListener('click', function () { file.click(); });
+    file.addEventListener('change', function () {
+      var f = file.files && file.files[0];
+      if (!f) return;
+      var restore = WM.busy(upBtn, '上传中');
+      var fd = new FormData();
+      fd.append('file', f);
+      WM.fetchJSON(API.upload, { method: 'POST', form: fd }).then(function (res) {
+        restore();
+        if (!res.ok) { WM.toast(res.message || '上传失败', 'danger'); return; }
+        var ta = m.el.querySelector('[data-f="welcome"]');
+        var tag = '#image(' + res.data.path + ')';
+        ta.value = ta.value ? (ta.value.replace(/\s+$/, '') + '\n' + tag) : tag;
+        upHint.textContent = '已上传 ' + res.data.name + '，欢迎语末尾已插入 #image';
+        file.value = '';
+      });
+    });
     return m;
   }
 
-  function showMembers(g) {
-    var m = WM.modal({
-      title: '群成员 · ' + (g.name || g.group_id),
-      icon: 'users',
-      size: '', body: '<div id="mc-members">加载中…</div>',
-      footer: '<div class="flex gap-2">' +
-                '<span class="hint grow" id="mc-members-hint"></span>' +
-                '<button class="btn btn--primary btn--sm" data-x="close" type="button">关闭</button>' +
-              '</div>'
-    });
-    m.el.querySelector('[data-x="close"]').addEventListener('click', m.close);
-    var box = m.el.querySelector('#mc-members');
-    var hint = m.el.querySelector('#mc-members-hint');
-
-    K.get(API.members, { group_id: g.group_id }).then(function (res) {
-      if (!res.ok) { WM.errorInto(box, res.message); return; }
-      var items = (res.data || {}).items || [];
-      if (hint) {
-        var admins = items.filter(function (x) { return x.role !== 'member'; }).length;
-        hint.textContent = items.length + ' 人（管理员 ' + admins + '）';
-      }
-      if (!items.length) {
-        WM.emptyInto(box, '拿不到成员列表', 'QQ 没连上，或者后端不支持这个接口', 'users');
-        return;
-      }
-      var roleLabel = { owner: '群主', admin: '管理员', member: '成员' };
-      box.innerHTML = items.map(function (u) {
-        return '<div class="list-item" style="padding:6px 0">' +
-          K.avatar(u.card || u.nickname, u.avatar_url, 30) +
-          '<div class="grow" style="min-width:0">' +
-            '<div class="text-sm">' + K.esc(u.card || u.nickname || u.user_id) + '</div>' +
-            '<div class="hint">' + K.esc(u.user_id) +
-              (u.nickname && u.card ? ' · 昵称 ' + K.esc(u.nickname) : '') + '</div>' +
-          '</div>' +
-          (u.role === 'member' ? '' : K.badge(roleLabel[u.role] || u.role,
-            u.role === 'owner' ? 'warn' : 'ok')) +
-        '</div>';
-      }).join('');
+  /* 退群事件弹窗：发消息 / 解绑 / 消息内容，配置存在 quit_options（按群） */
+  function editQuit(g) {
+    K.get(API.quit).then(function (res) {
+      if (!res.ok) { WM.toast(res.message || '读取失败', 'danger'); return; }
+      var groups = (res.data || {}).groups || [];
+      var opt = {};
+      groups.forEach(function (x) {
+        if (String(x.group_id) === String(g.group_id)) opt = x;
+      });
+      K.formModal({
+        title: '退群事件 · ' + (g.name || g.group_id),
+        icon: 'sign-out', size: '',
+        intro: '有人退出这个群时做什么。两条动作互相独立：发一条告别消息、' +
+               '或把他名下的游戏账号全部解绑（可能是误退群，慎用）。',
+        fields: [
+          { k: 'send', label: '退群时发消息', type: 'switch',
+            value: !!opt.send_quit_message, hint: '关闭则只记录，不发群消息' },
+          { k: 'unbind', label: '退群时解绑', type: 'switch',
+            value: !!opt.social_account_unbind_on_exit, hint: '把这人的玩家全部解绑' },
+          { k: 'msg', label: '消息内容（占位符 #member_id #names #group_name）',
+            type: 'textarea', rows: 4, value: opt.message || '',
+            placeholder: '例如：#member_id 离开了，账号 #names 将自动解绑' }
+        ],
+        onSubmit: function (v) {
+          return K.post(API.quitSave, { group_id: g.group_id,
+            send_quit_message: v.send, social_account_unbind_on_exit: v.unbind,
+            message: v.msg }).then(function (res) {
+            WM.toast(res.message, res.ok ? 'ok' : 'danger');
+            if (res.ok) L.refresh();
+            return res.ok;
+          });
+        }
+      });
     });
   }
 
@@ -192,23 +236,8 @@ _JS = r'''
       });
       return;
     }
+    if (act === 'quit') { editQuit(g); return; }
     if (act === 'welcome') { editWelcome(g); return; }
-    if (act === 'members') { showMembers(g); return; }
-    if (act === 'del') {
-      K.confirm({
-        title: '从面板移除群',
-        body: '把「' + K.esc(g.name || g.group_id) + '」从面板删掉。' +
-              '机器人不会退群，只是面板不再管它（也不再有欢迎语和退群提醒）。' +
-              '下次从 QQ 刷新又会回来。',
-        okText: '移除'
-      }).then(function (yes) {
-        if (!yes) return;
-        K.post(API.del, { group_id: g.group_id }).then(function (res) {
-          WM.toast(res.message, res.ok ? 'ok' : 'danger');
-          if (res.ok) L.refresh();
-        });
-      });
-    }
   });
 })();
 '''
@@ -216,11 +245,12 @@ _JS = r'''
 
 def get_html() -> str:
     body = head(
-        "群组管理", "机器人所在的 QQ 群、入群欢迎语与成员",
+        "群组管理", "机器人所在的 QQ 群",
         actions='<span class="badge" id="mc-groups-qq">–</span>'
                 '<button class="btn btn--sm btn--primary" id="mc-groups-sync" type="button">'
                 '<svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>从 QQ 刷新</button>'
     )
+    body += '<style>%s</style>' % _CSS
     body += card(
         "群列表", "",
         icon="sitemap",

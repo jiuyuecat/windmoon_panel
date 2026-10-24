@@ -109,7 +109,6 @@ DEFAULTS: Dict[str, Any] = {
         "log_level": "info",
         "use_template_limit": False,
         "template_limit": 1,
-        "command_limit": 5,            # 一条群消息最多触发几条自定义命令（防刷屏）
     },
 
     # ---- 面板管理员在 QQ 群里的身份映射 ----

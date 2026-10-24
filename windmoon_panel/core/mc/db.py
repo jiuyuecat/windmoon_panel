@@ -258,6 +258,9 @@ def init_schema() -> None:
 _ADDED_COLUMNS = [
     # (表, 列名, 列定义) —— bind_code.social_uuid 是 QQ 主动绑定模式用的
     ("bind_code", "social_uuid", "social_uuid TEXT DEFAULT ''"),
+    # group_info.welcome_enabled 是「这个群要不要发入群欢迎语」的开关，
+    # 老库补列时默认 1（开），与新库 CREATE TABLE 的默认值保持一致。
+    ("group_info", "welcome_enabled", "welcome_enabled INTEGER NOT NULL DEFAULT 1"),
 ]
 
 
@@ -801,6 +804,8 @@ def _group_row(row) -> dict:
         "member_count": row["member_count"],
         "max_member_count": row["max_member_count"],
         "welcome": row["welcome"] or "",
+        "welcome_enabled": bool(row["welcome_enabled"])
+                           if row["welcome_enabled"] is not None else True,
         "updated_at": row["updated_at"],
     }
 
@@ -829,6 +834,7 @@ def get_group(group_id, platform: str = "qq") -> Optional[dict]:
 def upsert_group(group_id, name: str = "", avatar: str = "",
                  member_count: int = 0, max_member_count: int = 0,
                  enabled: Optional[bool] = None, welcome: Optional[str] = None,
+                 welcome_enabled: Optional[bool] = None,
                  platform: str = "qq") -> Optional[dict]:
     """同步一个群。新增的群默认 **enabled=1**（机器人已经在里面了，不启用没道理）；
     已存在的群只更新名称/人数/头像，不动 enabled 与 welcome ——
@@ -858,13 +864,17 @@ def upsert_group(group_id, name: str = "", avatar: str = "",
                  int(member_count or 0), int(max_member_count or 0), "", ts))
         row = conn.execute("SELECT * FROM group_info WHERE platform=? AND group_id=?",
                            (platform, str_gid)).fetchone()
-        if row is not None and (enabled is not None or welcome is not None):
+        if row is not None and (enabled is not None or welcome is not None
+                                or welcome_enabled is not None):
             if enabled is not None:
                 conn.execute("UPDATE group_info SET enabled=? WHERE id=?",
                              (1 if enabled else 0, row["id"]))
             if welcome is not None:
                 conn.execute("UPDATE group_info SET welcome=? WHERE id=?",
                              (welcome, row["id"]))
+            if welcome_enabled is not None:
+                conn.execute("UPDATE group_info SET welcome_enabled=? WHERE id=?",
+                             (1 if welcome_enabled else 0, row["id"]))
             row = conn.execute("SELECT * FROM group_info WHERE id=?", (row["id"],)).fetchone()
         return row
 
@@ -873,7 +883,10 @@ def upsert_group(group_id, name: str = "", avatar: str = "",
 
 
 def update_group(group_id, **fields) -> bool:
-    """改群设置（enabled / welcome / name）。传群号或内部 id 都行。
+    """改群设置（enabled / welcome / welcome_enabled / name）。传群号或内部 id 都行。
+
+    welcome_enabled 是「这个群要不要发入群欢迎语」的开关，布尔进来按 1/0 落库，
+    待遇与 enabled 相同。
 
     **先按群号找，找不到再按内部 id 找。** 早先的写法是「是数字且长度小于 8
     就当内部 id」，于是 5 位的 QQ 群号（10001 这种）被当成内部 id，
@@ -881,12 +894,14 @@ def update_group(group_id, **fields) -> bool:
     更糟的是表里真有一万行时它会改到**别的群**头上。群号是调用方手里有的东西，
     优先按它找才是对的。
     """
-    allowed = ("enabled", "welcome", "name")
+    allowed = ("enabled", "welcome", "welcome_enabled", "name")
     patch = {k: v for k, v in fields.items() if k in allowed}
     if not patch:
         return False
     if "enabled" in patch:
         patch["enabled"] = 1 if patch["enabled"] else 0
+    if "welcome_enabled" in patch:
+        patch["welcome_enabled"] = 1 if patch["welcome_enabled"] else 0
     patch["updated_at"] = now()
     sets = ", ".join(f"{k}=?" for k in patch)
     want = str(group_id)

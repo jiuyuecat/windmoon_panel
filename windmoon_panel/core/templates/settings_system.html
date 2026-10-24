@@ -1,105 +1,74 @@
 <div class="page-head">
   <div>
     <h1>系统设置</h1>
-    <p>主题只影响你自己的浏览器，其余几项都是面板全局设置</p>
+    <p>仪表盘的曲线、磁盘与图片渲染，都是面板全局设置；改动后点右上角「保存」</p>
+  </div>
+  <div class="actions">
+    <button class="btn btn--sm btn--primary" id="sys-save" type="button" hidden>保存</button>
   </div>
 </div>
 
-<!-- ===================== 主题 + 仪表盘网卡（左窄右宽一行） ===================== -->
+<!-- ===================== 仪表盘网卡（窄） + 仪表盘磁盘（宽） ===================== -->
 <div class="grid split">
-  <!-- ===================== 主题 ===================== -->
-  <div class="card">
-    <div class="card-head">
-      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-moon-o"></use></svg>
-      <div><h3>主题</h3><p>保存在本机浏览器，不影响其他人</p></div>
-    </div>
-    <div class="card-body">
-      <div class="row wrap gap-3 items-center">
-        <div class="segmented" role="group" aria-label="主题">
-          <button type="button" data-theme-choice="light">浅色</button>
-          <button type="button" data-theme-choice="dark">深色</button>
-          <button type="button" data-theme-choice="auto">跟随系统</button>
-        </div>
-        <span class="hint">也可以点右上角的月亮图标快速切换。</span>
-      </div>
-    </div>
-  </div>
-
-  <!-- ===================== 仪表盘网卡 ===================== -->
   <div class="card">
     <div class="card-head">
       <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-dashboard"></use></svg>
-      <div><h3>仪表盘网卡</h3><p>网速曲线看哪块网卡</p></div>
+      <div><h3>仪表盘网卡</h3></div>
     </div>
     <div class="card-body">
       <div class="row wrap gap-3 items-center">
         <span class="grow"><b>网卡</b>
-          <span class="hint" id="sys-net-hint">仪表盘上「网卡」那条曲线取哪块网卡的流量</span></span>
+          <span class="hint" id="sys-net-hint"></span></span>
         <select class="select" id="sys-net" style="width:auto" aria-label="仪表盘网卡"></select>
-        <button class="btn btn--sm btn--primary" id="sys-net-save" type="button">
-          <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存
-        </button>
       </div>
     </div>
   </div>
-</div>
 
-<!-- ===================== 仪表盘曲线 + 仪表盘磁盘（左窄右宽一行） ===================== -->
-<div class="grid split">
-  <!-- ===================== 仪表盘曲线 ===================== -->
-  <div class="card">
-    <div class="card-head">
-      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-line-chart"></use></svg>
-      <div><h3>仪表盘曲线</h3><p>三条资源曲线的顺序、开关和颜色</p></div>
-      <div class="actions">
-        <button class="btn btn--sm" id="sys-chart-reset" type="button">
-          <svg class="ic ic-13"><use href="/static/icons.svg#i-undo"></use></svg>恢复默认
-        </button>
-        <button class="btn btn--sm btn--primary" id="sys-chart-save" type="button">
-          <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存曲线
-        </button>
-      </div>
-    </div>
-    <div class="card-body" id="sys-charts"></div>
-    <div class="card-foot">
-      <span class="hint" id="sys-chart-note"></span>
-    </div>
-  </div>
-
-  <!-- ===================== 仪表盘磁盘 ===================== -->
   <div class="card">
     <div class="card-head">
       <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
-      <div><h3>仪表盘磁盘</h3><p>哪几块盘出现在仪表盘上</p></div>
+      <div><h3>仪表盘磁盘</h3></div>
       <div class="actions">
         <button class="btn btn--sm" id="sys-disk-all" type="button">
           <svg class="ic ic-13"><use href="/static/icons.svg#i-check-circle-o"></use></svg>全选
-        </button>
-        <button class="btn btn--sm btn--primary" id="sys-disk-save" type="button">
-          <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存
         </button>
       </div>
     </div>
     <div class="card-body">
       <div class="disk-pick" id="sys-disks"></div>
     </div>
-    <div class="card-foot">
-      <span class="hint" id="sys-disk-note"></span>
+  </div>
+</div>
+
+<!-- ===================== 仪表盘曲线（整行，含自动刷新间隔） ===================== -->
+<div class="card" style="margin-top:16px">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-line-chart"></use></svg>
+    <div><h3>仪表盘曲线</h3></div>
+    <div class="actions">
+      <button class="btn btn--sm" id="sys-chart-reset" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-undo"></use></svg>恢复默认
+      </button>
     </div>
+  </div>
+  <div class="card-body">
+    <div class="row wrap gap-3 items-center" style="margin-bottom:14px;padding-bottom:14px;border-bottom:1px dashed var(--border)">
+      <span class="grow"><b>自动刷新间隔</b>
+        <span class="hint">仪表盘上的 CPU / 内存 / 网速多久重新取一次</span></span>
+      <select class="select" id="sys-interval" style="width:auto" aria-label="自动刷新间隔"></select>
+    </div>
+    <div id="sys-charts"></div>
   </div>
 </div>
 
 <!-- ===================== 图片渲染 ===================== -->
-<div class="card">
+<div class="card" style="margin-top:16px">
   <div class="card-head">
     <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-eye"></use></svg>
-    <div><h3>图片渲染</h3><p>把网页截成图片 —— 插件发到 QQ 群里的卡片都靠它</p></div>
+    <div><h3>图片渲染</h3></div>
     <div class="actions">
       <button class="btn btn--sm" id="sys-render-probe" type="button">
         <svg class="ic ic-13"><use href="/static/icons.svg#i-play"></use></svg>自检
-      </button>
-      <button class="btn btn--sm btn--primary" id="sys-render-save" type="button">
-        <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存
       </button>
     </div>
   </div>
@@ -172,9 +141,6 @@
       </label>
     </div>
   </div>
-  <div class="card-foot">
-    <span class="hint" id="sys-render-note"></span>
-  </div>
 </div>
 
 <script>
@@ -182,20 +148,29 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
 
-  /* ==================== 主题 ==================== */
+  /* ==================== 脏标记 + 全局保存 ==================== */
+  // 卡片上没有保存按钮：任何一组设置有改动，右上角出现「保存」，一次把改过的
+  // 组一起提交（/api/admin/panel 的 POST 本来就按「给的键才写」处理，合并无副作用）。
 
-  document.querySelectorAll('[data-theme-choice]').forEach(function (b) {
-    b.addEventListener('click', function () {
-      WM.theme.apply(b.dataset.themeChoice);
-      syncThemeHints();               // 内置色分浅色 / 深色两套，提示色要跟着换
-    });
-  });
-  // 把当前的选择同步到分段控件的选中态上（WM.theme.apply 里会顺手做这件事）
-  WM.theme.apply(WM.theme.stored());
+  var dirty = {};            // {net, interval, charts, disks, render}
 
-  /* ==================== 仪表盘（网卡 / 曲线 / 磁盘） ==================== */
-  // 这几项跟主题不是一回事：它们记在服务端（config/panel.yaml 的 dashboard_*），
-  // 谁登录面板看到的都是同一套。只有主题那种「只影响自己浏览器」的东西才存 localStorage。
+  function markDirty(group, on) {
+    dirty[group] = !!on;
+    var any = false;
+    for (var k in dirty) { if (dirty[k]) { any = true; break; } }
+    var btn = $('sys-save');
+    if (btn) btn.hidden = !any;
+  }
+
+  function clearDirty() {
+    for (var k in dirty) dirty[k] = false;
+    var btn = $('sys-save');
+    if (btn) btn.hidden = true;
+  }
+
+  /* ==================== 仪表盘（网卡 / 曲线 / 磁盘 / 刷新间隔） ==================== */
+  // 这些都记在服务端（config/panel.yaml 的 dashboard_*），谁登录面板看到的都是
+  // 同一套；改动先标脏，点右上角「保存」一次性提交。
 
   var loadedIface = '';       // 服务端存的网卡，空字符串 = 自动
   var chartsDefault = [];     // 服务端给的出厂曲线配置，「恢复默认」直接提交它
@@ -235,17 +210,31 @@
         (data.effective || '无') + '）';
   }
 
-  $('sys-net-save').addEventListener('click', function () {
-    var val = $('sys-net').value;
-    var restore = WM.busy($('sys-net-save'), '保存中');
-    WM.fetchJSON('/api/admin/panel', { method: 'POST', body: { dashboard_net_interface: val } })
-      .then(function (res) {
-        restore();
-        if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
-        WM.toast(val ? '网速曲线已切到「' + val + '」' : '网速曲线已切回「自动」');
-        loadAll();                         // 回显服务端归一化后的值 + 实际生效的那块
-      });
-  });
+  $('sys-net').addEventListener('change', function () { markDirty('net', true); });
+
+  /* ---------- 自动刷新间隔 ---------- */
+
+  var INTERVALS = [0, 1, 2, 3, 5, 10, 30, 60];
+
+  function intervalLabel(sec) {
+    return sec > 0 ? sec + ' 秒' : '关闭自动刷新';
+  }
+
+  function fillInterval(current) {
+    var list = INTERVALS.slice();
+    // 配置文件是能手改的 —— 万一里面是个列表里没有的值（比如 7），
+    // 也把它塞进选项，免得下拉框显示成别的数、一保存就把人家的设置改了
+    if (list.indexOf(current) < 0) {
+      list.push(current);
+      list.sort(function (a, b) { return a - b; });
+    }
+    $('sys-interval').innerHTML = list.map(function (s) {
+      return '<option value="' + s + '"' + (s === current ? ' selected' : '') + '>' +
+             intervalLabel(s) + '</option>';
+    }).join('');
+  }
+
+  $('sys-interval').addEventListener('change', function () { markDirty('interval', true); });
 
   /* ---------- 曲线：顺序 / 开关 / 颜色 ---------- */
 
@@ -255,14 +244,6 @@
   var PRESETS = ['#60a5fa', '#2563eb', '#22c55e', '#eab308', '#f97316',
                  '#ef4444', '#ec4899', '#8b5cf6', '#06b6d4', '#64748b'];
   var COLOR_RE = /^#?(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
-
-  var NOTE_IDLE = '顺序就是仪表盘上的先后；关掉的整条不显示（连数值那一行一起）。' +
-                  '改完点右上角「保存曲线」才生效。';
-  var NOTE_DIRTY = '有未保存的改动 —— 点右上角「保存曲线」才会生效。';
-
-  function markChartsDirty(on) {
-    $('sys-chart-note').textContent = on ? NOTE_DIRTY : NOTE_IDLE;
-  }
 
   /** 面板内置的那条颜色（读 CSS 变量，浅色 / 深色各一套）。 */
   function defaultColor(key) {
@@ -317,14 +298,6 @@
     });
   }
 
-  /** 内置色分浅色 / 深色两套，切主题时把输入框里的提示色跟着换一遍。 */
-  function syncThemeHints() {
-    document.querySelectorAll('[data-chart-row]').forEach(function (row) {
-      var input = row.querySelector('[data-color]');
-      if (input) input.placeholder = defaultColor(row.dataset.chartRow);
-    });
-  }
-
   function refreshArrows() {
     var rows = [].slice.call($('sys-charts').children);
     rows.forEach(function (row, i) {
@@ -339,7 +312,6 @@
     box.innerHTML = list.map(rowHtml).join('');
     [].slice.call(box.children).forEach(syncRow);
     refreshArrows();
-    markChartsDirty(false);
   }
 
   $('sys-charts').addEventListener('click', function (e) {
@@ -349,12 +321,12 @@
     var swatch = e.target.closest('[data-hex]');
     if (swatch) {
       row.querySelector('[data-color]').value = swatch.dataset.hex;
-      syncRow(row); markChartsDirty(true);
+      syncRow(row); markDirty('charts', true);
       return;
     }
     if (e.target.closest('[data-reset]')) {
       row.querySelector('[data-color]').value = '';       // 空 = 用面板内置色
-      syncRow(row); markChartsDirty(true);
+      syncRow(row); markDirty('charts', true);
       return;
     }
     var btn = e.target.closest('[data-move]');
@@ -366,19 +338,19 @@
     // 往上挪 = 插到前一行的前面；往下挪 = 插到后一行的后面
     box.insertBefore(row, btn.dataset.move < 0 ? rows[j] : rows[j].nextSibling);
     refreshArrows();
-    markChartsDirty(true);
+    markDirty('charts', true);
   });
 
   $('sys-charts').addEventListener('input', function (e) {
     if (!e.target.matches('[data-color]')) return;
     syncRow(e.target.closest('[data-chart-row]'));
-    markChartsDirty(true);
+    markDirty('charts', true);
   });
 
   $('sys-charts').addEventListener('change', function (e) {
     if (!e.target.matches('[data-on]')) return;
     syncRow(e.target.closest('[data-chart-row]'));
-    markChartsDirty(true);
+    markDirty('charts', true);
   });
 
   /** 把界面上的顺序 / 开关 / 颜色收集成要提交的配置。 */
@@ -396,24 +368,6 @@
     return { list: list, bad: bad };
   }
 
-  $('sys-chart-save').addEventListener('click', function () {
-    var picked = collectCharts();
-    if (picked.bad) {
-      WM.toast('颜色要写成 #RRGGBB 或 #RGB，比如 #FF0000', 'danger');
-      picked.bad.focus();
-      return;
-    }
-    var restore = WM.busy($('sys-chart-save'), '保存中');
-    WM.fetchJSON('/api/admin/panel',
-      { method: 'POST', body: { dashboard_charts: picked.list } })
-      .then(function (res) {
-        restore();
-        if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
-        WM.toast('曲线设置已保存');
-        fillCharts(res.data.panel.dashboard_charts || []);
-      });
-  });
-
   $('sys-chart-reset').addEventListener('click', function () {
     WM.confirm({
       title: '恢复默认曲线', danger: true, okText: '恢复默认',
@@ -427,20 +381,15 @@
         .then(function (res) {
           restore();
           WM.toast(res.message, res.ok ? 'ok' : 'danger');
-          if (res.ok) fillCharts(res.data.panel.dashboard_charts || []);
+          if (res.ok) {
+            fillCharts(res.data.panel.dashboard_charts || []);
+            markDirty('charts', false);
+          }
         });
     });
   });
 
   /* ---------- 磁盘 ---------- */
-
-  var DISK_NOTE_IDLE = '取消勾选的盘不出现在仪表盘上；新插上的盘默认是显示的，' +
-                       '不用回来勾。改完点右上角「保存」才生效。';
-  var DISK_NOTE_DIRTY = '有未保存的改动 —— 点右上角「保存」才会生效。';
-
-  function setDiskNote(dirty) {
-    $('sys-disk-note').textContent = dirty ? DISK_NOTE_DIRTY : DISK_NOTE_IDLE;
-  }
 
   function diskRowHtml(name, missing, checked, sizeText) {
     return '<label class="check-row' + (missing ? ' missing' : '') + '">' +
@@ -466,34 +415,17 @@
     hidden.filter(function (n) { return !seen[String(n).toLowerCase()]; })
       .forEach(function (n) { html += diskRowHtml(n, true, false, ''); });
     box.innerHTML = html || '<p class="hint">没有检测到磁盘</p>';
-    setDiskNote(false);
   }
 
-  $('sys-disks').addEventListener('change', function () { setDiskNote(true); });
+  $('sys-disks').addEventListener('change', function () { markDirty('disks', true); });
 
   $('sys-disk-all').addEventListener('click', function () {
     $('sys-disks').querySelectorAll('input[type=checkbox]')
       .forEach(function (cb) { cb.checked = true; });
-    setDiskNote(true);
+    markDirty('disks', true);
   });
 
-  $('sys-disk-save').addEventListener('click', function () {
-    var hidden = [];
-    $('sys-disks').querySelectorAll('input[type=checkbox]').forEach(function (cb) {
-      if (!cb.checked) hidden.push(cb.value);
-    });
-    var restore = WM.busy($('sys-disk-save'), '保存中');
-    WM.fetchJSON('/api/admin/panel',
-      { method: 'POST', body: { dashboard_disks_hidden: hidden } })
-      .then(function (res) {
-        restore();
-        if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
-        WM.toast(hidden.length ? '已隐藏 ' + hidden.length + ' 块盘' : '磁盘全部显示');
-        fillDisks(lastDisks, res.data.panel.dashboard_disks_hidden || []);
-      });
-  });
-
-  /* ==================== 图片渲染 ==================== */
+  /* ---------- 图片渲染 ---------- */
 
   // 引擎只有一个（Playwright），所以页面上没有可选项，只有状态。
   function paintRender(status) {
@@ -546,6 +478,13 @@
     };
   }
 
+  // 渲染表单的五个控件，动了哪个都只标脏 —— 真正提交在右上角「保存」里
+  ['sys-render-chrome', 'sys-render-conc', 'sys-render-timeout', 'sys-render-scale']
+    .forEach(function (id) {
+      $(id).addEventListener('input', function () { markDirty('render', true); });
+    });
+  $('sys-render-headless').addEventListener('change', function () { markDirty('render', true); });
+
   $('sys-render-detect').addEventListener('click', function () {
     var btn = this;
     var restore = WM.busy(btn, '探测中');
@@ -565,18 +504,6 @@
         WM.toast('没探测到任何浏览器', 'danger');
       }
     });
-  });
-
-  $('sys-render-save').addEventListener('click', function () {
-    var btn = this;
-    var restore = WM.busy(btn, '保存中');
-    WM.fetchJSON('/api/admin/panel', { method: 'POST', body: { renderer: renderPatch() } })
-      .then(function (res) {
-        restore();
-        if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
-        WM.toast('渲染设置已保存');
-        fillRender(res.data.panel, res.data.renderer);
-      });
   });
 
   $('sys-render-probe').addEventListener('click', function () {
@@ -600,8 +527,8 @@
 
   function fmtSize(n) {
     n = parseInt(n, 10) || 0;
-    if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
-    if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
+    if (n >= 1048576) { return (n / 1048576).toFixed(1) + ' MB'; }
+    if (n >= 1024) { return (n / 1024).toFixed(0) + ' KB'; }
     return n ? n + ' B' : '';
   }
 
@@ -722,6 +649,48 @@
       .then(function (res) { restore(); if (res.ok) pollInstall(); });
   });
 
+  /* ==================== 全局保存 ==================== */
+  // 五组设置都走 /api/admin/panel 的白名单键，改过哪几组就一并提交哪几组；
+  // 后端按「给的键才写」处理，合并成一个请求没有副作用。
+
+  $('sys-save').addEventListener('click', function () {
+    var body = {}, groups = [];
+    if (dirty.net) {
+      body.dashboard_net_interface = $('sys-net').value; groups.push('网卡');
+    }
+    if (dirty.charts) {
+      var picked = collectCharts();
+      if (picked.bad) {
+        WM.toast('颜色要写成 #RRGGBB 或 #RGB，比如 #FF0000', 'danger');
+        picked.bad.focus();
+        return;
+      }
+      body.dashboard_charts = picked.list; groups.push('曲线');
+    }
+    if (dirty.interval) {
+      var sec = parseInt($('sys-interval').value, 10);
+      body.dashboard_refresh_seconds = isNaN(sec) ? 1 : sec; groups.push('刷新间隔');
+    }
+    if (dirty.disks) {
+      var hidden = [];
+      $('sys-disks').querySelectorAll('input[type=checkbox]').forEach(function (cb) {
+        if (!cb.checked) hidden.push(cb.value);
+      });
+      body.dashboard_disks_hidden = hidden; groups.push('磁盘');
+    }
+    if (dirty.render) { body.renderer = renderPatch(); groups.push('图片渲染'); }
+    if (!groups.length) return;
+
+    var restore = WM.busy($('sys-save'), '保存中');
+    WM.fetchJSON('/api/admin/panel', { method: 'POST', body: body })
+      .then(function (res) {
+        restore();
+        if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
+        WM.toast('已保存：' + groups.join('、'));
+        loadAll();          // 从服务端回填归一化后的值，顺手清掉全部脏标记
+      });
+  });
+
   /* ==================== 收尾 ==================== */
   // 页面里的监听器都挂在页面内元素上（随 innerHTML 换掉一起消失），但
   // **轮询定时器是活的**：切页前必须清掉，否则它会在别的页面上继续打接口。
@@ -732,7 +701,6 @@
       if (!$('sys-net')) return;           // 请求期间用户已经切走了
       if (!res.ok) {
         $('sys-net').disabled = true;
-        $('sys-net-save').disabled = true;
         $('sys-net-hint').textContent = res.message || '读取失败';
         WM.errorInto($('sys-charts'), res.message || '读取失败');
         WM.errorInto($('sys-disks'), res.message || '读取失败');
@@ -743,11 +711,13 @@
       chartsDefault = res.data.charts_default || [];
       lastDisks = res.data.disks || [];
       fillOptions(res.data.net || {});
+      fillInterval(Number(p.dashboard_refresh_seconds) || 0);
       fillCharts(p.dashboard_charts || []);
       fillDisks(lastDisks, p.dashboard_disks_hidden || []);
       fillRender(p, res.data.renderer);
       // 「下载浏览器核心」那块的控件与任务状态在另一个接口里
       refreshBrowsers();
+      clearDirty();                        // 界面值=服务端值，脏标记全部复位
     });
   }
 

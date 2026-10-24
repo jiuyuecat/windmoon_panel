@@ -35,7 +35,7 @@ def _stat(path: str):
 def about():
     """一页看全所有子系统的状态。"""
     b = ctx.bridge()
-    qq = ctx.qq()
+    qq = ctx.qq_sync()      # 同步线程里必须用同步门面（ctx.qq() 是异步客户端，调用只会拿到协程）
     counts = db.stats()
 
     servers = store.list_servers()

@@ -11,6 +11,7 @@
 from ..ctx import (  # noqa: F401  (对外就是这一组名字)
     bridge,
     call,
+    data_dir,
     error,
     info,
     live_server_ids,
@@ -21,6 +22,7 @@ from ..ctx import (  # noqa: F401  (对外就是这一组名字)
     panel_version,
     qq,
     qq_available,
+    qq_sync,
     render_service,
     send_group,
     server_label,

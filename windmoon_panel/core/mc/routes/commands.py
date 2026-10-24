@@ -40,8 +40,6 @@ def commands_get():
         items=settings.command_list(),
         servers=ctx.server_options(),
         perm_labels={str(k): v for k, v in settings.PERM_LABELS.items()},
-        command_limit=int((settings.get("app_options") or {}).get("command_limit") or
-                          engine.MAX_COMMANDS_PER_MESSAGE),
     )
 
 

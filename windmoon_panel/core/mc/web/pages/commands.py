@@ -10,9 +10,10 @@
   - 顶部 标签页 切类型（文本 / 指令 / PAPI），内容区跟着换
   - 「权限与触发器」折叠区：有权限的用户（四档）+ 各开关 + 触发关键词（每条关键词
     可单独配目标服务器，服务器用小芯片增删）
-  - 改过没保存的卡片头部亮「未保存」；刷新/重画前会先把 DOM 上的现状收回内存，
-    别处触发的重画不会冲掉没保存的编辑
-  - 右上角搜索按命令名 / 关键词过滤
+  - 卡片上没有保存按钮：改过没保存的卡片头部亮「未保存」，右上角出现全局「保存」
+    （新建命令左边），一次把所有改过的卡片逐条提交；刷新/重画前会先把 DOM 上的
+    现状收回内存，重画不会冲掉没保存的编辑
+  - 一次群消息能触发多少条命令不做上限（3.9.4 起删除了原 5 条的防刷屏上限）
 
 权限档只开放四个（settings.COMMAND_PERMS）：所有人、已绑定的用户、群主及群管理员、
 仅群主。自定义角色 / 仅面板管理员不再出现在命令编辑器里，但档位本身保留 ——
@@ -24,7 +25,7 @@
 迁移过来的数据能直接编辑保存回去。
 """
 
-from ..kit import JS_KIT, head, search_box
+from ..kit import JS_KIT, head
 
 _CSS = """
 .mccmd-grid { columns: 22rem; column-gap: 14px; }
@@ -120,13 +121,9 @@ _JS = r'''
     S.items.forEach(function (c) { if (String(c.id) === String(id)) hit = c; });
     return hit;
   }
-  function updateHint(shown) {
-    var hint = document.getElementById('mc-cmd-hint');
-    if (!hint) return;
-    var base = '共 ' + S.items.length + ' 条命令 · 一次群消息最多触发 ' +
-      (S.data.command_limit || 5) + ' 条';
-    hint.textContent = (shown != null && shown !== S.items.length)
-      ? ('显示 ' + shown + ' / ' + base) : base;
+  function updateSaveBtn() {
+    var btn = document.getElementById('mc-cmd-save');
+    if (btn) btn.hidden = grid.querySelectorAll('.mccmd.dirty, .mccmd.newcard').length === 0;
   }
 
   /* ---------------- 读取 / 写回 ---------------- */
@@ -178,7 +175,10 @@ _JS = r'''
     });
   }
 
-  function markDirty(card) { card.classList.add('dirty'); }
+  function markDirty(card) {
+    card.classList.add('dirty');
+    updateSaveBtn();
+  }
   function updateCount(card) {
     var el = card.querySelector('.mccmd-count');
     if (el) el.textContent = card.querySelectorAll('[data-scope]').length;
@@ -323,9 +323,6 @@ _JS = r'''
             '<div data-scopes>' + scopes.map(scopeHtml).join('') + '</div>' +
           '</div>' +
         '</div>' +
-        '<div class="row between items-center" style="margin-top:12px">' +
-          '<span class="hint" data-state></span>' +
-          '<button class="btn btn--sm btn--primary" data-save type="button">保存</button></div>' +
       '</div>' +
     '</div>';
   }
@@ -334,11 +331,11 @@ _JS = r'''
     if (!S.items.length) {
       WM.emptyInto(grid, '还没有自定义命令',
         '点右上角「新建命令」加一条：给个关键词，选好服务器，群里发关键词就会执行。', 'magic');
-      updateHint();
+      updateSaveBtn();
       return;
     }
     grid.innerHTML = S.items.map(renderCard).join('');
-    applyFilter();
+    updateSaveBtn();
   }
 
   /* ---------------- 交互 ---------------- */
@@ -427,9 +424,6 @@ _JS = r'''
     var unsrv = e.target.closest('[data-unsrv]');
     if (unsrv) { mutateScopeServers(card, unsrv.closest('[data-scope]'), unsrv.dataset.unsrv, false); return; }
 
-    var save = e.target.closest('[data-save]');
-    if (save) { saveCard(card, save); return; }
-
     var dup = e.target.closest('[data-dup]');
     if (dup) { dupCard(card, dup); return; }
 
@@ -454,38 +448,60 @@ _JS = r'''
 
   /* ---------------- 保存 / 复制 / 删除 / 新建 ---------------- */
 
-  function saveCard(card, btn) {
-    var p = readCard(card);
-    if (!p.CommandName) { WM.toast('命令名不能为空', 'danger'); return; }
-    if (!p.Scopes.length) { WM.toast('至少要填一个关键词', 'danger'); return; }
-    if (p.Type === 1 && !p.RunOptions.Commands.length) {
-      WM.toast('类型是「执行命令」，至少写一条命令', 'danger'); return;
-    }
-    if (p.Type === 2 && !p.PapiOptions.Text.trim()) {
-      WM.toast('类型是「解析 PAPI 变量」，PAPI 文本不能为空', 'danger'); return;
-    }
-    if (p.Type !== 0 && !p.Scopes.some(function (s) { return s.Servers.length; })) {
-      WM.toast('执行类命令至少要给一个关键词选服务器', 'danger'); return;
+  function validatePayload(p) {
+    if (!p.CommandName) return '命令名不能为空';
+    if (!p.Scopes.length) return '至少要填一个关键词';
+    if (p.Type === 1 && !p.RunOptions.Commands.length) return '类型是「执行命令」，至少写一条命令';
+    if (p.Type === 2 && !p.PapiOptions.Text.trim()) return '类型是「解析 PAPI 变量」，PAPI 文本不能为空';
+    if (p.Type !== 0 && !p.Scopes.some(function (s) { return s.Servers.length; }))
+      return '执行类命令至少要给一个关键词选服务器';
+    return '';
+  }
+
+  /* 全局保存：把所有改过的卡片逐条提交。先整体验证，一条不合法就整批不动。 */
+  function saveAll(btn) {
+    var cards = Array.prototype.slice.call(
+      grid.querySelectorAll('.mccmd.dirty, .mccmd.newcard'));
+    if (!cards.length) return;
+    var jobs = [];
+    for (var i = 0; i < cards.length; i++) {
+      var p = readCard(cards[i]);
+      var err = validatePayload(p);
+      if (err) {
+        WM.toast('「' + (p.CommandName || '未命名') + '」' + err, 'danger');
+        return;
+      }
+      jobs.push({ card: cards[i], p: p });
     }
     K.run(btn, function () {
-      return K.post(API.save, p).then(function (res) {
-        WM.toast(res.message, res.ok ? 'ok' : 'danger');
-        if (!res.ok) return;
-        var saved = res.data.item || {};
-        saved.id = saved.id || saved.CommandId || p.id;
-        var replaced = false;
-        S.items = S.items.map(function (c) {
-          if (String(c.id) === String(saved.id)) { replaced = true; return saved; }
-          return c;
+      var idx = 0;
+      function next() {
+        if (idx >= jobs.length) return Promise.resolve();
+        var job = jobs[idx];
+        return K.post(API.save, job.p).then(function (res) {
+          if (!res.ok) throw new Error(res.message || '保存失败');
+          var saved = res.data.item || {};
+          saved.id = saved.id || saved.CommandId || job.p.id;
+          var replaced = false;
+          S.items = S.items.map(function (c) {
+            if (String(c.id) === String(saved.id)) { replaced = true; return saved; }
+            return c;
+          });
+          if (!replaced) S.items.push(saved);
+          var div = document.createElement('div');
+          div.innerHTML = renderCard(saved);
+          job.card.replaceWith(div.firstChild);
+          idx++;
+          return next();
         });
-        if (!replaced) S.items.push(saved);
-        var div = document.createElement('div');
-        div.innerHTML = renderCard(saved);
-        card.replaceWith(div.firstChild);
-        updateHint();
+      }
+      return next().then(function () {
+        WM.toast('已保存 ' + jobs.length + ' 条命令', 'ok');
+        updateSaveBtn();
       });
     });
   }
+  document.getElementById('mc-cmd-save').addEventListener('click', function () { saveAll(this); });
 
   function dupCard(card, btn) {
     var id = card.dataset.cid;
@@ -500,7 +516,7 @@ _JS = r'''
         var div = document.createElement('div');
         div.innerHTML = renderCard(saved);
         grid.appendChild(div.firstChild);
-        updateHint();
+        updateSaveBtn();
       });
     });
   }
@@ -508,7 +524,7 @@ _JS = r'''
   function delCard(card) {
     var id = card.dataset.cid;
     var name = card.querySelector('[data-f="name"]').value || '未命名';
-    if (!id) { card.remove(); updateHint(); return; }
+    if (!id) { card.remove(); updateSaveBtn(); return; }
     K.confirm({
       title: '删除命令',
       body: '「' + K.esc(name) + '」会被删掉，群里发它的关键词不再有反应。',
@@ -520,7 +536,7 @@ _JS = r'''
         if (!res.ok) return;
         card.remove();
         S.items = S.items.filter(function (c) { return String(c.id) !== String(id); });
-        updateHint();
+        updateSaveBtn();
       });
     });
   }
@@ -535,26 +551,8 @@ _JS = r'''
     var el = div.firstChild;
     grid.insertBefore(el, grid.firstChild);
     el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    updateHint();
+    updateSaveBtn();
   });
-
-  /* ---------------- 搜索过滤 ---------------- */
-
-  function applyFilter() {
-    var kwEl = document.getElementById('mc-cmd-q');
-    var kw = ((kwEl && kwEl.value) || '').trim().toLowerCase();
-    var n = 0;
-    Array.prototype.forEach.call(grid.querySelectorAll('.mccmd'), function (card) {
-      var p = readCard(card);
-      var hay = (p.CommandName + ' ' +
-        p.Scopes.map(function (s) { return s.KeyWord; }).join(' ')).toLowerCase();
-      var show = !kw || hay.indexOf(kw) >= 0;
-      card.style.display = show ? '' : 'none';
-      if (show) n++;
-    });
-    updateHint(kw ? n : null);
-  }
-  K.search('mc-cmd-q', function () { applyFilter(); }, 180);
 
   load();
 })();
@@ -564,8 +562,7 @@ _JS = r'''
 def get_html() -> str:
     body = head(
         "自定义命令", "群里发个关键词，面板把结果（或图片）发回群；直接在卡片上改，改完点卡片里的「保存」",
-        actions=search_box('mc-cmd-q', '搜索命令…') +
-                '<span class="hint" id="mc-cmd-hint"></span>' +
+        actions='<button class="btn btn--sm btn--primary" id="mc-cmd-save" type="button" hidden>保存</button>'
                 '<button class="btn btn--sm btn--primary" id="mc-cmd-new" type="button">'
                 '<svg class="ic ic-13"><use href="/static/icons.svg#i-plus"></use></svg>新建命令</button>'
     )

@@ -331,24 +331,6 @@ def quit_save():
     return ok(message="已保存", option=item)
 
 
-def quit_save_all():
-    """把一份设置应用到所有群（页面上「应用到全部」）。"""
-    payload = body()
-    fields = _quit_patch(payload)
-    if not fields:
-        return fail("没有要应用的内容")
-
-    options = dict(settings.quit_options_all())
-    count = 0
-    for g in db.list_groups():
-        item = dict(options.get(f"qq.{g['group_id']}") or {})
-        item.update(fields)
-        options[f"qq.{g['group_id']}"] = item
-        count += 1
-    settings.save("quit_options", {"options": options})
-    return ok(message=f"已应用到 {count} 个群" if count else "面板里还没有群")
-
-
 # ======================================================================
 # 群名片更改
 # ======================================================================
@@ -420,7 +402,6 @@ ROUTES = [
 
     (quit_get, "/api/mc/admin/quit", ["GET"]),
     (quit_save, "/api/mc/admin/quit/save", ["POST"]),
-    (quit_save_all, "/api/mc/admin/quit/save-all", ["POST"]),
 
     (rename_get, "/api/mc/admin/rename", ["GET"]),
     (rename_save, "/api/mc/admin/rename/save", ["POST"]),

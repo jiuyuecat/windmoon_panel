@@ -10,9 +10,16 @@
 参数（默认 qq），以后接别的平台不用改表。
 """
 
+import os
+import secrets
+import time
+
 from flask import request
 
 from .. import db, settings
+# routes/ctx.py 的转发清单里没有这两个名字，直接从根 ctx 拿：
+# qq_sync 是同步门面（Flask 线程专用），data_dir 是运行时数据目录。
+from ..ctx import data_dir, qq_sync
 from . import ctx
 from .common import atoi, body, fail, ok, page_args, truthy
 
@@ -102,7 +109,7 @@ def social_refresh():
         return fail("QQ 未连接，无法补全资料")
 
     try:
-        info = ctx.qq().get_stranger_info(int(acc["uuid"]))
+        info = qq_sync().get_stranger_info(int(acc["uuid"]))
     except Exception as e:
         return fail(f"查询失败：{type(e).__name__}: {e}", 502)
     if not info:
@@ -356,6 +363,8 @@ def group_update():
         fields["enabled"] = truthy(payload.get("enabled"))
     if "welcome" in payload:
         fields["welcome"] = str(payload.get("welcome") or "")
+    if "welcome_enabled" in payload:
+        fields["welcome_enabled"] = truthy(payload.get("welcome_enabled"))
     if "name" in payload:
         fields["name"] = str(payload.get("name") or "").strip()
     if not fields:
@@ -364,25 +373,21 @@ def group_update():
     return ok(message="已保存", group=db.get_group(gid))
 
 
-def group_delete():
-    gid = str(body().get("group_id") or "").strip()
-    group = db.get_group(gid)
-    if group is None:
-        return fail("群不存在", 404)
-    db.delete_group(gid)
-    return ok(message=f"已从面板移除群 {gid}（不会真的退群）")
-
-
 def group_refresh():
     """从 QQ 拉群列表写进面板。
 
     这里是**唯一**会用 QQ 数据覆盖面板的地方，但只更新名称/人数/头像 ——
     enabled 和 welcome 是管理员的决定，刷新不该把它们冲掉（db.upsert_group 保证）。
+
+    这里必须用 qq_sync()（同步门面）而不是异步客户端：本函数跑在 Flask 的同步
+    线程里，异步 QQAPI 的 get_group_list() 是 async def，直接调用只会返回一个
+    还没 await 的协程对象，拿它当列表迭代就 TypeError —— 之前群列表刷新
+    500 的根因就是这个。
     """
     if not ctx.qq_available():
         return fail("QQ 未连接，无法刷新群列表")
     try:
-        groups = ctx.qq().get_group_list()
+        groups = qq_sync().get_group_list()
     except Exception as e:
         return fail(f"拉取失败：{type(e).__name__}: {e}", 502)
     if not groups:
@@ -403,30 +408,37 @@ def group_refresh():
               added=added, total=len(groups))
 
 
-def group_members():
-    """群成员列表。给「群名片更改」「自定义命令的角色名单」挑人用。"""
-    gid = str(request.args.get("group_id") or "").strip()
-    if not gid:
-        return fail("缺少群号")
-    if not ctx.qq_available():
-        return fail("QQ 未连接，拿不到群成员")
-    try:
-        members = ctx.qq().get_group_member_list(int(gid), timeout=20)
-    except Exception as e:
-        return fail(f"拉取失败：{type(e).__name__}: {e}", 502)
+def group_upload_welcome_image():
+    """群组管理页上传欢迎语图片（multipart 字段名：file）。
 
-    items = [{
-        "user_id": str(m.get("user_id") or ""),
-        "nickname": str(m.get("nickname") or ""),
-        "card": str(m.get("card") or ""),
-        "role": str(m.get("role") or "member"),
-        "title": str(m.get("title") or ""),
-        "avatar_url": avatar_of(m.get("user_id")),
-    } for m in members if m.get("user_id") is not None]
-    # 群主 → 管理员 → 群员，同角色按昵称排
-    rank = {"owner": 0, "admin": 1, "member": 2}
-    items.sort(key=lambda x: (rank.get(x["role"], 3), x["nickname"]))
-    return ok(items=items, total=len(items))
+    存到 <数据目录>/uploads/welcome/ 下，而不是临时目录 —— data/mc/ 在 update.py
+    的保护清单里，面板更新不会把图片冲掉。返回保存后的**绝对路径**：欢迎语模板里
+    引用这个路径，最终由 OneBot(NapCat) 在本机读图发送，所以面板和 NapCat 都得
+    拿得到它。
+
+    只收 png / jpg / jpeg / gif / webp，最大 5MB。文件名用「毫秒时间戳-4位随机」
+    重新生成，绝不用用户上传的原始文件名（防路径穿越，也免得中文/空格文件名
+    在 NapCat 那边出幺蛾子）。
+    """
+    f = request.files.get("file")
+    if f is None or not f.filename:
+        return fail("没有收到文件")
+    ext = os.path.splitext(f.filename)[1].lower().lstrip(".")
+    if ext not in ("png", "jpg", "jpeg", "gif", "webp"):
+        return fail("只支持 png / jpg / gif / webp 图片")
+
+    # 用 seek 探大小，不把整个文件读进内存；保存前把游标拨回开头
+    f.stream.seek(0, os.SEEK_END)
+    if f.stream.tell() > 5 * 1024 * 1024:
+        return fail("图片太大（超过 5MB）")
+    f.stream.seek(0)
+
+    target_dir = os.path.join(data_dir(), "uploads", "welcome")
+    os.makedirs(target_dir, exist_ok=True)
+    name = f"{int(time.time() * 1000)}-{secrets.token_hex(2)}.{ext}"
+    path = os.path.join(target_dir, name)
+    f.save(path)
+    return ok(path=path, name=name)
 
 
 # ======================================================================
@@ -475,9 +487,8 @@ ROUTES = [
     (group_list, "/api/mc/admin/groups", ["GET"]),
     (group_detail, "/api/mc/admin/groups/detail", ["GET"]),
     (group_update, "/api/mc/admin/groups/update", ["POST"]),
-    (group_delete, "/api/mc/admin/groups/delete", ["POST"]),
     (group_refresh, "/api/mc/admin/groups/refresh", ["POST"]),
-    (group_members, "/api/mc/admin/groups/members", ["GET"]),
+    (group_upload_welcome_image, "/api/mc/admin/groups/upload-image", ["POST"]),
 
     (options, "/api/mc/admin/options", ["GET"]),
 ]

@@ -45,9 +45,6 @@ from typing import Optional
 
 from . import ctx, db, protocol as P, settings
 
-#: 一次群消息最多触发几条命令。关键词撞车 + 一堆服务器时，不设上限会把群刷屏。
-MAX_COMMANDS_PER_MESSAGE = 5
-
 #: 面板本地就能替换的变量。其余 `%xxx%` 一律交给服务器的 PlaceholderAPI。
 #: 「自定义命令」页要把这份清单显示给用户看，所以是公开名字（不带下划线）。
 LOCAL_VARS = ("player_name", "player_uuid", "social_account", "nick",
@@ -123,20 +120,11 @@ async def on_group_message(ev) -> None:
     # 面板管理员在群里也享受最高权限（和 check_permission 的约定一致）
     is_admin = await _is_panel_admin(uid)
 
-    limit = int((await ctx.acfg("app_options") or {}).get("command_limit") or
-                MAX_COMMANDS_PER_MESSAGE)
-
-    ran = 0
     for cmd, found in hits:
-        if ran >= max(1, limit):
-            ctx.info(f"[命令] 一次消息触发了多于 {limit} 条命令，剩下的不再执行")
-            break
         ok = permitted(cmd, is_admin, role, uid, has_bound=bool(players))
         if not ok:
             await ctx.asend_group(gid, f"你没有权限使用「{cmd.get('CommandName') or '该命令'}」")
-            ran += 1
             continue
-        ran += 1
         try:
             await _run_command(cmd, found, ev, gid, uid, nick, players=players)
         except Exception as e:

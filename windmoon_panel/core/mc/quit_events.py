@@ -85,8 +85,10 @@ async def on_group_increase(ev) -> None:
     gid = str(ev.gid or "")
     uid = str(ev.uid or "")
     group = await ctx.ablocking(db.get_group, gid)
-    welcome = str((group or {}).get("welcome") or "").strip()
     nickname.clear_cache()      # 群里多了一个人，名片判定缓存作废
+    if not (group or {}).get("welcome_enabled", True):
+        return                              # 弹窗里的「启用欢迎语」关着，文字留着不发
+    welcome = str((group or {}).get("welcome") or "").strip()
     if not welcome:
         return
 
@@ -108,6 +110,9 @@ def _expand_images(text: str) -> str:
         target = m.group(1).strip()
         if target.startswith(("http://", "https://")):
             return f"[CQ:image,file={target}]"
-        return f"[CQ:image,file=file:///{target.lstrip('/')}]"
+        # 本地路径：统一成正斜杠的 file:/// 绝对路径（Windows 的反斜杠
+        # OneBot 不认；Linux 的绝对路径去掉开头斜杠正好凑足三根）。
+        path = target.replace("\\", "/").lstrip("/")
+        return f"[CQ:image,file=file:///{path}]"
 
     return _re.sub(r"#image\(([^)]*)\)", _sub, text)
