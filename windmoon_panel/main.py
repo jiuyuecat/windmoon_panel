@@ -83,7 +83,7 @@ PANEL_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.10.2")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.10.3")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
@@ -176,6 +176,17 @@ to_cmd.setFormatter(formatter)
 log.handlers = []
 log.addHandler(to_cmd)
 log.setLevel(_numeric_level)
+
+
+class _NullLog:
+    """什么都不要的日志对象（write/flush 协议）。给 pywsgi 的访问日志静音用。"""
+
+    def write(self, *args):
+        pass
+
+    def flush(self):
+        pass
+
 
 if LOG_FILE_ENABLED:
     if not os.path.exists(LOG_DIR):
@@ -1414,7 +1425,13 @@ def wsgi_run(host="0.0.0.0", port=56789, app=None, after_listen=None):
     """
     if not app:
         raise Exception("错误: Flask 实例传参错误")
-    server = pywsgi.WSGIServer((host, int(port)), app)
+    # pywsgi 的访问日志（每个请求一行「GET /... 200」）是直接往 log 里 write 的，
+    # 不走 logging 系统 —— 面板是 AJAX 单页应用，切一次页十几个请求、仪表盘每秒
+    # 轮询一次，控制台全被它刷屏。平时指向垃圾桶；日志级别调成 DEBUG 排查问题时
+    # 指回 stderr，访问行就回来了。应用错误（500 的堆栈）由 flask.app logger 记，
+    # 不受影响。
+    access_log = sys.stderr if _numeric_level <= logging.DEBUG else _NullLog()
+    server = pywsgi.WSGIServer((host, int(port)), app, log=access_log)
     if after_listen is not None:
         try:
             after_listen()

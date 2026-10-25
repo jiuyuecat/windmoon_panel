@@ -121,6 +121,8 @@ async def on_group_message(ev) -> None:
     is_admin = await _is_panel_admin(uid)
 
     for cmd, found in hits:
+        # EasyBot 风格的触发留痕：谁、在哪个群、触发了哪条命令（权限不够也记）。
+        ctx.info(f"用户{uid}({nick or uid})在群聊{gid}触发了命令[{cmd.get('CommandName') or '?'}]")
         ok = permitted(cmd, is_admin, role, uid, has_bound=bool(players))
         if not ok:
             await ctx.asend_group(gid, f"你没有权限使用「{cmd.get('CommandName') or '该命令'}」")

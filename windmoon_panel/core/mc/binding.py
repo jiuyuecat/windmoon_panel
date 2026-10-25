@@ -248,6 +248,10 @@ async def on_group_message(ev) -> None:
         await ctx.asend_group(gid, f"请在「绑定」后面加上内容，例如：{hint}")
         return
 
+    # EasyBot 风格的触发留痕（码模式带码，名字模式只记触发）。
+    ctx.info(f"用户{uid}在群聊{gid}触发绑定"
+             + (f",发送的验证码为{arg}" if mode == 0 else ""))
+
     row = None
     if len(arg) <= 8 and re.fullmatch(r"[A-Za-z0-9]+", arg):
         row = await ctx.ablocking(find_by_code, arg.lower())

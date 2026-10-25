@@ -29,7 +29,7 @@
   - **群名片**排在绑定之后（100 但注册在后）：绑定可能把人拦下，被拦的玩家不改名片。
 """
 
-from . import binding, commands, ctx, nickname, quit_events, sync, template_triggers
+from . import binding, commands, ctx, eventlog, nickname, quit_events, sync, template_triggers
 
 # 监听器的归属标记。mc_console 是核心功能，不存在“卸载插件”，但保留 owner
 # 是为了停服时能一次摘干净，也方便排查一条事件到底被谁处理了。
@@ -113,7 +113,15 @@ def install(bus) -> int:
     on("mc.enter", sync.on_enter_broadcast, priority=PRIORITY_LAST)
     on("mc.exit", sync.on_exit, priority=PRIORITY_NORMAL)
     on("mc.exit", sync.on_exit_broadcast, priority=PRIORITY_LAST)
-    count += 8
+
+    # ---- 业务事件日志（EasyBot 风格的 [加入]/[消息]/[死亡]/[退出] 行）----
+    # 独立于互通开关：不管转不转发，事件都留痕。PRIORITY_LAST 且不 stop，
+    # 纯观察者。
+    on("mc.chat", eventlog.on_chat, priority=PRIORITY_LAST)
+    on("mc.death", eventlog.on_death, priority=PRIORITY_LAST)
+    on("mc.enter", eventlog.on_enter, priority=PRIORITY_LAST)
+    on("mc.exit", eventlog.on_exit, priority=PRIORITY_LAST)
+    count += 12
 
     # ---- 服务器上下线群通知 ----
     # 上线：`_ev_server_state` 在明确从离线变在线时 emit；离线：会话断开时 emit。
