@@ -64,6 +64,7 @@ TREE = [
             {"name": "社交账号", "icon": "fa-user-circle", "page": "mc_page_data_social"},
             {"name": "玩家管理", "icon": "fa-users", "page": "mc_page_data_players"},
             {"name": "群组管理", "icon": "fa-sitemap", "page": "mc_page_data_groups"},
+            {"name": "软件信息", "icon": "fa-heartbeat", "page": "mc_page_about"},
         ],
     },
     {
@@ -79,9 +80,6 @@ TREE = [
             {"name": "自定义命令", "icon": "fa-magic", "page": "mc_page_cmd_custom"},
             {"name": "远程命令", "icon": "fa-terminal", "page": "mc_page_cmd_console"},
         ],
-    },
-    {
-        "name": "软件信息", "icon": "fa-heartbeat", "page": "mc_page_about",
     },
 ]
 

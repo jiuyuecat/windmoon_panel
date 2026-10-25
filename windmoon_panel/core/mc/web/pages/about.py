@@ -2,8 +2,8 @@
 软件信息页
 ==========
 
-出问题时第一眼要看的一页：面板 / 模块 / 双向桥 / QQ / 数据库 各自什么状态、
-装的是哪个版本、数据存在哪、有多少条。所有数字都是现查的。
+一眼看出面板装的是哪个版本、数据存在哪、有多少条。所有数字都是现查的。
+桥 / QQ / 服务器的连接状态在各自的页面里看（仪表盘也有简报）。
 
 顺带把**从 EasyBot 导入**放在这里 —— 它是一次性的维护动作，不该在侧边栏单开一项。
 流程是两步：先「扫描」（只读，看看会导入多少条），确认无误再「执行导入」。
@@ -33,45 +33,7 @@ _JS = r'''
   }
 
   function paint(d) {
-    var panel = d.panel || {}, mc = d.module || {}, bridge = d.bridge || {};
-    var qq = d.qq || {}, db = d.db || {}, counts = db.counts || {};
-
-    /* 顶部四个状态卡 */
-    var top =
-      '<div class="grid cols-auto">' +
-        tile('MC 双向桥', dot(bridge.running, '运行中', '未运行'),
-             bridge.running
-               ? (K.esc(bridge.host) + ':' + bridge.port + ' · ' + bridge.online + ' 台在线')
-               : '在「MC 服务器」页打开双向桥') +
-        tile('QQ 连接', dot(qq.connected, '已连接', '未连接'),
-             qq.connected
-               ? ('登录号 ' + K.esc(qq.self_id || '?') + (qq.nickname ? '（' + K.esc(qq.nickname) + '）' : ''))
-               : '到面板的 QQ 设置里连接') +
-        tile('数据库', '<span class="badge">SQLite</span>',
-             (counts.players != null ? counts.players + ' 玩家 · ' : '') +
-             (counts.records != null ? counts.records + ' 记录' : '')) +
-        tile('运行时长', '<span class="badge">' + K.esc(panel.version || '?') + '</span>',
-             '面板已运行 ' + K.esc(K.dur(panel.uptime))) +
-      '</div>';
-
-    /* 服务器连接表 */
-    var servers = d.servers || [];
-    var srvBox = servers.length ? servers.map(function (s) {
-      return '<div class="list-item" style="padding:8px 0">' +
-        K.icon('server') +
-        '<div class="grow" style="min-width:0">' +
-          '<div class="row gap-2 items-center">' +
-            '<b class="text-sm">' + K.esc(s.name) + '</b>' +
-            (s.enabled ? '' : '<span class="badge">已停用</span>') +
-          '</div>' +
-          '<div class="hint">最后上报 ' + K.esc(K.ago(s.last_seen)) + '</div>' +
-        '</div>' +
-        (s.bridge ? '<span class="badge badge--ok"><i class="dot dot-live"></i>双向桥</span>' : '') +
-        (s.online ? '<span class="badge badge--ok">在线</span>'
-                  : (s.ever_reported ? '<span class="badge badge--danger">离线</span>'
-                                     : '<span class="badge">未上报</span>')) +
-      '</div>';
-    }).join('') : '<p class="text-sm muted">还没有添加服务器。</p>';
+    var panel = d.panel || {}, db = d.db || {}, counts = db.counts || {};
 
     /* 环境信息 */
     var files = (d.config_files || []).map(function (f) {
@@ -96,25 +58,9 @@ _JS = r'''
       '</div>' +
       '<h4 class="text-sm" style="margin:14px 0 6px">文件位置</h4>' + files;
 
-    /* 模块清单 */
-    var feats = (mc.features || []).map(function (f) {
-      return '<span class="badge">' + K.esc(f) + '</span>';
-    }).join(' ');
-
-    document.getElementById('mc-about-top').innerHTML = top;
-    document.getElementById('mc-about-servers').innerHTML = srvBox;
     document.getElementById('mc-about-env').innerHTML = env;
-    document.getElementById('mc-about-feats').innerHTML = feats;
 
     paintMigrate(d.migration || {});
-  }
-
-  function tile(title, badge, sub) {
-    return '<div class="card"><div class="card-body">' +
-      '<div class="row gap-2 items-center"><b class="text-sm">' + K.esc(title) + '</b>' +
-        '<span style="margin-left:auto">' + badge + '</span></div>' +
-      '<div class="hint" style="margin-top:6px">' + sub + '</div>' +
-    '</div></div>';
   }
 
   function chip(label, v) {
@@ -242,7 +188,7 @@ _JS = r'''
 
   function load() {
     K.get(API.about).then(function (res) {
-      if (!res.ok) { WM.errorInto(document.getElementById('mc-about-top'), res.message); return; }
+      if (!res.ok) { WM.errorInto(document.getElementById('mc-about-env'), res.message); return; }
       paint(res.data || {});
     });
   }
@@ -253,21 +199,11 @@ _JS = r'''
 
 
 def get_html() -> str:
-    body = head("软件信息", "各子系统状态、版本、数据统计，以及从 EasyBot 导入")
-    body += '<div id="mc-about-top">加载中…</div>'
-    body += '<div style="margin-top:16px">' + card(
-        "服务器连接", "谁在线、谁连上了双向桥",
-        icon="server", body_id="mc-about-servers",
-    ) + '</div>'
-    body += '<div style="margin-top:16px">' + card(
+    body = head("软件信息", "版本、数据统计，以及从 EasyBot 导入")
+    body += card(
         "运行环境", "面板、核心模块与数据库",
         icon="info-circle", body_id="mc-about-env",
-    ) + '</div>'
-    body += '<div style="margin-top:16px">' + card(
-        "已实现的模块", "",
-        icon="cubes",
-        body='<div id="mc-about-feats" class="card-body"></div>',
-    ) + '</div>'
+    )
     body += '<div style="margin-top:16px">' + card(
         "从 EasyBot 导入数据", "把老面板的玩家、社交账号、群组和配置搬过来",
         icon="download", body_id="mc-about-migrate",

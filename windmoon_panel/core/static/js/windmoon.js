@@ -25,6 +25,32 @@
     return sidebarReloader ? sidebarReloader() : Promise.resolve([]);
   }
 
+  /* ---- 布局编辑模式（侧边栏） ----
+     开关状态存 localStorage；真正的编辑器（渲染 / 拖动 / 保存）在 initShell 里，
+     因为它要拿侧边栏容器 nav 和 loadSidebar。外层只留状态函数和 enter/exit 的
+     转发壳 —— 和上面的 sidebarReloader 同一个道理：WM 导出对象在外层求值，
+     直接引用 initShell 内层的函数会抛 ReferenceError 把整个文件带崩。 */
+  var LAYOUT_EDIT_KEY = 'wm-layout-edit';
+  var layoutEditorImpl = null;      // initShell 运行时装进来 {enter, exit}
+
+  /** 布局编辑模式是否开着。'1' = 开（系统设置页开关的落点）。 */
+  function editEnabled() {
+    try { return localStorage.getItem(LAYOUT_EDIT_KEY) === '1'; }
+    catch (e) { return false; }
+  }
+
+  /** WM.layoutEditor.setEnabled(on)：写/删标记后立刻进入 / 退出编辑模式。
+      initShell 还没跑过时只记状态，等 initShell 启动时按标记自动进入。 */
+  function setEditEnabled(on) {
+    try {
+      if (on) localStorage.setItem(LAYOUT_EDIT_KEY, '1');
+      else localStorage.removeItem(LAYOUT_EDIT_KEY);
+    } catch (e) { /* localStorage 被禁只影响「刷新后还记得」，不影响本次 */ }
+    if (!layoutEditorImpl) return;
+    if (on) layoutEditorImpl.enter();
+    else layoutEditorImpl.exit();
+  }
+
   /* ==================== 基础工具 ==================== */
 
   /** HTML 转义。任何外部数据（QQ 群名、用户昵称、漂流瓶内容）拼进 innerHTML
@@ -719,6 +745,285 @@
     }
     sidebarReloader = loadSidebar;      // 供 WM.reloadSidebar 用（见文件顶部说明）
 
+    /* ==================== 布局编辑模式 ==================== */
+    /* 系统设置页的开关走 WM.layoutEditor.setEnabled(on)。开启后 #sidebar-nav
+       整个被换成布局编辑器：拖动 / 箭头调顺序、开关控制显示 / 隐藏、保存 /
+       恢复默认；退出编辑才用 loadSidebar() 把正常菜单画回来。
+       —— 编辑态下侧边栏**不是导航**：行是 div、不挂任何导航监听，点行不会
+       跳页。渲染 / 拖动 / 保存逻辑搬自删掉的「布局管理」页。 */
+
+    var layGroups = [];        // /api/admin/layout 的 groups（hidden 的条目也在）
+    var layDirty = false;      // 有没保存的顺序 / 显隐改动 → 「保存布局」出现
+    var layDrag = null;        // 拖动中的条目 {group, page}
+    var layGen = 0;            // 进入 / 退出竞速防护：晚到的旧响应不许再渲染
+
+    function enterEditMode() {
+      var gen = ++layGen;
+      fetchJSON('/api/admin/layout').then(function (res) {
+        // 等待期间开关可能已被关掉（exitEditMode 已把正常导航画回去），
+        // 别再把编辑器盖上去
+        if (!editEnabled() || gen !== layGen) return;
+        if (!res.ok || !(res.data && res.data.groups)) {
+          // 非管理员（403）或拉取失败：撤掉开关标记，侧边栏维持普通导航。
+          // 别递归调 setEditEnabled —— 那会再触发一次退出 / 重载。
+          try { localStorage.removeItem(LAYOUT_EDIT_KEY); } catch (e) {}
+          toast('只有管理员能编辑布局', 'danger');
+          return;
+        }
+        layGroups = res.data.groups;
+        layDirty = false;
+        renderLayoutEditor();
+      });
+    }
+
+    /** 退出编辑（编辑栏「退出编辑」按钮和 setEnabled(false) 都走这里）：
+        清标记 → loadSidebar()，正常导航恢复。 */
+    function exitEditMode() {
+      layGen++;
+      try { localStorage.removeItem(LAYOUT_EDIT_KEY); } catch (e) {}
+      layGroups = [];
+      layDrag = null;
+      layDirty = false;
+      loadSidebar();
+    }
+    layoutEditorImpl = { enter: enterEditMode, exit: exitEditMode };
+
+    /** 一行条目（父项和子项共用）。depth=1 时缩进，表示它是上一层某一项的子项。
+        hidden 的条目也要渲染（开关不勾、行加 off）—— 否则藏过的条目就再也
+        找不到地方恢复显示了。 */
+    function layRow(it, containerKey, index, total, depth) {
+      var required = it.required
+        ? '<span class="badge" title="这一项不能隐藏，否则就没有入口把它放回来了">必显</span>'
+        : '<label class="switch switch--sm shrink-0" title="显示 / 隐藏">' +
+            '<input type="checkbox" data-vis="' + esc(it.page) + '"' +
+            (it.hidden ? '' : ' checked') + '><i></i></label>';
+      return '<div class="lay-item' + (depth ? ' lay-item--child' : '') +
+          (it.hidden ? ' off' : '') + '" draggable="true"' +
+          ' data-page="' + esc(it.page) + '" data-group="' + esc(containerKey) + '">' +
+        icon('bars', 'ic-14 grip') +
+        icon(String(it.icon || 'fa-cube').replace(/^fa-/, ''), 'ic-14') +
+        '<span class="grow truncate lay-name">' + esc(it.name) + '</span>' +
+        '<button class="btn btn--sm btn--ghost btn--icon lay-move" type="button"' +
+          ' data-move="-1"' + (index === 0 ? ' disabled' : '') + ' aria-label="上移">' +
+          icon('chevron-up', 'ic-13') + '</button>' +
+        '<button class="btn btn--sm btn--ghost btn--icon lay-move" type="button"' +
+          ' data-move="1"' + (index === total - 1 ? ' disabled' : '') + ' aria-label="下移">' +
+          icon('chevron-down', 'ic-13') + '</button>' +
+        required +
+      '</div>';
+    }
+
+    /** 把 #sidebar-nav 整个换成编辑器：顶部编辑栏 + 每组一个 lay-group。
+        带子项的父页面和它的子项**平铺**在同一层（子项加 lay-item--child），
+        不是嵌套 —— 这样 closest('.lay-item') 永远只命中自己那一行，拖动和
+        上移下移都不用再判断层级（与旧「布局管理」页一致）。 */
+    function renderLayoutEditor() {
+      var bar = el('div', 'lay-editbar');
+      bar.appendChild(el('span', 'lay-editbar-tip',
+        icon('info-circle', 'ic-13') + '<span>拖动或用箭头调顺序；开关控制显示 / 隐藏</span>'));
+      var acts = el('div', 'lay-editbar-actions');
+      var save = el('button', 'btn btn--sm btn--primary', icon('save', 'ic-13') + '保存布局');
+      save.type = 'button'; save.id = 'lay-editor-save'; save.hidden = !layDirty;
+      var reset = el('button', 'btn btn--sm', icon('undo', 'ic-13') + '恢复默认');
+      reset.type = 'button'; reset.id = 'lay-editor-reset';
+      var exit = el('button', 'btn btn--sm', icon('times', 'ic-13') + '退出编辑');
+      exit.type = 'button'; exit.id = 'lay-editor-exit';
+      acts.appendChild(save); acts.appendChild(reset); acts.appendChild(exit);
+      bar.appendChild(acts);
+
+      var body = el('div');
+      if (!layGroups.length) {
+        body.appendChild(el('p', 'lay-empty', '没有可调整的栏目'));
+      }
+      layGroups.forEach(function (g) {
+        var box = el('div', 'lay-group');
+        if (g.label) box.appendChild(el('div', 'lay-group-label', esc(g.label)));
+        var list = el('div', 'lay-list');
+        var items = g.items || [];
+        var rows = '';
+        items.forEach(function (it, idx) {
+          rows += layRow(it, g.key, idx, items.length, 0);
+          var kids = it.children || [];
+          kids.forEach(function (c, ci) {
+            rows += layRow(c, it.page, ci, kids.length, 1);
+          });
+        });
+        list.innerHTML = rows;
+        box.appendChild(list);
+        body.appendChild(box);
+      });
+
+      nav.innerHTML = '';
+      nav.appendChild(bar);
+      nav.appendChild(body);
+    }
+
+    /** 取出某个「容器」底下的条目数组。容器既可能是一个分组 key（main / mc /
+        plugin），也可能是插件注册的带子项父页面 —— 两种在编辑器里长得一样，
+        都是「同一层里能互相挪动的一串」。 */
+    function laySiblings(key) {
+      for (var i = 0; i < layGroups.length; i++) {
+        if (layGroups[i].key === key) return layGroups[i].items;
+        var items = layGroups[i].items || [];
+        for (var j = 0; j < items.length; j++) {
+          var it = items[j];
+          if (it.page === key && it.children) return it.children;
+        }
+      }
+      return null;
+    }
+
+    function layIndexOf(list, page) {
+      for (var i = 0; i < list.length; i++) { if (list[i].page === page) return i; }
+      return -1;
+    }
+
+    /** 标脏：任何顺序 / 显隐变化都走这里，「保存布局」按钮随之出现。 */
+    function layMarkDirty() {
+      layDirty = true;
+      var btn = document.getElementById('lay-editor-save');
+      if (btn) btn.hidden = false;
+    }
+
+    /** 把 page 在它所在容器里挪到 targetPage 前面。targetPage 为空则挪到末尾。
+        上移 / 下移按钮和拖动 drop 都汇到这一份逻辑。 */
+    function layMove(containerKey, page, targetPage) {
+      var list = laySiblings(containerKey);
+      if (!list) return;
+      var from = layIndexOf(list, page);
+      if (from < 0) return;
+      var moved = list.splice(from, 1)[0];
+      var to = targetPage ? layIndexOf(list, targetPage) : -1;
+      if (to < 0) to = list.length;
+      list.splice(to, 0, moved);
+      layMarkDirty();
+      renderLayoutEditor();
+    }
+
+    /** 收集 order / hidden 并保存 —— 算法与旧「布局管理」页一致：order 的键
+        既可以是分组 key，也可以是带子项的父页面，值都是它底下那串页面名。 */
+    function saveLayout() {
+      if (!layDirty) { toast('没有改动'); return; }
+      var order = {}, hidden = [];
+      layGroups.forEach(function (g) {
+        var items = g.items || [];
+        order[g.key] = items.map(function (it) { return it.page; });
+        items.forEach(function (it) {
+          if (it.hidden) hidden.push(it.page);
+          if (it.children && it.children.length) {
+            order[it.page] = it.children.map(function (c) { return c.page; });
+            it.children.forEach(function (c) { if (c.hidden) hidden.push(c.page); });
+          }
+        });
+      });
+      var restore = busy(document.getElementById('lay-editor-save'), '保存中');
+      fetchJSON('/api/admin/layout', { method: 'POST', body: { order: order, hidden: hidden } })
+        .then(function (res) {
+          restore();
+          toast(res.message || (res.ok ? '布局已保存' : '保存失败'), res.ok ? 'ok' : 'danger');
+          if (!res.ok) return;
+          layGroups = (res.data && res.data.groups) || layGroups;
+          layDirty = false;
+          renderLayoutEditor();
+          // 这里**不**调 loadSidebar：侧边栏眼下是编辑器，正常导航等退出编辑
+          // 时由 exitEditMode() 重画。
+        });
+    }
+
+    function resetLayout() {
+      confirm({
+        title: '恢复默认布局', danger: true, okText: '恢复默认',
+        body: '会把侧边栏的顺序和显示/隐藏全部还原。'
+      }).then(function (yes) {
+        if (!yes) return;
+        fetchJSON('/api/admin/layout/reset', { method: 'POST' }).then(function (res) {
+          toast(res.message || (res.ok ? '已恢复默认布局' : '恢复失败'), res.ok ? 'ok' : 'danger');
+          if (!res.ok) return;
+          layGroups = (res.data && res.data.groups) || layGroups;
+          layDirty = false;
+          renderLayoutEditor();
+        });
+      });
+    }
+
+    /* ---- 编辑器的交互全挂在 nav 上委托：innerHTML 重渲染也不丢监听 ---- */
+
+    nav.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-move]');
+      if (btn) {
+        if (btn.disabled) return;
+        var row = btn.closest('.lay-item');
+        var list = row ? laySiblings(row.dataset.group) : null;
+        var idx = list ? layIndexOf(list, row.dataset.page) : -1;
+        if (idx < 0) return;
+        var delta = parseInt(btn.dataset.move, 10);
+        var target = idx + delta;
+        if (target < 0 || target >= list.length) return;
+        // 往上挪 = 插到前一项的前面；往下挪 = 插到后一项的后面
+        var before = delta < 0 ? list[target].page
+                               : (target + 1 < list.length ? list[target + 1].page : '');
+        layMove(row.dataset.group, row.dataset.page, before);
+        return;
+      }
+      if (e.target.closest('#lay-editor-save')) { saveLayout(); return; }
+      if (e.target.closest('#lay-editor-reset')) { resetLayout(); return; }
+      if (e.target.closest('#lay-editor-exit')) exitEditMode();
+    });
+
+    nav.addEventListener('change', function (e) {
+      var cb = e.target.closest('[data-vis]');
+      if (!cb) return;
+      var row = cb.closest('.lay-item');
+      var list = row ? laySiblings(row.dataset.group) : null;
+      var idx = list ? layIndexOf(list, cb.dataset.vis) : -1;
+      if (idx < 0) return;
+      list[idx].hidden = !cb.checked;
+      layMarkDirty();
+      renderLayoutEditor();
+    });
+
+    /* ---- 拖动排序：只允许在同一 data-group 里挪，跨层不接 ---- */
+
+    nav.addEventListener('dragstart', function (e) {
+      var row = e.target.closest('.lay-item');
+      if (!row) return;
+      layDrag = { group: row.dataset.group, page: row.dataset.page };
+      row.classList.add('dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', row.dataset.page); } catch (ignored) {}
+      }
+    });
+
+    nav.addEventListener('dragend', function () {
+      layDrag = null;
+      nav.querySelectorAll('.lay-item.dragging, .lay-item.drop-target')
+        .forEach(function (x) { x.classList.remove('dragging', 'drop-target'); });
+    });
+
+    nav.addEventListener('dragover', function (e) {
+      var row = e.target.closest('.lay-item');
+      if (!row || !layDrag) return;
+      if (row.dataset.group !== layDrag.group) return;   // 跨层不接
+      if (row.dataset.page === layDrag.page) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      nav.querySelectorAll('.lay-item.drop-target')
+        .forEach(function (x) { x.classList.remove('drop-target'); });
+      row.classList.add('drop-target');
+    });
+
+    nav.addEventListener('drop', function (e) {
+      var row = e.target.closest('.lay-item');
+      if (!row || !layDrag) return;
+      if (row.dataset.group !== layDrag.group) return;
+      e.preventDefault();
+      var src = layDrag;
+      layDrag = null;
+      row.classList.remove('drop-target');
+      if (row.dataset.page !== src.page) layMove(src.group, src.page, row.dataset.page);
+    });
+
     function visiblePages(groups) {
       var pages = [];
       (groups || []).forEach(function (g) {
@@ -792,9 +1097,14 @@
       var valid = hashPage && visiblePages(groups).indexOf(hashPage) >= 0;
       if (hashPage && !valid) history.replaceState(null, '', location.pathname + location.search);
       navigateTo(valid ? hashPage : DEFAULT_PAGE, { updateHash: !!valid });
+      // 上次退出前开着布局编辑模式的话，接着开。必须等这次 loadSidebar 落定再进：
+      // 两边的 fetch 同时飞的话，晚到的那个会把先到的渲染整个盖掉。
+      if (editEnabled()) enterEditMode();
     }).catch(function () {
       errorInto(nav, '侧边栏加载失败');
       content.innerHTML = '';
+      // 普通菜单挂了但编辑模式开着，还是进编辑器 —— 它自己拉自己的数据
+      if (editEnabled()) enterEditMode();
     });
 
     loadUser();
@@ -850,6 +1160,7 @@
     runPageCleanups: runPageCleanups,
     initShell: initShell,
     reloadSidebar: reloadSidebar,
+    layoutEditor: { isEnabled: editEnabled, setEnabled: setEditEnabled },
     ICON_URL: ICON_URL,
   };
 

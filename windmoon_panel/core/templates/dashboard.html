@@ -1,7 +1,50 @@
+<style>
+/* 「数据简报」卡：四个数横排，每块顶上一条粉→蓝的渐变细边。
+   渐变是品牌色直接写死；文字颜色走主题变量，深浅主题都不违和。 */
+.mc-brief { display:flex; flex-wrap:wrap; gap:16px 32px; }
+.mc-brief__item { flex:1 1 120px; min-width:120px; }
+.mc-brief__item::before {
+  content:""; display:block; height:3px; border-radius:999px;
+  background:linear-gradient(90deg,#f472b6,#60a5fa); margin-bottom:10px;
+}
+.mc-brief__num { font-size:26px; font-weight:700; line-height:1.25; color:var(--text); }
+.mc-brief__label { font-size:12px; color:var(--muted); margin-top:2px; }
+</style>
+
 <div class="page-head">
   <div>
     <h1>仪表盘</h1>
     <p>面板与插件的整体运行状况</p>
+  </div>
+</div>
+
+<!-- ===== 数据简报（MC 社区模块）===== -->
+<!-- mc_console 没起来（初始化失败 / 数据库读不了）时 /api/system 里没有 mc 键，
+     JS 会把整张卡 hidden —— 这里默认也是 hidden，不让空壳闪一下。 -->
+<div class="card" id="mc-brief-card" hidden>
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-bar-chart"></use></svg>
+    <div><h3>数据简报</h3><p>玩家与服务器概况</p></div>
+  </div>
+  <div class="card-body">
+    <div class="mc-brief">
+      <div class="mc-brief__item">
+        <div class="mc-brief__num" id="mc-brief-players">–</div>
+        <div class="mc-brief__label">总玩家数（人）</div>
+      </div>
+      <div class="mc-brief__item">
+        <div class="mc-brief__num" id="mc-brief-bound">–</div>
+        <div class="mc-brief__label">绑定的数量（人）</div>
+      </div>
+      <div class="mc-brief__item">
+        <div class="mc-brief__num" id="mc-brief-unbound">–</div>
+        <div class="mc-brief__label">未绑定数量（人）</div>
+      </div>
+      <div class="mc-brief__item">
+        <div class="mc-brief__num" id="mc-brief-servers">–</div>
+        <div class="mc-brief__label">服务器数（个）</div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -167,328 +210,12 @@
   </div>
 </div>
 
-<!-- ===== 插件列表 ===== -->
-<div class="card">
-  <div class="card-head">
-    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-puzzle-piece"></use></svg>
-    <div><h3>已加载插件</h3><p id="plugin-count-hint">加载中…</p></div>
-    <div class="actions">
-      <input id="plugin-file-input" type="file" accept=".zip" hidden>
-      <button id="deps-cleanup-btn" class="btn btn--sm" type="button">
-        <svg class="ic ic-13"><use href="/static/icons.svg#i-trash"></use></svg>清理依赖
-      </button>
-      <button id="upload-plugin-btn" class="btn btn--sm btn--primary" type="button">
-        <svg class="ic ic-13"><use href="/static/icons.svg#i-plus"></use></svg>上传插件
-      </button>
-    </div>
-  </div>
-  <div id="plugin-list" class="card-body tight"></div>
-</div>
-
 <script>
 (function () {
   'use strict';
-  const ADMIN_PLUGINS_URL = '/api/admin/plugins';
-  const PUBLIC_PLUGINS_URL = '/api/plugins';
   const QQ_API = '/api/admin/qq';
-  const pluginCache = {};
 
   const $ = id => document.getElementById(id);
-
-  /* ==================== 插件列表 ==================== */
-
-  function pluginMenu(plugin, isAdmin) {
-    if (!isAdmin) return '';
-    const dependents = plugin.dependents || [];
-    return `
-      <div class="menu-wrap">
-        <button class="btn btn--ghost btn--icon" data-cog="${WM.esc(plugin.name)}" type="button"
-                aria-label="插件操作">
-          <svg class="ic"><use href="/static/icons.svg#i-cog"></use></svg>
-        </button>
-        <div class="menu" data-menu="${WM.esc(plugin.name)}" hidden>
-          <button data-action="load"><svg class="ic ic-14"><use href="/static/icons.svg#i-play"></use></svg>加载</button>
-          <button data-action="unload"><svg class="ic ic-14"><use href="/static/icons.svg#i-power-off"></use></svg>卸载</button>
-          <button data-action="toggle"><svg class="ic ic-14"><use href="/static/icons.svg#i-check"></use></svg>${plugin.enabled ? '禁用' : '启用'}</button>
-          <div class="sep"></div>
-          <button data-action="reload" data-cascade="false"><svg class="ic ic-14"><use href="/static/icons.svg#i-refresh"></use></svg>重载</button>
-          <button data-action="reload" data-cascade="true"><svg class="ic ic-14"><use href="/static/icons.svg#i-refresh"></use></svg>级联重载${dependents.length ? ` (${dependents.length})` : ''}</button>
-          <div class="sep"></div>
-          <button data-action="config"><svg class="ic ic-14"><use href="/static/icons.svg#i-file-text-o"></use></svg>配置文件</button>
-          <button data-action="delete" class="danger"><svg class="ic ic-14"><use href="/static/icons.svg#i-trash"></use></svg>删除插件</button>
-        </div>
-      </div>`;
-  }
-
-  /* 依赖状态：缺什么、正在装什么、装失败的原因，都写在卡片上。
-     failed 状态放在 missing 里面判断 —— 依赖已经满足时（用户改好了 requirements
-     或手动装了包）就该消失，不能一直挂着上次的失败记录。 */
-  function depHintOf(p) {
-    const ds = p.deps_status || {};
-    const requires = p.requires || [];
-    const missing = p.missing || [];
-    if (ds.state === 'running') {
-      return `<div class="desc" style="color:var(--primary)">
-          <svg class="ic ic-13"><use href="/static/icons.svg#i-spinner"></use></svg>
-          ${WM.esc(ds.message || '正在安装依赖…')}</div>`;
-    }
-    if (missing.length) {
-      if (ds.state === 'failed' && ds.error) {
-        return `<div class="desc" style="color:var(--danger)">
-            <svg class="ic ic-13"><use href="/static/icons.svg#i-exclamation-triangle"></use></svg>
-            依赖未就绪：${WM.esc(ds.error)}</div>`;
-      }
-      return `<div class="desc" style="color:var(--warn)">
-          <svg class="ic ic-13"><use href="/static/icons.svg#i-download"></use></svg>
-          缺依赖：${WM.esc(missing.join('；'))}（加载时自动安装）</div>`;
-    }
-    if (requires.length) {
-      return `<div class="desc">依赖：${WM.esc(requires.join('、'))}</div>`;
-    }
-    return '';
-  }
-
-  function renderPluginList(plugins, isAdmin) {
-    const box = $('plugin-list');
-    if (!plugins.length) {
-      WM.emptyInto(box, '暂无插件', '把插件压缩包拖进来，或点右上角「上传插件」', 'puzzle-piece');
-      return;
-    }
-    box.innerHTML = plugins.map(p => {
-      const dependents = p.dependents || [];
-      const depHint = dependents.length
-        ? `<div class="desc" style="color:var(--warn)">
-             <svg class="ic ic-13"><use href="/static/icons.svg#i-sitemap"></use></svg>
-             被 ${WM.esc(dependents.join('、'))} 依赖</div>` : '';
-      const state = p.enabled
-        ? '<span class="badge badge--ok">已启用</span>'
-        : '<span class="badge badge--danger">已禁用</span>';
-      const ver = p.version ? `<span class="badge">v${WM.esc(p.version)}</span>` : '';
-      const errHint = p.error
-        ? `<div class="desc" style="color:var(--danger)">
-             <svg class="ic ic-13"><use href="/static/icons.svg#i-exclamation-circle"></use></svg>
-             ${WM.esc(p.error)}</div>` : '';
-      return `
-        <div class="list-item">
-          <div class="plugin-icon"><svg class="ic"><use href="/static/icons.svg#i-cube"></use></svg></div>
-          <div class="grow">
-            <div class="title">${WM.esc(p.name)}</div>
-            <div class="desc">${WM.esc(p.description || '无描述信息')}</div>
-            ${depHint}
-            ${depHintOf(p)}
-            ${errHint}
-          </div>
-          ${ver}
-          ${state}
-          ${pluginMenu(p, isAdmin)}
-        </div>`;
-    }).join('');
-  }
-
-  function loadPluginData() {
-    const box = $('plugin-list');
-    if (!box) return;
-    WM.loadingInto(box, '正在加载插件列表...');
-
-    WM.fetchJSON(ADMIN_PLUGINS_URL).then(res => {
-      if (res.status === 403) return WM.fetchJSON(PUBLIC_PLUGINS_URL).then(pub => ({ res: pub, admin: false }));
-      return { res, admin: true };
-    }).then(({ res, admin }) => {
-      // 管理员接口挂掉时退回公开接口，别让整页空白
-      window.__wmIsAdmin = admin;
-      if (!$('plugin-list')) return;          // 请求期间用户已经切走了
-      const plugins = (res.data && res.data.plugins) || [];
-      $('plugin-count-hint').textContent = plugins.length + ' 个插件';
-      Object.keys(pluginCache).forEach(k => delete pluginCache[k]);
-      plugins.forEach(p => { pluginCache[p.name] = p; });
-      renderPluginList(plugins, admin);
-    }).catch(e => WM.errorInto(box, e.message));
-  }
-
-  // 菜单开合：同一个 document 监听器只挂一次，否则每次刷新列表都会越堆越多
-  document.addEventListener('click', function (e) {
-    const cog = e.target.closest('[data-cog]');
-    const node = cog ? document.querySelector(`[data-menu="${CSS.escape(cog.dataset.cog)}"]`) : null;
-    document.querySelectorAll('[data-menu]').forEach(m => { if (m !== node) m.hidden = true; });
-    if (cog && node) { node.hidden = !node.hidden; return; }
-
-    const item = e.target.closest('[data-menu] [data-action]');
-    if (!item) return;
-    const menu = item.closest('[data-menu]');
-    const name = menu.dataset.menu;
-    menu.hidden = true;
-    runPluginAction(name, item.dataset.action, item.dataset.cascade === 'true');
-  });
-
-  function runPluginAction(name, action, cascade) {
-    if (action === 'config') {
-      WM.fetchJSON(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/config`).then(res => {
-        if (!res.ok) { WM.toast(res.message || '读取配置失败', 'danger'); return; }
-        openConfigModal(name, res.data.config);
-      });
-      return;
-    }
-    const dependents = (pluginCache[name] || {}).dependents || [];
-    if (action === 'delete') {
-      WM.confirm({
-        title: '删除插件',
-        body: `确认删除插件「${name}」？目录会被移到 data/plugin_trash/（可反悔），`
-            + `它装的 pip 依赖不会自动删，之后可在「清理依赖」里查看。`
-            + (dependents.length ? `<br><b>注意：${dependents.join('、')} 依赖它。</b>` : ''),
-        danger: true,
-      }).then(yes => {
-        if (!yes) return;
-        WM.fetchJSON(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/delete`, { method: 'POST' })
-          .then(res => {
-            WM.toast(res.message || (res.ok ? '已删除' : '删除失败'), res.ok ? 'ok' : 'danger');
-            loadPluginData();
-          });
-      });
-      return;
-    }
-    let what = { load: '加载', unload: '卸载', toggle: '启用/禁用切换', reload: '重载' }[action] || action;
-    if (action === 'reload') {
-      what = cascade ? '级联重载' : '重载';
-      if (cascade && dependents.length) what += `（会连带重载：${dependents.join('、')}）`;
-    }
-    WM.confirm({
-      title: '插件操作',
-      body: `确认对插件「${name}」执行「${what}」？`,
-      danger: action === 'unload',
-    }).then(yes => {
-      if (!yes) return;
-      const init = { method: 'POST' };
-      if (action === 'reload') init.body = { cascade };
-      WM.fetchJSON(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/${action}`, init).then(res => {
-        WM.toast(res.message || (res.ok ? '操作成功' : '操作失败'), res.ok ? 'ok' : 'danger');
-        loadPluginData();
-        // 依赖在后台装，装完插件才真正加载 —— 轮询几次把状态刷出来
-        if (action === 'load' && res.data && res.data.installing) pollPluginDeps(40);
-      });
-    });
-  }
-
-  /* 依赖安装中：定期刷新插件列表，直到没有 running 的依赖状态 */
-  let depPollTimer = null;
-  function pollPluginDeps(times) {
-    if (depPollTimer) clearTimeout(depPollTimer);
-    if (times <= 0) return;
-    depPollTimer = setTimeout(() => {
-      loadPluginData();
-      const busy = Object.values(pluginCache).some(
-        p => (p.deps_status || {}).state === 'running');
-      pollPluginDeps(busy ? times - 1 : 0);
-    }, 2000);
-  }
-
-  /* ==================== 清理依赖 ==================== */
-
-  function openDepsCleanup() {
-    WM.fetchJSON(`${ADMIN_PLUGINS_URL}/deps/cleanup`).then(res => {
-      if (!res.ok) { WM.toast(res.message || '读取失败', 'danger'); return; }
-      const { deletable = [], blocked = [] } = res.data || {};
-      if (!deletable.length && !blocked.length) {
-        WM.toast('没有插件装过的依赖残留', 'ok');
-        return;
-      }
-      const form = WM.el('div');
-      form.innerHTML = `
-        <p class="hint">只列出「装过但已经没有插件在用」的包。面板核心依赖、
-          安装插件前就存在的包、还被别的包依赖的包都不会出现在可删列表里。</p>
-        <div class="field">
-          <label>可安全删除（${deletable.length}）</label>
-          <div id="deps-deletable"></div>
-        </div>
-        ${blocked.length ? `<div class="field">
-          <label>不能删（${blocked.length}）</label>
-          <div id="deps-blocked"></div>
-        </div>` : ''}`;
-
-      const delBox = form.querySelector('#deps-deletable');
-      if (deletable.length) {
-        delBox.innerHTML = deletable.map(d => `
-          <label class="flex gap-2" style="align-items:center;padding:2px 0">
-            <input type="checkbox" value="${WM.esc(d.key)}" checked>
-            <span class="mono">${WM.esc(d.name)}</span>
-            <span class="badge">${WM.esc(d.version || '?')}</span>
-            ${d.note ? `<span class="desc" style="color:var(--warn)">${WM.esc(d.note)}</span>` : ''}
-          </label>`).join('');
-      } else {
-        delBox.innerHTML = '<p class="hint">没有可安全删除的包。</p>';
-      }
-      const blkBox = form.querySelector('#deps-blocked');
-      if (blkBox) {
-        blkBox.innerHTML = blocked.map(b => `
-          <div class="desc">${WM.esc(b.name)} ${WM.esc(b.version || '')}
-            —— ${WM.esc(b.reason || '')}</div>`).join('');
-      }
-
-      const foot = WM.el('div', 'flex gap-2');
-      const cancel = WM.el('button', 'btn', '取消'); cancel.type = 'button';
-      const run = WM.el('button', 'btn btn--danger', '删除选中'); run.type = 'button';
-      run.disabled = !deletable.length;
-      foot.appendChild(cancel); foot.appendChild(run);
-
-      const m = WM.modal({
-        title: '清理插件依赖', size: 'lg', icon: 'trash',
-        body: form, footer: foot,
-      });
-      cancel.addEventListener('click', m.close);
-      run.addEventListener('click', () => {
-        const picked = [...delBox.querySelectorAll('input:checked')].map(x => x.value);
-        if (!picked.length) { WM.toast('没有选中任何包', 'danger'); return; }
-        const restore = WM.busy(run, '删除中...');
-        WM.fetchJSON(`${ADMIN_PLUGINS_URL}/deps/cleanup`,
-          { method: 'POST', body: { packages: picked } }).then(r => {
-            restore();
-            WM.toast(r.message || (r.ok ? '已删除' : '删除失败'), r.ok ? 'ok' : 'danger');
-            if (r.ok) { m.close(); loadPluginData(); }
-          });
-      });
-    });
-  }
-
-  const cleanupBtn = $('deps-cleanup-btn');
-  if (cleanupBtn) cleanupBtn.addEventListener('click', openDepsCleanup);
-
-  /* ==================== 配置编辑器 ==================== */
-
-  function openConfigModal(name, text) {
-    const form = WM.el('div');
-    form.innerHTML = `
-      <div class="field">
-        <textarea id="config-text" class="textarea mono" spellcheck="false"></textarea>
-        <p class="hint" id="config-hint">保存后会做一次 JSON 校验，不合法直接拒绝写入。
-          改完需要重载插件才生效。</p>
-      </div>`;
-    form.querySelector('#config-text').value = text;
-
-    const foot = WM.el('div', 'flex gap-2');
-    const cancel = WM.el('button', 'btn', '取消'); cancel.type = 'button';
-    const save = WM.el('button', 'btn btn--primary', '保存'); save.type = 'button';
-    foot.appendChild(cancel); foot.appendChild(save);
-
-    const m = WM.modal({
-      title: `配置文件 · ${name}`, size: 'lg', icon: 'file-text-o',
-      body: form, footer: foot,
-    });
-    cancel.addEventListener('click', m.close);
-    save.addEventListener('click', () => {
-      const val = form.querySelector('#config-text').value;
-      try { JSON.parse(val); }
-      catch (err) {
-        WM.toast('JSON 格式不合法，未保存：' + err.message, 'danger');
-        return;
-      }
-      const restore = WM.busy(save, '保存中...');
-      WM.fetchJSON(`${ADMIN_PLUGINS_URL}/${encodeURIComponent(name)}/config`,
-        { method: 'POST', body: { config: val } }).then(res => {
-          restore();
-          WM.toast(res.message || (res.ok ? '已保存' : '保存失败'), res.ok ? 'ok' : 'danger');
-          if (res.ok) { m.close(); loadPluginData(); }
-        });
-    });
-  }
 
   /* ==================== 系统资源 ==================== */
 
@@ -661,6 +388,22 @@
       if (!body) return;
       if (!res.ok) return;
       const d = res.data;
+
+      // ---- 数据简报（MC 社区模块）。/api/system 里没有 mc 键 = 模块没起来，
+      //      整张卡收掉，别在页面上留一块空壳。
+      const brief = d.mc;
+      const briefCard = $('mc-brief-card');
+      if (briefCard) {
+        if (brief && brief.players != null) {
+          briefCard.hidden = false;
+          setText('mc-brief-players', String(brief.players));
+          setText('mc-brief-bound', String(brief.players_bound));
+          setText('mc-brief-unbound', String(brief.players_unbound));
+          setText('mc-brief-servers', String(brief.servers));
+        } else {
+          briefCard.hidden = true;
+        }
+      }
 
       applyChartConfig(d.charts || [], body);
 
@@ -850,103 +593,9 @@
       });
     });
 
-    const uploadBtn = $('upload-plugin-btn');
-    const fileInput = $('plugin-file-input');
-    uploadBtn.addEventListener('click', () => fileInput.click());
-
-    /* 上传确认文案：按后端 dry_run 返回的 plan.action 分支。
-       plan 里可能带后端拼好的 warning（版本缺省、旧目录配置读不出来等），
-       这里只在 install 分支额外展示，避免和升级/降级的正文重复。 */
-    function uploadConfirmHtml(plan, fileName) {
-      const esc = WM.esc;
-      const name = plan.name || plan.top || fileName;
-      const oldV = plan.old_version || '未知版本';
-      const newV = plan.new_version || '0.0.0';
-      const migs = Array.isArray(plan.migrations) ? plan.migrations : [];
-      let body = '';
-      if (plan.action === 'upgrade') {
-        body = `插件「${esc(name)}」将从 v${esc(oldV)} 升级到 v${esc(newV)}。`;
-        body += migs.length
-          ? `<br>将执行 ${migs.length} 个迁移脚本：<span class="mono">${esc(migs.join('、'))}</span>`
-          : '<br>没有需要执行的迁移脚本';
-        body += '。升级前旧插件目录会移到 data/plugin_trash/ 备份。';
-      } else if (plan.action === 'install') {
-        body = `安装插件「${esc(name)}」v${esc(newV)}。`;
-        if (plan.warning) {
-          body += `<br><span style="color:var(--warn)">${esc(plan.warning)}</span>`;
-        }
-      } else if (plan.action === 'downgrade') {
-        body = `这是旧版本（v${esc(oldV)} → v${esc(newV)}），不会执行迁移，`
-             + '数据可能不兼容。确定要覆盖当前版本吗？';
-      } else if (plan.action === 'same') {
-        body = `插件「${esc(name)}」已是 v${esc(newV)}（同版本），`
-             + '将直接覆盖，不会执行迁移。';
-      }
-      return body;
-    }
-
-    /* 正式上传：multipart file；dry_run / confirm_downgrade 走查询参数。 */
-    function postPluginUpload(file, plan, restore) {
-      const fd = new FormData();
-      fd.append('file', file);
-      const url = '/api/admin/plugins/upload'
-                + (plan.action === 'downgrade' ? '?confirm_downgrade=1' : '');
-      WM.fetchJSON(url, { method: 'POST', form: fd }).then(res => {
-        restore();
-        WM.toast(res.message || (res.ok ? '上传成功' : '上传失败'), res.ok ? 'ok' : 'danger');
-        loadPluginData();
-      });
-    }
-
-    fileInput.addEventListener('change', function () {
-      const file = this.files[0];
-      if (!file) return;
-      this.value = '';                       // 允许再次选择同一个文件
-
-      // 第一步：dry_run，让后端判断 install / upgrade / downgrade / same
-      const fd = new FormData();
-      fd.append('file', file);
-      const restore = WM.busy(uploadBtn, '检查版本...');
-      WM.fetchJSON('/api/admin/plugins/upload?dry_run=1', { method: 'POST', form: fd })
-        .then(res => {
-          restore();
-          if (!res.ok) {
-            WM.toast(res.message || '读取插件版本失败', 'danger');
-            return;
-          }
-          const plan = res.data && res.data.plan;
-          if (!plan || !plan.action) {
-            WM.toast('后端未返回版本信息，无法继续上传', 'danger');
-            return;
-          }
-          if (['install', 'upgrade', 'downgrade', 'same'].indexOf(plan.action) < 0) {
-            WM.toast('未知的版本状态：' + plan.action, 'danger');
-            return;
-          }
-
-          const title = {
-            install: '安装插件',
-            upgrade: '升级插件',
-            downgrade: '降级警告',
-            same: '覆盖插件',
-          }[plan.action];
-          WM.confirm({
-            title,
-            html: uploadConfirmHtml(plan, file.name),
-            danger: plan.action === 'downgrade',
-            okText: plan.action === 'upgrade' ? '升级'
-                  : plan.action === 'downgrade' ? '仍然覆盖' : '确定',
-          }).then(yes => {
-            if (!yes) return;
-            postPluginUpload(file, plan, WM.busy(uploadBtn, '上传中...'));
-          });
-        });
-    });
-
     // 首次加载：true = 拿到响应后按服务端配的间隔开自动刷新
     loadSystem(true);
     loadQqStatus();
-    loadPluginData();
 
     document.addEventListener('visibilitychange', onVisibility);
     // 本页会被 AJAX 反复注入，定时器和 document 级监听器不会随 innerHTML

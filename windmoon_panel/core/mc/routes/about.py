@@ -2,8 +2,8 @@
 软件信息与 EasyBot 数据导入
 ===========================
 
-「软件信息」页（侧边栏一级项）要一眼看出：面板的 MC 桥、双向 WS、QQ 连接、数据库
-各自是什么状态，装的是哪个版本，data 目录在哪。出问题时第一件事就是看这一页。
+「软件信息」页（在「数据管理」分组里）要一眼看出：面板装的是哪个版本、
+data 目录在哪、数据有多少条。
 
 导入功能也放这里 —— 它是一次性的维护动作，不该在侧边栏单开一项。
 """
@@ -15,7 +15,6 @@ import time
 
 from flask import request
 
-from .. import store
 from .. import db, migrate
 from . import ctx
 from .common import body, fail, ok, truthy
@@ -33,37 +32,11 @@ def _stat(path: str):
 
 
 def about():
-    """一页看全所有子系统的状态。"""
-    b = ctx.bridge()
-    qq = ctx.qq_sync()      # 同步线程里必须用同步门面（ctx.qq() 是异步客户端，调用只会拿到协程）
+    """一页看全面板版本与数据概况。"""
     counts = db.stats()
-
-    servers = store.list_servers()
-    online_ids = ctx.live_server_ids()
-    server_rows = [{
-        "id": s.get("id"),
-        "name": s.get("name"),
-        "enabled": bool(s.get("enabled", True)),
-        "online": bool(s.get("online")),
-        "bridge": s.get("id") in online_ids,
-        "ever_reported": s.get("online") is not None,
-        "last_seen": s.get("last_seen") or 0,
-    } for s in servers]
 
     data_dir = os.path.dirname(db.db_path()) if db.db_path() else ""
     db_file = _stat(db.db_path()) if db.db_path() else None
-
-    # QQ 连接状态：OneBot 的 is_connected 只管「WS 通不通」，
-    # 有连接但没登录的话也是不可用的，所以顺带把登录号带出来。
-    qq_info = {"connected": ctx.qq_available(), "self_id": "", "nickname": ""}
-    if qq and qq_info["connected"]:
-        try:
-            info = qq.get_login_info()
-            if isinstance(info, dict):
-                qq_info["self_id"] = str(info.get("user_id") or "")
-                qq_info["nickname"] = str(info.get("nickname") or "")
-        except Exception as e:
-            ctx.warn(f"取 QQ 登录信息失败: {type(e).__name__}: {e}")
 
     return ok(
         panel={
@@ -73,26 +46,7 @@ def about():
             "started_at": int(_STARTED_AT),
             "uptime": int(time.time() - _STARTED_AT),
         },
-        module={
-            "name": "mc_console",
-            "features": [
-                "服务器状态上报与工单", "双向 WebSocket 桥", "玩家 / 社交账号 / 群组数据",
-                "绑定验证码流程", "群服互通", "自定义命令", "远程命令控制台",
-                "图片模板与渲染",
-            ],
-        },
-        bridge={
-            "running": bool(b and b.status().get("running")),
-            "host": (b.status().get("host") if b else ""),
-            "port": (b.status().get("port") if b else 0),
-            "path": (b.status().get("path") if b else ""),
-            "online": len(online_ids),
-            "last_error": (b.status().get("last_error") if b else ""),
-            "sessions": b.sessions() if b else [],
-        },
-        qq=qq_info,
         db={"path": db.db_path(), "dir": data_dir, "file": db_file, "counts": counts},
-        servers=server_rows,
         config_files=[
             # 从 3.9.0 起没有插件清单了：代码在 core/mc/，数据只有一个库文件，
             # 桥设置、服务器清单、工单、玩家全在里面。

@@ -553,6 +553,22 @@ def sidebar_items():
     return pages.sidebar_items()
 
 
+def dashboard_stats() -> dict:
+    """仪表盘「数据简报」用的四个数。面板每次刷 /api/system 都会取，保持轻量。"""
+    try:
+        s = db.stats()
+    except Exception:
+        return {}
+    try:
+        servers = len(core_ctx.server_options())
+    except Exception:
+        servers = 0
+    players = int(s.get("players") or 0)
+    bound = int(s.get("players_bound") or 0)
+    return {"players": players, "players_bound": bound,
+            "players_unbound": max(0, players - bound), "servers": servers}
+
+
 def bridge_server():
     """当前的双向桥实例（没启用或已停止时是 None）。
 

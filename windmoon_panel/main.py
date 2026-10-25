@@ -83,7 +83,7 @@ PANEL_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.9.6")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.9.7")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
@@ -317,7 +317,7 @@ PUBLIC_RULES = {
 # 但权限跟分组无关，这里按**页面名**逐条拦 —— 用户管理 + 三个设置页。
 ADMIN_ONLY_PAGES = {
     'admin_users',
-    'settings_layout', 'settings_system', 'settings_logs',
+    'settings_system', 'settings_logs',
 }
 
 # mc_console 是核心模块，它的接口不在插件归属表（web_endpoint_owners）里，
@@ -522,7 +522,6 @@ def main_page():
 def load_page(page_name):
     templates_map = {
         'dashboard': 'dashboard.html',
-        'settings_layout': 'settings_layout.html',
         'settings_system': 'settings_system.html',
         'settings_logs': 'settings_logs.html',
         'admin_users': 'admin_users.html',
@@ -831,7 +830,7 @@ def api_system():
         else:
             net = None
 
-        return jsonify({
+        body = {
             'success': True,
             'platform': platform.system(),
             'platform_version': platform.release(),
@@ -866,7 +865,14 @@ def api_system():
                 'author': PANEL_AUTHOR,
             },
             'plugin_dir': os.path.abspath(PLUGIN_DIR),
-        })
+        }
+        # mc_console 的「数据简报」四个数。模块没初始化 / 读库出错时静默跳过 ——
+        # 仪表盘不能因为 MC 数据挂掉（响应里缺 mc 键时前端把那张卡收起来）。
+        try:
+            body['mc'] = mc_console.dashboard_stats()
+        except Exception:
+            pass
+        return jsonify(body)
     except Exception as e:
         log.error(f"读取系统资源失败: {type(e).__name__}: {e}")
         return jsonify({'success': False, 'message': f'读取失败: {type(e).__name__}: {e}'}), 500
@@ -1155,7 +1161,6 @@ SIDEBAR_GROUPS = [
 SIDEBAR_BUILTIN_GROUP = {
     "dashboard": "main",
     "admin_users": "main",
-    "settings_layout": "main",
     "settings_system": "main",
     "settings_logs": "main",
 }
@@ -1174,7 +1179,7 @@ SIDEBAR_KNOWN_GROUPS = {g["key"] for g in SIDEBAR_GROUPS}
 # 「用户管理」和三个设置页都是各自唯一的入口，一律列上。
 SIDEBAR_REQUIRED = {
     "dashboard", "admin_users",
-    "settings_layout", "settings_system", "settings_logs",
+    "settings_system", "settings_logs",
 }
 
 # 面板配置（config/panel.yaml）里允许从网页改的键。白名单，别的键一概不收 ——
@@ -2297,7 +2302,6 @@ class MainApplication:
         })
         # 「面板设置」这个中间层已经拆掉：三项各自是独立页面、直接可点。
         for name, icon, page in (
-            ('布局管理', 'fa-th-large', 'settings_layout'),
             ('系统设置', 'fa-sliders',  'settings_system'),
             ('实时日志', 'fa-terminal', 'settings_logs'),
         ):
@@ -2306,7 +2310,7 @@ class MainApplication:
                 'icon': icon,
                 'page': page,
             })
-        log.info("已注册用户管理 / 布局管理 / 系统设置 / 实时日志侧边栏")
+        log.info("已注册用户管理 / 系统设置 / 实时日志侧边栏")
 
         # ---- mc_console 的侧边栏（核心模块，不走插件注册表）----
         # 条目自带 group="mc"，不写 owner —— 它不参与插件权限/清理。
