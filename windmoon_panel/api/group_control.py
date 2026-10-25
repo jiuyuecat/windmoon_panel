@@ -128,7 +128,7 @@ class GroupControlManager:
         self._ensure_routes()
 
         if not page:
-            self._log("info", f"群聊控制已注册（不建独立页面）: {title}（feature={feature}）")
+            self._log("debug", f"群聊控制已注册（不建独立页面）: {title}（feature={feature}）")
             return True
 
         page_name = PAGE_NAME_PREFIX + feature
@@ -139,7 +139,7 @@ class GroupControlManager:
             self._log("error", f"群聊控制 {feature!r} 注册页面失败: {e}")
             return False
 
-        self._log("info", f"群聊控制页面已注册: {title}（feature={feature}）")
+        self._log("debug", f"群聊控制页面已注册: {title}（feature={feature}）")
         return True
 
     def unregister_plugin(self, plugin_name: str) -> int:
@@ -283,7 +283,7 @@ class GroupControlManager:
         app.add_url_rule(ROUTE_PATH, "gc_get", make_view(self._handle_get), methods=["GET"])
         app.add_url_rule(ROUTE_PATH, "gc_post", make_view(self._handle_post), methods=["POST"])
         self._routes_registered = True
-        self._log("info", f"群聊控制接口已注册: {ROUTE_PATH}")
+        self._log("debug", f"群聊控制接口已注册: {ROUTE_PATH}")
 
     def fetch_groups(self, extra_ids=()):
         """

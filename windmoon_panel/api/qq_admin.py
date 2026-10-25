@@ -100,4 +100,4 @@ def register_qq_admin_routes(app, guard: Callable, get_status: Callable,
     app.add_url_rule('/api/admin/qq', 'admin_qq_save', guard(save_settings), methods=['POST'])
     app.add_url_rule('/api/admin/qq/reconnect', 'admin_qq_reconnect',
                      guard(reconnect), methods=['POST'])
-    _log('info', 'QQ 连接管理接口已注册: /api/admin/qq')
+    _log('debug', 'QQ 连接管理接口已注册: /api/admin/qq')

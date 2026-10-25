@@ -82,7 +82,7 @@ class MainAppAPI:
             self.log.info(f"网页已更新: {endpoint}")
         else:
             self.main_app.add_url_rule(endpoint, endpoint, view_func=page, methods=methods)
-            self.log.info(f"网页已注册: {endpoint}")
+            self.log.debug(f"网页已注册: {endpoint}")
 
         if owner:
             self.state.web_endpoint_owners[endpoint] = owner
@@ -101,7 +101,7 @@ class MainAppAPI:
         owner = current_plugin()
         if owner:
             self.state.ajax_page_owners[name] = owner
-        self.log.info(f"AJAX 页面已注册: {name}")
+        self.log.debug(f"AJAX 页面已注册: {name}")
         return True
 
     # ---- 侧边栏管理 ----
@@ -128,7 +128,7 @@ class MainAppAPI:
                 for child in children
             ]
         self.state.sidebar_data['menu'].append(entry)
-        self.log.info(f"侧边栏已注册: {name}")
+        self.log.debug(f"侧边栏已注册: {name}")
         return True
 
     # ---- 插件清理 ----

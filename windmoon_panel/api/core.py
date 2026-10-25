@@ -387,7 +387,7 @@ class CoreAPI:
             "fn": fn,
             "owner": who,
         }
-        self.log.info(f"健康检查已注册: {name}")
+        self.log.debug(f"健康检查已注册: {name}")
         return True
 
     # ==================================================================

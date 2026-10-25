@@ -158,10 +158,15 @@ to_cmd.setLevel(_numeric_level)
 
 if LOG_COLORED:
     formatter = colorlog.ColoredFormatter(
-        '%(log_color)s[%(asctime)s] [%(name)s / %(levelname)s] > %(message)s',
+        # 控制台对齐 EasyBot 的观感：时间戳只有时分秒、没有 logger 名、
+        # 正文走终端默认色；颜色只上在级别标签上（INFO 青 / WARNING 黄 /
+        # ERROR 红 / DEBUG 淡灰）。完整日期与 logger 名在文件日志里保留
+        # —— 那是查历史用的，控制台看的是「现在」。
+        '%(log_color)s[%(asctime)s] [%(levelname)s] > %(reset)s%(message)s',
+        datefmt='%H:%M:%S',
         log_colors={
-            'DEBUG':    'cyan',
-            'INFO':     'green',
+            'DEBUG':    'light_black',
+            'INFO':     'cyan',
             'WARNING':  'yellow',
             'ERROR':    'red',
             'CRITICAL': 'red,bg_white',
@@ -176,6 +181,22 @@ to_cmd.setFormatter(formatter)
 log.handlers = []
 log.addHandler(to_cmd)
 log.setLevel(_numeric_level)
+
+
+class _MuteInfoFilter(logging.Filter):
+    """把某个库的 INFO 全部静音（只留 WARNING 以上）。
+
+    用 filter 而不是 setLevel：jieba 在自己模块**导入时**会把自己的 logger
+    重设成 INFO（`default_logger.setLevel(logging.INFO)`），先 setLevel 会被它
+    翻回去；filter 挂在 logger 对象上，setLevel 动不了它。预热那几行
+    「Building prefix dict…」是纯噪音，任何级别下都不想看。
+    """
+
+    def filter(self, record):
+        return record.levelno >= logging.WARNING
+
+
+logging.getLogger("jieba").addFilter(_MuteInfoFilter())
 
 
 class _NullLog:
@@ -2327,13 +2348,13 @@ class MainApplication:
                 'icon': icon,
                 'page': page,
             })
-        log.info("已注册用户管理 / 系统设置 / 实时日志侧边栏")
+        log.debug("已注册用户管理 / 系统设置 / 实时日志侧边栏")
 
         # ---- mc_console 的侧边栏（核心模块，不走插件注册表）----
         # 条目自带 group="mc"，不写 owner —— 它不参与插件权限/清理。
         items = mc_console.sidebar_items()
         app_state.sidebar_data['menu'].extend(items)
-        log.info(f"{mc_console.NAME} 侧边栏已注册（{len(items)} 项）")
+        log.debug(f"{mc_console.NAME} 侧边栏已注册（{len(items)} 项）")
 
     def run(self):
         log.info("喵呜~我来啦!")
@@ -2355,7 +2376,7 @@ class MainApplication:
             )
 
         log.info(f"插件加载完成! 共加载 {self.plugin_controller.get_plugin_num()} 个插件")
-        log.info(
+        log.debug(
             f"插件列表: {[p.config.name for p in self.plugin_controller.get_plugin_list()]}"
         )
         log.info("喵唔~! Flask 启动!")

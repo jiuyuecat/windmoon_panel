@@ -228,7 +228,7 @@ class PluginController:
                 )
 
             configs[config.name] = config
-            self.log.info(
+            self.log.debug(
                 f"扫描到插件: {config.name} v{config.version} "
                 f"(level={config.load_level}, {'懒加载' if config.lazy else '立即加载'})"
             )
@@ -738,7 +738,7 @@ class PluginController:
 
         # 扫描阶段（仅日志通知）
         for cfg in scan_list:
-            self.log.info(f"扫描到插件 {cfg.name}")
+            self.log.debug(f"扫描到插件 {cfg.name}")
 
         # 加载 Lib
         if lib_list:
@@ -748,7 +748,7 @@ class PluginController:
 
         # 加载 Plug
         if plug_list:
-            self.log.info(f"开始加载普通插件({len(plug_list)}个)...")
+            self.log.debug(f"开始加载普通插件({len(plug_list)}个)...")
             for cfg in plug_list:
                 self.load_plugin(cfg.name)
 
@@ -758,7 +758,7 @@ class PluginController:
             for cfg in unknown_list:
                 self.load_plugin(cfg.name)
 
-        self.log.info("所有插件加载完成!")
+        self.log.debug("所有插件加载完成!")
 
     # =====================================================================
     # 7. 查询接口

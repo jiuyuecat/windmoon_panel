@@ -525,7 +525,7 @@ def init(app, runtime, bus, qq, qq_sync, render, log,
 
     # ---- 事件运行时（绑定/互通/命令/退群/群名片）----
     listeners = event_runtime.install(bus)
-    _log.info(f"{NAME} 事件监听已注册（{listeners} 条）")
+    _log.debug(f"{NAME} 事件监听已注册（{listeners} 条）")
 
     # ---- 双向桥服务端（先建好，等插件加载完再 start_bridge）----
     _bridge = BridgeServer(runtime, bus, _log,
