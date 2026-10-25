@@ -1,13 +1,14 @@
 <style>
-/* 「数据简报」卡：四个数横排，每块顶上一条粉→蓝的渐变细边。
+/* 「数据简报」卡：一排数字，每块顶上一条粉→蓝的渐变细边。
    渐变是品牌色直接写死；文字颜色走主题变量，深浅主题都不违和。 */
-.mc-brief { display:flex; flex-wrap:wrap; gap:16px 32px; }
-.mc-brief__item { flex:1 1 120px; min-width:120px; }
+.mc-brief { display:flex; flex-wrap:wrap; gap:16px 28px; }
+.mc-brief__item { flex:1 1 110px; min-width:110px; }
 .mc-brief__item::before {
   content:""; display:block; height:3px; border-radius:999px;
   background:linear-gradient(90deg,#f472b6,#60a5fa); margin-bottom:10px;
 }
 .mc-brief__num { font-size:26px; font-weight:700; line-height:1.25; color:var(--text); }
+.mc-brief__num small { font-size:15px; font-weight:600; color:var(--muted); }
 .mc-brief__label { font-size:12px; color:var(--muted); margin-top:2px; }
 </style>
 
@@ -24,13 +25,17 @@
 <div class="card" id="mc-brief-card" hidden>
   <div class="card-head">
     <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-bar-chart"></use></svg>
-    <div><h3>数据简报</h3><p>玩家与服务器概况</p></div>
+    <div><h3>数据简报</h3><p>玩家、服务器与群组概况</p></div>
   </div>
   <div class="card-body">
     <div class="mc-brief">
       <div class="mc-brief__item">
         <div class="mc-brief__num" id="mc-brief-players">–</div>
         <div class="mc-brief__label">总玩家数（人）</div>
+      </div>
+      <div class="mc-brief__item">
+        <div class="mc-brief__num" id="mc-brief-online">–</div>
+        <div class="mc-brief__label">在线玩家（人）</div>
       </div>
       <div class="mc-brief__item">
         <div class="mc-brief__num" id="mc-brief-bound">–</div>
@@ -42,7 +47,15 @@
       </div>
       <div class="mc-brief__item">
         <div class="mc-brief__num" id="mc-brief-servers">–</div>
-        <div class="mc-brief__label">服务器数（个）</div>
+        <div class="mc-brief__label">在线服务器（台）</div>
+      </div>
+      <div class="mc-brief__item">
+        <div class="mc-brief__num" id="mc-brief-groups">–</div>
+        <div class="mc-brief__label">启用群组（个）</div>
+      </div>
+      <div class="mc-brief__item">
+        <div class="mc-brief__num" id="mc-brief-records">–</div>
+        <div class="mc-brief__label">互通记录（条）</div>
       </div>
     </div>
   </div>
@@ -219,14 +232,6 @@
 
   /* ==================== 系统资源 ==================== */
 
-  function bytes(n) {
-    if (n === null || n === undefined) return '–';
-    const u = ['B', 'KB', 'MB', 'GB', 'TB'];
-    let i = 0, v = Number(n);
-    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
-    return (v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)) + ' ' + u[i];
-  }
-
   /* 网速。psutil 那头给的是字节，这里也按字节算，标签写成 Kbps / Mbps
      （也就是 KB/s、MB/s 的意思，跟标题行的「发送 / 接收」对得上）。 */
   function bps(n) {
@@ -339,7 +344,7 @@
       const row = box.children[i];
       if (!row) return;
       writeIfChanged(row.lastElementChild,
-        bytes(d.used) + ' / ' + bytes(d.total) + `（${Math.round(d.percent)}%）`);
+        WM.fmtBytes(d.used) + ' / ' + WM.fmtBytes(d.total) + `（${Math.round(d.percent)}%）`);
     });
     setText('res-disk-hint', list.length ? `共 ${list.length} 块` : '未检测到磁盘');
   }
@@ -390,16 +395,25 @@
       const d = res.data;
 
       // ---- 数据简报（MC 社区模块）。/api/system 里没有 mc 键 = 模块没起来，
-      //      整张卡收掉，别在页面上留一块空壳。
+      //      整张卡收掉，别在页面上留一块空壳。在线数（玩家 / 服务器）要桥活着
+      //      才有，缺了就显示 –，别的列照常。
       const brief = d.mc;
       const briefCard = $('mc-brief-card');
       if (briefCard) {
         if (brief && brief.players != null) {
           briefCard.hidden = false;
           setText('mc-brief-players', String(brief.players));
+          setText('mc-brief-online',
+            brief.players_online != null ? String(brief.players_online) : '–');
           setText('mc-brief-bound', String(brief.players_bound));
           setText('mc-brief-unbound', String(brief.players_unbound));
-          setText('mc-brief-servers', String(brief.servers));
+          $('mc-brief-servers').innerHTML =
+            (brief.servers_online != null ? String(brief.servers_online) : '–') +
+            ` <small>/ ${brief.servers}</small>`;
+          setText('mc-brief-groups',
+            brief.groups_enabled != null ? String(brief.groups_enabled) : '–');
+          setText('mc-brief-records',
+            brief.records != null ? String(brief.records) : '–');
         } else {
           briefCard.hidden = true;
         }
@@ -413,7 +427,7 @@
       pushSample('cpu', cpu); drawChart('res-cpu-chart', 'cpu');
 
       const memPct = Math.round(d.memory_percent || 0);
-      setText('res-mem', bytes(d.memory_used) + ' / ' + bytes(d.memory_total) + `（${memPct}%）`);
+      setText('res-mem', WM.fmtBytes(d.memory_used) + ' / ' + WM.fmtBytes(d.memory_total) + `（${memPct}%）`);
       pushSample('mem', memPct); drawChart('res-mem-chart', 'mem');
 
       // 网速：折线画的是「发送 + 接收」合计（一条线看得清趋势），标题行给两个数

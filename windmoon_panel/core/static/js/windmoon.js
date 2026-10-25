@@ -39,6 +39,15 @@
     catch (e) { return false; }
   }
 
+  /** 编辑模式每次变化（不管从哪个入口）都广播 wm:layedit —— 系统设置页的
+      「编辑侧边栏」按钮要跟着亮 / 灭，包括侧边栏里「退出编辑」的那一次。 */
+  function fireLayEdit() {
+    try {
+      document.dispatchEvent(new CustomEvent('wm:layedit',
+        { detail: { enabled: editEnabled() } }));
+    } catch (e) { /* 老浏览器没有 CustomEvent 就算了，只是按钮状态不跟手 */ }
+  }
+
   /** WM.layoutEditor.setEnabled(on)：写/删标记后立刻进入 / 退出编辑模式。
       initShell 还没跑过时只记状态，等 initShell 启动时按标记自动进入。 */
   function setEditEnabled(on) {
@@ -46,6 +55,7 @@
       if (on) localStorage.setItem(LAYOUT_EDIT_KEY, '1');
       else localStorage.removeItem(LAYOUT_EDIT_KEY);
     } catch (e) { /* localStorage 被禁只影响「刷新后还记得」，不影响本次 */ }
+    fireLayEdit();
     if (!layoutEditorImpl) return;
     if (on) layoutEditorImpl.enter();
     else layoutEditorImpl.exit();
@@ -92,6 +102,14 @@
     if (d > 0) return d + ' 天 ' + (h % 24) + ' 小时';
     if (h > 0) return h + ' 小时 ' + (m % 60) + ' 分';
     return m + ' 分钟';
+  }
+
+  /** 字节数 -> "1.5 GB"。null / undefined 显示 –（磁盘、内存的量都走它）。 */
+  function fmtBytes(n) {
+    if (n === null || n === undefined) return '–';
+    var u = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0, v = Number(n);
+    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+    return (v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)) + ' ' + u[i];
   }
 
   function el(tag, cls, html) {
@@ -767,6 +785,7 @@
           // 非管理员（403）或拉取失败：撤掉开关标记，侧边栏维持普通导航。
           // 别递归调 setEditEnabled —— 那会再触发一次退出 / 重载。
           try { localStorage.removeItem(LAYOUT_EDIT_KEY); } catch (e) {}
+          fireLayEdit();          // 系统设置页的按钮照着灭掉
           toast('只有管理员能编辑布局', 'danger');
           return;
         }
@@ -777,7 +796,8 @@
     }
 
     /** 退出编辑（编辑栏「退出编辑」按钮和 setEnabled(false) 都走这里）：
-        清标记 → loadSidebar()，正常导航恢复。 */
+        清标记 → loadSidebar()，正常导航恢复。这里也广播一次 —— 侧边栏的
+        「退出编辑」不经过 setEditEnabled，系统设置页的按钮靠它灭掉。 */
     function exitEditMode() {
       layGen++;
       try { localStorage.removeItem(LAYOUT_EDIT_KEY); } catch (e) {}
@@ -785,6 +805,7 @@
       layDrag = null;
       layDirty = false;
       loadSidebar();
+      fireLayEdit();
     }
     layoutEditorImpl = { enter: enterEditMode, exit: exitEditMode };
 
@@ -1151,7 +1172,7 @@
     toast: toast, modal: modal, confirm: confirm,
     fetchJSON: fetchJSON, busy: busy,
     copy: copyText,
-    fmtTime: fmtTime, fmtDur: fmtDur,
+    fmtTime: fmtTime, fmtDur: fmtDur, fmtBytes: fmtBytes,
     loadingInto: loadingInto, emptyInto: emptyInto, errorInto: errorInto,
     pagination: pagination, pagerFoot: pagerFoot,
     theme: { stored: storedTheme, effective: effectiveTheme, apply: applyTheme, toggle: toggleTheme },

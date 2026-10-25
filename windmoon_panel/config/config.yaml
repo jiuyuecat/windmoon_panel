@@ -1,7 +1,7 @@
 # Windmoon Panel 配置
 panel:
   name: "windmoon panel"
-  version: "3.9.7"
+  version: "3.10.0"
   author: "jiuyuecat"
 
 # 调试模式（开发环境开，生产关）

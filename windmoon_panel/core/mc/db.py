@@ -1007,6 +1007,32 @@ def latest_server_state(server_id: str) -> Optional[dict]:
     return {"server_id": row["server_id"], "players": players, "time": row["time"]}
 
 
+def online_summary(fresh_seconds: int = 180) -> dict:
+    """当前在线的服务器数与玩家总数，给仪表盘「数据简报」用。
+
+    「在线」跟桥的心跳超时同一条线：server_profile 的心跳档案在 fresh_seconds
+    内更新过（桥默认 30 秒一跳、6 倍超时 = 180 秒，见 bridge.DEFAULT_INTERVAL）。
+    玩家数取每台在线服务器最近一条 server_state 快照求和。
+    """
+    cutoff = now() - int(fresh_seconds)
+    with connect() as conn:
+        rows = conn.execute(
+            """SELECT p.server_id AS server_id, s.players AS players
+               FROM server_profile p
+               LEFT JOIN server_state s
+                 ON s.id = (SELECT id FROM server_state
+                            WHERE server_id = p.server_id ORDER BY id DESC LIMIT 1)
+               WHERE p.time > ?""",
+            (cutoff,)).fetchall()
+    players = 0
+    for r in rows:
+        try:
+            players += len(json.loads(r["players"] or "[]"))
+        except (TypeError, ValueError):
+            pass
+    return {"servers": len(rows), "players": players}
+
+
 def save_server_profile(server_id: str, data: Dict[str, Any]) -> None:
     """存一次服务器环境档案（握手/心跳带的硬件与插件版本信息）。"""
     fields = {

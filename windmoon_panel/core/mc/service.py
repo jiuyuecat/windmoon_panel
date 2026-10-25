@@ -554,7 +554,7 @@ def sidebar_items():
 
 
 def dashboard_stats() -> dict:
-    """仪表盘「数据简报」用的四个数。面板每次刷 /api/system 都会取，保持轻量。"""
+    """仪表盘「数据简报」用的几个数。面板每次刷 /api/system 都会取，保持轻量。"""
     try:
         s = db.stats()
     except Exception:
@@ -565,8 +565,19 @@ def dashboard_stats() -> dict:
         servers = 0
     players = int(s.get("players") or 0)
     bound = int(s.get("players_bound") or 0)
-    return {"players": players, "players_bound": bound,
-            "players_unbound": max(0, players - bound), "servers": servers}
+    out = {"players": players, "players_bound": bound,
+           "players_unbound": max(0, players - bound), "servers": servers,
+           "groups_enabled": int(s.get("groups_enabled") or 0),
+           "records": int(s.get("records") or 0)}
+    # 在线数（有心跳的服务器及其最新快照里的玩家）。一台都没连过 / 查询出错
+    # 就给 0 并保留其余各列 —— 简报不能因为某一列挂掉整块消失。
+    try:
+        online = db.online_summary()
+        out["servers_online"] = online["servers"]
+        out["players_online"] = online["players"]
+    except Exception:
+        pass
+    return out
 
 
 def bridge_server():

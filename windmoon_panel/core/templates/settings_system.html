@@ -7,15 +7,22 @@
 <div class="page-head">
   <div>
     <h1>系统设置</h1>
-    <p>仪表盘的曲线、磁盘与图片渲染，都是面板全局设置；改动后点右上角「保存」</p>
+    <p>面板全局设置，改动后点右上角「保存」</p>
   </div>
   <div class="actions">
+    <!-- 编辑侧边栏是立即生效的动作（不参与下面的「保存」），放页头跟「保存」并排；
+         编辑态下侧边栏有自己的「保存布局 / 退出编辑」，按钮状态经 wm:layedit 事件同步。 -->
+    <button class="btn btn--sm" id="sys-layedit" type="button"
+            title="开启后左侧栏进入编辑状态：拖动或用箭头调顺序、开关控制显示/隐藏，改完点侧边栏里的「保存布局」">
+      <svg class="ic ic-13"><use href="/static/icons.svg#i-th-large"></use></svg>编辑侧边栏
+    </button>
     <button class="btn btn--sm btn--primary" id="sys-save" type="button" hidden>保存</button>
   </div>
 </div>
 
-<!-- ===================== 仪表盘曲线（窄） + 仪表盘磁盘（宽） ===================== -->
-<div class="grid split">
+<div class="stack">
+<!-- ===================== 仪表盘曲线 + 仪表盘磁盘 ===================== -->
+<div class="grid cols-2">
   <div class="card">
     <div class="card-head">
       <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-line-chart"></use></svg>
@@ -56,10 +63,10 @@
 </div>
 
 <!-- ===================== 图片渲染 ===================== -->
-<div class="card" style="margin-top:16px">
+<div class="card">
   <div class="card-head">
     <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-eye"></use></svg>
-    <div><h3>图片渲染</h3></div>
+    <div><h3>图片渲染</h3><p>把 HTML 截成 PNG，全插件共用</p></div>
     <div class="actions">
       <button class="btn btn--sm" id="sys-render-probe" type="button">
         <svg class="ic ic-13"><use href="/static/icons.svg#i-play"></use></svg>自检
@@ -67,74 +74,84 @@
     </div>
   </div>
   <div class="card-body">
-    <div class="row wrap gap-3 items-center" style="margin-bottom:10px">
+    <div class="row wrap gap-3 items-center" style="margin-bottom:14px">
       <span class="badge" id="sys-render-badge">读取中…</span>
-      <input type="hidden" id="sys-render-chrome">
     </div>
-    <div class="row wrap gap-3 items-center" style="margin-bottom:10px">
-      <span style="min-width:96px"><b>浏览器核心</b></span>
-      <select class="input" id="sys-render-mirror" style="width:auto;min-width:150px"
-              aria-label="下载源"></select>
-      <input class="input" id="sys-render-version" type="text" style="width:215px"
-             placeholder="版本（留空用推荐）" aria-label="内核版本号">
-      <button class="btn btn--sm" id="sys-render-install" type="button">
-        <svg class="ic ic-13"><use href="/static/icons.svg#i-download"></use></svg>下载浏览器核心
-      </button>
-      <button class="btn btn--sm btn--danger-ghost" id="sys-render-install-cancel"
-              type="button" style="display:none">取消</button>
-    </div>
-    <div id="sys-render-install-box" style="display:none;margin:0 0 10px 0">
-      <div class="row gap-3 items-center" style="margin-bottom:6px">
-        <span class="hint grow" id="sys-render-install-msg"></span>
-        <span class="hint" id="sys-render-install-pct"></span>
+    <div class="grid cols-2">
+      <div class="field" style="grid-column:1/-1">
+        <label for="sys-render-chrome">浏览器路径</label>
+        <input class="input mono" id="sys-render-chrome" type="text"
+               placeholder="留空 = 自动探测（Chrome → Edge → Chromium）" autocomplete="off">
+        <p class="hint" id="sys-render-chrome-hint" hidden></p>
       </div>
-      <div style="height:6px;border-radius:999px;background:var(--border);overflow:hidden">
-        <div id="sys-render-install-bar"
-             style="height:100%;width:0;background:var(--primary);transition:width .2s"></div>
-      </div>
-    </div>
-    <div class="row wrap gap-4 items-center" style="margin-top:10px">
-      <label class="row gap-2 items-center">
-        <span class="hint">并发数</span>
+      <div class="field">
+        <label for="sys-render-conc">并发数（1–8）</label>
         <input class="input" id="sys-render-conc" type="number" min="1" max="8"
-               style="width:72px" aria-label="并发数">
-      </label>
-      <label class="row gap-2 items-center">
-        <span class="hint">超时(ms)</span>
+               aria-label="并发数">
+      </div>
+      <div class="field">
+        <label for="sys-render-timeout">超时（毫秒）</label>
         <input class="input" id="sys-render-timeout" type="number" min="1000" max="120000"
-               style="width:96px" aria-label="超时">
-      </label>
-      <label class="row gap-2 items-center">
-        <span class="hint">像素倍率</span>
+               aria-label="超时">
+      </div>
+      <div class="field">
+        <label for="sys-render-scale">像素倍率（1–4）</label>
         <input class="input" id="sys-render-scale" type="number" min="1" max="4"
-               style="width:64px" aria-label="像素倍率">
-      </label>
-      <label class="switch-row" style="flex:none">
-        <span class="txt"><b>无头运行</b><span>服务器上必须开</span></span>
-        <span class="switch"><input type="checkbox" id="sys-render-headless"><i></i></span>
-      </label>
+               aria-label="像素倍率">
+      </div>
+      <div class="field">
+        <label>无头运行</label>
+        <label class="row gap-2 items-center" style="cursor:pointer" title="服务器上必须开">
+          <span class="switch" style="margin-top:2px"><input type="checkbox" id="sys-render-headless"><i></i></span>
+        </label>
+      </div>
+    </div>
+
+    <div style="border-top:1px dashed var(--border);margin-top:14px;padding-top:14px">
+      <div class="row wrap gap-3 items-center">
+        <b>下载浏览器核心</b>
+        <select class="select" id="sys-render-mirror" style="width:auto;min-width:150px"
+                aria-label="下载源"></select>
+        <input class="input" id="sys-render-version" type="text" style="width:215px"
+               placeholder="版本（留空用推荐）" aria-label="内核版本号">
+        <button class="btn btn--sm" id="sys-render-install" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-download"></use></svg>下载
+        </button>
+        <button class="btn btn--sm btn--danger-ghost" id="sys-render-install-cancel"
+                type="button" style="display:none">取消</button>
+      </div>
+      <div id="sys-render-install-box" style="display:none;margin-top:10px">
+        <div class="row gap-3 items-center" style="margin-bottom:6px">
+          <span class="hint grow" id="sys-render-install-msg"></span>
+          <span class="hint" id="sys-render-install-pct"></span>
+        </div>
+        <div style="height:6px;border-radius:999px;background:var(--border);overflow:hidden">
+          <div id="sys-render-install-bar"
+               style="height:100%;width:0;background:var(--primary);transition:width .2s"></div>
+        </div>
+      </div>
     </div>
   </div>
 </div>
 
-<!-- ===================== 侧边栏布局 ===================== -->
-<div class="card" style="margin-top:16px">
+<!-- ===================== 已加载插件 ===================== -->
+<div class="card">
   <div class="card-head">
-    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-th-large"></use></svg>
-    <div><h3>侧边栏布局</h3></div>
-  </div>
-  <div class="card-body">
-    <div class="row wrap gap-3 items-center">
-      <span class="grow"><b>直接拖动侧边栏条目</b>
-        <span class="hint">开启后左侧栏进入编辑状态：拖动或用箭头调顺序、开关控制显示/隐藏，
-          改完点侧边栏里的「保存布局」，「退出编辑」恢复普通菜单。只有管理员能保存。</span></span>
-      <label class="switch-row" style="flex:none">
-        <span class="txt"><b>编辑模式</b></span>
-        <span class="switch"><input type="checkbox" id="sys-layedit"><i></i></span>
-      </label>
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-puzzle-piece"></use></svg>
+    <div><h3>已加载插件</h3><p id="plugin-count-hint">加载中…</p></div>
+    <div class="actions">
+      <input id="plugin-file-input" type="file" accept=".zip" hidden>
+      <button id="deps-cleanup-btn" class="btn btn--sm" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-trash"></use></svg>清理依赖
+      </button>
+      <button id="upload-plugin-btn" class="btn btn--sm btn--primary" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-plus"></use></svg>上传插件
+      </button>
     </div>
   </div>
+  <div id="plugin-list" class="card-body tight"></div>
 </div>
+</div><!-- /stack -->
 
 <script>
 (function () {
@@ -167,14 +184,6 @@
 
   var loadedIface = '';       // 服务端存的网卡，空字符串 = 自动
   var chartsDefault = [];     // 服务端给的出厂曲线配置，「恢复默认」直接提交它
-  var lastDisks = [];         // 最近一次拿到的磁盘清单，保存后回显要用
-
-  function bytes(n) {
-    if (n === null || n === undefined) return '–';
-    var u = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0, v = Number(n);
-    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
-    return (v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)) + ' ' + u[i];
-  }
 
   /* ---------- 网卡 ---------- */
 
@@ -400,7 +409,8 @@
       var key = String(d.name).toLowerCase();
       seen[key] = true;
       return diskRowHtml(d.name, false, off.indexOf(key) < 0,
-        bytes(d.used) + ' / ' + bytes(d.total) + '（' + Math.round(d.percent) + '%）');
+        WM.fmtBytes(d.used) + ' / ' + WM.fmtBytes(d.total) +
+        '（' + Math.round(d.percent) + '%）');
     }).join('');
     // 配置里藏着、但此刻不在的盘也列出来（虚线框）。不列的话它就是个隐形设置：
     // 盘一拔，界面上再没有地方能把它放回来，只能去手改配置文件。
@@ -548,6 +558,21 @@
     });
   }
 
+  /* 手填的浏览器路径只在**不存在**时出一句红字 —— 后端对「留空」也回
+     custom_exists=false，所以必须先看 custom 有没有值，别把留空当填错。 */
+  function paintChromeHint(d) {
+    var hint = $('sys-render-chrome-hint');
+    if (!hint) return;
+    var custom = String((d && d.custom) || '').trim();
+    if (custom && d.custom_exists === false) {
+      hint.hidden = false;
+      hint.style.color = 'var(--danger)';
+      hint.textContent = '指定的浏览器路径不存在，渲染会失败';
+    } else {
+      hint.hidden = true;
+    }
+  }
+
   // 下载源下拉 + 版本占位 + 任务状态一起刷新（点「重新探测」也走这条）
   function refreshBrowsers() {
     return WM.fetchJSON('/api/admin/render/browsers').then(function (res) {
@@ -555,6 +580,7 @@
       if (!res.ok) return null;
       var d = res.data || {};
       paintRender(d.status);
+      paintChromeHint(d);
       var sel = $('sys-render-mirror');
       if (sel && sel.dataset.filled !== '1' && (d.mirrors || []).length) {
         sel.innerHTML = d.mirrors.map(function (m) {
@@ -640,21 +666,36 @@
       });
   });
 
-  /* ==================== 侧边栏布局编辑 ==================== */
+  /* ==================== 编辑侧边栏（页头按钮） ==================== */
   // 开关只管把编辑模式打开/关上；编辑器本体在 windmoon.js 的 WM.layoutEditor。
-  var layEdit = $('sys-layedit');
-  if (layEdit && WM.layoutEditor) {
-    layEdit.checked = WM.layoutEditor.isEnabled();
-    layEdit.addEventListener('change', function () {
-      WM.layoutEditor.setEnabled(layEdit.checked);
-      layEdit.checked = WM.layoutEditor.isEnabled();   // 非管理员会被自动弹回
+  // 亮 / 灭除了自己点击时翻一次，还听 wm:layedit —— 侧边栏里的「退出编辑」、
+  // 非管理员被弹回，都靠这个事件把按钮拉回正确状态。
+  var layEditBtn = $('sys-layedit');
+
+  function paintLayEdit() {
+    if (layEditBtn) layEditBtn.classList.toggle('btn--primary',
+      !!(WM.layoutEditor && WM.layoutEditor.isEnabled()));
+  }
+
+  function onLayEditEvt() { paintLayEdit(); }
+
+  if (layEditBtn && WM.layoutEditor) {
+    layEditBtn.addEventListener('click', function () {
+      WM.layoutEditor.setEnabled(!WM.layoutEditor.isEnabled());
+      paintLayEdit();
     });
+    document.addEventListener('wm:layedit', onLayEditEvt);
+    paintLayEdit();
   }
 
   /* ==================== 收尾 ==================== */
   // 页面里的监听器都挂在页面内元素上（随 innerHTML 换掉一起消失），但
-  // **轮询定时器是活的**：切页前必须清掉，否则它会在别的页面上继续打接口。
-  WM.onPageCleanup(stopInstallPoll);
+  // **轮询定时器是活的**：切页前必须清掉，否则它会在别的页面上继续打接口；
+  // wm:layedit 挂在 document 上，也得摘。
+  WM.onPageCleanup(function () {
+    stopInstallPoll();
+    document.removeEventListener('wm:layedit', onLayEditEvt);
+  });
 
   function loadAll() {
     WM.fetchJSON('/api/admin/panel').then(function (res) {
@@ -669,11 +710,10 @@
       var p = res.data.panel || {};
       loadedIface = p.dashboard_net_interface || '';
       chartsDefault = res.data.charts_default || [];
-      lastDisks = res.data.disks || [];
       fillOptions(res.data.net || {});
       fillInterval(Number(p.dashboard_refresh_seconds) || 0);
       fillCharts(p.dashboard_charts || []);
-      fillDisks(lastDisks, p.dashboard_disks_hidden || []);
+      fillDisks(res.data.disks || [], p.dashboard_disks_hidden || []);
       fillRender(p, res.data.renderer);
       // 「下载浏览器核心」那块的控件与任务状态在另一个接口里
       refreshBrowsers();
@@ -684,24 +724,6 @@
   loadAll();
 })();
 </script>
-
-<!-- ===================== 已加载插件（从仪表盘搬到这里） ===================== -->
-<div class="card" style="margin-top:16px">
-  <div class="card-head">
-    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-puzzle-piece"></use></svg>
-    <div><h3>已加载插件</h3><p id="plugin-count-hint">加载中…</p></div>
-    <div class="actions">
-      <input id="plugin-file-input" type="file" accept=".zip" hidden>
-      <button id="deps-cleanup-btn" class="btn btn--sm" type="button">
-        <svg class="ic ic-13"><use href="/static/icons.svg#i-trash"></use></svg>清理依赖
-      </button>
-      <button id="upload-plugin-btn" class="btn btn--sm btn--primary" type="button">
-        <svg class="ic ic-13"><use href="/static/icons.svg#i-plus"></use></svg>上传插件
-      </button>
-    </div>
-  </div>
-  <div id="plugin-list" class="card-body tight"></div>
-</div>
 
 <script>
 /* 插件管理（原仪表盘那段，整段搬来）：独立 IIFE，别和上面那份 var $ 合流。 */
