@@ -836,9 +836,11 @@ def upsert_group(group_id, name: str = "", avatar: str = "",
                  enabled: Optional[bool] = None, welcome: Optional[str] = None,
                  welcome_enabled: Optional[bool] = None,
                  platform: str = "qq") -> Optional[dict]:
-    """同步一个群。新增的群默认 **enabled=1**（机器人已经在里面了，不启用没道理）；
+    """同步一个群。新增的群默认 **enabled=0**：启用绑定是管理员对每个群的明确
+    决定（和欢迎语 / 退群事件一样），不该因为「机器人碰巧在群里」就自动打开 ——
+    之前默认 1，用户以为欢迎语把绑定带开了，其实是同步那天就开着。
     已存在的群只更新名称/人数/头像，不动 enabled 与 welcome ——
-    那是管理员的决定，不能被一次列表刷新覆盖掉。"""
+    同样是管理员的决定，不能被一次列表刷新覆盖掉。"""
     str_gid = str(group_id)
     ts = now()
 
@@ -860,7 +862,7 @@ def upsert_group(group_id, name: str = "", avatar: str = "",
                 """INSERT INTO group_info(platform, group_id, name, avatar, enabled,
                                           member_count, max_member_count, welcome, updated_at)
                    VALUES(?,?,?,?,?,?,?,?,?)""",
-                (platform, str_gid, name or "", avatar or "", 1,
+                (platform, str_gid, name or "", avatar or "", 0,
                  int(member_count or 0), int(max_member_count or 0), "", ts))
         row = conn.execute("SELECT * FROM group_info WHERE platform=? AND group_id=?",
                            (platform, str_gid)).fetchone()
@@ -1184,7 +1186,7 @@ def purge_bind_codes() -> int:
 
 
 # ======================================================================
-# 统计（「软件信息」页与仪表盘用）
+# 统计（仪表盘与 /api/mc/admin/about 用）
 # ======================================================================
 
 def stats() -> dict:

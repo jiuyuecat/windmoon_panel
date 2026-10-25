@@ -224,6 +224,9 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 /* 左窄右宽的 2:3 两列。「系统设置」拿它配对：左边放一行就装得下的简单设置
    （主题 / 曲线），右边放天生要宽度的控件（网卡下拉框 / 磁盘清单）。 */
 .grid.split { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+/* 左宽右窄的 3:2 两列。「仪表盘」拿它配对：左边放折线图（越宽越好看），
+   右边放键值对（太宽反而松散）。 */
+.grid.split-r { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 
 /* ---- 统计磁贴 ---- */
 .stat { padding: 16px 18px; }
@@ -814,7 +817,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
   .search { display: none; }
 }
 @media (max-width: 620px) {
-  .grid.cols-2, .grid.cols-3, .grid.cols-4, .grid.cols-auto, .grid.split
+  .grid.cols-2, .grid.cols-3, .grid.cols-4, .grid.cols-auto, .grid.split, .grid.split-r
     { grid-template-columns: 1fr; }
   /* 窄屏表格改为横向滚动，而不是把单元格挤成竖排文字 */
   .card-body.tight, .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }

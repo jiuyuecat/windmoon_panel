@@ -765,7 +765,7 @@ class BridgeServer:
         return len(self._sessions)
 
     def status(self) -> dict:
-        """给「软件信息」页看的。"""
+        """桥的运行状态（MC 服务器页与重启检查用）。"""
         return {
             "running": self._server is not None,
             "host": self.host,

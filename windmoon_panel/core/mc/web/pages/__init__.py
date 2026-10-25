@@ -6,7 +6,7 @@ mc_console 的页面与侧边栏
 自己的页面**：点它只开合子菜单，所以 `TREE` 里那四个
 分类只写 `page` 当稳定标识 —— 布局要按它记顺序、记显示/隐藏，但它不对应任何
 可加载的页面（`page_html()` 认识不了就返回 None）。一级项也不一定是分类：功能页
-自己撑得起一个一级项时就直挂 `TREE` 顶层（「MC 服务器」「软件信息」），没有子项。
+自己撑得起一个一级项时就直挂 `TREE` 顶层（「MC 服务器」），没有子项。
 
 本模块不再往插件的 `ajax_webpages` 注册，而是提供两个函数给 `main.py`：
 `page_html(name)` 与 `sidebar_items()` —— 面板核心直接调用，不走插件注册接口。
@@ -15,7 +15,7 @@ mc_console 的页面与侧边栏
 一条、下面的 `_LOADERS` 里把 key 对上模块的 `get_html`。
 """
 
-from . import (about, bind_query, bind_settings, commands, console, feedback,
+from . import (bind_query, bind_settings, commands, console, feedback,
                groups, nickname, players, social, sync,
                template)  # noqa: F401
 from ..page import get_html as servers_html
@@ -39,8 +39,6 @@ _LOADERS = {
 
     "mc_page_ext_rename": nickname.get_html,
     "mc_page_ext_sync": sync.get_html,
-
-    "mc_page_about": about.get_html,
 }
 
 # 侧边栏结构：一级 = 分类（只开合）或直接的功能页，二级 = 功能页。
@@ -64,7 +62,6 @@ TREE = [
             {"name": "社交账号", "icon": "fa-user-circle", "page": "mc_page_data_social"},
             {"name": "玩家管理", "icon": "fa-users", "page": "mc_page_data_players"},
             {"name": "群组管理", "icon": "fa-sitemap", "page": "mc_page_data_groups"},
-            {"name": "软件信息", "icon": "fa-heartbeat", "page": "mc_page_about"},
         ],
     },
     {

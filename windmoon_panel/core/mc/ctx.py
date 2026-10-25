@@ -68,7 +68,7 @@ def bind_dirs(package_dir: str, data_dir: str) -> None:
 
 
 def bind_panel(root: str, port: int, version: str) -> None:
-    """记下面板根目录、监听端口与版本号，渲染和「软件信息」页要用。"""
+    """记下面板根目录、监听端口与版本号，渲染和接口要用。"""
     _panel["root"] = os.path.abspath(root) if root else ""
     try:
         _panel["port"] = int(port or 56789)

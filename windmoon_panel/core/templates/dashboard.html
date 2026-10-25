@@ -10,6 +10,11 @@
 .mc-brief__num { font-size:26px; font-weight:700; line-height:1.25; color:var(--text); }
 .mc-brief__num small { font-size:15px; font-weight:600; color:var(--muted); }
 .mc-brief__label { font-size:12px; color:var(--muted); margin-top:2px; }
+
+/* 「系统信息」键值对两列排（窄屏单列）——右列整体变窄后，
+   单列七行会把卡片拉得比左边的折线图还高。 */
+.info-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px 22px; }
+@media (max-width:1100px) { .info-grid { grid-template-columns:1fr; } }
 </style>
 
 <div class="page-head">
@@ -61,10 +66,10 @@
   </div>
 </div>
 
-<!-- ===== 系统资源 ===== -->
+<!-- ===== 主体两列：左（宽）系统资源折线，右（窄）系统信息 + QQ 连接 ===== -->
 <!-- 这张网格不加 .start：两列要一样高（右列「系统信息 + QQ 连接」更高），
      由 grid 的 stretch 把左列拉齐，多出来的高度给三条曲线（.card--fill）。 -->
-<div class="grid cols-2">
+<div class="grid split-r">
   <div class="card card--fill">
     <div class="card-head">
       <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
@@ -107,8 +112,7 @@
     </div>
   </div>
 
-  <!-- 右列：系统信息在上、QQ 连接在下。左列那三条曲线更高，两列各收各的边；
-       盘多的时候反过来是左列更高，这时由 .stack--fill 让最后一张卡把余高吃掉。 -->
+  <!-- 右列：系统信息在上、QQ 连接在下。 -->
   <div class="stack stack--fill">
 
     <!-- ===== 系统信息 ===== -->
@@ -118,33 +122,35 @@
         <div><h3>系统信息</h3><p>面板所在机器的软硬件</p></div>
       </div>
       <div class="card-body">
-        <div class="row between text-sm">
-          <span class="muted shrink-0">处理器型号</span>
-          <span id="info-cpu" class="mono right" style="overflow-wrap:break-word">–</span>
-        </div>
-        <div class="row between text-sm" style="margin-top:9px">
-          <span class="muted shrink-0">操作系统</span>
-          <span id="info-os" class="right" style="overflow-wrap:break-word">–</span>
-        </div>
-        <div class="row between text-sm" style="margin-top:9px">
-          <span class="muted shrink-0">系统内核</span>
-          <span id="info-kernel" class="mono right" style="overflow-wrap:break-word">–</span>
-        </div>
-        <div class="row between text-sm" style="margin-top:9px">
-          <span class="muted shrink-0">系统运行时长</span>
-          <span id="info-uptime">–</span>
-        </div>
-        <div class="row between text-sm" style="margin-top:9px">
-          <span class="muted shrink-0">面板运行时长</span>
-          <span id="info-panel-uptime">–</span>
-        </div>
-        <div class="row between text-sm" style="margin-top:9px">
-          <span class="muted shrink-0">Python 版本</span>
-          <span id="info-python" class="mono">–</span>
-        </div>
-        <div class="row between text-sm" style="margin-top:9px">
-          <span class="muted shrink-0">面板版本</span>
-          <span id="info-version" class="mono">–</span>
+        <div class="info-grid">
+          <div class="row between text-sm" style="grid-column:1/-1">
+            <span class="muted shrink-0">处理器</span>
+            <span id="info-cpu" class="mono right" style="overflow-wrap:break-word">–</span>
+          </div>
+          <div class="row between text-sm">
+            <span class="muted shrink-0">操作系统</span>
+            <span id="info-os" class="right" style="overflow-wrap:break-word">–</span>
+          </div>
+          <div class="row between text-sm">
+            <span class="muted shrink-0">系统内核</span>
+            <span id="info-kernel" class="mono right" style="overflow-wrap:break-word">–</span>
+          </div>
+          <div class="row between text-sm">
+            <span class="muted shrink-0">系统运行时长</span>
+            <span id="info-uptime">–</span>
+          </div>
+          <div class="row between text-sm">
+            <span class="muted shrink-0">面板运行时长</span>
+            <span id="info-panel-uptime">–</span>
+          </div>
+          <div class="row between text-sm">
+            <span class="muted shrink-0">Python 版本</span>
+            <span id="info-python" class="mono">–</span>
+          </div>
+          <div class="row between text-sm" style="grid-column:1/-1">
+            <span class="muted shrink-0">面板版本</span>
+            <span id="info-version" class="mono">–</span>
+          </div>
         </div>
       </div>
     </div>
@@ -161,17 +167,20 @@
           </button>
         </div>
       </div>
-      <div class="card-body">
+      <div class="card-body qq-strip">
         <div id="qq-summary" class="text-sm">
-          <div class="row between"><span class="muted">地址</span><span id="qq-summary-url" class="mono">–</span></div>
-          <div class="row between" style="margin-top:9px"><span class="muted">重连间隔</span><span id="qq-summary-reconnect">–</span></div>
-          <div class="row between" style="margin-top:9px" id="qq-summary-error-row" hidden>
+          <div class="row between">
+            <span class="muted shrink-0">地址</span>
+            <span id="qq-summary-url" class="mono right">–</span>
+          </div>
+          <div class="hint" id="qq-summary-reconnect" style="margin-top:7px" hidden></div>
+          <div class="row between" style="margin-top:7px" id="qq-summary-error-row" hidden>
             <span class="muted shrink-0">最后错误</span>
             <span id="qq-summary-error" class="right" style="color:var(--danger)"></span>
           </div>
         </div>
 
-        <div id="qq-settings" hidden style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
+        <div id="qq-settings" hidden>
           <div id="qq-note" class="alert alert--info mb-3" hidden></div>
 
           <div class="grid cols-2">
@@ -517,8 +526,18 @@
 
     const t = (id, v) => { const e = $(id); if (e) e.textContent = v; };
     t('qq-summary-url', s.url || '–');
-    t('qq-summary-reconnect', (s.reconnect_delay != null ? s.reconnect_delay + ' 秒' : '–') +
-      (data.reconnect_count ? `（已重连 ${data.reconnect_count} 次）` : ''));
+
+    // 「已重连 N 次」只在真的重连过时出现（换行 hint，不占固定行）
+    const rec = $('qq-summary-reconnect');
+    if (rec) {
+      if (data.reconnect_count) {
+        rec.textContent = `已重连 ${data.reconnect_count} 次` +
+          (s.reconnect_delay != null ? ` · 重连间隔 ${s.reconnect_delay} 秒` : '');
+        rec.hidden = false;
+      } else {
+        rec.hidden = true;
+      }
+    }
 
     const row = $('qq-summary-error-row');
     if (row) {
@@ -589,9 +608,19 @@
   /* ==================== 绑定 ==================== */
 
   function bind() {
+    // 「设置」不再在卡内展开（低频操作不占仪表盘位置）：把表单整块搬进弹窗。
+    // WM.modal 关闭只摘 overlay、不销毁 body —— #qq-settings 元素和它上面的
+    // 监听器都还活着，下次点「设置」再搬一次就行。
+    let qqModal = null;
     $('qq-toggle-settings').addEventListener('click', () => {
       const box = $('qq-settings');
-      box.hidden = !box.hidden;
+      if (!box) return;
+      if (qqModal) { qqModal.close(); qqModal = null; }
+      qqModal = WM.modal({
+        title: 'QQ 连接设置', size: 'lg', icon: 'plug',
+        body: box,
+      });
+      box.hidden = false;
     });
     $('qq-save').addEventListener('click', saveQq);
     $('qq-reconnect').addEventListener('click', () => {

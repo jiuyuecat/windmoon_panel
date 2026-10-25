@@ -232,6 +232,13 @@ async def on_group_message(ev) -> None:
         return
 
     gid, uid = str(ev.gid or ""), str(ev.uid or "")
+    # 「启用绑定」是群级开关（群组管理页每行那个按钮），跟欢迎语 / 退群事件
+    # 互相独立。这里之前漏了检查 —— 停用的群照样执行绑定，开关形同虚设。
+    # 停用群的消息不 ev.stop()，放行给别的插件（复读机之类）。
+    group = await ctx.ablocking(db.get_group, gid)
+    if not (group or {}).get("enabled"):
+        return
+
     messages = await ctx.ablocking(settings.bind_messages, "", gid)
     ev.stop()      # 这是条命令，别再派发给别的插件（复读机之类）
 
