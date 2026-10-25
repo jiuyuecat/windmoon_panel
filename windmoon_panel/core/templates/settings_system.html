@@ -1,3 +1,9 @@
+<style>
+/* 曲线一行排布：预览 + 名字 + 颜色球 + 自定义色 + 上下移 + 开关，窄卡片自动换行 */
+.chart-cfg-main { flex-wrap: wrap; row-gap: 6px; }
+.chart-cfg-main .chart-color-input { width: 84px; }
+</style>
+
 <div class="page-head">
   <div>
     <h1>系统设置</h1>
@@ -8,17 +14,26 @@
   </div>
 </div>
 
-<!-- ===================== 仪表盘网卡（窄） + 仪表盘磁盘（宽） ===================== -->
+<!-- ===================== 仪表盘曲线（窄） + 仪表盘磁盘（宽） ===================== -->
 <div class="grid split">
   <div class="card">
     <div class="card-head">
-      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-dashboard"></use></svg>
-      <div><h3>仪表盘网卡</h3></div>
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-line-chart"></use></svg>
+      <div><h3>仪表盘曲线</h3></div>
+      <div class="actions">
+        <button class="btn btn--sm" id="sys-chart-reset" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-undo"></use></svg>恢复默认
+        </button>
+      </div>
     </div>
     <div class="card-body">
-      <div class="row wrap gap-3 items-center">
-        <span class="grow"><b>网卡</b>
-          <span class="hint" id="sys-net-hint"></span></span>
+      <div class="row wrap gap-3 items-center" style="margin-bottom:12px;padding-bottom:12px;border-bottom:1px dashed var(--border)">
+        <span class="grow"><b>自动刷新间隔</b></span>
+        <select class="select" id="sys-interval" style="width:auto" aria-label="自动刷新间隔"></select>
+      </div>
+      <div id="sys-charts"></div>
+      <div class="row wrap gap-3 items-center" style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--border)">
+        <span class="grow"><b>网卡</b> <span class="hint" id="sys-net-hint"></span></span>
         <select class="select" id="sys-net" style="width:auto" aria-label="仪表盘网卡"></select>
       </div>
     </div>
@@ -40,27 +55,6 @@
   </div>
 </div>
 
-<!-- ===================== 仪表盘曲线（整行，含自动刷新间隔） ===================== -->
-<div class="card" style="margin-top:16px">
-  <div class="card-head">
-    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-line-chart"></use></svg>
-    <div><h3>仪表盘曲线</h3></div>
-    <div class="actions">
-      <button class="btn btn--sm" id="sys-chart-reset" type="button">
-        <svg class="ic ic-13"><use href="/static/icons.svg#i-undo"></use></svg>恢复默认
-      </button>
-    </div>
-  </div>
-  <div class="card-body">
-    <div class="row wrap gap-3 items-center" style="margin-bottom:14px;padding-bottom:14px;border-bottom:1px dashed var(--border)">
-      <span class="grow"><b>自动刷新间隔</b>
-        <span class="hint">仪表盘上的 CPU / 内存 / 网速多久重新取一次</span></span>
-      <select class="select" id="sys-interval" style="width:auto" aria-label="自动刷新间隔"></select>
-    </div>
-    <div id="sys-charts"></div>
-  </div>
-</div>
-
 <!-- ===================== 图片渲染 ===================== -->
 <div class="card" style="margin-top:16px">
   <div class="card-head">
@@ -73,23 +67,9 @@
     </div>
   </div>
   <div class="card-body">
-    <div class="row wrap gap-3 items-center" style="margin-bottom:12px">
+    <div class="row wrap gap-3 items-center" style="margin-bottom:10px">
       <span class="badge" id="sys-render-badge">读取中…</span>
-      <span class="hint grow" id="sys-render-state"></span>
-    </div>
-    <div class="row wrap gap-3 items-center" style="margin-bottom:10px">
-      <span style="min-width:96px"><b>渲染引擎</b></span>
-      <span class="hint grow">Playwright —— 面板只用这一个引擎，装没装由服务自己探测，
-        状态见上方徽标。装法：点下面的「下载浏览器核心」（面板会把 Playwright
-        与浏览器内核一起装好），或者在面板用的那个 Python 里执行
-        <code>pip install playwright</code>。</span>
-    </div>
-    <div class="row wrap gap-3 items-center" style="margin-bottom:10px">
-      <span style="min-width:96px"><b>浏览器</b></span>
-      <input class="input grow" id="sys-render-chrome" type="text"
-             placeholder="留空 = 自动探测（Chrome / Edge / Chromium）"
-             style="min-width:240px" aria-label="浏览器路径">
-      <button class="btn btn--sm" id="sys-render-detect" type="button">重新探测</button>
+      <input type="hidden" id="sys-render-chrome">
     </div>
     <div class="row wrap gap-3 items-center" style="margin-bottom:10px">
       <span style="min-width:96px"><b>浏览器核心</b></span>
@@ -113,13 +93,7 @@
              style="height:100%;width:0;background:var(--primary);transition:width .2s"></div>
       </div>
     </div>
-    <div class="row wrap gap-3 items-center" style="margin-bottom:10px">
-      <span style="min-width:96px"></span>
-      <span class="hint grow">服务器上既没有 Chrome / Edge 又没装 Playwright 时点这个：
-        面板会把内核下到 <code>data/browsers/</code>（更新面板不会丢），
-        下完点「重新探测」或上面的「自检」。</span>
-    </div>
-    <div class="row wrap gap-4 items-center">
+    <div class="row wrap gap-4 items-center" style="margin-top:10px">
       <label class="row gap-2 items-center">
         <span class="hint">并发数</span>
         <input class="input" id="sys-render-conc" type="number" min="1" max="8"
@@ -253,11 +227,21 @@
 
   function rowHtml(item) {
     var key = item.key, label = CHART_LABEL[key] || key;
+    // 一行排完：预览 + 名字 + 颜色球 + 自定义色 + 上下移 + 开关（窄卡片会自动换行）
     return '<div class="lay-item" data-chart-row="' + WM.esc(key) + '">' +
       '<div class="chart-cfg">' +
         '<div class="chart-cfg-main">' +
           '<span class="chart-preview chart--' + WM.esc(key) + '"></span>' +
-          '<span class="grow truncate lay-name">' + WM.esc(label) + '</span>' +
+          '<span class="truncate lay-name">' + WM.esc(label) + '</span>' +
+          PRESETS.map(function (hex) {
+            return '<button class="chart-swatch" type="button" data-hex="' + hex +
+                   '" style="--swatch:' + hex + '" title="' + hex + '"' +
+                   ' aria-label="' + hex + '"></button>';
+          }).join('') +
+          '<input class="input mono chart-color-input" type="text" data-color maxlength="7"' +
+            ' spellcheck="false" autocomplete="off" placeholder="' +
+            WM.esc(defaultColor(key)) + '" aria-label="' + WM.esc(label) + '的颜色">' +
+          '<button class="chart-swatch chart-swatch--reset" type="button" data-reset>默认</button>' +
           '<button class="btn btn--sm btn--ghost btn--icon lay-move" type="button"' +
             ' data-move="-1" aria-label="上移">' +
             '<svg class="ic ic-13"><use href="/static/icons.svg#i-chevron-up"></use></svg></button>' +
@@ -266,17 +250,6 @@
             '<svg class="ic ic-13"><use href="/static/icons.svg#i-chevron-down"></use></svg></button>' +
           '<label class="switch switch--sm shrink-0" title="显示 / 隐藏">' +
             '<input type="checkbox" data-on' + (item.enabled ? ' checked' : '') + '><i></i></label>' +
-        '</div>' +
-        '<div class="chart-cfg-color">' +
-          '<input class="input mono chart-color-input" type="text" data-color maxlength="7"' +
-            ' spellcheck="false" autocomplete="off" placeholder="' +
-            WM.esc(defaultColor(key)) + '" aria-label="' + WM.esc(label) + '的颜色">' +
-          '<button class="chart-swatch chart-swatch--reset" type="button" data-reset>默认</button>' +
-          PRESETS.map(function (hex) {
-            return '<button class="chart-swatch" type="button" data-hex="' + hex +
-                   '" style="--swatch:' + hex + '" title="' + hex + '"' +
-                   ' aria-label="' + hex + '"></button>';
-          }).join('') +
         '</div>' +
       '</div>' +
     '</div>';
@@ -431,31 +404,9 @@
   function paintRender(status) {
     status = status || {};
     var badge = $('sys-render-badge');
-    var state = $('sys-render-state');
     var ok = !!status.engine_effective && !!status.browser_found;
-
     badge.className = ok ? 'badge badge--ok' : 'badge badge--danger';
-    badge.textContent = ok
-      ? ('可用 · ' + status.engine_effective)
-      : '不可用';
-
-    var parts = [];
-    if (status.browser_found) {
-      parts.push('浏览器：' + status.browser);
-    } else {
-      parts.push('没有找到浏览器（Chrome / Edge / Chromium 都没有）');
-    }
-    // 依赖缺失单独说一句：用户看到「不可用」时最需要知道的就是缺哪一样
-    if (!status.playwright) {
-      parts.push('没装 Playwright（pip install playwright）');
-    }
-    if (status.stats && status.stats.ok) {
-      parts.push('已渲染 ' + status.stats.ok + ' 张，最近一张 ' + status.stats.last_ms + 'ms');
-    }
-    if (status.last_error) parts.push('最近出错：' + status.last_error);
-    state.textContent = parts.join(' · ');
-    // 面板没有 text-danger 这个工具类，直接用内联色 —— 不可用时这段提示要显眼
-    state.style.color = ok ? '' : 'var(--danger)';
+    badge.textContent = ok ? ('可用 · ' + status.engine_effective) : '不可用';
   }
 
   function fillRender(panel, status) {
@@ -484,27 +435,6 @@
       $(id).addEventListener('input', function () { markDirty('render', true); });
     });
   $('sys-render-headless').addEventListener('change', function () { markDirty('render', true); });
-
-  $('sys-render-detect').addEventListener('click', function () {
-    var btn = this;
-    var restore = WM.busy(btn, '探测中');
-    refreshBrowsers().then(function (d) {
-      restore();
-      if (!d) { WM.toast('探测失败', 'danger'); return; }
-      // 用户填了路径却没探测到，要**明说**。只显示自动探测的结果会让人以为
-      // 路径填错了但看不出错在哪 —— 而实际上服务端会一直用他填的那个。
-      var custom = d.custom || '';
-      var status = d.status || {};
-      if (custom && !d.custom_exists) {
-        WM.toast('填的这个路径不存在：' + custom, 'danger');
-      } else if (d.auto) {
-        var where = status.browser_source === 'panel' ? '（面板下载的内核）' : '';
-        WM.toast('探测到浏览器' + where + '：' + d.auto);
-      } else {
-        WM.toast('没探测到任何浏览器', 'danger');
-      }
-    });
-  });
 
   $('sys-render-probe').addEventListener('click', function () {
     var btn = this;
