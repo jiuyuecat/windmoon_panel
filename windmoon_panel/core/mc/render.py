@@ -13,11 +13,13 @@ base64 省内存（大图 base64 会把消息撑爆，QQ 那边也有限制）�
 ## 两条出图路线
 
 1. **模板包**（EasyBot 那些 Vue 应用）：`templates.render_template(...)`，
-   走「托管 + 无头浏览器访问」的路子。这是「图片模板」页里配的那些。
+   走「托管 + 无头浏览器访问」的路子。这是「图片模板」页里配的那些，
+   由**关键词**触发（玩家在群里发配过的词）。
 
-2. **内置卡片**（这个文件拼的 HTML）：面板自带的一张简单卡片，
-   用于「用户没配任何模板但开了图片模式」的场合。**有它兜底，
-   功能不至于因为没配模板就完全用不了。**
+2. **内置卡片**（这个文件拼的 HTML）：自定义命令的「图片模式」用它 ——
+   把命令的文本回显转成一张简单卡片图。它只吃命令输出，跟模板包无关
+   （EasyBot 迁来的模板是给关键词查询设计的，不认命令输出，别再把它
+   混进这条链路 —— 试过一次，出的是查询图，命令结果根本没显示）。
 
 两条路都依赖面板系统级的渲染服务（`core/render.py`），没配好就返回空串。
 """
@@ -26,9 +28,8 @@ import os
 import re
 import time
 import uuid
-from typing import Optional
 
-from . import ctx, templates
+from . import ctx
 
 # 面板渲染服务把图写这里。放在插件 data 目录下，卸载插件时一起清掉。
 _OUT_DIR_NAME = "render"
@@ -149,19 +150,15 @@ def _page(body_html: str, css: str = "") -> str:
 # ======================================================================
 
 async def command_card(cmd: dict = None, body: str = "", base: dict = None) -> str:
-    """自定义命令的「图片模式」出图。
+    """自定义命令的「图片模式」出图：命令文本回显 → 简卡图。
 
-    优先用**模板包**：命令的 Scopes 里挑得出服务器，就找那个服务器上有配关键词
-    的模板来渲染；没有就退回内置卡片。`body` 是命令已经跑出来的文本结果。
+    只吃命令输出，不走模板包 —— 模板包由关键词触发，是另一条链路；把命令
+    结果塞给查询模板只会出一张跟命令无关的图。`body` 是命令已经跑出来的
+    文本结果。
     """
     cmd = cmd or {}
     base = base or {}
     body = strip_colors(body)
-
-    # 模板包优先：`MultipleAccountTips` 之类是 EasyBot 的字段，这里只借它的 key
-    image = await _render_via_template(cmd, base, body)
-    if image:
-        return image
 
     where = str(base.get("server_name") or "").strip() or "服务器"
     rows = "".join(
@@ -174,46 +171,6 @@ async def command_card(cmd: dict = None, body: str = "", base: dict = None) -> s
         '<div class="ft">Windmoon Panel</div></div>'
         % (_esc(str(cmd.get("CommandName") or "命令结果")), _esc(where), rows))
     return await _render(html, width=520)
-
-
-def pick_template_for(server_id: str) -> Optional[dict]:
-    """挑一个「在这台服务器上配了关键词」的模板。挑不到返回 None。
-
-    为什么按关键词挑：命令本身没有「用哪个模板出图」的字段（EasyBot 的
-    command.json 里也没有），而关键词配置是**唯一**表达了「这个模板跟这台服务器
-    有关」的地方 —— 按它挑是唯一有依据的选法。
-    """
-    server_id = str(server_id or "")
-    if not server_id:
-        return None
-    packages, _broken = templates.list_packages()
-    for pkg in packages:
-        for item in templates.keywords_of(pkg["id"]):
-            if not any(str(k.get("token") or "") == server_id
-                       for k in (item.get("keywords") or [])):
-                continue
-            found = templates.get_template(pkg["id"], item.get("key"))
-            if found:
-                return {"pid": pkg["id"], "key": item["key"], "found": found}
-    return None
-
-
-async def _render_via_template(cmd: dict, base: dict, body: str) -> str:
-    """找模板包渲染命令结果。找不到 / 渲染失败返回空串（调用方用内置卡片兜底）。"""
-    picked = pick_template_for(str(base.get("server_id") or ""))
-    if not picked:
-        return ""
-    context = templates.build_context(
-        user_id=str(base.get("user_id") or ""),
-        player_name=str(base.get("player_name") or ""),
-        server_id=str(base.get("server_id") or ""), is_bind=True,
-        extra={"command": str(cmd.get("CommandName") or ""), "output": body})
-    try:
-        png = await templates.arender_template(picked["pid"], picked["key"], context)
-    except Exception as e:
-        ctx.warn(f"[渲染] 模板出图失败，改用内置卡片: {type(e).__name__}: {e}")
-        return ""
-    return save_png(png, "cmd")
 
 
 # ======================================================================

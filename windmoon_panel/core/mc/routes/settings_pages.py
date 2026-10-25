@@ -36,12 +36,6 @@ CODE_MODES = {0: "纯数字", 1: "数字 + 字母", 2: "纯字母"}
 #: 两种模式的差别是「谁认人」：0 靠码认（码只出现在踢出提示里），1 靠游戏名认。
 BIND_MODES = {0: "验证码（踢出提示里带码，群里发码）", 1: "游戏名（群里发游戏名）"}
 
-RENAME_HINT = (
-    "下面几个开关里，「放行」的含义是**这些人不改名片**（跳过改名流程）。"
-    "EasyBot 的主程序不开源，这套开关的确切行为只能从字段名推断，"
-    "面板按这个语义实现；如果你的预期不同，告诉我改哪一条。"
-)
-
 
 # ======================================================================
 # 绑定设置
@@ -339,7 +333,6 @@ def rename_get():
     cfg = settings.get("rename_options")
     return ok(
         config=cfg,
-        hint=RENAME_HINT,
         groups=[{"group_id": g["group_id"], "name": g["name"]} for g in db.list_groups()],
     )
 
@@ -354,40 +347,6 @@ def rename_save():
             cfg[key] = truthy(payload.get(key))
     settings.save("rename_options", cfg)
     return ok(message="群名片设置已保存", config=settings.get("rename_options"))
-
-
-def rename_preview():
-    """算一遍「这个人进服时名片会变成什么 / 会不会改」。
-
-    比在文档里写一句「#name 会替换成游戏名」有用得多：开关组合很多，
-    直接把判定过程摆出来，管理员能立刻看出是哪个开关决定了结果。
-    """
-    gid = str(request.args.get("group_id") or "").strip()
-    player = str(request.args.get("player") or "").strip() or "Steve"
-    cfg = settings.get("rename_options")
-
-    steps = []
-    will_rename = bool(cfg.get("enableModifyGroupNickName"))
-    steps.append(("进服时修改群名片", "已开启" if will_rename else "未开启 → 不会改任何人的名片",
-                  will_rename))
-
-    if will_rename:
-        if cfg.get("renamePassOwner"):
-            steps.append(("群主放行", "群主不改名片", None))
-        if cfg.get("renamePassAdmin"):
-            steps.append(("管理员放行", "管理员不改名片", None))
-        steps.append(("同名处理",
-                      "群里已有同名名片就跳过" if cfg.get("ignoreIfNameExists")
-                      else "即使群里已有同名名片也照改", None))
-        steps.append(("强制修改",
-                      "无视玩家自己设的名片，直接覆盖" if cfg.get("forceModifyGroupNickName")
-                      else "只在对方没有名片时改", None))
-
-    groups = [{"group_id": g["group_id"], "name": g["name"]} for g in db.list_groups()]
-    return ok(player=player, group_id=gid, groups=groups,
-              card=player if will_rename else "",
-              steps=[{"label": a, "detail": b, "ok": c} for a, b, c in steps],
-              config=cfg)
 
 
 ROUTES = [
@@ -405,5 +364,4 @@ ROUTES = [
 
     (rename_get, "/api/mc/admin/rename", ["GET"]),
     (rename_save, "/api/mc/admin/rename/save", ["POST"]),
-    (rename_preview, "/api/mc/admin/rename/preview", ["GET"]),
 ]

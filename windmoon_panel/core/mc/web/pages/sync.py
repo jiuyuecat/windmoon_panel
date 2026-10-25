@@ -8,9 +8,10 @@
 配置是**按服务器**存的（`sync.options[<server_id>]`），所以左边选服务器、右边改它
 自己的那份 —— 「大厅消息」这种触发词只把消息发给大厅那台，不会串台。
 
-页面上把二十来个字段按「游戏 → 群 / 群 → 游戏 / 跨服广播 / 违禁词」分成四块，
+页面上把字段按「游戏 → 群 / 群 → 游戏 / 跨服广播 / 违禁词」分成四块，
 每一块在 EasyBot 的配置里本来就是一组开关。字段名全部原样保留，迁移过来的
-配置改哪一项都能对得上。
+配置改哪一项都能对得上。「发到哪些群」是可折叠的勾选列表：收起时只显示
+选了几个，展开才列出全部群 —— 群多的时候不用把整页都让给它。
 """
 
 from ..kit import JS_KIT, card, head
@@ -24,8 +25,7 @@ _JS = r'''
 
   var API = {
     get:  '/api/mc/admin/sync',
-    save: '/api/mc/admin/sync/save',
-    test: '/api/mc/admin/sync/words'
+    save: '/api/mc/admin/sync/save'
   };
 
   var S = { data: null, sid: '', cfg: null };
@@ -149,13 +149,27 @@ _JS = r'''
       var gid = String((g && g.group_id) || g || '').replace('qq.', '').split('.').pop();
       chosenGroups[gid] = 1;
     });
-    var groupBoxes = ((S.data.groups) || []).map(function (g) {
-      return '<label class="row gap-2 items-center text-sm" style="cursor:pointer">' +
+    var allGroups = (S.data.groups) || [];
+    var groupBoxes = allGroups.map(function (g) {
+      return '<label class="row gap-2 items-center text-sm" style="cursor:pointer;padding:6px 0">' +
         '<span class="switch switch--sm"><input type="checkbox" data-g="' + K.esc(g.group_id) + '"' +
           (chosenGroups[g.group_id] ? ' checked' : '') + '><i></i></span>' +
         '<span>' + K.esc(g.name || g.group_id) + '</span>' +
         '<code class="mono text-xs muted">' + K.esc(g.group_id) + '</code></label>';
     }).join('') || '<span class="hint">面板里还没有群，先去「群组管理」刷新一下</span>';
+    // 「发到哪些群」做成可折叠列表：收起只显示选了几个，展开才列全部 ——
+    // 群一多平铺会把半页都让给它，而改转发目标其实是低频操作。
+    var groupPicker =
+      '<details class="group-pick">' +
+        '<summary>' +
+          '<span class="text-sm">发到哪些群</span>' +
+          '<span class="badge">' + (allGroups.length
+            ? '已选 ' + Object.keys(chosenGroups).length + ' / ' + allGroups.length
+            : '没有群') + '</span>' +
+          K.icon('chevron-right', 'ic-13 group-pick-chev') +
+        '</summary>' +
+        '<div class="group-pick-body">' + groupBoxes + '</div>' +
+      '</details>';
 
     // notify_users 存的是**社交账号内部 id**（后端按 id 反查 QQ 号发私聊），
     // 页面上要显示 QQ 号：能映射的换成 QQ，映射不到的把 id 原样显示 —— 后端会
@@ -184,8 +198,7 @@ _JS = r'''
           area('group_to_server_template', '转发模板',
                '占位符 <code class="mono">#nick #content #group_name #player_name</code>' +
                '（<code class="mono">#player_name</code> 是发言人在游戏里的名字，没绑定时为空）', 2) +
-          '<div style="grid-column:1/-1"><label class="text-sm">发到哪些群</label>' +
-            '<div class="row gap-3 wrap mt-1">' + groupBoxes + '</div></div>' +
+          '<div style="grid-column:1/-1">' + groupPicker + '</div>' +
           '<div style="grid-column:1/-1">' + txt('notify_users', '顺带私聊这些 QQ',
                '填 QQ 号，逗号分隔；面板里没有记录的账号会被跳过', 1) + '</div>' +
         '</div>') +
@@ -219,14 +232,6 @@ _JS = r'''
             area('custom_prohibited_words', '自定义违禁词',
                  '换行或逗号分隔。检测时会自动处理全角、空格、形近字符' +
                  '（「加 群」「加qun」这类都能认出来）', 4) + '</div>' +
-        '</div>') +
-
-      section('其它', 'sliders',
-        '<div class="grid cols-2" style="gap:12px 22px">' +
-          '<div><label class="text-sm">一次同步多少条群消息</label>' +
-            '<input class="input mt-1" type="number" min="-1" data-k="sync_message_amount" value="' +
-              (S.cfg.sync_message_amount == null ? -1 : S.cfg.sync_message_amount) + '">' +
-            '<p class="hint mt-1">-1 = 不限制（内部仍有一次 5 条的兜底上限，防刷屏）</p></div>' +
         '</div>');
   }
 
@@ -253,39 +258,31 @@ _JS = r'''
     });
   });
 
-  /* ---------------- 违禁词自检 ---------------- */
-
-  document.getElementById('mc-sync-try').addEventListener('click', function () {
-    var btn = this;
-    var text = document.getElementById('mc-sync-word').value;
-    if (!text.trim()) { WM.toast('先输入一句话', 'danger'); return; }
-    K.run(btn, function () {
-      return K.post(API.test, { server_id: S.sid, text: text }).then(function (res) {
-        var box = document.getElementById('mc-sync-word-out');
-        if (!res.ok) { WM.errorInto(box, res.message); return; }
-        var d = res.data || {};
-        if (!d.effective || !d.effective.enable_prohibited_word_detection) {
-          box.innerHTML = '<p class="hint">这台服务器没开违禁词检测 —— 这句话会原样同步。</p>';
-          return;
-        }
-        if (!(d.hits || []).length) {
-          box.innerHTML = '<p class="hint">没有命中违禁词，会原样同步。</p>';
-          return;
-        }
-        box.innerHTML = '<p class="text-sm">命中：<b>' + d.hits.map(K.esc).join('、') + '</b>' +
-          (d.allowed
-            ? '；已打码成：<code class="mono">' + K.esc(d.masked) + '</code>'
-            : '；这条消息会被拦下（没开「命中就打码」）') + '</p>';
-      });
-    });
-  });
-
   load(false);
 })();
 '''
 
 
 def get_html() -> str:
+    style = """
+<style>
+/* 「发到哪些群」折叠面板：summary 去掉原生三角，收起显示已选数，
+   展开后列表限高滚动 —— 群再多也只占一小块。 */
+details.group-pick { border: 1px solid var(--border); border-radius: 8px; }
+details.group-pick > summary {
+  cursor: pointer; list-style: none; padding: 10px 12px;
+  display: flex; align-items: center; gap: 10px;
+}
+details.group-pick > summary::-webkit-details-marker { display: none; }
+details.group-pick > summary::marker { content: ''; }
+.group-pick-chev { margin-left: auto; color: var(--muted); transition: transform .15s; }
+details.group-pick[open] .group-pick-chev { transform: rotate(90deg); }
+.group-pick-body {
+  max-height: 280px; overflow: auto;
+  padding: 4px 12px 12px; border-top: 1px dashed var(--border);
+}
+</style>
+"""
     body = head(
         "群服互通", "游戏与 QQ 群之间的消息转发、跨服广播与违禁词",
         actions='<button class="btn btn--sm btn--primary" id="mc-sync-save" type="button">'
@@ -297,12 +294,5 @@ def get_html() -> str:
     body += '<div>' + card("互通设置", "", icon="cog",
                            body='<div id="mc-sync-form">加载中…</div>') + '</div>'
     body += '</div>'
-    body += '<div style="margin-top:16px">' + card(
-        "违禁词自检", "用当前选中的服务器设置试一句话，看会不会被拦、被打成什么样",
-        icon="flask",
-        actions='<div class="row gap-2">'
-                '<input class="input" id="mc-sync-word" placeholder="要测试的一句话" style="width:240px">'
-                '<button class="btn btn--sm btn--primary" id="mc-sync-try" type="button">测试</button></div>',
-        body='<div id="mc-sync-word-out" class="card-body tight"></div>',
-    ) + '</div>'
-    return '<div id="mc-root">%s</div>\n<script>%s</script>' % (body, _JS)
+    return ('<div id="mc-root">%s%s</div>\n<script>%s</script>'
+            % (style, body, _JS))

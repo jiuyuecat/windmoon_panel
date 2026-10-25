@@ -22,8 +22,8 @@
   4. **试渲染**：选模板 + 填个玩家名，真渲染一张出来看效果。渲染器没配好时这里
      会说清楚该去哪配。
 
-**内置卡片**（玩家信息卡 / 在线玩家列表）是面板自带的，不用装包，给「没配模板
-但开了图片模式」的命令兜底；这一页也放了两个按钮可以直接试渲染看效果。
+命令开了「图片模式」但没配到模板时会用**兜底卡片**出图（render.py 代码拼的
+简单卡片，不是模板包），那部分没有页面入口，页面上就不再展示它了。
 """
 
 from ..kit import ICON, JS_KIT, card, head, search_box
@@ -456,10 +456,8 @@ _JS = r'''
 
   /* ---------------- 试渲染 ---------------- */
 
-  function preview(pid, builtinKey) {
-    var p = pid === '__builtin__' ? { id: '__builtin__', name: '内置卡片',
-        templates: [{ key: 'player_card', name: '玩家信息卡' },
-                    { key: 'online_card', name: '在线玩家列表' }] } : find(pid);
+  function preview(pid) {
+    var p = find(pid);
     if (!p) return;
     var tpls = p.templates || [];
     if (!tpls.length) { WM.toast('这个包里没有模板项', 'danger'); return; }
@@ -469,9 +467,7 @@ _JS = r'''
         '<div><label class="text-sm">模板</label>' +
           '<select class="input mt-1" id="mc-pv-tpl">' +
             tpls.map(function (t) {
-              return '<option value="' + K.esc(t.key) + '"' +
-                (builtinKey && t.key === builtinKey ? ' selected' : '') + '>' +
-                K.esc(t.name) + '（' + K.esc(t.key) + '）</option>';
+              return '<option value="' + K.esc(t.key) + '">' + K.esc(t.name) + '（' + K.esc(t.key) + '）</option>';
             }).join('') +
           '</select></div>' +
         '<div><label class="text-sm">服务器</label>' +
@@ -565,8 +561,6 @@ _JS = r'''
       }
       return;
     }
-    var bi = e.target.closest('[data-builtin]');
-    if (bi) { preview('__builtin__', bi.dataset.builtin); return; }
   });
 
   document.getElementById('mc-tpl-upload').addEventListener('click', upload);
@@ -600,20 +594,6 @@ def get_html() -> str:
     body += '<div style="margin-top:16px" hidden id="mc-tpl-broken-card">' + card(
         "认不出的目录", "", icon="exclamation-triangle",
         body='<div id="mc-tpl-broken" class="card-body tight"></div>',
-    ) + '</div>'
-
-    body += '<div style="margin-top:16px">' + card(
-        "内置卡片", "面板自带的简单卡片，不用装模板包 —— "
-                    "命令开了「图片模式」但没配模板时会用它兜底",
-        icon="magic",
-        body='<div class="card-body tight">'
-             '<div class="row gap-2 wrap">'
-             '<button class="btn btn--sm" data-builtin="player_card" type="button">试渲染：玩家信息卡</button>'
-             '<button class="btn btn--sm" data-builtin="online_card" type="button">试渲染：在线玩家列表</button>'
-             '</div>'
-             '<p class="hint" style="margin-top:8px">这两个卡片是面板自己拼的 HTML，'
-             '跟模板包走的是同一套渲染服务。要让它们跟关键词联动，得自己写模板包。</p>'
-             '</div>',
     ) + '</div>'
 
     return '<div id="mc-root">%s</div>\n<script>%s</script>' % (body, _JS)

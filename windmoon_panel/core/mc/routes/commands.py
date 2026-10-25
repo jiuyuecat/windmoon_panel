@@ -511,43 +511,6 @@ def sync_save():
     return ok(message=f"「{ctx.server_label(sid)}」的互通设置已保存", config=cfg)
 
 
-def sync_words_test():
-    """违禁词自检：给一句话，看会不会被拦、被打成什么样。
-
-    判定直接调**互通引擎的同一份函数**（core/sync.py 的 check_words）：
-    自己再写一遍的话，「试出来没事、发出去被拦」这种对不上账最难查。
-
-    可以带上 `config`（页面上还没保存的那份表单内容），这样「改完先试试、
-    合适了再保存」也能走通 —— 只能测已保存的配置就少了半截用处。
-    """
-    from .. import sync as sync_engine
-
-    payload = body()
-    text = str(payload.get("text") or "")
-    if not text.strip():
-        return fail("请输入一句话")
-
-    sid = str(payload.get("server_id") or "").strip()
-    cfg = settings.sync_of(sid) if sid else dict(settings.sync_of(""))
-    incoming = payload.get("config")
-    if isinstance(incoming, dict):
-        for key in ("enable_prohibited_word_detection",
-                    "use_internal_prohibited_word_detection",
-                    "replace_prohibited_word"):
-            if key in incoming:
-                cfg[key] = truthy(incoming.get(key))
-        if "custom_prohibited_words" in incoming:
-            cfg["custom_prohibited_words"] = str(incoming.get("custom_prohibited_words") or "")
-
-    allowed, masked, hits = sync_engine.check_words(cfg, text)
-    return ok(allowed=allowed, original=text, masked=masked, hits=hits,
-              server_id=sid, server_name=ctx.server_label(sid) if sid else "",
-              effective={k: cfg.get(k) for k in
-                         ("enable_prohibited_word_detection",
-                          "use_internal_prohibited_word_detection",
-                          "replace_prohibited_word", "custom_prohibited_words")})
-
-
 ROUTES = [
     (commands_get, "/api/mc/admin/commands", ["GET"]),
     (command_save, "/api/mc/admin/commands/save", ["POST"]),
@@ -561,5 +524,4 @@ ROUTES = [
 
     (sync_get, "/api/mc/admin/sync", ["GET"]),
     (sync_save, "/api/mc/admin/sync/save", ["POST"]),
-    (sync_words_test, "/api/mc/admin/sync/words", ["POST"]),
 ]

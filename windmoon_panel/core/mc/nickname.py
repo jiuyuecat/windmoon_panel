@@ -14,9 +14,8 @@
 ## 关于「放行」的语义
 
 EasyBot 的主程序不开源，这几个开关的确切行为只能从字段名推断。面板按
-「放行 = 不改他的名片」实现，页面上也照这个说法解释（`rename_preview` 接口会把
-判定过程逐步列出来，管理员能立刻看出是哪个开关决定了结果）。如果你的预期不同，
-改这一个文件就够了 —— 所有判定都收在 `decide()` 里。
+「放行 = 不改他的名片」实现，页面上每个开关的说明也照这个说法写。如果你的预期
+不同，改这一个文件就够了 —— 所有判定都收在 `decide()` 里。
 
 ## 为什么挂在 mc.player_join 上而不是让绑定流程顺手做
 
@@ -80,8 +79,7 @@ async def on_player_join(ev) -> None:
 async def decide(cfg: dict, name: str, info: dict, gid: str, uid: str) -> tuple:
     """要不要改这个人的名片？返回 (改不改, 原因)。
 
-    判定顺序就是页面上 `rename_preview` 列出来的那个顺序 —— 两边用同一套逻辑，
-    不然「预览说会改、实际没改」这种对不上账最难查。
+    页面上每个开关的说明就是按这个顺序写的。
     """
     role = str(info.get("role") or "member")
     card = str(info.get("card") or "")
