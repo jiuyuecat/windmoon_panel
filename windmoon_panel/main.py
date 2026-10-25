@@ -11,6 +11,7 @@ if __name__ == "__main__":
     ensure_runtime(__file__)
 
 import os
+import re
 import sys
 import json
 import time
@@ -24,7 +25,6 @@ from flask import (
 )
 import flask
 import logging
-import colorlog
 from datetime import datetime, timedelta
 from gevent import pywsgi
 
@@ -153,25 +153,59 @@ _numeric_level = getattr(logging, LOG_LEVEL.upper(), logging.INFO)
 if ENABLE_DEBUG and _numeric_level > logging.DEBUG:
     _numeric_level = logging.DEBUG
 
+class _EasyConsoleFormatter(logging.Formatter):
+    """控制台配色，仿 EasyBot 控制台（对照它的截图逐项抄的）：
+
+        [00:51:12] [INFO] : 正文……
+          ↑蓝色     ↑绿色    ↑白色，其中路径/URL 染青、数字/版本/UUID 染绿
+
+    时间戳亮蓝、级别标签按级别（INFO 绿 / WARNING 黄 / ERROR 红 / DEBUG 淡灰）、
+    正文白并在输出前对内容做一遍正则高亮。文件日志不用它 —— 那边要完整日期、
+    logger 名且不带色码。
+    """
+
+    _TIME, _RESET = "\033[94m", "\033[0m"
+    _LEVEL_COLOR = {"DEBUG": "90", "INFO": "92", "WARNING": "93",
+                    "ERROR": "91", "CRITICAL": "91;107"}
+    _HL = re.compile(
+        r"(?P<url>(?:ws|wss|https?)://[A-Za-z0-9.:_\-/#?=&%+~@]+)"            # → 青
+        # Windows 盘符路径允许空格与半角括号（C:\Program Files (x86)\...），
+        # 遇到中文/全角标点停（消息后半句是中文说明，不是路径的一部分）；
+        # POSIX 路径保持无空格（「已选 1 / 14」这种不会误染）。
+        r"|(?P<path>[A-Za-z]:[\\/][^\u4e00-\u9fff，。；：」「』『“”‘’（）]+"
+        r"|[\\/][A-Za-z0-9_.\-\\/]+)"                                         # → 青
+        r"|(?P<uuid>[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"             # → 绿
+        r"-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"
+        r"|(?P<ver>\bv?\d+(?:\.\d+)+)"                                        # → 绿
+        r"|(?P<num>\d{4,}|\d+(?:ms|秒))"                                      # → 绿
+    )
+    _CYAN, _GREEN = "\033[96m", "\033[92m"
+
+    def format(self, record):
+        message = record.getMessage()
+        if record.exc_info:
+            message += "\n" + self.formatException(record.exc_info)
+        # 正文里的「重要字」上色（EasyBot 同款：路径青、数字绿）。
+        # 路径的字符类限定 ASCII —— 不然「/邀请查询」这种群命令列表会被当成路径。
+        message = self._HL.sub(self._paint, message)
+        ts = self.formatTime(record, "%H:%M:%S")
+        level_color = self._LEVEL_COLOR.get(record.levelname, "0")
+        return (f"{self._TIME}[{ts}]{self._RESET} "
+                f"\033[{level_color}m[{record.levelname}]{self._RESET} > {message}")
+
+    def _paint(self, m):
+        color = self._CYAN if m.group("url") or m.group("path") else self._GREEN
+        text = m.group(0)
+        # 路径允许空格后，贪婪匹配可能带出尾随空格 —— 空格留在色外
+        stripped = text.rstrip()
+        return f"{color}{stripped}{self._RESET}{text[len(stripped):]}"
+
+
 to_cmd = logging.StreamHandler(sys.stdout)
 to_cmd.setLevel(_numeric_level)
 
 if LOG_COLORED:
-    formatter = colorlog.ColoredFormatter(
-        # 控制台对齐 EasyBot 的观感：时间戳只有时分秒、没有 logger 名、
-        # 正文走终端默认色；颜色只上在级别标签上（INFO 青 / WARNING 黄 /
-        # ERROR 红 / DEBUG 淡灰）。完整日期与 logger 名在文件日志里保留
-        # —— 那是查历史用的，控制台看的是「现在」。
-        '%(log_color)s[%(asctime)s] [%(levelname)s] > %(reset)s%(message)s',
-        datefmt='%H:%M:%S',
-        log_colors={
-            'DEBUG':    'light_black',
-            'INFO':     'cyan',
-            'WARNING':  'yellow',
-            'ERROR':    'red',
-            'CRITICAL': 'red,bg_white',
-        }
-    )
+    formatter = _EasyConsoleFormatter()
 else:
     formatter = logging.Formatter(
         '[%(asctime)s] [%(name)s / %(levelname)s] > %(message)s'
