@@ -138,6 +138,13 @@ def info(msg: str) -> None:
         _log.info(msg)
 
 
+def debug(msg: str) -> None:
+    """过程明细（名片改了谁、跳过了谁这类）。控制台默认不显示，
+    日志级别调成 DEBUG 时才出来 —— 排查问题时用。"""
+    if _log:
+        _log.debug(msg)
+
+
 def warn(msg: str) -> None:
     if _log:
         _log.warning(msg)

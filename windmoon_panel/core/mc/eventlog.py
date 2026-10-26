@@ -39,18 +39,20 @@ async def on_chat(ev) -> None:
     name = _field(ev, "name") or "?"
     content = _field(ev, "message", "raw_text")
     if content:
-        ctx.info(f"[消息][{_server(ev.server_id)}] <{name}> {content}")
+        ctx.info(f"{{blue}}[消息]{{/}}[{_server(ev.server_id)}] <{{blue}}{name}{{/}}> {content}")
 
 
 async def on_death(ev) -> None:
     content = _field(ev, "message", "raw_text")
     if content:
-        ctx.info(f"[死亡][{_server(ev.server_id)}] {content}")
+        ctx.info(f"{{blue}}[死亡]{{/}}[{_server(ev.server_id)}] {content}")
 
 
 async def on_enter(ev) -> None:
-    ctx.info(f"[加入][{_server(ev.server_id)}] {_field(ev, 'name') or '?'}")
+    ctx.info(f"{{blue}}[加入]{{/}}[{_server(ev.server_id)}] "
+             f"{{blue}}{_field(ev, 'name') or '?'}{{/}}")
 
 
 async def on_exit(ev) -> None:
-    ctx.info(f"[退出][{_server(ev.server_id)}] {_field(ev, 'name') or '?'}")
+    ctx.info(f"{{blue}}[退出]{{/}}[{_server(ev.server_id)}] "
+             f"{{blue}}{_field(ev, 'name') or '?'}{{/}}")

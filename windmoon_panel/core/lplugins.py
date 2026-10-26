@@ -435,7 +435,7 @@ class PluginController:
 
             level_str = "库类(Lib)" if config.load_level == 1 else "普通(Plug)"
             if init_ok and main_ok:
-                self.log.info(f"插件 {name}(v{config.version}) [{level_str}] 加载成功")
+                self.log.info(f"插件 {{blue}}{name}(v{config.version}){{/}} [{level_str}] 加载成功")
             elif init_ok:
                 self.log.warning(f"插件 {name} 初始化成功，但主函数执行失败")
             elif main_ok:

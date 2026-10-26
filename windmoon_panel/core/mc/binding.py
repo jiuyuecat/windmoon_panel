@@ -249,8 +249,8 @@ async def on_group_message(ev) -> None:
         return
 
     # EasyBot 风格的触发留痕（码模式带码，名字模式只记触发）。
-    ctx.info(f"用户{uid}在群聊{gid}触发绑定"
-             + (f",发送的验证码为{arg}" if mode == 0 else ""))
+    ctx.info(f"用户{{blue}}{uid}{{/}}在群聊{{blue}}{gid}{{/}}触发绑定"
+             + (f",发送的验证码为{{blue}}{arg}{{/}}" if mode == 0 else ""))
 
     row = None
     if len(arg) <= 8 and re.fullmatch(r"[A-Za-z0-9]+", arg):

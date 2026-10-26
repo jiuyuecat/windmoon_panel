@@ -66,12 +66,14 @@ async def on_player_join(ev) -> None:
             continue                 # 不在这个群（或查不到），跳过
         ok, why = await decide(cfg, name, info, gid, uid)
         if not ok:
-            ctx.info(f"[名片] 跳过 {name}（{uid}）在群 {gid}：{why}")
+            # 跳过/已改这类过程明细降为 DEBUG：一次进服可能过十几个群，
+            # 全打出来会把业务事件行（加入/消息）淹掉。失败仍走 WARN。
+            ctx.debug(f"[名片] 跳过 {name}（{uid}）在群 {gid}：{why}")
             continue
         try:
             # 不等回执：一次进服可能要改十几个群，逐个等会把事件回调堵住
             await api.set_group_card(int(gid), int(uid), name, wait=False)
-            ctx.info(f"[名片] 已把 {uid} 在群 {gid} 的名片改成 {name}")
+            ctx.debug(f"[名片] 已把 {uid} 在群 {gid} 的名片改成 {name}")
         except Exception as e:
             ctx.warn(f"[名片] 改 {uid} 在群 {gid} 的名片失败: {type(e).__name__}: {e}")
 

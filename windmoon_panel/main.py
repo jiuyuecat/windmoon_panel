@@ -83,7 +83,7 @@ PANEL_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.10.3")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.10.4")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
@@ -154,19 +154,22 @@ if ENABLE_DEBUG and _numeric_level > logging.DEBUG:
     _numeric_level = logging.DEBUG
 
 class _EasyConsoleFormatter(logging.Formatter):
-    """控制台配色，仿 EasyBot 控制台（对照它的截图逐项抄的）：
+    """控制台配色，仿 EasyBot 控制台：
 
         [00:51:12] [INFO] : 正文……
-          ↑蓝色     ↑绿色    ↑白色，其中路径/URL 染青、数字/版本/UUID 染绿
+          ↑黄色     ↑绿色    ↑白色，路径/URL 染青
 
-    时间戳亮蓝、级别标签按级别（INFO 绿 / WARNING 黄 / ERROR 红 / DEBUG 淡灰）、
-    正文白并在输出前对内容做一遍正则高亮。文件日志不用它 —— 那边要完整日期、
-    logger 名且不带色码。
+    时间戳黄、级别标签（INFO 绿 / WARNING 黄 / ERROR 红 / DEBUG 淡灰）、正文白。
+    「重要的字」（插件名 / 玩家名 / 命令名这些专有名词）由**产生日志的地方**用
+    `{blue}…{/}` 标记标出，formatter 只负责换成蓝色 ANSI —— 语义级的染色靠
+    正则猜不可靠；外部内容（聊天正文等）不加标记，字面出现 {blue} 的概率也极低。
+    文件日志不用它，且要把标记剥干净。
     """
 
-    _TIME, _RESET = "\033[94m", "\033[0m"
+    _TIME, _RESET = "\033[33m", "\033[0m"
     _LEVEL_COLOR = {"DEBUG": "90", "INFO": "92", "WARNING": "93",
                     "ERROR": "91", "CRITICAL": "91;107"}
+    _BLUE, _CYAN = "\033[94m", "\033[96m"
     _HL = re.compile(
         r"(?P<url>(?:ws|wss|https?)://[A-Za-z0-9.:_\-/#?=&%+~@]+)"            # → 青
         # Windows 盘符路径允许空格与半角括号（C:\Program Files (x86)\...），
@@ -174,31 +177,40 @@ class _EasyConsoleFormatter(logging.Formatter):
         # POSIX 路径保持无空格（「已选 1 / 14」这种不会误染）。
         r"|(?P<path>[A-Za-z]:[\\/][^\u4e00-\u9fff，。；：」「』『“”‘’（）]+"
         r"|[\\/][A-Za-z0-9_.\-\\/]+)"                                         # → 青
-        r"|(?P<uuid>[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"             # → 绿
-        r"-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"
-        r"|(?P<ver>\bv?\d+(?:\.\d+)+)"                                        # → 绿
-        r"|(?P<num>\d{4,}|\d+(?:ms|秒))"                                      # → 绿
     )
-    _CYAN, _GREEN = "\033[96m", "\033[92m"
+    _MARK = re.compile(r"\{(blue)\}(.*?)\{(/)\}", re.S)
 
     def format(self, record):
         message = record.getMessage()
         if record.exc_info:
             message += "\n" + self.formatException(record.exc_info)
-        # 正文里的「重要字」上色（EasyBot 同款：路径青、数字绿）。
-        # 路径的字符类限定 ASCII —— 不然「/邀请查询」这种群命令列表会被当成路径。
+        # 路径/URL 染青（EasyBot 同款）；{blue}…{/} 是业务侧标好的重要字。
         message = self._HL.sub(self._paint, message)
+        message = self._MARK.sub(
+            lambda m: f"{self._BLUE}{m.group(2)}{self._RESET}", message)
         ts = self.formatTime(record, "%H:%M:%S")
         level_color = self._LEVEL_COLOR.get(record.levelname, "0")
         return (f"{self._TIME}[{ts}]{self._RESET} "
                 f"\033[{level_color}m[{record.levelname}]{self._RESET} > {message}")
 
     def _paint(self, m):
-        color = self._CYAN if m.group("url") or m.group("path") else self._GREEN
         text = m.group(0)
         # 路径允许空格后，贪婪匹配可能带出尾随空格 —— 空格留在色外
         stripped = text.rstrip()
-        return f"{color}{stripped}{self._RESET}{text[len(stripped):]}"
+        return f"{self._CYAN}{stripped}{self._RESET}{text[len(stripped):]}"
+
+
+class _PlainFileFormatter(logging.Formatter):
+    """文件日志：无色，但剥掉业务侧的 {blue}…{/} 染色标记（那是控制台专用的）。"""
+
+    _MARK = re.compile(r"\{(blue)\}|\{(/)\}")
+
+    def format(self, record):
+        record = logging.makeLogRecord({
+            **record.__dict__,
+            "msg": self._MARK.sub("", record.getMessage()),
+        })
+        return super().format(record)
 
 
 to_cmd = logging.StreamHandler(sys.stdout)
@@ -207,7 +219,8 @@ to_cmd.setLevel(_numeric_level)
 if LOG_COLORED:
     formatter = _EasyConsoleFormatter()
 else:
-    formatter = logging.Formatter(
+    # 文件日志无色，但要把业务侧的 {blue}…{/} 染色标记剥干净
+    formatter = _PlainFileFormatter(
         '[%(asctime)s] [%(name)s / %(levelname)s] > %(message)s'
     )
 
