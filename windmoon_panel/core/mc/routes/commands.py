@@ -230,8 +230,10 @@ def console_run():
     逐台下发、逐台记历史，某台不在线**不影响**其他台：批量下发的场景里，
     因为一台服没连上就整批不发，是最容易让人以为功能坏了的行为。
     """
-    bridge = bridge()
-    if bridge is None:
+    # 局部变量别叫 bridge：它和模块顶部导入的 bridge() 同名，赋值会让整个函数
+    # 里的 bridge 变成局部变量，右边的 bridge() 反而读不到（UnboundLocalError）。
+    b = bridge()
+    if b is None:
         return fail("双向桥未启用（MC 服务器 → 桥接参数里可以打开）")
 
     payload = body()
@@ -266,7 +268,7 @@ def console_run():
     for sid in targets:
         label = known[sid]
         db.add_console(sid, kind="in", content=command, operator=operator)
-        if not bridge.is_online(sid):
+        if not b.is_online(sid):
             out = "这台服务器不在线（插件没连上双向桥）"
             db.add_console(sid, kind="out", content=out, operator="系统")
             results.append({"server_id": sid, "name": label, "success": False,
@@ -275,9 +277,9 @@ def console_run():
         try:
             # 命令一律以控制台身份执行（这样回显才能被插件捕获、回帧带回）；
             # player 只作为 PAPI 变量的解析上下文，填了就顺带解析 %xxx%
-            resp = call(bridge.run_command(sid, command, player_name=player,
-                                               enable_papi=bool(player)),
-                            timeout=20, what="远程命令")
+            resp = call(b.run_command(sid, command, player_name=player,
+                                      enable_papi=bool(player)),
+                        timeout=20, what="远程命令")
         except Exception as e:
             out = f"下发失败：{type(e).__name__}: {e}"
             db.add_console(sid, kind="out", content=out, operator="系统")
