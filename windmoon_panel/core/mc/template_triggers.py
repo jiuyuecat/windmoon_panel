@@ -24,7 +24,7 @@
 """
 
 from . import ctx, db, render, templates
-from .commands import plain_text
+from .ctx import plain_text
 
 #: 一条群消息最多出几张图（每个模板一张）
 MAX_IMAGES = 3

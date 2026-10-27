@@ -12,10 +12,8 @@ quit_options.json / robot.json 的改名部分），迁移时能直接搬、以�
 所以空值会被删键而不是存空串。
 """
 
-from flask import request
-
 from .. import db, settings
-from . import ctx
+from ..ctx import call, server_name, server_options
 from .common import atoi, body, fail, ok, truthy
 
 # 六条消息模板：键名、页面标题、支持的占位符。
@@ -52,7 +50,7 @@ def bind_get():
                 for k, label, ph in MESSAGE_FIELDS],
         modes={"bind": {str(k): v for k, v in BIND_MODES.items()},
                "code": {str(k): v for k, v in CODE_MODES.items()}},
-        servers=ctx.server_options(),
+        servers=server_options(),
         groups=[{"group_id": g["group_id"], "name": g["name"]} for g in db.list_groups()],
         code_stats=db.stats()["codes"],
     )
@@ -94,13 +92,11 @@ def bind_save():
                 basic["allow_unbind"] = truthy(incoming.get("allow_unbind"))
             if "general_prefix" in incoming:
                 basic["general_prefix"] = str(incoming.get("general_prefix") or "")
-            if "web_url" in incoming:
-                basic["web_url"] = str(incoming.get("web_url") or "")
             if "bind_required_servers" in incoming:
                 raw = incoming.get("bind_required_servers")
                 if not isinstance(raw, list):
                     return fail("「必须绑定的服务器」必须是数组")
-                known = {s["id"] for s in ctx.server_options()}
+                known = {s["id"] for s in server_options()}
                 basic["bind_required_servers"] = [str(s) for s in raw if str(s) in known]
 
         messages = dict(cfg.get("messages") or {})
@@ -117,7 +113,7 @@ def bind_save():
         target = str(payload.get("target") or "").strip()
         if not target:
             return fail("缺少目标" + ("服务器" if scope == "server" else "群号"))
-        if scope == "server" and not any(s["id"] == target for s in ctx.server_options()):
+        if scope == "server" and not any(s["id"] == target for s in server_options()):
             return fail("服务器不存在", 404)
         if scope == "group" and db.get_group(target) is None:
             return fail("群不存在", 404)
@@ -171,7 +167,7 @@ def bind_code():
         social_uuid = str(acc.get("uuid") or "")
 
     try:
-        row = ctx.call(
+        row = call(
             binding.issue_code_for(str(player.get("name") or ""),
                                    str(player.get("uuid") or ""), "", social_uuid),
             timeout=10, what="生成验证码")
@@ -210,9 +206,7 @@ def _normalize_allow_users(raw):
 def bind_query_get():
     cfg = settings.get("bind_query")
     cfg["allow_users"] = _normalize_allow_users(cfg.get("allow_users"))
-    return ok(config=cfg,
-              groups=[{"group_id": g["group_id"], "name": g["name"]}
-                      for g in db.list_groups()])
+    return ok(config=cfg)
 
 
 def bind_query_save():
@@ -264,13 +258,11 @@ def bind_query_do():
                     accounts.append(acc)
 
     for p in players:
-        p["servers"] = [{"id": s, "name": ctx.server_name(s) or s}
+        p["servers"] = [{"id": s, "name": server_name(s) or s}
                         for s in db.list_player_servers(p["id"])]
 
-    qcfg = settings.get("bind_query")
-    allow = _normalize_allow_users(qcfg.get("allow_users"))
     return ok(keyword=keyword, accounts=accounts, players=players,
-              allow_users=allow, hit=bool(players))
+              hit=bool(players))
 
 
 # ======================================================================
@@ -319,7 +311,6 @@ def quit_save():
     options = dict(settings.quit_options_all())
     item = dict(options.get(f"qq.{gid}") or {})
     item.update(fields)
-    options.pop(gid, None)          # 清掉早期版本可能写过的裸群号键
     options[f"qq.{gid}"] = item
     settings.save("quit_options", {"options": options})
     return ok(message="已保存", option=item)
@@ -331,10 +322,7 @@ def quit_save():
 
 def rename_get():
     cfg = settings.get("rename_options")
-    return ok(
-        config=cfg,
-        groups=[{"group_id": g["group_id"], "name": g["name"]} for g in db.list_groups()],
-    )
+    return ok(config=cfg)
 
 
 def rename_save():

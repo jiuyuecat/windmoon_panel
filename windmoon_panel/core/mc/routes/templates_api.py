@@ -10,7 +10,6 @@
     GET    /api/mc/admin/templates/detail         一个包的详情（模板清单、设置页路径）
     GET    /api/mc/admin/templates/keywords       某包的关键词配置
     POST   /api/mc/admin/templates/keywords/save  存关键词
-    POST   /api/mc/admin/templates/options/save   直接改模板配置（不经浏览器）
     POST   /api/mc/admin/templates/preview        试渲染一张图 → 返回 base64 预览
     GET    /api/mc/admin/templates/file           读包里的一个文件（给设置页用）
 
@@ -25,8 +24,8 @@ import binascii
 
 from flask import Response, request
 
-from .. import ctx, settings, templates
-from .common import atoi, body, fail, ok
+from .. import ctx, templates
+from .common import body, fail, ok
 
 
 def _server_ids() -> set:
@@ -112,10 +111,9 @@ def templates_detail():
     pkg = templates.get_package(pid)
     if pkg is None:
         return fail("模板包不存在", 404)
-    return ok(
-        item=_package_row(pkg, templates.keyword_summary()),
-        manifest=pkg["_raw"],
-    )
+    # 只回列表行要的那一份摘要，不带 manifest 原文 —— 详情弹窗用不到它，
+    # 而里面有大段的模板设置 schema，整个塞进响应白白撑大好几倍。
+    return ok(item=_package_row(pkg, templates.keyword_summary()))
 
 
 def keywords_get():
@@ -151,24 +149,6 @@ def keywords_save():
     if dropped:
         msg += f"（有 {dropped} 条指向了不存在的模板，已忽略）"
     return ok(message=msg, item={"pid": pid, "kvs": items})
-
-
-def options_save():
-    """直接改模板的配置（kvs）。模板自己的设置页也能改，这条是给
-    「模板设置页打不开 / 就改一个值」的场合兜底。"""
-    payload = body()
-    pid = str(payload.get("pid") or "").strip()
-    if templates.get_package(pid) is None:
-        return fail("模板包不存在", 404)
-    key = str(payload.get("key") or "options")
-    value = payload.get("value")
-    if value is None:
-        return fail("缺少 value")
-    if not isinstance(value, str):
-        import json
-        value = json.dumps(value, ensure_ascii=False)
-    templates.save_options(pid, key, value)
-    return ok(message="已保存")
 
 
 def templates_preview():
@@ -249,7 +229,6 @@ ROUTES = [
     (templates_detail, "/api/mc/admin/templates/detail", ["GET"]),
     (keywords_get, "/api/mc/admin/templates/keywords", ["GET"]),
     (keywords_save, "/api/mc/admin/templates/keywords/save", ["POST"]),
-    (options_save, "/api/mc/admin/templates/options/save", ["POST"]),
     (templates_preview, "/api/mc/admin/templates/preview", ["POST"]),
     (templates_file, "/api/mc/admin/templates/file", ["GET"]),
 ]

@@ -61,13 +61,3 @@ def page_args(default_limit: int = 50, max_limit: int = 200):
         "offset": (page - 1) * limit,
         "page": page,
     }
-
-
-def need(condition, message: str, code: int = 400):
-    """`if not x: return fail(...)` 的短写。返回 None 表示检查通过。
-
-    用法：
-        bad = need(sid, "缺少 server_id")
-        if bad: return bad
-    """
-    return None if condition else fail(message, code)

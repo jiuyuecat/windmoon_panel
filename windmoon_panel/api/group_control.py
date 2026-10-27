@@ -74,6 +74,10 @@ class GroupControlManager:
         self._features: Dict[str, Dict[str, Any]] = {}
         self._lock = threading.RLock()
         self._routes_registered = False
+        # 插件 config.json 的进程内缓存：config_path -> (mtime, 解析后的 dict)。
+        # 每条群消息都会经 is_enabled() 查白名单，直读文件的话一次消息风暴
+        # 就是几百次磁盘读。mtime 没变直接用缓存，变了（面板写回、手改）重读。
+        self._config_cache: Dict[str, Any] = {}
 
     # =================================================================
     # 插件侧：注册
@@ -160,7 +164,7 @@ class GroupControlManager:
         meta = self._features.get(feature)
         if not meta:
             return []
-        data = _read_json(meta["config_path"], {}) or {}
+        data = self._plugin_config(meta["config_path"])
         section = data.get(CONFIG_SECTION) or {}
         raw = section.get(feature)
         if raw is None:
@@ -231,6 +235,31 @@ class GroupControlManager:
     # 内部
     # =================================================================
 
+    def _plugin_config(self, config_path: str, fresh_data=None) -> dict:
+        """读插件 config.json，带 (mtime) 门控的进程内缓存（并发走 self._lock）。
+
+        mtime 与缓存一致时直接返回缓存，不一致（首次读、面板写回、手改）才落盘
+        重读。`fresh_data` 不为 None 时表示「刚写完这个文件」，直接把这份新数据
+        放进缓存 —— 省掉一次重读，也避开 mtime 时间粒度太粗导致的不一致。
+        """
+        try:
+            mtime = os.path.getmtime(config_path)
+        except OSError:
+            mtime = None
+        with self._lock:
+            if fresh_data is None and mtime is not None:
+                cached = self._config_cache.get(config_path)
+                if cached is not None and cached[0] == mtime:
+                    return cached[1]
+            if fresh_data is None:
+                data = _read_json(config_path, {}) or {}
+                if not isinstance(data, dict):
+                    data = {}
+            else:
+                data = fresh_data
+            self._config_cache[config_path] = (mtime, data)
+            return data
+
     def _default_feature_of(self, meta) -> str:
         # 「一个插件只有一组群」的兼容路径：该插件注册的唯一 feature
         same = [f for f, m in self._features.items() if m["plugin"] == meta["plugin"]]
@@ -241,7 +270,7 @@ class GroupControlManager:
         问面板「当前登录用户有没有这个功能所属插件的权限」。没权限返回一个 403 响应，
         有权限返回 None。
 
-        为什么不在这条路由上挂 `admin_guard`：它是**多个插件共用**的一条路由
+        为什么不在这条路由上挂 `require_admin`：它是**多个插件共用**的一条路由
         （feature 不同、归属插件也不同），挂管理员校验等于要求「既被授予了这个插件、
         又得是管理员」—— 那管理员把插件勾给某个人就白勾了，页面打得开、数据全 403。
         所以改成按 feature 现查归属插件。
@@ -447,6 +476,8 @@ class GroupControlManager:
             section['updated_at'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
             data[CONFIG_SECTION] = section
             _atomic_write_json(config_path, data)
+            # 写回成功后同步进程内缓存，groups_of()/is_enabled() 立刻看到新白名单
+            self._plugin_config(config_path, fresh_data=data)
         except PermissionError:
             return flask.jsonify({
                 'success': False,

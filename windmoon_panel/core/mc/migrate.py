@@ -79,11 +79,12 @@ def _rows(conn, sql, args=()) -> List[sqlite3.Row]:
 # ======================================================================
 
 def migrate(easybot_dir: str, *, with_records: bool = False,
-            record_limit: int = 0, logger=None) -> Dict[str, Any]:
+            record_limit: int = 0, backup: bool = True, logger=None) -> Dict[str, Any]:
     """执行一次迁移，返回报告。
 
     with_records: 是否连 83 万条历史记录一起搬（默认 False）。
     record_limit: >0 时最多搬这么多条记录（先试跑用）。
+    backup: 动手前是否先备份我们自己的库（默认 True；重复试跑可关掉）。
     """
     report: Dict[str, Any] = {
         "source": os.path.join(easybot_dir, "EasyBot.db"),
@@ -101,10 +102,11 @@ def migrate(easybot_dir: str, *, with_records: bool = False,
     if not os.path.exists(easybot_dir):
         raise FileNotFoundError(f"EasyBot 目录不存在: {easybot_dir}")
 
-    # ---- 先备份自己的库 ----
-    backup = backup_db()
+    # ---- 先备份自己的库（backup=False 时明确跳过）----
     if backup:
-        report["backup"] = backup
+        bak = backup_db()
+        if bak:
+            report["backup"] = bak
 
     conn = _open_source(easybot_dir)
     try:
@@ -113,11 +115,11 @@ def migrate(easybot_dir: str, *, with_records: bool = False,
         _migrate_players(conn, report, server_map, logger)
         _migrate_groups(conn, report, logger)
         if with_records:
-            _migrate_records(conn, report, server_map, record_limit, logger)
+            _migrate_records(conn, report, record_limit, logger)
     finally:
         conn.close()
 
-    _migrate_configs(easybot_dir, report, server_map, logger)
+    _migrate_configs(easybot_dir, report, logger)
     _migrate_welcome(easybot_dir, report, logger)
 
     db.set_meta("easybot_migrated_at", str(db.now()))
@@ -178,6 +180,22 @@ def _migrate_players(conn, report, server_map, logger) -> None:
     rows = sorted(_rows(conn, "SELECT * FROM Player"),
                   key=lambda r: db.parse_dotnet_time(r["LastUpdatedTime"], default=0))
 
+    # 整表预载。之前是循环里逐玩家各查一遍 SocialAccount / PlayerServerInfo，
+    # 一千多个玩家就是两千多次查询；一次读进 dict，循环里只做内存查找。
+    social_by_id: Dict[int, sqlite3.Row] = {}
+    for srow in _rows(conn, "SELECT * FROM SocialAccount"):
+        try:
+            social_by_id[int(srow["Id"])] = srow
+        except (TypeError, ValueError):
+            continue
+    servers_by_player: Dict[int, list] = {}
+    for ps in _rows(conn, "SELECT * FROM PlayerServerInfo"):
+        try:
+            pid_key = int(ps["PlayersId"])
+            servers_by_player.setdefault(pid_key, []).append(int(ps["ServersId"] or 0))
+        except (TypeError, ValueError):
+            continue
+
     for row in rows:
         name = str(row["Name"] or "").strip()
         if not name:
@@ -189,11 +207,14 @@ def _migrate_players(conn, report, server_map, logger) -> None:
         social_id = None
         eb_social_id = row["SocialAccountId"]
         if eb_social_id:
-            srow = _rows(conn, "SELECT * FROM SocialAccount WHERE Id=?", (eb_social_id,))
-            if srow:
-                acc_uuid = str(srow[0]["Uuid"] or "").strip()
+            try:
+                srow = social_by_id.get(int(eb_social_id))
+            except (TypeError, ValueError):
+                srow = None
+            if srow is not None:
+                acc_uuid = str(srow["Uuid"] or "").strip()
                 if acc_uuid:
-                    acc = db.find_social_account(str(srow[0]["Platform"] or "qq"), acc_uuid)
+                    acc = db.find_social_account(str(srow["Platform"] or "qq"), acc_uuid)
                     if acc:
                         social_id = acc["id"]
 
@@ -225,9 +246,12 @@ def _migrate_players(conn, report, server_map, logger) -> None:
                 f"EasyBot 里是两行，已合并为一行")
 
         # 归属的服务器
-        for ps in _rows(conn, "SELECT * FROM PlayerServerInfo WHERE PlayersId=?",
-                        (row["Id"],)):
-            ours = server_map.get(int(ps["ServersId"] or 0))
+        try:
+            eb_sids = servers_by_player.get(int(row["Id"])) or []
+        except (TypeError, ValueError):
+            eb_sids = []
+        for eb_sid in eb_sids:
+            ours = server_map.get(eb_sid)
             if ours:
                 db.add_player_server(player["id"], ours)
                 report["player_servers"] += 1
@@ -256,7 +280,7 @@ def _migrate_groups(conn, report, logger) -> None:
     _log(logger, f"群组: {report['groups']}")
 
 
-def _migrate_records(conn, report, server_map, limit, logger) -> None:
+def _migrate_records(conn, report, limit, logger) -> None:
     """历史记录。量大（83 万条），逐条插入会很慢，所以用一条 INSERT 批量写。"""
     sql = "SELECT * FROM PlayerRecords"
     if limit and limit > 0:
@@ -306,7 +330,7 @@ def _server_of_token(token: str) -> str:
 # 配置
 # ======================================================================
 
-def _migrate_configs(easybot_dir: str, report, server_map, logger) -> None:
+def _migrate_configs(easybot_dir: str, report, logger) -> None:
     dp = os.path.join(easybot_dir, "dp")
 
     # ---- 直接的 JSON 配置 ----
@@ -320,7 +344,7 @@ def _migrate_configs(easybot_dir: str, report, server_map, logger) -> None:
             continue
         # sync / commands 这类是按 EasyBot token 索引的，尽量换成我们的 id
         if key == "sync":
-            data = _remap_sync(data, server_map, report)
+            data = _remap_sync(data, report)
         elif key == "bind_config":
             data = _remap_bind_config(data, report)
         settings.save(key, data)
@@ -365,7 +389,7 @@ def _migrate_configs(easybot_dir: str, report, server_map, logger) -> None:
     _log(logger, f"配置: {len(report['configs'])} 份")
 
 
-def _remap_sync(data, server_map, report):
+def _remap_sync(data, report):
     """sync.json 的键是 EasyBot token。能对上的换成我们的服务器 id；
     对不上的（多半是早就下线、删掉的服务器）**保留原键**，不丢配置，
     但在报告里提一句 —— 那些条目在面板上点不到，用户心里得有数。"""
@@ -496,6 +520,19 @@ def backup_db() -> Optional[str]:
 # 给页面用的入口（自动找源库 / 预览 / 执行 / 状态）
 # ======================================================================
 
+def _panel_root_from_db() -> str:
+    """从库文件路径反推面板根：`<面板根>/data/mc/mc_core.db` → `<面板根>`。
+
+    CLI（`python -m core.mc.migrate`）里没有 service.init，ctx.panel_root() 是空的；
+    但 db.bind 一定跑过，库文件路径反推最稳。反推出的目录不存在就返回空串。
+    """
+    path = db.db_path()
+    if not path:
+        return ""
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(path))))
+    return root if os.path.isdir(root) else ""
+
+
 def find_source() -> str:
     """自动找一个 EasyBot 目录。
 
@@ -506,8 +543,10 @@ def find_source() -> str:
     if env and os.path.exists(os.path.join(env, "EasyBot.db")):
         return os.path.abspath(env)
 
-    # 从面板根目录开始往上走（不再依赖本文件在目录树里的深度）
-    here = ctx.panel_root() or os.path.abspath(os.getcwd())
+    # 面板根：优先 ctx 里注入的，其次从库文件路径反推，最后退回当前目录。
+    # ctx 在函数内延迟导入 —— migrate 挂在 service 的 import 链上，稳字当头。
+    from . import ctx
+    here = ctx.panel_root() or _panel_root_from_db() or os.path.abspath(os.getcwd())
     for _ in range(4):
         if os.path.exists(os.path.join(here, "EasyBot.db")):
             return here
@@ -606,33 +645,10 @@ def run(source: Optional[str] = None, *, include_records: bool = False,
     path = _resolve_dir(source)
     if not path:
         return {"error": "没找到 EasyBot 目录，请手动填写（目录里要有 EasyBot.db）"}
-    if not backup:
-        # 用户明确说不要备份 —— 但备份是我们唯一的退路，所以只跳过「再存一份」，
-        # 保留 db.migrate 内部那一次。
-        pass
-    report = migrate(path, with_records=include_records,
+    report = migrate(path, with_records=include_records, backup=backup,
                      record_limit=record_limit, logger=logger)
     report["dir"] = path
     report["summary"] = _summary(report)
-    return report
-
-
-def import_records(source: Optional[str] = None, *, limit: int = 0) -> Dict[str, Any]:
-    """只补历史记录（先跑过一次不带记录的导入之后用）。"""
-    path = _resolve_dir(source)
-    if not path:
-        return {"error": "没找到 EasyBot 目录"}
-
-    conn = _open_source(path)
-    try:
-        if not _table_exists(conn, "PlayerRecords"):
-            return {"error": "源库里没有 PlayerRecords 表"}
-        total = conn.execute("SELECT COUNT(*) AS c FROM PlayerRecords").fetchone()["c"]
-        report: Dict[str, Any] = {"records": 0, "total_source": total, "warnings": []}
-        _migrate_records(conn, report, {}, limit, None)
-    finally:
-        conn.close()
-    report["summary"] = f"导入历史记录 {report['records']} 条（源库共 {report['total_source']} 条）"
     return report
 
 

@@ -6,6 +6,7 @@ AuthManager - 认证与用户管理核心
 """
 
 import os
+import threading
 import yaml
 from pathlib import Path
 from typing import Optional, Dict, Any
@@ -18,9 +19,15 @@ AUTH_FILE = DATA_DIR / "auth.yaml"
 
 
 class AuthManager:
-    """用户认证管理器"""
+    """用户认证管理器
+
+    面板是 gevent 且未打 monkey patch，写路径（改内存 + _save 落盘）可能从
+    请求线程和后台线程同时进来，用一把 threading.Lock 串行化，避免两个写
+    请求互相覆盖（后写盘的会把先写盘的改动整个冲掉）。
+    """
 
     def __init__(self):
+        self._lock = threading.Lock()
         self._ensure_file()
         self._data = self._load()
 
@@ -66,29 +73,31 @@ class AuthManager:
 
     def create_user(self, username: str, password: str, role: str = "user") -> bool:
         """创建新用户，返回是否成功"""
-        if self.user_exists(username):
-            return False
-        if not username or not password:
-            return False
+        with self._lock:
+            if self.user_exists(username):
+                return False
+            if not username or not password:
+                return False
 
-        self._data["users"][username] = {
-            "password_hash": generate_password_hash(password),
-            "role": role,
-            "created_at": datetime.now().isoformat(),
-            # 新用户默认一个插件都不给，由管理员在「用户管理」里逐个勾。
-            # admin 角色不看这个名单（见 can_use_plugin）。
-            "plugins": [],
-        }
-        self._save()
-        return True
+            self._data["users"][username] = {
+                "password_hash": generate_password_hash(password),
+                "role": role,
+                "created_at": datetime.now().isoformat(),
+                # 新用户默认一个插件都不给，由管理员在「用户管理」里逐个勾。
+                # admin 角色不看这个名单（见 can_use_plugin）。
+                "plugins": [],
+            }
+            self._save()
+            return True
 
     def delete_user(self, username: str) -> bool:
         """删除用户"""
-        if not self.user_exists(username):
-            return False
-        del self._data["users"][username]
-        self._save()
-        return True
+        with self._lock:
+            if not self.user_exists(username):
+                return False
+            del self._data["users"][username]
+            self._save()
+            return True
 
     def rename_user(self, old_name: str, new_name: str) -> bool:
         """改名。除用户名外的一切字段（密码、角色、插件名单、注册时间）原样保留。
@@ -97,36 +106,39 @@ class AuthManager:
         `pop` 再塞回去会把这个人挪到列表末尾，用户管理页的排序就跟着跳，
         所以整体重建一遍、只换那一把 key，顺序不动。
         """
-        if not self.user_exists(old_name):
-            return False
-        if new_name == old_name:
+        with self._lock:
+            if not self.user_exists(old_name):
+                return False
+            if new_name == old_name:
+                return True
+            if self.user_exists(new_name):
+                return False
+            users = self._data.get("users", {})
+            self._data["users"] = {
+                (new_name if k == old_name else k): v for k, v in users.items()
+            }
+            self._save()
             return True
-        if self.user_exists(new_name):
-            return False
-        users = self._data.get("users", {})
-        self._data["users"] = {
-            (new_name if k == old_name else k): v for k, v in users.items()
-        }
-        self._save()
-        return True
 
     def change_password(self, username: str, new_password: str) -> bool:
         """修改密码"""
-        user = self.get_user(username)
-        if not user:
-            return False
-        user["password_hash"] = generate_password_hash(new_password)
-        self._save()
-        return True
+        with self._lock:
+            user = self.get_user(username)
+            if not user:
+                return False
+            user["password_hash"] = generate_password_hash(new_password)
+            self._save()
+            return True
 
     def change_role(self, username: str, new_role: str) -> bool:
         """修改用户角色"""
-        user = self.get_user(username)
-        if not user:
-            return False
-        user["role"] = new_role
-        self._save()
-        return True
+        with self._lock:
+            user = self.get_user(username)
+            if not user:
+                return False
+            user["role"] = new_role
+            self._save()
+            return True
 
     def verify_password(self, username: str, password: str) -> bool:
         """验证密码"""
@@ -136,7 +148,8 @@ class AuthManager:
         return check_password_hash(user["password_hash"], password)
 
     def get_role(self, username: str) -> str:
-        """获取用户角色，默认 user"""
+        """获取用户角色。用户不存在时返回空串（check_role 对空串一律拒绝，
+        不会误放行）；用户存在但没有 role 字段时按 user 处理。"""
         user = self.get_user(username)
         return user.get("role", "user") if user else ""
 
@@ -165,17 +178,18 @@ class AuthManager:
 
     def set_plugins(self, username: str, plugins) -> bool:
         """整体替换该用户的插件名单（去重、保序、丢空值）。"""
-        user = self.get_user(username)
-        if not user:
-            return False
-        clean = []
-        for page in (plugins or []):
-            page = str(page).strip()
-            if page and page not in clean:
-                clean.append(page)
-        user["plugins"] = clean
-        self._save()
-        return True
+        with self._lock:
+            user = self.get_user(username)
+            if not user:
+                return False
+            clean = []
+            for page in (plugins or []):
+                page = str(page).strip()
+                if page and page not in clean:
+                    clean.append(page)
+            user["plugins"] = clean
+            self._save()
+            return True
 
     def can_use_plugin(self, username: str, plugin: str) -> bool:
         """能否使用某个插件。管理员永远可以；普通用户查自己的名单。"""

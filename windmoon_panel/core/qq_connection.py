@@ -118,13 +118,6 @@ def act_get_stranger_info(user_id: int, no_cache: bool = False) -> dict:
             "params": {"user_id": user_id, "no_cache": bool(no_cache)}}
 
 
-def act_set_friend_add_request(flag: str, approve: bool = True, remark: str = "") -> dict:
-    params = {"flag": flag, "approve": bool(approve)}
-    if remark:
-        params["remark"] = remark
-    return {"action": "set_friend_add_request", "params": params}
-
-
 class QQNotConnected(RuntimeError):
     """QQ 未连接时调用出站接口抛出。刻意不做静默排队 —— 面板上点了按钮没反应，
     用户会以为是 bug，明确报「未连接」更好排查。"""
@@ -602,13 +595,15 @@ class QQConnection:
             pass
 
     def status(self) -> dict:
+        """连接状态快照（给面板的 /api/state 等接口用）。
+
+        只放前端真正读的字段：连接参数（uri/scope）从 settings 里来，
+        排队中的请求数纯调试用 —— 都不往外送。
+        """
         return {
             "connected": self._connected,
-            "uri": self.uri,
-            "scope": sorted(self.scope),
             "reconnect_count": self.reconnect_count,
             "last_error": self.last_error,
-            "pending_requests": len(self._pending),
         }
 
     def __repr__(self) -> str:

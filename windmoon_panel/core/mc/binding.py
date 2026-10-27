@@ -306,9 +306,8 @@ async def _find_player(row: Optional[dict], name: str) -> Optional[dict]:
         return found
     # 精确匹配不到时试一次忽略大小写 —— 群里手打名字经常漏掉大写。
     # 只在**唯一命中**时才采用，多个候选就老实报失败，别猜。
-    low = name.lower()
-    rows, _total = await ctx.ablocking(db.list_players, "", 300, 0, False)
-    hits = [p for p in rows or [] if str(p.get("name") or "").lower() == low]
+    # （查询本身在 SQL 里用 lower() 比，不再把几百行拉进 Python。）
+    hits = await ctx.ablocking(db.find_players_by_name_ci, name)
     return hits[0] if len(hits) == 1 else None
 
 
@@ -331,20 +330,12 @@ async def _complete(gid: str, uid: str, basic: dict, messages: dict, *,
         return
 
     target_name = str(player.get("name") or "")
-    if player.get("social_account_id") and \
-            int(player["social_account_id"]) != int(social["id"]):
-        other = await ctx.ablocking(db.get_social_account, player["social_account_id"])
-        who = (other or {}).get("name") or (other or {}).get("uuid") or "别的账号"
-        await ctx.asend_group(gid, render_message(
-            messages.get("bind_failed", ""), user=target_name,
-            why=f"这个游戏账号已经绑定了 {who}"))
-        return
-
     max_bind = int(basic.get("max_bind_count") or 0)
-    ok, why = await ctx.ablocking(db.bind_player_social, player["id"], social["id"], max_bind)
+    ok, why, owner = await _try_bind(player, social, max_bind)
     if not ok:
         await ctx.asend_group(gid, render_message(
-            messages.get("bind_failed", ""), user=target_name, why=why))
+            messages.get("bind_failed", ""), user=target_name,
+            why=f"这个游戏账号{why}" if owner else why))
         return
 
     if row is not None and row.get("code"):
@@ -355,6 +346,25 @@ async def _complete(gid: str, uid: str, basic: dict, messages: dict, *,
         social=str(social.get("uuid") or "")))
     await ctx.aemit("mc.bound", player=player, social=social, group_id=gid, uid=uid)
     await _notify_release(player, social)
+
+
+async def _try_bind(player: dict, social: dict, max_bind: int) -> tuple:
+    """绑定前最后两道检查 + 落库，`_complete` 与 `confirm_in_game` 共用：
+
+    1. 玩家已经绑在**别的**社交账号名下 → 拒绝；
+    2. 过「最大绑定数」限制（db.bind_player_social 内做）→ 落库。
+
+    返回 (ok, why, who)。ok=False 时 why 是能直接填 `#why` 占位符的原因；
+    who 是「绑到了谁」的账号名（仅第一种失败时非空 —— 两条入口的这句话文案
+    一个带「这个游戏账号」前缀一个不带，所以谁失望谁自己拼，这里不替他们定稿）。
+    """
+    if player.get("social_account_id") and \
+            int(player["social_account_id"]) != int(social["id"]):
+        other = await ctx.ablocking(db.get_social_account, player["social_account_id"])
+        who = (other or {}).get("name") or (other or {}).get("uuid") or "别的账号"
+        return False, f"已经绑定了 {who}", who
+    ok, why = await ctx.ablocking(db.bind_player_social, player["id"], social["id"], max_bind)
+    return bool(ok), str(why or ""), ""
 
 
 async def _notify_release(player: dict, social: dict) -> None:
@@ -479,16 +489,8 @@ async def confirm_in_game(name: str, uuid: str, code: str, server_id: str) -> di
     if player is None:
         player = await ctx.ablocking(db.upsert_player, name, uuid)
 
-    if player.get("social_account_id") and \
-            int(player["social_account_id"]) != int(social["id"]):
-        other = await ctx.ablocking(db.get_social_account, player["social_account_id"])
-        who = (other or {}).get("name") or (other or {}).get("uuid") or "别的账号"
-        return {"success": False,
-                "message": render_message(messages.get("bind_failed", ""), user=name,
-                                          why=f"已经绑定了 {who}")}
-
     max_bind = int(basic.get("max_bind_count") or 0)
-    ok, why = await ctx.ablocking(db.bind_player_social, player["id"], social["id"], max_bind)
+    ok, why, _owner = await _try_bind(player, social, max_bind)
     if not ok:
         return {"success": False,
                 "message": render_message(messages.get("bind_failed", ""), user=name, why=why)}
@@ -522,14 +524,6 @@ async def issue_code_for(name: str, uuid: str, server_id: str,
 # 绑定查询（挂在群内「我的绑定 / 查询 xxx」上）
 # ======================================================================
 
-_CQ_RE = re.compile(r"\[CQ:[^\]]+\]")
-
-
-def _plain(text: str) -> str:
-    """去掉 CQ 码只留纯文本 —— @某人 的消息里混着 CQ 码，直接比会匹配不上。"""
-    return _CQ_RE.sub("", text or "").strip()
-
-
 async def on_query_message(ev) -> None:
     """绑定查询（`bind_query_config`）。
 
@@ -541,7 +535,7 @@ async def on_query_message(ev) -> None:
     if not cfg.get("enable", True):
         return
 
-    text = _plain(str(ev.text or ""))
+    text = ctx.plain_text(str(ev.text or ""))
     prefix = str(cfg.get("prefix") or "")
     q_self = prefix + str(cfg.get("q_self") or "我的绑定")
     q_other = prefix + str(cfg.get("q_other") or "查询")

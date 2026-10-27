@@ -24,6 +24,7 @@ mc_console 的共享上下文
 """
 
 import os
+import re
 from typing import Optional
 
 from . import store
@@ -39,6 +40,14 @@ _log = None
 
 _dirs = {"package": "", "data": ""}
 _panel = {"root": "", "port": 56789, "version": ""}
+
+#: CQ 码。@机器人 之后跟的关键词要能匹配上，取纯文本时得把它剥掉。
+_CQ_RE = re.compile(r"\[CQ:[^\]]+\]")
+
+
+def plain_text(raw: str) -> str:
+    """去掉 CQ 码只留纯文本。命令/绑定/模板关键词的匹配入口都用这一份。"""
+    return _CQ_RE.sub("", str(raw or "")).strip()
 
 
 def bind(runtime, bus, qq, qq_sync, render, log) -> None:
@@ -75,18 +84,6 @@ def bind_panel(root: str, port: int, version: str) -> None:
     except (TypeError, ValueError):
         _panel["port"] = 56789
     _panel["version"] = str(version or "")
-
-
-def runtime():
-    return _runtime
-
-
-def bus():
-    return _bus
-
-
-def logger():
-    return _log
 
 
 def bridge():
@@ -293,24 +290,7 @@ def papi_text(server_id: str, text: str, player_name: str = "") -> Optional[str]
         return None
     if not resp or resp.get("success") is False:
         return None
-    for key in ("text", "result"):
-        value = resp.get(key)
-        if value:
-            return str(value)
-    return None
-
-
-async def apapi_text(server_id: str, text: str, player_name: str = "") -> Optional[str]:
-    """异步侧问服务器解析 PAPI 文本。"""
-    resp = await arequest(server_id, P.papi_query(text, player_name=player_name),
-                          timeout=15.0)
-    if not resp or resp.get("success") is False:
-        return None
-    for key in ("text", "result"):
-        value = resp.get(key)
-        if value:
-            return str(value)
-    return None
+    return P.frame_text(resp, ("text", "result"))
 
 
 # ======================================================================
@@ -329,11 +309,6 @@ def render_service():
 # ======================================================================
 # 路径与面板信息
 # ======================================================================
-
-def package_dir() -> str:
-    """本模块的代码目录（`core/mc/`），只读，用来找内置模板种子。"""
-    return _dirs["package"]
-
 
 def data_dir() -> str:
     """本模块的运行时数据目录（`<面板根>/data/mc/`，绝对路径）。"""

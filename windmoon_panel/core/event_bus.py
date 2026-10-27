@@ -54,7 +54,6 @@ class Event:
         self.name = name
         self.data = data
         self._stopped = False
-        self.handled_by: List[str] = []   # 记录已执行过的监听器归属，便于排查
 
     @property
     def stopped(self) -> bool:
@@ -156,13 +155,18 @@ class EventBus:
         removed = 0
         with self._lock:
             names = [event_name] if event_name else list(self._listeners)
+            # 只给 event_name（fn/owner 都为空）= 清空该事件的全部监听器。
+            # 以前这种情况一个都摘不掉（条件里 fn/owner 必须有一个非空），
+            # 文档承诺的「清空某个事件」实际是空操作。
+            wipe_event = fn is None and owner is None and event_name is not None
             for name in names:
                 listeners = self._listeners.get(name)
                 if not listeners:
                     continue
                 keep = []
                 for item in listeners:
-                    if (fn is not None and item.fn is fn) or \
+                    if wipe_event or \
+                       (fn is not None and item.fn is fn) or \
                        (owner is not None and item.owner == owner):
                         removed += 1
                         continue
@@ -173,10 +177,6 @@ class EventBus:
                     del self._listeners[name]
         return removed
 
-    def clear(self) -> None:
-        with self._lock:
-            self._listeners.clear()
-
     # ------------------------------------------------------------------
     # 查询
     # ------------------------------------------------------------------
@@ -184,14 +184,6 @@ class EventBus:
     def listeners_of(self, event_name: str) -> List[_Listener]:
         with self._lock:
             return list(self._listeners.get(event_name, []))
-
-    def event_names(self) -> List[str]:
-        with self._lock:
-            return list(self._listeners)
-
-    def has_listeners(self, event_name: str) -> bool:
-        with self._lock:
-            return bool(self._listeners.get(event_name))
 
     # ------------------------------------------------------------------
     # 派发
@@ -218,8 +210,6 @@ class EventBus:
         for listener in listeners:
             if event.stopped:
                 break
-            if listener.owner:
-                event.handled_by.append(listener.owner)
             try:
                 result = listener.fn(event)
                 if inspect.isawaitable(result):

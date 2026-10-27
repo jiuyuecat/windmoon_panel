@@ -52,11 +52,7 @@ _JS = r'''
             '<span class="switch shrink-0"><input type="checkbox" data-t="' + t[0] + '"' +
               (c[t[0]] ? ' checked' : '') + '><i></i></span>' +
           '</div>';
-        }).join('') +
-        (d.hint
-          ? '<p class="hint" style="margin-top:12px;padding:10px;background:var(--surface-2);border-radius:8px">' +
-            K.esc(d.hint) + '</p>'
-          : '');
+        }).join('');
     });
   }
 

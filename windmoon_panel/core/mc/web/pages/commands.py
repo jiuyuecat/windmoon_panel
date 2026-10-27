@@ -15,11 +15,10 @@
     现状收回内存，重画不会冲掉没保存的编辑
   - 一次群消息能触发多少条命令不做上限（3.9.4 起删除了原 5 条的防刷屏上限）
 
-权限档只开放四个（settings.COMMAND_PERMS）：所有人、已绑定的用户、群主及群管理员、
-仅群主。自定义角色 / 仅面板管理员不再出现在命令编辑器里，但档位本身保留 ——
-远程命令、群名片放行还在用角色档（万一哪条命令还存着角色档，编辑器会显示一个
-只读的「旧档位」段；角色名单的增删不在这页，页面下方原来自带的那两块
-「匹配测试 / 自定义角色」已于 3.9.x 应用户要求删除）。
+权限档只开放四个：所有人、已绑定的用户、群主及群管理员、仅群主。自定义角色 /
+仅面板管理员等旧档位不再出现在命令编辑器里 —— 远程命令、群名片放行还在用角色档，
+但角色名单的增删不在这页（页面下方原来自带的那两块「匹配测试 / 自定义角色」
+已于 3.9.x 应用户要求删除）。
 
 命令的字段名照 EasyBot 原样（CommandName / Type / Scopes / RunOptions…），
 迁移过来的数据能直接编辑保存回去。
@@ -72,7 +71,6 @@ _CSS = """
   margin-bottom: 6px; }
 .mccmd-perms { display: flex; width: 100%; }
 .mccmd-perms button { flex: 1; padding: 5px 4px; font-size: 12px; white-space: nowrap; }
-.mccmd-legacy { color: var(--warn) !important; }
 .mccmd-txt { flex: none; background: var(--primary-soft); color: var(--primary);
   border-radius: 5px; padding: 2px 5px; font-size: 10.5px; font-weight: 700;
   letter-spacing: .4px; }
@@ -98,9 +96,8 @@ _JS = r'''
 
   var TYPE_BADGE = { 0: '文本', 1: '指令', 2: 'PAPI' };
   var TYPE_ICON = { 0: 'font', 1: 'terminal', 2: 'link' };
-  /* 编辑器只开放这四档（settings.COMMAND_PERMS）。3.9.3 之前存过的 3=自定义角色 /
-     4=仅面板管理员 / 5=旧「已绑定」码，由 3.9.4 迁移归位；万一仍出现未知值，
-     会追加一个「旧档位」段显示真实值，不会悄悄改掉 */
+  /* 编辑器只开放这四档。3.9.3 之前存过的 3=自定义角色 / 4=仅面板管理员 /
+     5=旧「已绑定」码，已由 3.9.4 迁移归位到这四档之内 */
   var PERM_OPTS = [
     { v: '0', label: '所有人' },
     { v: '3', label: '已绑定的用户' },
@@ -115,11 +112,6 @@ _JS = r'''
     var hit = null;
     servers().forEach(function (s) { if (String(s.id) === String(id)) hit = s.name; });
     return hit || id;
-  }
-  function item(id) {
-    var hit = null;
-    S.items.forEach(function (c) { if (String(c.id) === String(id)) hit = c; });
-    return hit;
   }
   function updateSaveBtn() {
     var btn = document.getElementById('mc-cmd-save');
@@ -270,10 +262,6 @@ _JS = r'''
       return '<button type="button" data-p="' + o.v + '"' +
         (o.v === perm ? ' class="on"' : '') + '>' + o.label + '</button>';
     }).join('');
-    if (!PERM_OPTS.some(function (o) { return o.v === perm; })) {
-      perms += '<button type="button" data-p="' + K.esc(perm) + '" class="on mccmd-legacy">' +
-        K.esc((S.data.perm_labels || {})[perm] || '权限档 ' + perm) + '</button>';
-    }
 
     return '<div class="card mccmd' + (c.id ? '' : ' newcard') + (dirty ? ' dirty' : '') + '"' +
       ' data-cid="' + K.esc(c.id || '') + '" data-type="' + type + '" data-perm="' + K.esc(perm) + '">' +

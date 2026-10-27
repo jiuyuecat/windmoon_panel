@@ -230,3 +230,18 @@ def callback_id_of(frame: dict) -> str:
 def is_request(frame: dict) -> bool:
     """带了 callback_id 的 Packet 是请求，对方必须回一帧 CallBack。"""
     return bool(callback_id_of(frame))
+
+
+def frame_text(resp: Optional[dict], keys=("text", "result")) -> Optional[str]:
+    """从回帧里取第一个非空的文本字段，没有返回 None。
+
+    插件的回帧字段名历史上不统一：PAPI 查询回 `text`、跑命令回 `result`、
+    出错回 `message`。各调用方按自己关心的顺序传 `keys`，取值逻辑集中这一处。
+    """
+    if not isinstance(resp, dict):
+        return None
+    for key in keys:
+        value = resp.get(key)
+        if value:
+            return str(value)
+    return None

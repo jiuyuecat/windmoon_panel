@@ -151,18 +151,16 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .grow { flex: 1; min-width: 0; }
 .shrink-0 { flex: none; }
 .gap-1 { gap: 4px; } .gap-2 { gap: 8px; } .gap-3 { gap: 12px; } .gap-4 { gap: 16px; }
-.ml-auto { margin-left: auto; } .mr-auto { margin-right: auto; }
+.ml-auto { margin-left: auto; }
 .mt-1 { margin-top: 4px; }  .mt-2 { margin-top: 8px; }
 .mt-3 { margin-top: 12px; } .mt-4 { margin-top: 16px; }
 .mb-1 { margin-bottom: 4px; }  .mb-2 { margin-bottom: 8px; }
 .mb-3 { margin-bottom: 12px; } .mb-4 { margin-bottom: 16px; }
-.p-0 { padding: 0; }
 .w-full { width: 100%; }
 .hidden { display: none !important; }
 .nowrap { white-space: nowrap; }
 .text-xs { font-size: 11.5px; }
 .text-sm { font-size: 13px; }
-.text-base { font-size: 14px; }
 .text-lg { font-size: 16px; }
 .muted { color: var(--muted); }
 .subtle { color: var(--subtle); }
@@ -172,7 +170,6 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .center { text-align: center; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stack > * + * { margin-top: 16px; }
-.divider { height: 1px; background: var(--border); margin: 16px 0; }
 
 /* ====================== 4. 组件 ====================== */
 
@@ -214,16 +211,11 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 
 .grid { display: grid; gap: 16px; }
 /* 默认（stretch）同行卡片会拉成一样高 —— 仪表盘就是靠这个把左列「系统资源」
-   撑到和右边「系统信息 + QQ 连接」一样高，两列底边齐平。哪张网格不想要这个
-   行为（拉齐会在矮卡片底下留一片空边框），就加 .start 各收各的边。 */
-.grid.start { align-items: start; }
+   撑到和右边「系统信息 + QQ 连接」一样高，两列底边齐平。 */
 .grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .grid.cols-auto { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
-/* 左窄右宽的 2:3 两列。「系统设置」拿它配对：左边放一行就装得下的简单设置
-   （主题 / 曲线），右边放天生要宽度的控件（网卡下拉框 / 磁盘清单）。 */
-.grid.split { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
 /* 左宽右窄的 3:2 两列。「仪表盘」拿它配对：左边放折线图（越宽越好看），
    右边放键值对（太宽反而松散）。 */
 .grid.split-r { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
@@ -239,12 +231,6 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .stat .value { font-size: 26px; font-weight: 680; letter-spacing: -.5px; margin-top: 10px; line-height: 1.1; }
 .stat .value small { font-size: 13px; font-weight: 500; color: var(--subtle); margin-left: 4px; }
 .stat .foot { margin-top: 8px; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
-
-.meter { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: 10px; }
-.meter > i { display: block; height: 100%; border-radius: 999px; background: var(--primary); transition: width .3s; }
-.meter.ok > i { background: var(--ok); }
-.meter.warn > i { background: #f59e0b; }
-.meter.danger > i { background: var(--danger); }
 
 /* ---- 资源曲线：Windows 任务管理器那种带格子的方框折线 ----
    格子用 CSS 背景渐变画（竖线 10 等分、横线 4 等分），折线是 .chart 里的 SVG，
@@ -309,9 +295,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .btn--danger-ghost { border-color: transparent; background: transparent; color: var(--danger); }
 .btn--danger-ghost:hover { background: var(--danger-soft); }
 .btn--sm { height: 27px; padding: 0 9px; font-size: 12px; }
-.btn--lg { height: 38px; padding: 0 18px; font-size: 14px; }
 .btn--icon { width: 32px; padding: 0; }
-.btn--block { width: 100%; }
 
 /* ---- 徽标 ---- */
 .badge {
@@ -349,7 +333,6 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .input.mono, .textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .textarea { min-height: 200px; resize: vertical; line-height: 1.6; }
 .input--sm, .select--sm { padding: 4px 8px; font-size: 12.5px; }
-.inline-field { display: flex; align-items: center; gap: 8px; }
 .row { display: flex; align-items: center; gap: 10px; }
 .row.between { justify-content: space-between; }
 
@@ -469,10 +452,6 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 
 .loading { display: flex; align-items: center; justify-content: center; gap: 8px;
            padding: 34px 20px; color: var(--subtle); font-size: 13px; }
-.skeleton { background: linear-gradient(90deg, var(--surface-2) 25%, var(--border) 37%, var(--surface-2) 63%);
-            background-size: 400% 100%; animation: wm-sk 1.4s ease infinite; border-radius: 5px;
-            height: 13px; }
-@keyframes wm-sk { 0% { background-position: 100% 50% } 100% { background-position: 0 50% } }
 
 /* ---- 分页 ---- */
 .pager { display: flex; align-items: center; gap: 5px; }
@@ -559,16 +538,6 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
                  max-height: 62vh; }
 .console--wrap > div + div { margin-top: 3px; }
 
-/* ---- 号码球（彩票） ---- */
-.ball {
-  width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center;
-  font-size: 14px; font-weight: 700; color: #fff;
-  background: linear-gradient(160deg, var(--primary), var(--primary-hover));
-  box-shadow: var(--sh); flex: none;
-}
-.ball--ghost { background: var(--surface-2); color: var(--muted); box-shadow: none;
-               border: 1px dashed var(--border-strong); }
-
 /* 折叠面板 */
 .accordion { border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; }
 .acc-item { border-bottom: 1px solid var(--border); }
@@ -637,8 +606,6 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
   content: ""; position: absolute; left: -10px; top: 50%; transform: translateY(-50%);
   width: 3px; height: 18px; border-radius: 0 3px 3px 0; background: var(--primary);
 }
-.nav-item .badge { margin-left: auto; }
-
 /* ---- 二级菜单（面板设置那种「父项只开合、子项才是页面」） ---- */
 .nav-item--parent { cursor: pointer; }
 .nav-parent.open > .nav-item--parent { color: var(--text); }
@@ -736,13 +703,8 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 
 /* ---- 系统设置：仪表盘曲线管理 ----
    复用 .lay-item 那一行的壳（同样是「一条一行 + 上移下移 + 开关」），
-   第二行再挂颜色输入和预设色点。 */
-.chart-cfg { display: flex; flex-direction: column; gap: 6px; }
+   选色收进行尾的弹层（.chart-pop，见 settings_system.html 的内联样式）。 */
 .chart-cfg-main { display: flex; align-items: center; gap: 10px; }
-.chart-cfg-color {
-  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
-  padding-left: 34px;                     /* 跟上面那行的图标对齐 */
-}
 /* 当前颜色的预览块：颜色走 --chart-color，和仪表盘上那条线是同一个变量 ——
    .chart--cpu / --mem / --net 挂在它身上，没自定义过就自动是内置色。 */
 .chart-preview {
@@ -817,7 +779,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
   .search { display: none; }
 }
 @media (max-width: 620px) {
-  .grid.cols-2, .grid.cols-3, .grid.cols-4, .grid.cols-auto, .grid.split, .grid.split-r
+  .grid.cols-2, .grid.cols-3, .grid.cols-4, .grid.cols-auto, .grid.split-r
     { grid-template-columns: 1fr; }
   /* 窄屏表格改为横向滚动，而不是把单元格挤成竖排文字 */
   .card-body.tight, .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }

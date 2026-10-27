@@ -21,7 +21,6 @@ import threading
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Callable, Any
 from collections import deque
-from enum import Enum
 
 from core.plugin_context import loading_plugin
 
@@ -31,21 +30,6 @@ from core.plugin_context import loading_plugin
 # 目录留着没用，用户可以直接删。
 CORE_FEATURE_DIRS = {"mc_bridge", "mc_console"}
 CORE_FEATURE_NAMES = {"mc_console", "mc_bridge"}
-
-
-class LoadLevel(Enum):
-    """插件加载层级"""
-    SCAN = 0      # 扫描阶段
-    LIBRARY = 1   # 库类插件
-    PLUGIN = 2    # 普通插件
-
-
-class LoadPluginException(Exception):
-    """插件加载异常"""
-    def __init__(self, plugin_name: str, message: str):
-        self.plugin_name = plugin_name
-        self.message = message
-        super().__init__(f"插件 {self.plugin_name} 加载失败: {self.message}")
 
 
 @dataclass
@@ -502,9 +486,13 @@ class PluginController:
             # 摘掉它注册的页面/侧边栏/路由视图，避免死链接和重复的侧边栏项
             self._cleanup_plugin_ui(name)
 
-            # 从 sys.modules 移除，确保下次 import 重新加载
+            # 从 sys.modules 移除，确保下次 import 重新加载。
+            # 必须整段匹配（`plugins.<目录>` 本身 + `plugins.<目录>.` 前缀）：
+            # 只用 startswith(prefix) 会把 `plugins.qqbot2` 一起误删 ——
+            # 那是另一个插件，模块被摘掉后它的函数对象全部悬空。
             prefix = f"plugins.{plugin.config.plugin_dir_name}"
-            to_remove = [m for m in sys.modules if m.startswith(prefix)]
+            to_remove = [m for m in sys.modules
+                         if m == prefix or m.startswith(prefix + ".")]
             for m in to_remove:
                 del sys.modules[m]
 
@@ -623,8 +611,6 @@ class PluginController:
                 self.log.error(f"插件 {name} 未加载，无法重载")
                 return False
 
-            was_lazy = self.plugin_map[name].config.lazy
-
             if cascade:
                 unload_order, load_order = self._collect_dependents(name)
             else:
@@ -654,25 +640,18 @@ class PluginController:
             # 重新扫描（config 可能已变更）
             self.scan_plugins()
 
-            # 加载：先上游后下游，否则会被「依赖未加载」挡住
+            # 加载：先上游后下游，否则会被「依赖未加载」挡住。
+            # load_plugin 对非 lazy 插件本来就会跑完整生命周期（init + main），
+            # 这里不需要再补一次 lazy_load。
             if not self.load_plugin(name):
                 self.log.error(f"插件 {name} 重新加载失败")
                 return False
-            if not was_lazy:
-                self.lazy_load(name)
             for dep_name in load_order:
                 if not self.load_plugin(dep_name):
                     self.log.error(f"级联重载时插件 {dep_name} 加载失败")
 
             self.log.info(f"插件 {name} 热重载完成")
             return True
-
-    def reload_all(self):
-        """重载所有已加载的插件"""
-        with self._lock:
-            names = list(self.plugin_map.keys())
-            for name in names:
-                self.reload_plugin(name, cascade=False)
 
     # =====================================================================
     # 5. 懒加载
@@ -764,10 +743,6 @@ class PluginController:
     # 7. 查询接口
     # =====================================================================
 
-    def get_plugin(self, name: str) -> Optional[Plugin]:
-        """按名称获取插件实例"""
-        return self.plugin_map.get(name)
-
     def get_plugin_list(self) -> List[Plugin]:
         """获取所有已加载的插件实例"""
         return self.plugin_list.copy()
@@ -790,8 +765,3 @@ class PluginController:
     def get_load_error(self, name: str) -> str:
         """最近一次加载失败的原因（成功加载后会清掉）。"""
         return self._load_errors.get(name, "")
-
-    def has_dependency(self, plugin_name: str, dependency_name: str) -> bool:
-        """判断某插件是否依赖另一插件"""
-        plugin = self.plugin_map.get(plugin_name)
-        return plugin is not None and dependency_name in plugin.config.dependencies

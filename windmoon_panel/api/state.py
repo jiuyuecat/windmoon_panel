@@ -6,7 +6,7 @@ AppState 模块 - 管理应用共享状态
 便于测试、多实例和代码分离。
 """
 
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any
 
 from core.event_bus import EventBus
 # 实现已挪到 core/plugin_context.py（让框架层不必反向依赖 api 层），
@@ -19,7 +19,6 @@ class AppState:
 
     def __init__(self):
         # 插件数据
-        self.plugins_num: int = 0
         self.plugins_data: Dict[str, Any] = {'plugins': []}
 
         # 全局配置
@@ -30,20 +29,13 @@ class AppState:
         self.event_bus = EventBus()
 
         # AJAX 页面
-        self.ajax_webpages: Dict[str, str] = {
-            'test_page': '<p>测试页面</p>',
-        }
+        self.ajax_webpages: Dict[str, str] = {}
 
         # 插件注册物料的归属登记，插件卸载/重载时按此清理。
         # 没有它会有两个后果：卸载后侧边栏留着死链接；重载时重复注册导致
         # Flask 抛 "View function mapping is overwriting an existing endpoint"。
         self.ajax_page_owners: Dict[str, str] = {}      # ajax 页面名 -> 插件名
         self.web_endpoint_owners: Dict[str, str] = {}   # URL 路径(endpoint) -> 插件名
-
-        # 「自鉴权」路由：这些路径不查面板登录态，因为它们自己带鉴权
-        # （比如 MC 服务器上报用的请求头密钥）。由 register_webpage(public=True)
-        # 登记，main.py 的全局守卫会放行 —— 不登记的话游戏服务器会被拦在门外。
-        self.public_endpoints: set = set()
 
         # 侧边栏
         self.sidebar_data: Dict[str, List[Dict]] = {
@@ -60,7 +52,6 @@ class AppState:
     # --- 便捷方法 ---
 
     def reset_plugins(self):
-        self.plugins_num = 0
         self.plugins_data = {'plugins': []}
 
     def add_plugin_info(self, name: str, description: str):
@@ -68,10 +59,6 @@ class AppState:
             'name': name,
             'description': description
         })
-        self.plugins_num = len(self.plugins_data['plugins'])
-
-    def set_global(self, key: str, value: Any):
-        self.global_config[key] = value
 
     def get_global(self, key: str, default=None):
         return self.global_config.get(key, default)

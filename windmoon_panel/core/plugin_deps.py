@@ -19,7 +19,6 @@
 import importlib.metadata as metadata
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -28,6 +27,10 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
+
+# requirements 行解析与默认源都来自 bootstrap —— 它只用标准库，不会把第三方包
+# 带进任何 import 链（bootstrap 本身是新机器自举的入口，见 core/bootstrap.py）。
+from .bootstrap import DEFAULT_INDEX, parse_requirements_lines, requirement_name
 
 try:
     from packaging.requirements import Requirement
@@ -39,7 +42,6 @@ except Exception:  # pragma: no cover - packaging 应该由面板 requirements �
         return str(name).lower().replace("_", "-").replace(".", "-")
 
 
-DEFAULT_INDEX = "https://mirrors.aliyun.com/pypi/simple/"
 MANIFEST_NAME = "plugin_deps.json"
 # 这几个是 Python 环境自身的工具，任何插件都不许通过依赖安装去动它们
 PROTECTED_NAMES = {"pip", "setuptools", "wheel"}
@@ -102,12 +104,7 @@ class PluginDepManager:
         path = self.requirements_path(plugin_dir_name)
         if not path.is_file():
             return []
-        lines = []
-        for raw in path.read_text(encoding="utf-8").splitlines():
-            line = raw.split("#", 1)[0].strip()
-            if line and not line.startswith("-"):
-                lines.append(line)
-        return lines
+        return parse_requirements_lines(path.read_text(encoding="utf-8"))
 
     def check(self, plugin_dir_name: str) -> DepCheck:
         """只做本地检查，不联网。"""
@@ -280,6 +277,10 @@ class PluginDepManager:
 
     def cleanup_preview(self) -> dict:
         """列出所有「无主」包，分为可删 / 不可删（带原因）。"""
+        return self._preview(self._reverse_map())
+
+    def _preview(self, reverse: Dict[str, List[str]]) -> dict:
+        """清理预览实现体。`reverse` 是本轮共享的反向依赖映射（见 _reverse_map）。"""
         with self._lock:
             entries = dict(self._manifest["packages"])
         orphans = {k: v for k, v in entries.items() if not v.get("plugins")}
@@ -295,7 +296,7 @@ class PluginDepManager:
                 reason = "安装插件前就已存在（不是插件装的）"
             else:
                 # 谁还在用它：非无主包用的是硬阻塞；同样无主的包是「要删就得一起勾」
-                users = self._reverse_dependents(key, ignore={key})
+                users = self._users_from_map(key, reverse, ignore={key})
                 hard = [u for u in users if canonicalize_name(u) not in orphan_keys]
                 if hard:
                     reason = "还被依赖：" + "、".join(hard[:5]) + ("…" if len(hard) > 5 else "")
@@ -304,8 +305,7 @@ class PluginDepManager:
                 item["reason"] = reason
                 blocked.append(item)
             else:
-                same = [u for u in self._reverse_dependents(key, ignore={key})
-                        if canonicalize_name(u) in orphan_keys]
+                same = [u for u in users if canonicalize_name(u) in orphan_keys]
                 if same:
                     item["note"] = "同为无主包：" + "、".join(same[:5]) + "（要删就一起勾选）"
                 deletable.append(item)
@@ -317,7 +317,11 @@ class PluginDepManager:
         并且按**本次勾选**再算一遍依赖：另一个同样无主的包还在用它 → 不给删
         （它没被勾上就说明用户没打算一起删）。"""
         wanted = {canonicalize_name(p) for p in packages if p}
-        preview = self.cleanup_preview()
+        # 整个调用只扫一遍环境建一次反向映射：预览、拿锁后复检、逐包核对共用。
+        # 复检要防的是「清单（归属）在这期间变了」，那个由 _preview 每次现读
+        # manifest 保证；环境快照复用一份反而比原来逐包各扫各的更一致。
+        reverse = self._reverse_map()
+        preview = self._preview(reverse)
         allowed = {item["key"]: item for item in preview["deletable"]}
         targets = [allowed[k] for k in wanted if k in allowed]
         if not targets:
@@ -325,7 +329,7 @@ class PluginDepManager:
 
         with self._install_lock:
             # 拿到锁后重新确认，防止预览之后状态变了
-            preview2 = self.cleanup_preview()
+            preview2 = self._preview(reverse)
             allowed2 = {item["key"]: item for item in preview2["deletable"]}
             targets = [t for t in targets if t["key"] in allowed2]
             if not targets:
@@ -336,7 +340,7 @@ class PluginDepManager:
             kept = []
             skipped = []
             for t in targets:
-                users = self._reverse_dependents(t["key"], ignore=chosen)
+                users = self._users_from_map(t["key"], reverse, ignore=chosen)
                 if users:
                     skipped.append(f"{t['name']}（还被 {', '.join(users[:3])} 依赖，"
                                    f"要删就一起勾上）")
@@ -396,23 +400,17 @@ class PluginDepManager:
         path = self.root / "requirements.txt"
         if not path.is_file():
             return names
-        for raw in path.read_text(encoding="utf-8").splitlines():
-            line = raw.split("#", 1)[0].strip()
-            if not line or line.startswith("-"):
-                continue
-            m = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)", line)
-            if m:
-                names.add(canonicalize_name(m.group(1)))
+        for line in parse_requirements_lines(path.read_text(encoding="utf-8")):
+            name = requirement_name(line)
+            if name:
+                names.add(canonicalize_name(name))
         return names
 
     def _parse_requirements(self, path: Path) -> List[Requirement]:
         if Requirement is None:
             raise RuntimeError("缺少 packaging，无法解析插件依赖")
         out = []
-        for raw in path.read_text(encoding="utf-8").splitlines():
-            line = raw.split("#", 1)[0].strip()
-            if not line or line.startswith("-"):
-                continue
+        for line in parse_requirements_lines(path.read_text(encoding="utf-8")):
             try:
                 req = Requirement(line)
             except Exception:
@@ -577,16 +575,20 @@ class PluginDepManager:
             if changed:
                 self._save_manifest()
 
-    def _reverse_dependents(self, target_key: str, ignore: set) -> List[str]:
-        users = []
+    def _reverse_map(self) -> Dict[str, List[str]]:
+        """一次遍历已安装环境，构建 {被依赖包名 -> [直接依赖它的包显示名]}。
+
+        以前每查一个包的依赖方都要 metadata.distributions() 全量扫一遍环境，
+        无主包一多清理预览就是 O(包数 × 全环境)。这里扫一遍建好映射后整轮复用；
+        单次对外调用内把环境当成不变的 —— 和原来每查一次现扫一遍的口径一致。
+        """
+        users: Dict[str, List[str]] = {}
         for dist in metadata.distributions():
             try:
                 name = dist.metadata["Name"]
                 if not name:
                     continue
-                key = canonicalize_name(name)
-                if key == target_key or key in ignore:
-                    continue
+                source = canonicalize_name(name)
                 for raw in (dist.requires or []):
                     try:
                         req = Requirement(raw)
@@ -594,12 +596,20 @@ class PluginDepManager:
                         continue
                     if req.marker is not None and not req.marker.evaluate():
                         continue
-                    if canonicalize_name(req.name) == target_key:
-                        users.append(name)
-                        break
+                    dep = canonicalize_name(req.name)
+                    if dep == source:
+                        continue
+                    users.setdefault(dep, []).append(name)
             except Exception:
                 continue
-        return sorted(set(users))
+        return {key: sorted(set(names)) for key, names in users.items()}
+
+    @staticmethod
+    def _users_from_map(target_key: str, reverse: Dict[str, List[str]],
+                        ignore: set) -> List[str]:
+        """从反向映射取 target 的依赖方（按 canonical 名排除 ignore），排序去重。"""
+        return sorted({name for name in reverse.get(target_key, ())
+                       if canonicalize_name(name) not in ignore})
 
     def _say(self, plugin_dir_name: str, line: str) -> None:
         with self._state_lock:

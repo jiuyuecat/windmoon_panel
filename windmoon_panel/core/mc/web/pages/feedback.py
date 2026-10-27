@@ -30,7 +30,6 @@ _JS = r'''
   };
 
   var filter = 'pending';
-  var timer = null;
 
   var L = K.list({
     el: 'mc-fb', foot: 'mc-fb-foot', url: API.list, perPage: 20,
@@ -156,43 +155,23 @@ _JS = r'''
 
   /* ---------------- 自动刷新（页面隐藏时暂停） ---------------- */
 
-  function startTimer() {
-    stopTimer();
-    var auto = document.getElementById('mc-fb-auto');
-    if (auto && auto.checked) {
-      timer = setInterval(function () {
-        if (document.hidden) return;
-        if (document.querySelector('.overlay')) return;    // 开着确认框时别刷
-        L.refresh();
-      }, 15000);
-    }
-  }
-  function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
-
-  var auto = document.getElementById('mc-fb-auto');
-  if (auto) {
-    auto.addEventListener('change', function () {
-      if (this.checked) { startTimer(); WM.toast('已开启自动刷新'); }
-      else { stopTimer(); WM.toast('已暂停自动刷新'); }
+  // 定时器与 visibilitychange 监听的换页清理由 K.autoTimer 自己登记，
+  // 不再需要 window.__mcCleanup 这类全局键（那是和主页共用一个键的隐式耦合）。
+  var auto = K.autoTimer(15000, function () { L.refresh(); },
+    function () {
+      var el = document.getElementById('mc-fb-auto');
+      return !!el && el.checked;
+    });
+  var autoSwitch = document.getElementById('mc-fb-auto');
+  if (autoSwitch) {
+    autoSwitch.addEventListener('change', function () {
+      if (this.checked) { auto.start(); WM.toast('已开启自动刷新'); }
+      else { auto.stop(); WM.toast('已暂停自动刷新'); }
     });
   }
 
-  function onVisibility() {
-    if (document.hidden) stopTimer();
-    else { L.refresh(); startTimer(); }
-  }
-  document.addEventListener('visibilitychange', onVisibility);
-
-  // 本页会被反复注入（换页/重进）。旧定时器和 document 级监听器不会自己消失，
-  // 必须显式清掉，否则来回切几次就会有好几个定时器同时在跑。
-  if (window.__mcCleanup) window.__mcCleanup();
-  window.__mcCleanup = WM.onPageCleanup(function () {
-    stopTimer();
-    document.removeEventListener('visibilitychange', onVisibility);
-  });
-
   reload();          // 首次加载也把 filter 带上，别依赖服务端的默认值
-  startTimer();
+  auto.start();
 })();
 '''
 

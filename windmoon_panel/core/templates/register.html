@@ -5,19 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="light dark">
 <title>注册 · Windmoon Panel</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cg fill='white'%3E%3Crect x='7.5' y='7.5' width='7' height='7' rx='1.6'/%3E%3Crect x='17.5' y='7.5' width='7' height='7' rx='1.6'/%3E%3Crect x='7.5' y='17.5' width='7' height='7' rx='1.6'/%3E%3Crect x='17.5' y='17.5' width='7' height='7' rx='1.6'/%3E%3C/g%3E%3C/svg%3E">
-<script>
-  (function () {
-    try {
-      var t = localStorage.getItem('wm-theme');
-      var auto = (t !== 'light' && t !== 'dark');   // 没存过、或选了「跟随系统」
-      if (t === 'dark' || (auto && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-        document.documentElement.setAttribute('data-theme', 'dark');
-      }
-    } catch (e) {}
-  })();
-</script>
-<link rel="stylesheet" href="/static/css/windmoon.css?v={{ css_ver }}">
+{% include '_head_common.html' %}
 </head>
 <body>
 

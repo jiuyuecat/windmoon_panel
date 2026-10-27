@@ -96,7 +96,7 @@ _JS = r'''
         (S.cfg[k] ? ' checked' : '') + '><i></i></span></div>';
   }
 
-  function txt(k, label, hint, rows) {
+  function txt(k, label, hint) {
     return '<div><label class="text-sm">' + K.esc(label) + '</label>' +
       '<input class="input mt-1" data-k="' + k + '" value="' + K.esc(S.cfg[k] || '') + '">' +
       (hint ? '<p class="hint mt-1">' + hint + '</p>' : '') + '</div>';
@@ -200,7 +200,7 @@ _JS = r'''
                '（<code class="mono">#player_name</code> 是发言人在游戏里的名字，没绑定时为空）', 2) +
           '<div style="grid-column:1/-1">' + groupPicker + '</div>' +
           '<div style="grid-column:1/-1">' + txt('notify_users', '顺带私聊这些 QQ',
-               '填 QQ 号，逗号分隔；面板里没有记录的账号会被跳过', 1) + '</div>' +
+               '填 QQ 号，逗号分隔；面板里没有记录的账号会被跳过') + '</div>' +
         '</div>') +
 
       section('跨服广播', 'globe',

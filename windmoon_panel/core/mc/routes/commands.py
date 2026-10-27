@@ -18,7 +18,9 @@ import uuid
 from flask import request
 
 from .. import commands as engine
-from .. import ctx, db, settings, words
+from .. import db, settings, words
+from ..ctx import (bridge, call, live_server_ids, qq_available, send_group,
+                   server_label, server_options)
 from ..render import strip_colors
 from .common import atoi, body, fail, ok, truthy
 
@@ -38,8 +40,7 @@ TYPE_HINTS = {
 def commands_get():
     return ok(
         items=settings.command_list(),
-        servers=ctx.server_options(),
-        perm_labels={str(k): v for k, v in settings.PERM_LABELS.items()},
+        servers=server_options(),
     )
 
 
@@ -83,7 +84,7 @@ def command_save():
     if len(name) > 40:
         return fail("命令名太长（最多 40 个字）")
 
-    server_ids = {str(s["id"]) for s in ctx.server_options()}
+    server_ids = {str(s["id"]) for s in server_options()}
     raw_scopes = payload.get("Scopes") or []
     scopes = _clean_scopes(raw_scopes, server_ids)
     if not scopes:
@@ -172,7 +173,7 @@ def command_duplicate():
 # ======================================================================
 
 def console_get():
-    """远程命令页的配置：命令分组、权限、图片模式、回显群。"""
+    """远程命令页的配置：命令分组、图片模式、回显群。"""
     cfg = settings.get("console_options")
     groups = []
     for item in (cfg.get("keys") or []):
@@ -181,17 +182,14 @@ def console_get():
         groups.append({"key": str(item.get("key") or ""),
                        "servers": [str(s) for s in (item.get("servers") or [])]})
 
-    servers = ctx.server_options()
+    servers = server_options()
     known = {str(s["id"]) for s in servers}
     grouped = {s for g in groups for s in g["servers"]}
     return ok(
         config={**cfg, "keys": groups},
         servers=servers,
-        online=ctx.live_server_ids(),
-        perm_labels={str(k): v for k, v in settings.PERM_LABELS.items()},
+        online=live_server_ids(),
         groups=[{"group_id": g["group_id"], "name": g["name"]} for g in db.list_groups()],
-        # 一次命令最多往服务器写多少条历史（面板侧截断，和 db.console_max 一致）
-        max_lines=500,
         ungrouped=[s["id"] for s in servers if str(s["id"]) not in grouped],
         stale=sorted(grouped - known),
     )
@@ -203,7 +201,7 @@ def console_save():
     cfg = settings.get("console_options")
 
     if "keys" in payload:
-        known = {str(s["id"]) for s in ctx.server_options()}
+        known = {str(s["id"]) for s in server_options()}
         groups = []
         for item in (payload.get("keys") or []):
             if not isinstance(item, dict):
@@ -217,9 +215,6 @@ def console_save():
 
     if "image_mode" in payload:
         cfg["image_mode"] = truthy(payload.get("image_mode"))
-    if "permissions" in payload:
-        cfg["permissions"] = atoi(payload.get("permissions"), settings.PERM_GROUP_ADMIN,
-                                  low=0, high=3)
     if "forward_group" in payload:
         cfg["forward_group"] = atoi(payload.get("forward_group"), 0, low=0)
 
@@ -235,7 +230,7 @@ def console_run():
     逐台下发、逐台记历史，某台不在线**不影响**其他台：批量下发的场景里，
     因为一台服没连上就整批不发，是最容易让人以为功能坏了的行为。
     """
-    bridge = ctx.bridge()
+    bridge = bridge()
     if bridge is None:
         return fail("双向桥未启用（MC 服务器 → 桥接参数里可以打开）")
 
@@ -259,7 +254,7 @@ def console_run():
     if not targets:
         return fail("没有选择服务器")
 
-    known = {str(s["id"]): s["name"] for s in ctx.server_options()}
+    known = {str(s["id"]): s["name"] for s in server_options()}
     unknown = [s for s in targets if s not in known]
     if unknown:
         return fail("服务器不存在：" + "、".join(unknown), 404)
@@ -280,7 +275,7 @@ def console_run():
         try:
             # 命令一律以控制台身份执行（这样回显才能被插件捕获、回帧带回）；
             # player 只作为 PAPI 变量的解析上下文，填了就顺带解析 %xxx%
-            resp = ctx.call(bridge.run_command(sid, command, player_name=player,
+            resp = call(bridge.run_command(sid, command, player_name=player,
                                                enable_papi=bool(player)),
                             timeout=20, what="远程命令")
         except Exception as e:
@@ -327,7 +322,7 @@ def _forward_console(results, command: str, operator: str) -> str:
     gid = atoi(cfg.get("forward_group"), 0, low=0)
     if not gid:
         return ""
-    if not ctx.qq_available():
+    if not qq_available():
         return "QQ 没连接，没能回显"
 
     lines = [f"【远程命令】{operator}：{command}"]
@@ -337,13 +332,13 @@ def _forward_console(results, command: str, operator: str) -> str:
     text = "\n".join(lines)
 
     if cfg.get("image_mode"):
-        image = ctx.call(engine.render_or_empty(
+        image = call(engine.render_or_empty(
             "console_card", title="远程命令", command=command, operator=operator,
             results=results, lines=lines), timeout=25, what="渲染控制台图片")
         if image:
             text = f"[CQ:image,file={image}]"
 
-    sent, err = ctx.send_group(gid, text)
+    sent, err = send_group(gid, text)
     return "" if sent else f"回显失败：{err}"
 
 
@@ -359,7 +354,7 @@ def console_clear():
     removed = db.clear_console(sid)
     if not removed:
         return ok(message="本来就是空的", removed=0)
-    return ok(message=(f"已清掉「{ctx.server_label(sid)}」的 {removed} 条记录"
+    return ok(message=(f"已清掉「{server_label(sid)}」的 {removed} 条记录"
                        if sid else f"已清掉全部 {removed} 条记录"), removed=removed)
 
 
@@ -368,12 +363,15 @@ def console_clear():
 # ======================================================================
 
 def sync_get():
+    # sync 配置一次读库，再逐台从这份已读出的配置里取（原来每台调一次
+    # settings.sync_of，等于 N 台服开 N 次 SQLite）。
+    raw = settings.get("sync")
     servers = []
-    for s in ctx.server_options():
-        cfg = settings.sync_of(str(s["id"]))
+    for s in server_options():
+        cfg = settings.sync_item(raw, str(s["id"]))
         servers.append({"id": s["id"], "name": s["name"], **cfg})
     groups = [{"group_id": g["group_id"], "name": g["name"]} for g in db.list_groups()]
-    online = ctx.live_server_ids()
+    online = live_server_ids()
 
     # notify_users 存的是内部 id，页面上要显示成 QQ 号 —— 这里把用到的那些
     # 一次查出来给前端做映射（逐个查会变成 N+1）。
@@ -393,12 +391,6 @@ def sync_get():
     return ok(
         servers=servers, groups=groups, online=online, qq_of_user=qq_of_user,
         internal_words=list(words.INTERNAL_WORDS),
-        perm_labels={str(k): v for k, v in settings.PERM_LABELS.items()},
-        placeholders={
-            "to_group": "#server_name #player_name #content",
-            "to_server": "#server_name #player_name #content #nick #group_name",
-        },
-        sync_types={"0": "全部消息", "1": "包含触发词", "2": "以触发词开头"},
     )
 
 
@@ -427,7 +419,7 @@ def sync_save():
     sid = str(payload.get("server_id") or "").strip()
     if not sid:
         return fail("缺少服务器")
-    if not any(str(s["id"]) == sid for s in ctx.server_options()):
+    if not any(str(s["id"]) == sid for s in server_options()):
         return fail("服务器不存在", 404)
 
     data = payload.get("config")
@@ -508,7 +500,7 @@ def sync_save():
         return ok(message=f"已保存，但这几个 QQ 面板里没有记录，没存进去：{'、'.join(warn_missing)}"
                           "（先在「社交账号」页里建，或者让他们在群里说一句话）",
                   config=cfg)
-    return ok(message=f"「{ctx.server_label(sid)}」的互通设置已保存", config=cfg)
+    return ok(message=f"「{server_label(sid)}」的互通设置已保存", config=cfg)
 
 
 ROUTES = [

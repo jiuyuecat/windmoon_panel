@@ -761,9 +761,6 @@ class BridgeServer:
     def is_online(self, server_id: str) -> bool:
         return server_id in self._sessions
 
-    def online_count(self) -> int:
-        return len(self._sessions)
-
     def status(self) -> dict:
         """桥的运行状态（MC 服务器页与重启检查用）。"""
         return {
@@ -835,21 +832,12 @@ class BridgeServer:
                           enable_papi=bool(enable_papi), as_player=bool(as_player)),
             timeout=timeout)
 
-    async def papi_query(self, server_id: str, text: str, player_name: str = "",
-                         timeout: float = REQUEST_TIMEOUT):
-        """解析一条 PAPI 变量。插件不支持时返回 None。"""
-        return await self.request(
-            server_id, P.papi_query(text, player_name=player_name), timeout=timeout)
-
     async def player_list(self, server_id: str, timeout: float = REQUEST_TIMEOUT):
         resp = await self.request(server_id, P.get_player_list(), timeout=timeout)
         if not resp:
             return None
         lst = resp.get("list")
         return lst if isinstance(lst, list) else []
-
-    async def server_info(self, server_id: str, timeout: float = REQUEST_TIMEOUT):
-        return await self.request(server_id, P.get_server_info(), timeout=timeout)
 
     # ==================================================================
     # 小工具
@@ -879,9 +867,11 @@ class BridgeServer:
         return "?"
 
     def _version(self) -> str:
+        """面板版本号（握手 Hello 帧用）。没初始化/读不到时兜底 1.0.0。"""
         try:
-            from . import service
-            return getattr(main, "VERSION", "1.0.0")
+            # 面板版本由 service.init() 注入到 ctx；这里延迟导入，别在模块加载期牵出循环
+            from . import ctx
+            return ctx.panel_version() or "1.0.0"
         except Exception:
             return "1.0.0"
 

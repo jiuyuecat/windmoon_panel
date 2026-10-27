@@ -205,44 +205,6 @@ async def console_card(title: str = "", command: str = "", operator: str = "",
 
 
 # ======================================================================
-# 挂钩：玩家信息卡 / 在线列表（内置模板，供「图片模板」页一键启用）
-# ======================================================================
-
-async def player_card(player: dict = None, servers: list = None, extra: dict = None) -> str:
-    """玩家信息卡：名字、UUID、绑定的 QQ、所在服务器、在线状态。"""
-    player = player or {}
-    extra = extra or {}
-    rows = [
-        ("玩家名", player.get("name") or ""),
-        ("UUID", player.get("uuid") or "（未记录）"),
-        ("绑定账号", extra.get("social") or "（未绑定）"),
-        ("服务器", "、".join(str(s) for s in (servers or [])) or "（无）"),
-        ("最后在线", extra.get("last_seen") or "—"),
-    ]
-    body = "".join('<div class="row"><span class="k">%s</span>'
-                   '<span class="v">%s</span></div>' % (_esc(k), _esc(str(v)))
-                   for k, v in rows)
-    html = _page('<div class="card"><div class="hd"><span class="title">%s</span></div>%s'
-                 '<div class="ft">Windmoon Panel</div></div>'
-                 % (_esc(str(player.get("name") or "玩家信息")), body))
-    return await _render(html, width=420)
-
-
-async def online_card(server: str = "", players: list = None) -> str:
-    """在线玩家列表卡。"""
-    players = players or []
-    rows = "".join('<div class="row"><span class="v">%s</span></div>' % _esc(str(p))
-                   for p in players) or \
-        '<div class="row"><span class="v">（没有人在线）</span></div>'
-    html = _page(
-        '<div class="card"><div class="hd"><span class="title">%s</span>'
-        '<span class="tag">%d 人在线</span></div>%s'
-        '<div class="ft">Windmoon Panel</div></div>'
-        % (_esc(str(server) or "在线玩家"), len(players), rows))
-    return await _render(html, width=420)
-
-
-# ======================================================================
 
 def _esc(text: str) -> str:
     return (str(text or "")

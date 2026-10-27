@@ -309,16 +309,6 @@ def parse_dotnet_time(value, default: int = 0) -> int:
     return default
 
 
-def fmt_time(ts, fmt: str = "%Y-%m-%d %H:%M:%S") -> str:
-    try:
-        ts = int(ts)
-    except (TypeError, ValueError):
-        return "-"
-    if ts <= 0:
-        return "-"
-    return datetime.fromtimestamp(ts).strftime(fmt)
-
-
 # ======================================================================
 # 配置 KV
 # ======================================================================
@@ -613,6 +603,21 @@ def find_players_by_name(name: str) -> List[dict]:
     return [_player_row(r) for r in rows]
 
 
+def find_players_by_name_ci(name: str) -> List[dict]:
+    """按游戏名找玩家，**忽略大小写**（群里手打名字经常漏掉大写）。
+
+    返回全部命中（最近更新的在前），由调用方决定「唯一命中才采用」。
+    在 SQL 里用 lower() 比，不再把几百行拉进 Python 逐个比对。
+    """
+    if not name:
+        return []
+    with connect() as conn:
+        rows = conn.execute(
+            f"{_PLAYER_SELECT} WHERE lower(p.name)=lower(?) "
+            f"ORDER BY p.last_updated_at DESC, p.id DESC", (name,)).fetchall()
+    return [_player_row(r) for r in rows]
+
+
 def find_player_by_uuid(uuid: str) -> Optional[dict]:
     """按 MC uuid 找玩家。uuid 是玩家的稳定身份，优先用它。"""
     if not uuid:
@@ -760,14 +765,6 @@ def add_player_server(pid: int, server_id: str) -> bool:
     return bool(_exec_write(_run))
 
 
-def remove_player_server(pid: int, server_id: str) -> bool:
-    def _run(conn):
-        cur = conn.execute("DELETE FROM player_server WHERE player_id=? AND server_id=?",
-                           (pid, server_id))
-        return cur.rowcount > 0
-    return bool(_exec_write(_run))
-
-
 def set_player_servers(pid: int, server_ids: Iterable[str]) -> None:
     wanted = {str(s) for s in server_ids if s}
 
@@ -781,12 +778,6 @@ def set_player_servers(pid: int, server_ids: Iterable[str]) -> None:
             conn.execute("DELETE FROM player_server WHERE player_id=? AND server_id=?",
                          (pid, sid))
     _exec_write(_run)
-
-
-def count_players_of_server(server_id: str) -> int:
-    with connect() as conn:
-        return conn.execute("SELECT COUNT(*) AS c FROM player_server WHERE server_id=?",
-                            (server_id,)).fetchone()["c"]
 
 
 # ======================================================================
@@ -922,20 +913,6 @@ def update_group(group_id, **fields) -> bool:
     return bool(_exec_write(_run))
 
 
-def delete_group(group_id) -> bool:
-    def _run(conn):
-        cur = conn.execute("DELETE FROM group_info WHERE group_id=?", (str(group_id),))
-        return cur.rowcount > 0
-    return bool(_exec_write(_run))
-
-
-def enabled_group_ids() -> List[str]:
-    """启用了机器人的群号。事件回调里判断「这个群要不要管」用。"""
-    with connect() as conn:
-        rows = conn.execute("SELECT group_id FROM group_info WHERE enabled=1").fetchall()
-    return [r["group_id"] for r in rows]
-
-
 # ======================================================================
 # 玩家记录 / 服务器状态 / 档案 / 控制台
 # ======================================================================
@@ -974,11 +951,6 @@ def list_records(player_name: str = "", server_id: str = "", type_: Optional[int
     return [dict(r) for r in rows], int(total)
 
 
-def count_records() -> int:
-    with connect() as conn:
-        return conn.execute("SELECT COUNT(*) AS c FROM player_record").fetchone()["c"]
-
-
 def add_server_state(server_id: str, players: List[str], time_: Optional[int] = None,
                      keep: int = 200) -> None:
     """记一次在线玩家快照，并把这台服务器的旧快照裁到 keep 条。"""
@@ -993,20 +965,6 @@ def add_server_state(server_id: str, players: List[str], time_: Optional[int] = 
                (SELECT id FROM server_state WHERE server_id=? ORDER BY id DESC LIMIT ?)""",
             (server_id, server_id, int(keep)))
     _exec_write(_run)
-
-
-def latest_server_state(server_id: str) -> Optional[dict]:
-    with connect() as conn:
-        row = conn.execute(
-            "SELECT * FROM server_state WHERE server_id=? ORDER BY id DESC LIMIT 1",
-            (server_id,)).fetchone()
-    if not row:
-        return None
-    try:
-        players = json.loads(row["players"])
-    except (TypeError, ValueError):
-        players = []
-    return {"server_id": row["server_id"], "players": players, "time": row["time"]}
 
 
 def online_summary(fresh_seconds: int = 180) -> dict:
@@ -1062,13 +1020,6 @@ def save_server_profile(server_id: str, data: Dict[str, Any]) -> None:
             f"ON CONFLICT(server_id) DO UPDATE SET {updates}",
             [server_id] + list(fields.values()))
     _exec_write(_run)
-
-
-def get_server_profile(server_id: str) -> Optional[dict]:
-    with connect() as conn:
-        row = conn.execute("SELECT * FROM server_profile WHERE server_id=?",
-                           (server_id,)).fetchone()
-    return dict(row) if row else None
 
 
 def add_console(server_id: str, kind: str, content: str, operator: str = "",

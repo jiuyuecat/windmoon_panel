@@ -41,9 +41,6 @@ from typing import Optional
 
 from . import ctx, db, protocol as P, settings, words
 
-#: 一次群消息最多往服务器同步几条。防刷屏，`sync_message_amount` 为 -1 时用它兜底。
-DEFAULT_BATCH = 5
-
 #: 每台服务器每个方向的限流窗口（秒）。同一个玩家连发时不要把服务器刷爆。
 _send_window: dict = {}
 _SEND_WINDOW = 3
@@ -63,8 +60,10 @@ def render_template(template: str, *, server: str = "", player: str = "",
     return out
 
 
-def _sync_cfg(server_id: str) -> dict:
-    return settings.sync_of(server_id)
+def _sync_cfg(raw, server_id: str) -> dict:
+    """某台服务器的互通设置。`raw` 是调用方已经读出的整份 sync 配置 ——
+    一条群消息要按服务器循环取各台的配置，配置只在入口读一次库，这里只做内存查找。"""
+    return settings.sync_item(raw, server_id)
 
 
 # ======================================================================
@@ -153,7 +152,8 @@ async def on_exit(ev) -> None:
 
 async def _push(ev, kind: str) -> None:
     sid = str(ev.server_id or "")
-    cfg = await ctx.ablocking(_sync_cfg, sid)
+    raw = await ctx.ablocking(settings.get, "sync")
+    cfg = _sync_cfg(raw, sid)
 
     switch = {"message": "enable_message", "death": "enable_death",
               "enter": "enable_enter_exit", "exit": "enable_enter_exit"}[kind]
@@ -261,8 +261,10 @@ async def on_group_message(ev) -> None:
             if rows:
                 player = str(rows[0].get("name") or "")
 
-    for server_id in await ctx.ablocking(_configured_server_ids):
-        cfg = await ctx.ablocking(_sync_cfg, server_id)
+    # 配置只在入口读一次：库里的 options 按服务器分节，循环里逐台从内存里取。
+    raw = await ctx.ablocking(settings.get, "sync")
+    for server_id in [str(k) for k in ((raw or {}).get("options") or {})]:
+        cfg = _sync_cfg(raw, server_id)
         if not cfg.get("enable_sync_to_server"):
             continue
         if gid not in await _targets(cfg):
@@ -293,10 +295,6 @@ async def on_group_message(ev) -> None:
         return         # 一条群消息只往一台服务器发（第一台命中的），避免多服重复刷屏
 
 
-def _configured_server_ids() -> list:
-    return [str(k) for k in ((settings.get("sync") or {}).get("options") or {})]
-
-
 # ======================================================================
 # 跨服广播（服 → 其他服）
 # ======================================================================
@@ -308,7 +306,8 @@ async def broadcast_to_servers(ev, kind: str) -> None:
     广播的前提：A 服广播出去的消息不会再被当成「A 服有人说话」同步一次。
     """
     sid = str(ev.server_id or "")
-    cfg = await ctx.ablocking(_sync_cfg, sid)
+    raw = await ctx.ablocking(settings.get, "sync")
+    cfg = _sync_cfg(raw, sid)
     switch = {
         "message": "enable_sync_message_to_server",
         "death": "enable_sync_death_to_server",

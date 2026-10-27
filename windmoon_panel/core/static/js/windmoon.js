@@ -16,20 +16,11 @@
 
   var ICON_URL = '/static/icons.svg';
 
-  // 侧边栏的重载函数由 initShell 在运行时装进来。
-  // 不能把 initShell 内部的 loadSidebar 直接写进下面的 WM 导出对象 —— 那是在
-  // 外层作用域求值的，取不到内层函数，会抛 ReferenceError 把整个文件带崩
-  // （表现是 window.WM 根本没赋上值，所有页面全白）。
-  var sidebarReloader = null;
-  function reloadSidebar() {
-    return sidebarReloader ? sidebarReloader() : Promise.resolve([]);
-  }
-
   /* ---- 布局编辑模式（侧边栏） ----
      开关状态存 localStorage；真正的编辑器（渲染 / 拖动 / 保存）在 initShell 里，
      因为它要拿侧边栏容器 nav 和 loadSidebar。外层只留状态函数和 enter/exit 的
-     转发壳 —— 和上面的 sidebarReloader 同一个道理：WM 导出对象在外层求值，
-     直接引用 initShell 内层的函数会抛 ReferenceError 把整个文件带崩。 */
+     转发壳 —— WM 导出对象在外层求值，直接引用 initShell 内层的函数会抛
+     ReferenceError 把整个文件带崩。 */
   var LAYOUT_EDIT_KEY = 'wm-layout-edit';
   var layoutEditorImpl = null;      // initShell 运行时装进来 {enter, exit}
 
@@ -330,13 +321,6 @@
     return wrap;
   }
 
-  /** 渲染一个「共 N 条 + 分页」的卡片页脚 */
-  function pagerFoot(total, label) {
-    var f = el('div', 'card-foot');
-    f.appendChild(el('span', 'text-sm muted', esc(label || '') + '共 ' + (total || 0) + ' 条'));
-    return f;
-  }
-
   /* ==================== 主题 ==================== */
   /* 三态：'light' / 'dark' / 'auto'（跟随系统）。存的是**用户的选择**，
      实际生效的是 applyTheme 解析后的那个。这样「跟随系统」在系统切换时能跟上。 */
@@ -362,9 +346,6 @@
       b.title = eff === 'dark' ? '切换到浅色' : '切换到深色';
       var u = b.querySelector('use');
       if (u) u.setAttribute('href', ICON_URL + (eff === 'dark' ? '#i-sun-o' : '#i-moon-o'));
-    });
-    document.querySelectorAll('[data-theme-choice]').forEach(function (b) {
-      b.classList.toggle('on', b.dataset.themeChoice === storedTheme());
     });
   }
   /** applyTheme('light' | 'dark' | 'auto')
@@ -761,7 +742,6 @@
         return groups;
       });
     }
-    sidebarReloader = loadSidebar;      // 供 WM.reloadSidebar 用（见文件顶部说明）
 
     /* ==================== 布局编辑模式 ==================== */
     /* 系统设置页的开关走 WM.layoutEditor.setEnabled(on)。开启后 #sidebar-nav
@@ -1174,13 +1154,12 @@
     copy: copyText,
     fmtTime: fmtTime, fmtDur: fmtDur, fmtBytes: fmtBytes,
     loadingInto: loadingInto, emptyInto: emptyInto, errorInto: errorInto,
-    pagination: pagination, pagerFoot: pagerFoot,
+    pagination: pagination,
     theme: { stored: storedTheme, effective: effectiveTheme, apply: applyTheme, toggle: toggleTheme },
     groupControl: groupControl,
     onPageCleanup: onPageCleanup,
     runPageCleanups: runPageCleanups,
     initShell: initShell,
-    reloadSidebar: reloadSidebar,
     layoutEditor: { isEnabled: editEnabled, setEnabled: setEditEnabled },
     ICON_URL: ICON_URL,
   };

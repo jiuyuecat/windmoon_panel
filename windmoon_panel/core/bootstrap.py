@@ -31,6 +31,38 @@ DEFAULT_INDEX = "https://mirrors.aliyun.com/pypi/simple/"
 _REQ_NAME = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)")
 
 
+def parse_requirements_lines(text: str) -> list[str]:
+    """requirements 文本的公共解析：去注释、去空行、跳过 `-r`/`--index-url`
+    这类选项行，返回剩下的 requirement 行（保留版本约束，如 `requests>=2.31`）。
+
+    自举装包（本模块）和插件依赖管理（core/plugin_deps）都要同一套预处理，
+    抽到这里共用 —— 本模块只依赖标准库，谁 import 它都不会把第三方包带进
+    新机器的自举流程。
+    """
+    lines = []
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line and not line.startswith("-"):
+            lines.append(line)
+    return lines
+
+
+def requirement_name(line: str) -> str:
+    """取一行 requirement 的包名（丢弃版本约束 / 环境标记）。取不到返回空串。"""
+    m = _REQ_NAME.match(line)
+    return m.group(1) if m else ""
+
+
+def _requirement_names(requirements: Path) -> list[str]:
+    """从 requirements.txt 里取出包名。"""
+    names = []
+    for line in parse_requirements_lines(requirements.read_text(encoding="utf-8")):
+        name = requirement_name(line)
+        if name:
+            names.append(name)
+    return names
+
+
 def _venv_dir(root: Path) -> Path:
     return root / ".venv"
 
@@ -46,19 +78,6 @@ def _running_in(venv_dir: Path) -> bool:
         return Path(sys.prefix).resolve() == venv_dir.resolve()
     except OSError:
         return False
-
-
-def _requirement_names(requirements: Path) -> list[str]:
-    """从 requirements.txt 里取出包名（忽略注释、空行、-r/--index-url 等选项）。"""
-    names = []
-    for raw in requirements.read_text(encoding="utf-8").splitlines():
-        line = raw.split("#", 1)[0].strip()
-        if not line or line.startswith("-"):
-            continue
-        m = _REQ_NAME.match(line)
-        if m:
-            names.append(m.group(1))
-    return names
 
 
 def _missing_packages(requirements: Path) -> list[str]:

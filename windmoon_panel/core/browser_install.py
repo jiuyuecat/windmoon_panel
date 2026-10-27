@@ -153,9 +153,16 @@ class BrowserInstaller:
     # ------------------------------------------------------------------
 
     def status(self) -> dict:
+        """给页面轮询的状态快照。
+
+        只回前端真正读的字段（state/step/message/received/total/percent/
+        error/mirror/version/tag/started_at）。logs 只留给内部去重（页面没有
+        展开日志的 UI），url/browser/finished_at 同样没人读 —— 都不出门。
+        """
         with self._lock:
             state = dict(self._state)
-            state["logs"] = list(self._state["logs"])
+            for key in ("logs", "url", "browser", "finished_at"):
+                state.pop(key, None)
             return state
 
     def browser_dir(self) -> str:

@@ -115,12 +115,6 @@ def panel_browser_dir() -> str:
     return PANEL_BROWSERS_DIR
 
 
-def set_browser_dir(path: str) -> None:
-    """改面板浏览器目录。测试用，正常运行不用调。"""
-    global PANEL_BROWSERS_DIR
-    PANEL_BROWSERS_DIR = str(path or "")
-
-
 def platform_tag() -> str:
     """chrome-for-testing 的平台名（也是它压缩包与目录名里的那个）。"""
     if sys.platform.startswith("win"):
@@ -296,14 +290,17 @@ class RenderService:
             "stats": dict(self._stats),
         }
 
-    def _pick_engine(self) -> str:
+    def _pick_engine(self, browser_path: Optional[str] = None) -> str:
         """实际能用哪个引擎。只有一个后端，所以就是「装了没」+「有浏览器没」。
 
         返回空串表示不可用（`status()` 与 `render()` 都靠它判断）。
+        `browser_path` 已经解析过的话直接传入，省一次 find_browser() 的探测。
         """
         if not _has_module("playwright"):
             return ""
-        if not find_browser(self.settings().get("chrome_path")):
+        if browser_path is None:
+            browser_path = find_browser(self.settings().get("chrome_path"))
+        if not browser_path:
             return ""
         return "playwright"
 
@@ -334,8 +331,12 @@ class RenderService:
         """
         if not html and not url:
             raise RenderFailed("既没给 html 也没给 url")
+        # 设置和浏览器路径都只读/解析一次，往下传：以前一次渲染要跑两遍
+        # settings() 和两遍 find_browser()（后者是实打实的文件系统探测）。
+        # 改动设置不用重启的语义没变 —— 每次渲染仍然现读，只是同一次渲染内复用。
         cfg = self.settings()
-        engine = self._pick_engine()
+        browser_path = find_browser(cfg.get("chrome_path"))
+        engine = self._pick_engine(browser_path)
         if not engine:
             # 这条也在 `_set_error` 之外（下面那个 try 还没进），所以得单独记一笔：
             # 否则系统设置页上的「最近错误」永远是空的，用户只看到「不可用」却
@@ -366,7 +367,8 @@ class RenderService:
             try:
                 png = self._render_playwright(html, url, width, height, scale,
                                               selector, timeout, cfg,
-                                              inject, wait_ms, full_page)
+                                              inject, wait_ms, full_page,
+                                              browser_path)
             except Exception as exc:
                 self._set_error(f"{type(exc).__name__}: {exc}")
                 with self._lock:
@@ -380,10 +382,10 @@ class RenderService:
         return png
 
     def _render_playwright(self, html, url, width, height, scale, selector,
-                           timeout, cfg, inject, wait_ms, full_page):
+                           timeout, cfg, inject, wait_ms, full_page,
+                           browser_path):
         from playwright.sync_api import sync_playwright
 
-        browser_path = find_browser(cfg.get("chrome_path"))
         if not browser_path:
             raise RenderUnavailable("找不到浏览器（Chrome / Edge / Chromium）")
 

@@ -9,8 +9,17 @@
 
 <script>
 (function () {
+  // 本页有两种出现方式：①作为未知 /page/ 页被 AJAX 注入外壳的 #content-container，
+  // 此时改 hash 交给 windmoon.js 的 hashchange 路由切回仪表盘；②直接敲 URL 触发
+  // Flask 的 404 页（独立访问，页面上没有外壳）。外壳的判据用 #content-container：
+  // 它只存在于 base.html 的外壳里，本模板自己没有同名元素。独立访问时改 hash 只会
+  // 改地址栏、界面毫无反应 —— 跳根路径，由后端 / → /main 重定向回主页面。
   document.getElementById('go-home').addEventListener('click', function () {
-    location.hash = '#/dashboard';
+    if (document.getElementById('content-container')) {
+      location.hash = '#/dashboard';
+    } else {
+      location.href = '/';
+    }
   });
 })();
 </script>

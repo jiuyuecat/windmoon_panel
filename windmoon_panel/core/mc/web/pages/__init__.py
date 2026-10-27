@@ -117,8 +117,3 @@ def sidebar_items() -> list:
         })
     return items
 
-
-def all_pages():
-    """给「页面清单是否和布局一致」这类检查用。只列真正能加载的页面。"""
-    return list(_LOADERS)
-

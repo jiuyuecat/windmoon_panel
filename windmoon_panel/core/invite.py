@@ -6,6 +6,7 @@ InviteManager - 邀请码管理系统
 """
 
 import os
+import threading
 import yaml
 import secrets
 import string
@@ -19,9 +20,15 @@ INVITE_FILE = DATA_DIR / "invites.yaml"
 
 
 class InviteManager:
-    """邀请码管理器"""
+    """邀请码管理器
+
+    写路径（改内存 + _save 落盘）用一把 threading.Lock 串行化：面板是 gevent
+    且未打 monkey patch，「注册时核销邀请码」和「管理员建码」可能并发进来，
+    不加锁的话后落盘的会把先落盘的改动整个冲掉。
+    """
 
     def __init__(self):
+        self._lock = threading.Lock()
         self._ensure_file()
         self._data = self._load()
 
@@ -74,17 +81,18 @@ class InviteManager:
         if expires_days is not None:
             expires_at = (datetime.now() + timedelta(days=expires_days)).isoformat()
 
-        self._data["invites"][code] = {
-            "created_at": datetime.now().isoformat(),
-            "created_by": created_by,
-            "max_uses": max_uses,
-            "used_count": 0,
-            "expires_at": expires_at,
-            "note": note,
-            "active": True,
-            "used_by": [],
-        }
-        self._save()
+        with self._lock:
+            self._data["invites"][code] = {
+                "created_at": datetime.now().isoformat(),
+                "created_by": created_by,
+                "max_uses": max_uses,
+                "used_count": 0,
+                "expires_at": expires_at,
+                "note": note,
+                "active": True,
+                "used_by": [],
+            }
+            self._save()
         return code
 
     def validate(self, code: str) -> tuple[bool, str]:
@@ -125,33 +133,44 @@ class InviteManager:
         if not valid:
             return False, reason
 
-        invite = self._data["invites"][code]
-        invite["used_count"] = invite.get("used_count", 0) + 1
-        if used_by:
-            invite.setdefault("used_by", []).append({
-                "username": used_by,
-                "used_at": datetime.now().isoformat(),
-            })
-        self._save()
+        with self._lock:
+            invite = self._data["invites"][code]
+            invite["used_count"] = invite.get("used_count", 0) + 1
+            if used_by:
+                invite.setdefault("used_by", []).append({
+                    "username": used_by,
+                    "used_at": datetime.now().isoformat(),
+                })
+            self._save()
         return True, "使用成功"
 
     def list_invites(self) -> Dict[str, Any]:
-        """列出所有邀请码"""
-        return dict(self._data.get("invites", {}))
+        """列出所有邀请码。
+
+        created_by、used_by 不往外送：页面不读（前者），后者还是个只增不减的
+        数组，没必要每次全量拷给接口。存储里的记录保持原样。
+        """
+        hidden = ("created_by", "used_by")
+        return {
+            code: {k: v for k, v in invite.items() if k not in hidden}
+            for code, invite in self._data.get("invites", {}).items()
+        }
 
     def delete_invite(self, code: str) -> bool:
         """删除邀请码"""
-        if code in self._data.get("invites", {}):
-            del self._data["invites"][code]
-            self._save()
-            return True
-        return False
+        with self._lock:
+            if code in self._data.get("invites", {}):
+                del self._data["invites"][code]
+                self._save()
+                return True
+            return False
 
     def toggle_invite(self, code: str) -> bool:
         """启用/禁用邀请码"""
-        invite = self._data.get("invites", {}).get(code)
-        if not invite:
-            return False
-        invite["active"] = not invite.get("active", True)
-        self._save()
-        return True
+        with self._lock:
+            invite = self._data.get("invites", {}).get(code)
+            if not invite:
+                return False
+            invite["active"] = not invite.get("active", True)
+            self._save()
+            return True

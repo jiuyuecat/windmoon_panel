@@ -45,10 +45,6 @@ PERM_LABELS = {
     PERM_BOUND: "已绑定的用户",
 }
 
-#: 自定义命令编辑器里提供的档位（按这个顺序显示）。
-COMMAND_PERMS = (PERM_EVERYONE, PERM_BOUND, PERM_GROUP_ADMIN, PERM_GROUP_OWNER)
-
-
 def check_permission(level: int, *, is_panel_admin: bool = False,
                      group_role: str = "", has_bound: bool = False) -> bool:
     """能不能执行。
@@ -87,10 +83,6 @@ DEFAULTS: Dict[str, Any] = {
         "ws_host": "0.0.0.0",
         "ws_port": 24770,
         "heartbeat_timeout": 180,      # 秒；超过没心跳当作掉线
-        # 进服 / 绑定行为
-        "kick_unbound": True,          # 未绑定玩家进服是否拦下（绑定验证码流程的开关）
-        "notify_bind": True,           # 绑定成功/解绑时通知游戏内
-        "console_max": 500,            # 每台服务器保留多少条控制台记录
         # 工单转发（MC 服务器内提交的反馈转到 QQ 群）
         "forward_enabled": True,
         "forward_group": 0,            # 转发到哪个 QQ 群；0 = 还没配
@@ -101,14 +93,6 @@ DEFAULTS: Dict[str, Any] = {
             "收到服务器内反馈：\n时间：{time}\nID/QQ：{player}\n"
             "服务器：{server}\n问题：{issue}"
         ),
-    },
-
-    # ---- 软件设置（对应 dp/app_options）----
-    "app_options": {
-        "auto_start_bridge": True,     # 面板启动时自动拉起 WS 服务
-        "log_level": "info",
-        "use_template_limit": False,
-        "template_limit": 1,
     },
 
     # ---- 面板管理员在 QQ 群里的身份映射 ----
@@ -131,7 +115,6 @@ DEFAULTS: Dict[str, Any] = {
             "code_life_time": 5,       # 分钟
             "allow_unbind": True,
             "general_prefix": "",
-            "web_url": "",
         },
         # 可用占位符：#user #why #name #code #time <#social_account>
         "messages": {
@@ -143,7 +126,6 @@ DEFAULTS: Dict[str, Any] = {
             "unbound_social_account_social_mode": "§e你还没有绑定账号",
             "unbind_kick": "§e你的账号已被解绑，请重新绑定",
         },
-        "sac_options": {},             # 按社交账号的特殊设置（预留）
         "group_messages": {},          # 按群覆盖消息
         "server_messages": {},         # 按服务器覆盖消息
     },
@@ -281,12 +263,20 @@ def bind_messages(server_id: str = "", group_id: str = "") -> dict:
 
 
 def sync_of(server_id: str) -> dict:
-    """某台服务器的群服互通设置。没配过就返回一份关着的默认值。
+    """某台服务器的群服互通设置。没配过就返回一份关着的默认值。"""
+    return sync_item(get("sync"), server_id)
+
+
+def sync_item(raw: Any, server_id: str) -> dict:
+    """从**已读出**的整份 sync 配置里取某台服务器的设置。
+
+    和 `sync_of` 的区别是不再自己读库 —— 群消息要按服务器循环取各台的配置，
+    调用方在循环外读一次 `get("sync")` 再逐台调这个，省掉每台一次 SQLite 打开。
 
     字段名与 EasyBot 的 `dp/sync.json` 里的 option 一一对应（含容易漏掉的那几个
     `server_sync_type` / `sync_message_amount` / `key_word`），迁移过来就能直接用。
     """
-    options = (get("sync") or {}).get("options") or {}
+    options = (raw or {}).get("options") or {}
     item = options.get(str(server_id)) or {}
     return {
         # 违禁词

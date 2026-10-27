@@ -159,18 +159,6 @@ def add_server(name, **extra):
         return server
 
 
-def ensure_server(name, **extra):
-    """按名字取服务器，没有就建一台。迁移与「群服互通」自动补服务器时用。"""
-    with _lock:
-        found = find_by_name(name)
-        if found:
-            if extra:
-                return update_server(found["id"], **{k: v for k, v in extra.items()
-                                                     if k not in found})
-            return found
-        return add_server(name, **extra)
-
-
 def update_server(sid, **fields):
     with _lock:
         servers = list_servers()

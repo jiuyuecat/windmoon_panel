@@ -8,12 +8,12 @@
 from .kit import JS_KIT, card
 
 
-# 「从 EasyBot 导入数据」卡。原先在「软件信息」页，那个页面删除后搬到这里；
-# 独立 IIFE + JS_KIT（K 只在这个 IIFE 里），和下面的页面脚本互不干扰。
+# 「从 EasyBot 导入数据」卡的 JS。原先是一个自带一份 JS_KIT 的独立 <script> IIFE；
+# 现在并入页面主脚本（见 get_html 尾部），作为内层 IIFE 共用同一份 K —— 主脚本的
+# 自动刷新（K.autoTimer）本来就需要 K。它用到的变量（API / load / chip …）都在
+# 自己的函数作用域里，和外层主脚本的同名变量互不影响。
 _MIGRATE_JS = r'''
 (function () {
-  'use strict';
-''' + JS_KIT + r'''
   var root = document.getElementById('mc-mig-body');
   if (!root) return;
 
@@ -273,6 +273,7 @@ def get_html():
 <script>
 (function () {
   'use strict';
+''' + JS_KIT + r'''
   var $ = function (id) { return document.getElementById(id); };
 
   var API = {
@@ -284,7 +285,7 @@ def get_html():
   };
 
   var S = { servers: [], settings: {}, qqConnected: false };
-  var timer = null;
+  var auto = null;   // 自动刷新定时器（K.autoTimer），load() 里页面没了时停掉它
 
   /* ---------------- 服务器卡片 ---------------- */
 
@@ -385,10 +386,10 @@ def get_html():
   /* ---------------- 拉取 ---------------- */
 
   function load(showLoading) {
-    if (!$('mc-servers')) { stopTimer(); return; }
+    if (!$('mc-servers')) { if (auto) auto.stop(); return; }
     WM.fetchJSON(API.state).then(function (res) {
       // 请求发出后页面可能已经被换掉了，回调里再确认一次
-      if (!$('mc-servers')) { stopTimer(); return; }
+      if (!$('mc-servers')) { if (auto) auto.stop(); return; }
       if (!res.ok) { WM.toast(res.message || '读取失败', 'danger'); return; }
       S.servers = res.data.servers || [];
       S.settings = res.data.settings || {};
@@ -567,43 +568,24 @@ def get_html():
 
   /* ---------------- 自动刷新（页面隐藏或开着弹窗时暂停） ---------------- */
 
-  function startTimer() {
-    stopTimer();
-    if ($('mc-auto').checked) {
-      timer = setInterval(function () {
-        if (document.hidden) return;
-        if (document.querySelector('.overlay')) return;   // 正在编辑，别把界面刷掉
-        load(false);
-      }, 10000);
-    }
-  }
-  function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
-
-  function onVisibility() {
-    if (document.hidden) stopTimer();
-    else { load(false); startTimer(); }
-  }
-  document.addEventListener('visibilitychange', onVisibility);
+  // 定时器与 visibilitychange 监听的换页清理由 K.autoTimer 自己登记，
+  // 不再需要 window.__mcCleanup 这个和反馈页共用的全局键。
+  auto = K.autoTimer(10000, function () { load(false); },
+    function () {
+      var el = document.getElementById('mc-auto');
+      return !!el && el.checked;
+    });
 
   $('mc-auto').addEventListener('change', function () {
-    if (this.checked) { startTimer(); WM.toast('已开启自动刷新'); }
-    else { stopTimer(); WM.toast('已暂停自动刷新'); }
-  });
-
-  // 本页会被反复注入（换页/重进）。旧定时器和 document 级监听器不会自己消失，
-  // 必须显式清掉，否则来回切几次就会有好几个定时器同时在跑。
-  if (window.__mcCleanup) window.__mcCleanup();
-  window.__mcCleanup = WM.onPageCleanup(function () {
-    stopTimer();
-    document.removeEventListener('visibilitychange', onVisibility);
+    if (this.checked) { auto.start(); WM.toast('已开启自动刷新'); }
+    else { auto.stop(); WM.toast('已暂停自动刷新'); }
   });
 
   load(true);
-  startTimer();
+  auto.start();
+
+''' + _MIGRATE_JS + r'''
 })();
 </script>
-
-<script>
-''' + _MIGRATE_JS + r'''</script>
 '''
     return body

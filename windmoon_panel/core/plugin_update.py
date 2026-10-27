@@ -194,14 +194,40 @@ def _is_core_name(candidate: Any, core_names: Iterable[str]) -> bool:
     return value in {str(name).casefold() for name in (core_names or ())}
 
 
-def read_zip_meta(zip_path: PathLike) -> Dict[str, Any]:
-    """读取并校验插件包，返回顶层目录、插件名、版本和完整 config。
+def _meta_from_config(top: str, config: Any) -> Dict[str, Any]:
+    """从已读出的 config.json 里提取插件元信息（含全部字段校验）。"""
+    if not isinstance(config, dict):
+        raise PluginPackageError("config.json 顶层必须是 JSON 对象")
+    main = config.get("main")
+    if not isinstance(main, dict):
+        raise PluginPackageError("config.json 缺少 main 节点")
 
-    返回:
-        {top, name, version, version_missing, config}
+    name_raw = main.get("name")
+    if name_raw is None or not str(name_raw).strip():
+        raise PluginPackageError("config.json 的 main.name 缺失")
+    name = str(name_raw).strip()
+    if name in (".", "..") or "/" in name or "\\" in name or ":" in name:
+        raise PluginPackageError(f"config.json 的 main.name 不合法: {name}")
 
-    缺 main.name 抛 PluginPackageError；缺 main.version 用 "0.0.0"，
-    并把 version_missing 置为 True（前端/后端可以据此提示）。
+    version_raw = main.get("version")
+    version_missing = version_raw is None or (
+        isinstance(version_raw, str) and not version_raw.strip())
+    version = "0.0.0" if version_missing else str(version_raw).strip()
+
+    return {
+        "top": top,
+        "name": name,
+        "version": version,
+        "version_missing": version_missing,
+        "config": config,
+    }
+
+
+def _read_zip_all(zip_path: PathLike) -> Tuple[Dict[str, Any], List[Tuple[zipfile.ZipInfo, str, Tuple[str, ...]]]]:
+    """打开一次压缩包，完成全部结构校验与 config 解析，返回 (meta, entries)。
+
+    plan_upload / apply_upload 都要「包元信息 + 校验过的成员列表」两样东西
+    （后者为了列迁移脚本），在这里一次读完，省得各自把整个 zip 重复读一遍。
     """
     path = Path(zip_path)
     try:
@@ -236,31 +262,20 @@ def read_zip_meta(zip_path: PathLike) -> Dict[str, Any]:
     except (OSError, zipfile.BadZipFile) as exc:
         raise PluginPackageError(f"读取压缩包失败: {exc}")
 
-    if not isinstance(config, dict):
-        raise PluginPackageError("config.json 顶层必须是 JSON 对象")
-    main = config.get("main")
-    if not isinstance(main, dict):
-        raise PluginPackageError("config.json 缺少 main 节点")
+    return _meta_from_config(top, config), entries
 
-    name_raw = main.get("name")
-    if name_raw is None or not str(name_raw).strip():
-        raise PluginPackageError("config.json 的 main.name 缺失")
-    name = str(name_raw).strip()
-    if name in (".", "..") or "/" in name or "\\" in name or ":" in name:
-        raise PluginPackageError(f"config.json 的 main.name 不合法: {name}")
 
-    version_raw = main.get("version")
-    version_missing = version_raw is None or (
-        isinstance(version_raw, str) and not version_raw.strip())
-    version = "0.0.0" if version_missing else str(version_raw).strip()
+def read_zip_meta(zip_path: PathLike) -> Dict[str, Any]:
+    """读取并校验插件包，返回顶层目录、插件名、版本和完整 config。
 
-    return {
-        "top": top,
-        "name": name,
-        "version": version,
-        "version_missing": version_missing,
-        "config": config,
-    }
+    返回:
+        {top, name, version, version_missing, config}
+
+    缺 main.name 抛 PluginPackageError；缺 main.version 用 "0.0.0"，
+    并把 version_missing 置为 True（前端/后端可以据此提示）。
+    """
+    meta, _entries = _read_zip_all(zip_path)
+    return meta
 
 
 # ======================================================================
@@ -339,21 +354,13 @@ def _filter_versions(versions: Iterable[str], old_version: Any,
     return kept
 
 
-def _list_zip_migrations(zip_path: PathLike, top: str) -> List[str]:
-    """列出上传包里 <top>/update/migrations/<版本>.py 的版本。
+def _list_zip_migrations(entries: Sequence[Tuple[zipfile.ZipInfo, str, Tuple[str, ...]]],
+                         top: str) -> List[str]:
+    """从**已校验的包成员**里列出 <top>/update/migrations/<版本>.py 的版本。
 
     新版本的迁移脚本通常只存在于新包里（老目录当然没有），所以计划阶段
     必须把这一份也算上，否则前端永远提示「0 个迁移」。
     """
-    path = Path(zip_path)
-    try:
-        with zipfile.ZipFile(path, "r") as zf:
-            entries = _validated_entries(zf)
-    except PluginPackageError:
-        raise
-    except (OSError, zipfile.BadZipFile):
-        return []
-
     prefix = f"{top}/update/migrations/"
     versions: List[str] = []
     for info, rel, _parts in entries:
@@ -379,7 +386,8 @@ def plan_upload(zip_path: PathLike, plugin_dir: PathLike,
     返回:
         {action, top, name, old_version, new_version, migrations, warning}
     """
-    meta = read_zip_meta(zip_path)
+    # 整个包只完整读这一次：元信息和迁移脚本列表共用同一次校验结果。
+    meta, zip_entries = _read_zip_all(zip_path)
     top = meta["top"]
     name = meta["name"]
     new_version = meta["version"]
@@ -417,7 +425,7 @@ def plan_upload(zip_path: PathLike, plugin_dir: PathLike,
             # 迁移脚本可能只在旧目录里，也可能只在新包里 —— 两边合起来算。
             migrations = _filter_versions(
                 list(_list_pending_migrations(target, old_version, new_version))
-                + _list_zip_migrations(zip_path, top),
+                + _list_zip_migrations(zip_entries, top),
                 old_version, new_version)
         elif cmp < 0:
             action = "downgrade"
@@ -734,7 +742,9 @@ def apply_upload(zip_path: PathLike, plugin_dir: PathLike, trash_dir: PathLike,
     迁移失败会删除新目录并把备份移回原位，返回 ok=False、rollback=True。
     """
     log = _make_logger(logger)
-    meta = read_zip_meta(zip_path)
+    # 计划与落盘之间包可能被篡改，所以这里重新完整读一遍并重新校验；
+    # 迁移脚本列表也直接取自这一次的成员列表，不再单独开包。
+    meta, zip_entries = _read_zip_all(zip_path)
     plan = dict(plan or {})
 
     top = meta["top"]
@@ -787,7 +797,7 @@ def apply_upload(zip_path: PathLike, plugin_dir: PathLike, trash_dir: PathLike,
         if raw_migrations is None:
             migrations = _filter_versions(
                 list(_list_pending_migrations(target, old_version, new_version))
-                + _list_zip_migrations(zip_path, top),
+                + _list_zip_migrations(zip_entries, top),
                 old_version, new_version)
         else:
             migrations = _filter_versions(

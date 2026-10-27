@@ -46,10 +46,6 @@ class QQAPI:
     def is_connected(self) -> bool:
         return bool(self._conn and self._conn.connected)
 
-    def in_scope(self, gid) -> bool:
-        """该群是否在连接层的作用域内。未连接时按「不在」处理。"""
-        return bool(self._conn and self._conn.in_scope(gid))
-
     def status(self) -> Dict[str, Any]:
         if not self._conn:
             return {"connected": False, "uri": None, "scope": [],
@@ -69,29 +65,12 @@ class QQAPI:
         """发群消息。不等后端响应。未连接时抛 QQNotConnected。"""
         await self._require().send_group_msg(gid, message)
 
-    async def send_group_msg_and_wait(self, gid: int, message: str,
-                                      timeout: float = 5.0) -> Optional[dict]:
-        """发群消息并等后端响应，超时返回 None。"""
-        return await self._require().send_group_msg(gid, message, wait=True, timeout=timeout)
-
     async def send_private_msg(self, uid: int, message: str) -> None:
         await self._require().send_private_msg(uid, message)
-
-    async def delete_msg(self, message_id) -> None:
-        await self._require().delete_msg(message_id)
 
     async def send_like(self, uid: int, times: int = 1,
                         timeout: float = 5.0) -> Optional[dict]:
         return await self._require().send_like(uid, times, timeout=timeout)
-
-    async def set_group_ban(self, gid: int, uid: int, duration: int = 0) -> None:
-        await self._require().set_group_ban(gid, uid, duration)
-
-    async def set_group_whole_ban(self, gid: int, enable: bool = True) -> None:
-        await self._require().set_group_whole_ban(gid, enable)
-
-    async def kick(self, gid: int, uid: int, reject_add_request: bool = False) -> None:
-        await self._require().kick(gid, uid, reject_add_request)
 
     async def set_group_add_request(self, flag: str, approve: bool = True,
                                     reason: str = "") -> None:
@@ -104,12 +83,6 @@ class QQAPI:
     async def get_group_member_info(self, gid: int, uid: int,
                                     timeout: float = 5.0) -> Optional[dict]:
         return await self._require().get_group_member_info(gid, uid, timeout=timeout)
-
-    async def get_group_info(self, gid: int, timeout: float = 5.0) -> Optional[dict]:
-        return await self._require().get_group_info(gid, timeout=timeout)
-
-    async def get_login_info(self, timeout: float = 5.0) -> Optional[dict]:
-        return await self._require().get_login_info(timeout=timeout)
 
     async def set_group_card(self, gid: int, uid: int, card: str = "",
                              wait: bool = False, timeout: float = 5.0):
@@ -146,9 +119,6 @@ class QQSyncAPI:
     def is_connected(self) -> bool:
         return self._api.is_connected()
 
-    def in_scope(self, gid) -> bool:
-        return self._api.in_scope(gid)
-
     def status(self) -> Dict[str, Any]:
         return self._api.status()
 
@@ -157,27 +127,11 @@ class QQSyncAPI:
     def send_group_msg(self, gid: int, message: str):
         return self._call(self._api.send_group_msg(gid, message), "发送群消息")
 
-    def send_group_msg_and_wait(self, gid: int, message: str, timeout: float = 5.0):
-        return self._call(self._api.send_group_msg_and_wait(gid, message, timeout),
-                          "发送群消息并等待响应")
-
     def send_private_msg(self, uid: int, message: str):
         return self._call(self._api.send_private_msg(uid, message), "发送私聊消息")
 
-    def delete_msg(self, message_id):
-        return self._call(self._api.delete_msg(message_id), "撤回消息")
-
     def send_like(self, uid: int, times: int = 1, timeout: float = 5.0):
         return self._call(self._api.send_like(uid, times, timeout), "点赞")
-
-    def set_group_ban(self, gid: int, uid: int, duration: int = 0):
-        return self._call(self._api.set_group_ban(gid, uid, duration), "禁言")
-
-    def set_group_whole_ban(self, gid: int, enable: bool = True):
-        return self._call(self._api.set_group_whole_ban(gid, enable), "全体禁言")
-
-    def kick(self, gid: int, uid: int, reject_add_request: bool = False):
-        return self._call(self._api.kick(gid, uid, reject_add_request), "踢人")
 
     def set_group_add_request(self, flag: str, approve: bool = True, reason: str = ""):
         return self._call(self._api.set_group_add_request(flag, approve, reason), "处理入群请求")
@@ -187,12 +141,6 @@ class QQSyncAPI:
 
     def get_group_member_info(self, gid: int, uid: int, timeout: float = 5.0):
         return self._call(self._api.get_group_member_info(gid, uid, timeout), "获取群成员信息")
-
-    def get_group_info(self, gid: int, timeout: float = 5.0):
-        return self._call(self._api.get_group_info(gid, timeout), "获取群信息")
-
-    def get_login_info(self, timeout: float = 5.0):
-        return self._call(self._api.get_login_info(timeout), "获取登录信息")
 
     def set_group_card(self, gid: int, uid: int, card: str = "",
                        wait: bool = False, timeout: float = 5.0):

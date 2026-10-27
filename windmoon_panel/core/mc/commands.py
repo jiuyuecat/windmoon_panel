@@ -55,14 +55,6 @@ LOCAL_VARS = ("player_name", "player_uuid", "social_account", "nick",
 # 匹配
 # ======================================================================
 
-_CQ_RE = re.compile(r"\[CQ:[^\]]+\]")
-
-
-def plain_text(raw: str) -> str:
-    """去掉 CQ 码只留纯文本。@机器人 之后跟的关键词要能匹配上。"""
-    return _CQ_RE.sub("", raw or "").strip()
-
-
 def match_scope(cmd: dict, text: str) -> Optional[dict]:
     """这条命令认不认这条消息？认的话返回 {scope, arg}。"""
     for scope in (cmd.get("Scopes") or []):
@@ -85,16 +77,12 @@ def match_scope(cmd: dict, text: str) -> Optional[dict]:
     return None
 
 
-def active_commands() -> list:
-    return [c for c in settings.command_list() if c.get("CommandId") or c.get("id")]
-
-
 # ======================================================================
 # 主入口（挂在 qq.group_message 上）
 # ======================================================================
 
 async def on_group_message(ev) -> None:
-    text = plain_text(str(ev.text or ""))
+    text = ctx.plain_text(str(ev.text or ""))
     if not text:
         return
 
@@ -304,10 +292,9 @@ def _unwrap(resp: Optional[dict], fallback: str) -> Optional[str]:
     if resp.get("success") is False:
         return str(resp.get("message") or "（执行失败）")
     from .render import strip_colors
-    for key in ("result", "text", "message"):
-        value = resp.get(key)
-        if value:
-            return strip_colors(str(value))
+    value = P.frame_text(resp, ("result", "text", "message"))
+    if value is not None:
+        return strip_colors(value)
     return fallback
 
 

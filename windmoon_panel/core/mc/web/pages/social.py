@@ -22,7 +22,6 @@ _JS = r'''
     list:   '/api/mc/admin/social',
     detail: '/api/mc/admin/social/detail',
     update: '/api/mc/admin/social/update',
-    unbind: '/api/mc/admin/social/unbind',
     del:    '/api/mc/admin/social/delete',
     refresh:'/api/mc/admin/social/refresh'
   };

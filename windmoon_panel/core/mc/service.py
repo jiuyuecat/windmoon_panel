@@ -43,7 +43,7 @@ from flask import request, jsonify
 
 from . import store
 from . import ctx as core_ctx
-from . import db, migrate, settings
+from . import db, settings
 from . import runtime as event_runtime
 from .bridge import BridgeServer
 from .routes import register as register_routes
@@ -52,16 +52,11 @@ from .web import pages
 # ---- 由 init() 注入 ----
 _runtime = None
 _bus = None
-_qq = None
 _qq_sync = None
-_render = None
 _log = None
-_active = False
 _bridge = None      # BridgeServer 实例
 
 NAME = "mc_console"
-SIDEBAR_NAME = "MC 服务器"
-SIDEBAR_ICON = "fa-server"
 # 工单模板的默认值定义在 settings.py 的 `bridge.ticket_template` 里（那份配置
 # 是要落库的），这里取个短名 —— 渲染兜底和页面的「恢复默认」都用它。
 DEFAULT_TEMPLATE = settings.defaults("bridge")["ticket_template"]
@@ -126,19 +121,6 @@ def _bridge_port():
 # 发 QQ 群消息与工单渲染
 # ======================================================================
 
-def _send_group(gid, message):
-    """在 Flask 请求线程里发群消息。返回 (ok, error)。"""
-    if not gid:
-        return False, "没有配置转发群号"
-    if _qq_sync is None:
-        return False, "QQ 接口不可用"
-    try:
-        _qq_sync.send_group_msg(gid, message)
-        return True, ""
-    except Exception as e:
-        return False, f"{type(e).__name__}: {e}"
-
-
 def _fmt_ts(ts):
     try:
         return datetime.fromtimestamp(int(ts)).strftime("%Y-%m-%d %H:%M:%S")
@@ -159,7 +141,11 @@ def _render_ticket(t):
 def _forward_ticket(t):
     if not _setting("forward_enabled", True):
         return False, "转发功能已关闭"
-    return _send_group(_forward_group(), _render_ticket(t))
+    gid = _forward_group()
+    if not gid:
+        return False, "没有配置转发群号"
+    # 发送统一走 ctx.send_group（与事件侧同一个门面），不再自留一份
+    return core_ctx.send_group(gid, _render_ticket(t))
 
 
 async def forward_ticket_async(t):
@@ -226,21 +212,6 @@ def api_state():
         "qq_connected": qq_connected,
         "bridge": _bridge.status() if _bridge else {"running": False, "servers": []},
     })
-
-
-def api_bridge_restart():
-    """改完桥的地址/端口后重启监听。"""
-    global _bridge
-    if _bridge is None:
-        return jsonify({"success": False, "message": "双向桥未启用"}), 400
-    host, port = _bridge_host(), _bridge_port()
-    try:
-        _runtime.call(_bridge.restart(host=host, port=port),
-                      timeout=15, what="重启 MC 桥")
-    except Exception as e:
-        return jsonify({"success": False,
-                        "message": f"重启失败：{type(e).__name__}: {e}"}), 500
-    return jsonify({"success": True, "message": f"双向桥已重启（{host}:{port}）"})
 
 
 def api_bridge_players():
@@ -496,14 +467,11 @@ def init(app, runtime, bus, qq, qq_sync, render, log,
     核心对象，`data_dir` 是 `<面板根>/data/mc`。启动顺序由 main.py 控制 ——
     `init()` 在插件加载前调，`start_bridge()` 在插件加载后调。
     """
-    global _runtime, _bus, _qq, _qq_sync, _render, _log, _active, _bridge
+    global _runtime, _bus, _qq_sync, _log, _bridge
     _runtime = runtime
     _bus = bus
-    _qq = qq
     _qq_sync = qq_sync
-    _render = render
     _log = log
-    _active = True
 
     core_ctx.bind(runtime, bus, qq, qq_sync, render, log)
     core_ctx.bind_dirs(package_dir, data_dir)
@@ -591,8 +559,7 @@ def bridge_server():
 
 def stop():
     """停服：摘监听器、停桥。由 main.py 在退出时调用。"""
-    global _active, _bridge
-    _active = False
+    global _bridge
     try:
         removed = event_runtime.uninstall(_bus)
         if removed:

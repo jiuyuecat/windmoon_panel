@@ -54,12 +54,13 @@ def seg(items, name: str = "", on: str = "", box_id: str = "") -> str:
 
     给了 `box_id` 就用一层 div 包起来 —— `K.segs(id, run)` 要按 id 挂监听，
     而 `.segmented` 本身有 role/aria 属性，再通吃一个 id 会跟 aria-label 混在一起。
+    `name` 只用作 aria-label（读屏用途）。
     """
     if not on and items:
         on = items[0][0]
     btns = "".join(
-        '<button type="button" class="%s" data-seg="%s"%s>%s</button>'
-        % ("on" if v == on else "", v, (' data-segname="%s"' % name) if name else "", label)
+        '<button type="button" class="%s" data-seg="%s">%s</button>'
+        % ("on" if v == on else "", v, label)
         for v, label in items)
     html = ('<div class="segmented" role="group"%s>%s</div>'
             % ((' aria-label="%s"' % name) if name else "", btns))
@@ -75,7 +76,6 @@ JS_KIT = r"""
   var K = (function () {
     var K = {};
     K.esc = WM.esc;
-    K.$ = function (id) { return document.getElementById(id); };
 
     /* 页面可能在请求返回前就被换掉（侧边栏点了别的页），回调里先探一下 */
     K.page = function () { return !!document.getElementById('mc-root'); };
@@ -92,15 +92,6 @@ JS_KIT = r"""
     };
     K.post = function (url, data) { return WM.fetchJSON(url, { method: 'POST', body: data || {} }); };
 
-    /* 失败就 toast 并返回 null，成功返回 data —— 省掉每处 if (!res.ok) 的样板 */
-    K.must = function (p) {
-      return p.then(function (res) {
-        if (!res.ok) { WM.toast(res.message || '操作失败', 'danger'); return null; }
-        if (res.message) WM.toast(res.message, 'ok');
-        return res.data === undefined ? {} : res.data;
-      });
-    };
-
     /* 按钮防重复点击：K.run(btn, () => promise) */
     K.run = function (btn, fn) {
       if (btn && btn.disabled) return;
@@ -111,7 +102,6 @@ JS_KIT = r"""
     };
 
     /* ---------- 格式化 ---------- */
-    K.num = function (v, dash) { return (v == null || v === '') ? (dash || '–') : String(v); };
     K.ts = function (v, withTime) { return v ? WM.fmtTime(v, withTime !== false) : '–'; };
     K.ago = function (v) {
       if (!v) return '–';
@@ -121,10 +111,6 @@ JS_KIT = r"""
       if (s < 5) return '刚刚';
       if (s < 0) return WM.fmtTime(v, false);
       return WM.fmtDur(s) + '前';
-    };
-    K.dur = function (secs) {
-      if (secs == null || secs < 0) return '–';
-      return WM.fmtDur(secs);
     };
     K.badge = function (text, kind, title) {
       return '<span class="badge' + (kind ? ' badge--' + kind : '') + '"' +
@@ -227,13 +213,6 @@ JS_KIT = r"""
           if (v === '' || v == null) delete S.extra[k]; else S.extra[k] = v;
           S.page = 1;
           return load(false);
-        },
-        find: function (id, key) {
-          key = key || 'id';
-          for (var i = 0; i < S.rows.length; i++) {
-            if (String(S.rows[i][key]) === String(id)) return S.rows[i];
-          }
-          return null;
         }
       };
     };
@@ -366,39 +345,40 @@ JS_KIT = r"""
       });
     };
 
-    /* 设置行的开关：把后端值写进控件 */
-    K.setSwitch = function (id, value) {
-      var el = document.getElementById(id);
-      if (el) el.checked = !!value;
-    };
-    K.setValue = function (id, value) {
-      var el = document.getElementById(id);
-      if (el) el.value = value == null ? '' : value;
-    };
-    /* 读一整片表单里的控件值：K.collect(['a','b'], ['c']) → {a:…, b:…, c:true} */
-    K.collect = function (switches, values) {
-      var out = {};
-      (switches || []).forEach(function (id) {
-        var el = document.getElementById(id);
-        if (el) out[id] = !!el.checked;
+    /* ---------- 自动刷新定时器 ----------
+       K.autoTimer(ms, tick, enabled)：每 ms 毫秒跑一次 tick()。
+       - 页面隐藏（document.hidden）或开着弹窗（.overlay）时跳过 tick；
+       - visibilitychange：隐藏时停表，回到页面时先立刻 tick 一次再重启；
+       - enabled() 为假时 start() 不启动（一般是读「自动刷新」开关的勾选态）；
+       - 定时器与 visibilitychange 监听都登记进 WM.onPageCleanup，换页时统一清，
+         调用方不用再自己挂 window.__mcXxxCleanup 全局键。
+       返回 { start, stop }。 */
+    K.autoTimer = function (ms, tick, enabled) {
+      var timer = null;
+      function stop() {
+        if (timer) { clearInterval(timer); timer = null; }
+      }
+      function start() {
+        stop();
+        if (enabled && !enabled()) return;
+        timer = setInterval(function () {
+          if (document.hidden) return;
+          if (document.querySelector('.overlay')) return;   // 正在编辑/开着确认框，别刷
+          tick();
+        }, ms);
+      }
+      function onVisibility() {
+        if (document.hidden) stop();
+        else { tick(); start(); }
+      }
+      document.addEventListener('visibilitychange', onVisibility);
+      WM.onPageCleanup(function () {
+        stop();
+        document.removeEventListener('visibilitychange', onVisibility);
       });
-      (values || []).forEach(function (id) {
-        var el = document.getElementById(id);
-        if (!el) return;
-        out[id] = el.type === 'number' ? (el.value === '' ? null : Number(el.value)) : el.value;
-      });
-      return out;
+      return { start: start, stop: stop };
     };
 
-    K.debounce = function (fn, ms) {
-      var t = null;
-      return function () {
-        var args = arguments, self = this;
-        clearTimeout(t);
-        t = setTimeout(function () { fn.apply(self, args); }, ms == null ? 320 : ms);
-      };
-    };
-    K.md5less = null;   // 占位：以前想给头像算 hash，最后用不上
     return K;
   })();
 """

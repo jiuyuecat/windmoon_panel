@@ -60,8 +60,6 @@ from . import ctx, db, settings
 # 模板包目录
 # ======================================================================
 
-PACKAGE_DIR_NAME = "templates"
-
 # 一个包最多允许多少文件 / 多大（防手滑上传一个几 G 的压缩包把面板塞爆）
 _MAX_FILES = 2000
 _MAX_TOTAL = 64 * 1024 * 1024
@@ -93,9 +91,6 @@ def package_dir(pid: str) -> str:
 # ======================================================================
 # manifest
 # ======================================================================
-
-REQUIRED_MANIFEST = ("id", "name", "template")
-
 
 def read_manifest(path: str) -> Optional[dict]:
     """读一个包的 manifest.json。读不出来/格式不对返回 None（当作不是模板包）。"""
@@ -155,16 +150,68 @@ def normalize_manifest(raw: dict, folder: str) -> dict:
     }
 
 
-def list_packages() -> list:
+#: list_packages 的进程内缓存。这条是**热路径**：每条群消息的关键词匹配
+#: （match_on_message）和关键词汇总（keyword_summary）都会扫一遍模板目录，
+#: 不缓存的话每次都是全量 os.walk + 逐文件 stat。门控是指纹 —— 目录一变就失效，
+#: 改包/装包/删包立刻生效，不需要任何手动刷新。
+_pkg_cache = {"fp": None, "full": None, "lite": None}
+
+
+def _root_fingerprint() -> tuple:
+    """模板目录的轻量指纹：根目录 + 各一级子目录 + 各包的直接子项的 (mtime, size)。
+
+    只做两层的 scandir/stat（一次系统调用就能拿到全部条目的 stat），不做递归
+    walk —— 这正是要省掉的开销。包内**深层**文件的原地改写（不增删条目、不动
+    上层目录 mtime）探测不到，但装包/删包/改 manifest 这类常规变动都盖得住。
+    """
+    root = package_root()
+    fp = []
+    try:
+        st = os.stat(root)
+        fp.append(("", st.st_mtime, st.st_size))
+        entries = sorted(os.scandir(root), key=lambda e: e.name)
+    except OSError:
+        return ()
+    for entry in entries:
+        try:
+            st = entry.stat()
+            fp.append((entry.name, st.st_mtime, st.st_size))
+        except OSError:
+            continue
+        if entry.is_dir():
+            # 包目录的直接子项也进指纹：改 manifest.json、换模板文件这类
+            # 「只改内容、不增删条目」的操作不会动包目录自身的 mtime。
+            try:
+                subs = sorted(os.scandir(entry.path), key=lambda e: e.name)
+            except OSError:
+                continue
+            for sub in subs:
+                try:
+                    sst = sub.stat()
+                    fp.append((f"{entry.name}/{sub.name}", sst.st_mtime, sst.st_size))
+                except OSError:
+                    continue
+    return tuple(fp)
+
+
+def list_packages(with_sizes: bool = True) -> list:
     """扫描模板包目录，返回所有**能认出来的**包。
 
     认不出来（没有 manifest.json / manifest 是坏的）的目录不返回，但会记进
     `broken` —— 页面上要能告诉用户「这里有个目录我没看懂」，而不是静默无视。
+
+    with_sizes: False 走轻量路径，不算每个包的 mtime/size（那要递归 walk 整个包）。
+    关键词匹配只需要 id → manifest，用 False；页面列表要显示大小，用默认 True。
+    两种结果各缓存一份，共享同一个目录指纹门控。
     """
-    root = package_root()
+    fp = _root_fingerprint()
+    key = "full" if with_sizes else "lite"
+    if _pkg_cache["fp"] == fp and _pkg_cache[key] is not None:
+        return _pkg_cache[key]
+
     out, broken = [], []
-    for name in sorted(os.listdir(root)):
-        path = os.path.join(root, name)
+    for name in sorted(os.listdir(package_root())):
+        path = os.path.join(package_root(), name)
         if not os.path.isdir(path):
             continue
         manifest_path = os.path.join(path, "manifest.json")
@@ -176,10 +223,19 @@ def list_packages() -> list:
             broken.append({"folder": name, "reason": "manifest.json 读不出来或缺少 id"})
             continue
         item = normalize_manifest(raw, name)
-        item["mtime"] = _dir_mtime(path)
-        item["size"] = _dir_size(path)
+        if with_sizes:
+            item["mtime"] = _dir_mtime(path)
+            item["size"] = _dir_size(path)
         out.append(item)
-    return out, broken
+
+    result = (out, broken)
+    if _pkg_cache["fp"] != fp:
+        # 目录变了：两份缓存一起作废（指纹还没变的话另一份仍然新鲜，可以留着）
+        _pkg_cache["full"] = None
+        _pkg_cache["lite"] = None
+        _pkg_cache["fp"] = fp
+    _pkg_cache[key] = result
+    return result
 
 
 def get_package(pid: str) -> Optional[dict]:
@@ -525,7 +581,7 @@ def match_on_message(text: str, server_id: str, *, max_hits: int = 5) -> list:
     if not text:
         return []
     hits = []
-    for pkg in list_packages()[0]:
+    for pkg in list_packages(with_sizes=False)[0]:
         for item in keywords_of(pkg["id"]):
             key = item.get("key")
             found = None
@@ -564,7 +620,7 @@ def keyword_summary() -> dict:
     返回 `{pid: {key: [关键词, …]}}`（只列文本，页面上当徽标显示）。
     """
     out = {}
-    for pkg in list_packages()[0]:
+    for pkg in list_packages(with_sizes=False)[0]:
         for item in keywords_of(pkg["id"]):
             words = [k.get("key") for k in (item.get("keywords") or []) if k.get("key")]
             if words:

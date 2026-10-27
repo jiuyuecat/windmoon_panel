@@ -37,21 +37,16 @@ class MainAppAPI:
         self.state = state
 
     # ---- 页面注册 ----
-    def register_webpage(self, page: Callable, endpoint: str, methods: Optional[List[str]] = None,
-                         public: bool = False):
+    def register_webpage(self, page: Callable, endpoint: str,
+                         methods: Optional[List[str]] = None):
         """
         注册 URL 路由。
-
-        `public=True` 表示这条路由**自己带鉴权**，不走面板登录态 —— 全局守卫会跳过它。
-        只有确实在校验凭据的接口才该这么标（例如 MC 上报的 `X-Windmoon-Key`）；
-        标错了就是一个对全网敞开的洞。
 
         同一个插件重载时会再次调用本方法，此时**替换视图函数**而不是新增路由。
         原因：Flask 不允许重复注册同名 endpoint（抛 AssertionError
         "View function mapping is overwriting an existing endpoint function"），
         而 Werkzeug 3.x 的 url_map 没有可靠的删规则接口 —— `_rules` 是个每次
-        现算的 property，`url_map._rules.remove(...)` 是**空操作**（本仓库
-        `CoreAPI.modify_routing` 里就有一处这样的无效代码）。
+        现算的 property，`url_map._rules.remove(...)` 是**空操作**。
 
         换视图函数既让新代码生效，又完全不动路由表，是最稳的做法。
 
@@ -86,13 +81,6 @@ class MainAppAPI:
 
         if owner:
             self.state.web_endpoint_owners[endpoint] = owner
-
-        # 自鉴权标记跟着注册一起更新：重载时改了 public 也要立刻生效，
-        # 否则一个接口从公开改成需登录（或反过来）要等下次重启面板。
-        if public:
-            self.state.public_endpoints.add(endpoint)
-        else:
-            self.state.public_endpoints.discard(endpoint)
         return True
 
     def register_AJAX_webpage(self, page: str, name: str):
@@ -169,7 +157,6 @@ class MainAppAPI:
                 if endpoint in self.main_app.view_functions:
                     self.main_app.view_functions[endpoint] = stub
                 self.state.web_endpoint_owners.pop(endpoint, None)
-                self.state.public_endpoints.discard(endpoint)
                 result['routes'] += 1
 
         if any(result.values()):
@@ -179,50 +166,6 @@ class MainAppAPI:
                 f"{result['routes']} 条路由"
             )
         return result
-
-    def set_sidebar_data(self, name: str, icon: Optional[str] = None, page: Optional[str] = None):
-        """更改设置侧边栏数据（不改名）"""
-        for item in self.state.sidebar_data['menu']:
-            if item['name'] == name:
-                if icon:
-                    item['icon'] = icon
-                if page:
-                    item['page'] = page
-                return True
-        self.log.warning(f"侧边栏 {name} 不存在")
-        return False
-
-    def rename_sidebar(self, name: str, new_name: str):
-        """重命名侧边栏"""
-        for item in self.state.sidebar_data['menu']:
-            if item['name'] == name:
-                item['name'] = new_name
-                return True
-        self.log.warning(f"侧边栏 {name} 不存在")
-        return False
-
-    def remove_sidebar(self, name: str):
-        """删除侧边栏"""
-        original_len = len(self.state.sidebar_data['menu'])
-        self.state.sidebar_data['menu'] = [
-            item for item in self.state.sidebar_data['menu'] if item['name'] != name
-        ]
-        removed = len(self.state.sidebar_data['menu']) < original_len
-        if removed:
-            self.log.info(f"侧边栏已删除: {name}")
-        return removed
-
-    def set_sidebar_position(self, name: str, position: int):
-        """设置侧边栏位置"""
-        menu = self.state.sidebar_data['menu']
-        for item in menu:
-            if item['name'] == name:
-                menu.remove(item)
-                menu.insert(position, item)
-                self.log.info(f"侧边栏位置已调整: {name} -> {position}")
-                return True
-        self.log.warning(f"侧边栏 {name} 不存在")
-        return False
 
     # ---- 日志与信息 ----
     def show_log(self, message: str, message_level: str = "info"):
@@ -237,20 +180,3 @@ class MainAppAPI:
     def get_Logger(self) -> logging.Logger:
         """获取插件日志对象"""
         return self.log
-
-    def get_app_info(self):
-        """获取主程序信息"""
-        return {
-            "name": "windmoon panel",
-            "version": "1.0.0",
-            "author": "xiaoliang"
-        }
-
-    # ---- 内部状态访问（只读，供主程序使用） ----
-    @property
-    def sidebar(self):
-        return self.state.sidebar_data
-
-    @property
-    def ajax_pages(self):
-        return self.state.ajax_webpages

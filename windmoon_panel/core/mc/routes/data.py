@@ -16,11 +16,11 @@ import time
 
 from flask import request
 
-from .. import db, settings
-# routes/ctx.py 的转发清单里没有这两个名字，直接从根 ctx 拿：
-# qq_sync 是同步门面（Flask 线程专用），data_dir 是运行时数据目录。
-from ..ctx import data_dir, qq_sync
-from . import ctx
+from .. import binding, db, settings
+# qq_sync 是同步门面（Flask 线程专用），data_dir 是运行时数据目录；
+# 其余用 ctx 前缀的（server_name / bridge / online_players …）也来自根 ctx。
+from ..ctx import (bridge, data_dir, error, online_players, qq_available,
+                   qq_sync, server_name, server_options, servers)
 from .common import atoi, body, fail, ok, page_args, truthy
 
 PLATFORM = "qq"
@@ -53,7 +53,7 @@ def social_detail():
         return fail("社交账号不存在", 404)
     players = db.find_players_of_social(acc["platform"], acc["uuid"])
     for p in players:
-        p["servers"] = [{"id": s, "name": ctx.server_name(s)} for s in db.list_player_servers(p["id"])]
+        p["servers"] = [{"id": s, "name": server_name(s)} for s in db.list_player_servers(p["id"])]
     return ok(account=acc, players=players)
 
 
@@ -83,17 +83,6 @@ def social_delete():
     return ok(message=f"已删除 {acc['uuid']}，它名下的玩家已解绑")
 
 
-def social_unbind():
-    """只解绑不删账号。"""
-    sid = atoi(body().get("id"), 0)
-    acc = db.get_social_account(sid)
-    if acc is None:
-        return fail("社交账号不存在", 404)
-    count = db.unbind_social(sid)
-    return ok(message=f"已解绑 {count} 个玩家" if count else "这个账号本来就没绑玩家",
-              unbound=count)
-
-
 def social_refresh():
     """从 QQ 拉一次昵称，顺手把头像拼出来。
 
@@ -105,7 +94,7 @@ def social_refresh():
     acc = db.get_social_account(sid)
     if acc is None:
         return fail("社交账号不存在", 404)
-    if not ctx.qq_available():
+    if not qq_available():
         return fail("QQ 未连接，无法补全资料")
 
     try:
@@ -145,7 +134,7 @@ def player_list():
         server_id=(request.args.get("server_id") or "").strip())
     # 补上归属服务器名：列表里要显示「在哪些服玩过」，不然只有一堆 id
     for p in items:
-        p["servers"] = [{"id": s, "name": ctx.server_name(s)}
+        p["servers"] = [{"id": s, "name": server_name(s)}
                         for s in db.list_player_servers(p["id"])]
     return ok(items=items, total=total, page=args["page"], limit=args["limit"])
 
@@ -155,12 +144,12 @@ def player_detail():
     player = db.get_player(pid)
     if player is None:
         return fail("玩家不存在", 404)
-    servers = [{"id": s, "name": ctx.server_name(s), "exists": ctx.server_name(s) != ""}
+    servers = [{"id": s, "name": server_name(s), "exists": server_name(s) != ""}
                for s in db.list_player_servers(pid)]
     records, total = db.list_records(player_name=player["name"], limit=20, offset=0)
     for r in records:
         r["type_label"] = record_type_label(r.get("type"))
-        r["server_name"] = ctx.server_name(r.get("server_id"))
+        r["server_name"] = server_name(r.get("server_id"))
     # 同名玩家：真实数据里存在，得让管理员看见「你点的可能不是唯一那个」
     same_name = [{"id": p["id"], "uuid": p["uuid"], "last_updated_at": p["last_updated_at"]}
                  for p in db.find_players_by_name(player["name"]) if p["id"] != pid]
@@ -264,6 +253,14 @@ def player_unbind():
     if not player["social_account_id"]:
         return fail("这个玩家本来就没绑定")
     db.unbind_player(pid)
+    # 面板上点解绑也走 binding 的通知：告诉各服务器这人被解绑了，还在线就踢下去
+    # （跟群里发「解绑」同一条路径）。通知失败只记日志 —— 解绑本身已经完成，
+    # 不能因为踢人失败把整个请求报成错误，让管理员以为没解成。
+    try:
+        binding.notify_unbind_sync(str(player.get("name") or ""),
+                                   str(player.get("social_uuid") or ""))
+    except Exception as e:
+        error(f"解绑通知失败（玩家 {player.get('name')}）: {type(e).__name__}: {e}")
     return ok(message=f"已解绑「{player['name']}」")
 
 
@@ -277,7 +274,7 @@ def player_servers():
     raw = payload.get("servers")
     if not isinstance(raw, list):
         return fail("servers 必须是数组")
-    known = {s["id"] for s in ctx.servers()}
+    known = {s["id"] for s in servers()}
     wanted = [str(s) for s in raw if str(s) in known]
     dropped = [str(s) for s in raw if str(s) not in known]
     db.set_player_servers(pid, wanted)
@@ -287,44 +284,23 @@ def player_servers():
     return ok(message=message, servers=db.list_player_servers(pid))
 
 
-def player_records():
-    args = page_args(default_limit=30, max_limit=200)
-    pid = atoi(request.args.get("id"), 0)
-    name = str(request.args.get("name") or "").strip()
-    if pid and not name:
-        player = db.get_player(pid)
-        if player is None:
-            return fail("玩家不存在", 404)
-        name = player["name"]
-
-    type_raw = (request.args.get("type") or "").strip()
-    type_ = int(type_raw) if type_raw.isdigit() else None
-    items, total = db.list_records(player_name=name,
-                                   server_id=(request.args.get("server_id") or "").strip(),
-                                   type_=type_, limit=args["limit"], offset=args["offset"])
-    for r in items:
-        r["type_label"] = record_type_label(r.get("type"))
-        r["server_name"] = ctx.server_name(r.get("server_id"))
-    return ok(items=items, total=total, page=args["page"], limit=args["limit"])
-
-
 def player_online():
     """实时在线玩家：直接问服务器，不信快照表。
 
     没传 server_id 就把所有在线服务器问一圈 —— 页面上「在线」标签点开时要看全部。
     """
     wanted = (request.args.get("server_id") or "").strip()
-    b = ctx.bridge()
+    b = bridge()
     if b is None:
         return ok(items=[], bridge=False, message="双向桥未启用")
 
-    targets = [s for s in ctx.servers() if s.get("id") == wanted] if wanted else ctx.servers()
+    targets = [s for s in servers() if s.get("id") == wanted] if wanted else servers()
     out = []
     for s in targets:
         sid = s.get("id")
         if not b.is_online(sid):
             continue
-        players = ctx.online_players(sid)
+        players = online_players(sid)
         if players is None:
             continue
         out.append({"server_id": sid, "server_name": s.get("name"), "players": players})
@@ -338,17 +314,20 @@ def player_online():
 def group_list():
     args = page_args(default_limit=200, max_limit=500)
     items = db.list_groups(args["keyword"])
+    # 退群事件配置一次读齐再逐群索引（原来每群调一次 settings.quit_of，
+    # 每次都开一遍 SQLite）。合并逻辑与 settings.quit_of 保持一致，
+    # 包括「早期版本裸群号键」的回退。
+    quit_opts = settings.quit_options_all()
     for g in items:
-        g["quit"] = settings.quit_of(g["group_id"])
-    return ok(items=items, total=len(items), qq=ctx.qq_available())
-
-
-def group_detail():
-    gid = str(request.args.get("group_id") or "").strip()
-    group = db.get_group(gid)
-    if group is None:
-        return fail("群不存在", 404)
-    return ok(group=group, quit=settings.quit_of(gid))
+        gid = str(g["group_id"])
+        item = quit_opts.get(f"qq.{gid}") or quit_opts.get(gid) or {}
+        g["quit"] = {
+            "send_quit_message": False,
+            "message": "",
+            "social_account_unbind_on_exit": False,
+            **item,
+        }
+    return ok(items=items, total=len(items), qq=qq_available())
 
 
 def group_update():
@@ -384,7 +363,7 @@ def group_refresh():
     还没 await 的协程对象，拿它当列表迭代就 TypeError —— 之前群列表刷新
     500 的根因就是这个。
     """
-    if not ctx.qq_available():
+    if not qq_available():
         return fail("QQ 未连接，无法刷新群列表")
     try:
         groups = qq_sync().get_group_list()
@@ -446,16 +425,8 @@ def group_upload_welcome_image():
 # ======================================================================
 
 def options():
-    return ok(
-        servers=ctx.server_options(),
-        labels={
-            "perm": {str(k): v for k, v in settings.PERM_LABELS.items()},
-            "record": {str(k): v for k, v in {0: "进服", 1: "其它", 2: "聊天",
-                                              4: "死亡", 5: "成就"}.items()},
-        },
-        qq=ctx.qq_available(),
-        stats=db.stats(),
-    )
+    """公共选项（各页面的下拉框共用）。"""
+    return ok(servers=server_options())
 
 
 def _max_bind() -> int:
@@ -470,7 +441,6 @@ ROUTES = [
     (social_detail, "/api/mc/admin/social/detail", ["GET"]),
     (social_update, "/api/mc/admin/social/update", ["POST"]),
     (social_delete, "/api/mc/admin/social/delete", ["POST"]),
-    (social_unbind, "/api/mc/admin/social/unbind", ["POST"]),
     (social_refresh, "/api/mc/admin/social/refresh", ["POST"]),
 
     (player_list, "/api/mc/admin/players", ["GET"]),
@@ -481,11 +451,9 @@ ROUTES = [
     (player_bind, "/api/mc/admin/players/bind", ["POST"]),
     (player_unbind, "/api/mc/admin/players/unbind", ["POST"]),
     (player_servers, "/api/mc/admin/players/servers", ["POST"]),
-    (player_records, "/api/mc/admin/players/records", ["GET"]),
     (player_online, "/api/mc/admin/players/online", ["GET"]),
 
     (group_list, "/api/mc/admin/groups", ["GET"]),
-    (group_detail, "/api/mc/admin/groups/detail", ["GET"]),
     (group_update, "/api/mc/admin/groups/update", ["POST"]),
     (group_refresh, "/api/mc/admin/groups/refresh", ["POST"]),
     (group_upload_welcome_image, "/api/mc/admin/groups/upload-image", ["POST"]),

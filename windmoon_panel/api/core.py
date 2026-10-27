@@ -9,14 +9,12 @@ import logging
 import os
 import platform
 import psutil
-import subprocess
-import shlex
-from typing import Callable, List, Optional
+from typing import Callable, Optional
 
 from .state import AppState, current_plugin
 from .qq_api import QQAPI, QQSyncAPI
 from .group_control import GroupControlManager
-from core.jsonstore import load_json, save_json, write_json, ensure_dir
+from core.jsonstore import load_json, write_json, ensure_dir
 # PRIORITY_* 在这里一并导出，插件可以直接用；PRIORITY_NORMAL 是本模块的默认值
 from core.event_bus import (  # noqa: F401
     Event, PRIORITY_NORMAL, PRIORITY_HIGH, PRIORITY_SYSTEM, PRIORITY_LOW,
@@ -48,17 +46,15 @@ class CoreAPI:
 
         # ---- 界面/权限钩子，同样由 main.py 注入 ----
         # main_api：群聊控制这类系统组件要用它注册页面与侧边栏
-        # admin_guard：面板的 require_admin 装饰器，系统组件注册的接口得挂上它
         # plugin_permission：fn(username, plugin) -> bool，按用户的插件白名单
         self.main_api = None
-        self.admin_guard = None
         self.plugin_permission = None
 
         # ---- 系统级图片渲染服务（全插件共用）----
         # 由 main.py 注入。插件**只读不写**：渲染设置属于面板全局设置，
         # 在「系统设置 → 图片渲染」里改。插件需要渲染就调
-        # `await core_api.render_html(...)`（异步上下文）或
-        # `core_api.render_html_sync(...)`（Flask 线程）。
+        # `core_api.render_html_sync(...)`（Flask 请求线程；异步回调里用
+        # `await core_api.run_blocking(core_api.render_html_sync, html)` 包一层）。
         self.render = None
 
         # ---- 群聊控制组件 ----
@@ -81,14 +77,6 @@ class CoreAPI:
         """注入 MainAppAPI。群聊控制等系统组件靠它注册页面和侧边栏。"""
         self.main_api = main_api
 
-    def attach_admin_guard(self, guard) -> None:
-        """注入面板的管理员校验装饰器（main.py 的 require_admin）。
-
-        系统组件注册的接口必须挂上它 —— 群聊控制能改「哪些群启用本功能」，
-        是管理员级操作，不能让未登录的人调到。
-        """
-        self.admin_guard = guard
-
     def attach_plugin_permission(self, check) -> None:
         """注入「某用户有没有某插件权限」的判断函数 `fn(username, plugin) -> bool`。
 
@@ -101,7 +89,7 @@ class CoreAPI:
     def attach_render(self, service) -> None:
         """注入系统级图片渲染服务（core/render.py 的 RenderService 实例）。
 
-        之后插件就能用 `core_api.render_html(...)` 把 HTML 截成 PNG。
+        之后插件就能用 `core_api.render_html_sync(...)` 把 HTML 截成 PNG。
         没注入时那些接口会抛 RuntimeError —— 明确报错好过静默返回空图。
         """
         self.render = service
@@ -115,32 +103,14 @@ class CoreAPI:
             raise RuntimeError("图片渲染服务不可用（面板未启动渲染服务）")
         return self.render
 
-    async def render_html(self, html: str, **kwargs) -> bytes:
-        """异步渲染 HTML → PNG 字节。**在事件回调里用这个。**
-
-        渲染是同步阻塞的重活（起浏览器、等渲染），所以必须丢线程池，
-        否则会卡住全体插件共享的那个事件循环：
-
-            png = await core_api.render_html(html, width=900, scale=2)
-            await qq.send_group_msg(gid, f"[CQ:image,base64,{b64}]")
-
-        渲染不出来会抛 RenderError（core/render.py），调用方自己决定降级。
-        """
-        service = self._need_render()
-        return await self.run_blocking(service.render, html, **kwargs)
-
     def render_html_sync(self, html: str, **kwargs) -> bytes:
         """同步渲染 HTML → PNG 字节。**在 Flask 请求线程里用这个。**
 
-        绝不能在有事件循环的线程里调（会死锁）—— 那种情况用 `await
-        core_api.render_html(...)`。
+        渲染是同步阻塞的重活（起浏览器、等渲染），异步事件回调里不要直接调 ——
+        那会卡住全体插件共享的事件循环，请用
+        `await core_api.run_blocking(core_api.render_html_sync, html, ...)`。
         """
         return self._need_render().render(html, **kwargs)
-
-    def render_status(self) -> dict:
-        """渲染器当前状态（引擎、浏览器、并发、最近错误）。给页面用。"""
-        service = self._need_render()
-        return service.status()
 
     # ==================================================================
     # 群聊控制
@@ -198,14 +168,6 @@ class CoreAPI:
             )
         return directory
 
-    def plugin_name(self) -> str:
-        """当前正在加载的插件名。"""
-        return current_plugin()
-
-    def plugin_dir(self) -> str:
-        """当前插件的目录（绝对路径）。"""
-        return self._require_context("plugin_dir()")
-
     def plugin_data_dir(self) -> str:
         """
         当前插件的 `data/` 目录，不存在则创建。插件的数据文件都放这里，
@@ -231,14 +193,6 @@ class CoreAPI:
 
     # ---- 数据文件读写 ----
     # 原子写（临时文件 + fsync + rename），中途失败不会把原文件截断成半个 JSON。
-
-    def load_json(self, path: str, default=None):
-        """读 JSON；文件不存在/损坏时返回 `default`，不抛异常。"""
-        return load_json(path, default)
-
-    def save_json(self, path: str, data) -> bool:
-        """原子写 JSON。成功返回 True，失败返回 False。"""
-        return save_json(path, data)
 
     def write_json(self, path: str, data) -> None:
         """原子写 JSON，**失败时抛异常**（要区分「没写权限」这类原因时用）。"""
@@ -287,11 +241,6 @@ class CoreAPI:
             return _register
         return _register(listener)
 
-    def off(self, event_name: str, listener: Optional[Callable] = None,
-            owner: Optional[str] = None) -> int:
-        """退订。返回摘掉的监听器个数。"""
-        return self.bus.unregister(fn=listener, owner=owner, event_name=event_name)
-
     async def emit(self, event_name: str, **event_data) -> Event:
         """
         广播事件，返回事件对象。
@@ -301,10 +250,6 @@ class CoreAPI:
         函数体根本不执行（这是本次改造要修的核心问题）。
         """
         return await self.bus.emit(event_name, **event_data)
-
-    def listeners_of(self, event_name: str) -> List[str]:
-        """列出某事件当前的监听器（调试用，返回可读字符串）。"""
-        return [repr(l) for l in self.bus.listeners_of(event_name)]
 
     # ==================================================================
     # 异步任务（供插件发起自己的后台工作）
@@ -342,17 +287,6 @@ class CoreAPI:
         """每 seconds 秒跑一次 fn。用于落盘、刷新缓存这类常驻循环。"""
         return self._need_runtime("schedule_every").schedule_every(
             seconds, fn, name=name, run_immediately=run_immediately)
-
-    def call_in_loop(self, coro, timeout: float = 10.0, what: str = "异步调用"):
-        """
-        **非循环线程**（Flask 请求线程、插件同步 init）里同步等待协程结果。
-        在事件回调里调用会抛错而不是死锁 —— 那里请直接 `await`。
-        """
-        return self._need_runtime("call_in_loop").call(coro, timeout=timeout, what=what)
-
-    def is_loop_thread(self) -> bool:
-        """当前线程是不是系统异步循环线程。"""
-        return bool(self.runtime and self.runtime.is_loop_thread())
 
     # ==================================================================
     # 健康检查
@@ -394,12 +328,6 @@ class CoreAPI:
     # 全局配置
     # ==================================================================
 
-    def set_global_config(self, key: str, value):
-        """设置全局配置项"""
-        self.state.set_global(key, value)
-        self.log.info(f"全局配置项已设置: {key} = {value}")
-        return True
-
     def get_global_config(self, key: str, default=None):
         """获取全局配置项"""
         return self.state.get_global(key, default)
@@ -407,14 +335,22 @@ class CoreAPI:
     # 注：这里原有 register_event_listener / trigger_event 一对旧的事件接口，
     # 已被上面的 on() / emit() 取代并删除。它是「有定义、有文档、有示例，
     # 但全代码库零调用」的空壳：从来没有任何地方 trigger 过任何事件。
-    # 唯一被教程承诺过的 panel_ready 也从未被触发，照文档写的插件收不到。
-    # 留着是负债 —— 它不支持 async 监听器，照着写会踩「协程被静默丢弃」的坑。
+    # （教程承诺过的 panel_ready 事件现在由 main.py 在面板就绪后广播，
+    # 见 MainApplication._notify_panel_ready —— 插件用 core_api.on("panel_ready")
+    # 订阅是收得到的。）旧接口留着是负债 —— 它不支持 async 监听器，
+    # 照着写会踩「协程被静默丢弃」的坑。
 
     # ---- 系统资源 ----
     def get_system_resources(self):
-        """获取系统资源信息"""
+        """获取系统资源信息。
+
+        CPU 用 `psutil.cpu_percent(interval=None)`：不阻塞。本方法会被 qqbot
+        的异步回调调用，interval=1 会把整个事件循环卡住整整一秒。
+        注意 None 模式的语义是「距上次调用以来的平均占用」—— 面板刚启动的
+        第一次调用返回 0.0，之后再调就是正常值。
+        """
         try:
-            cpu_percent = psutil.cpu_percent(interval=1)
+            cpu_percent = psutil.cpu_percent(interval=None)
             memory = psutil.virtual_memory()
             disk = psutil.disk_usage('/')
             plugins_loaded = len(self.state.plugins_data.get('plugins', []))
@@ -435,65 +371,3 @@ class CoreAPI:
         except Exception as e:
             self.log.error(f"获取系统资源信息失败: {e}")
             return {'error': str(e)}
-
-    # ---- Flask 底层 ----
-    def add_middleware(self, middleware_func: Callable):
-        """添加中间件到 Flask 应用"""
-        self.main_app.before_request(middleware_func)
-        self.log.info("中间件已添加")
-        return True
-
-    def modify_routing(self, rule: str, endpoint: str, view_func: Callable, methods: Optional[List[str]] = None):
-        """直接修改路由规则。
-
-        端点已存在时**只替换视图函数**，不再去删路由表里的旧规则 ——
-        Werkzeug 3.x 的 `url_map._rules` 是个每次现算的 property，
-        `_rules.remove(...)` 是空操作（删不掉），紧接着的 `add_url_rule` 就会因为
-        端点重名抛 AssertionError。这和 MainAppAPI.register_webpage 是同一套处理。
-
-        局限：`methods` 只在端点**首次**注册时生效，改不了已注册路由的方法集合。
-        """
-        if methods is None:
-            methods = ['GET']
-        if endpoint in self.main_app.view_functions:
-            self.main_app.view_functions[endpoint] = view_func
-            self.log.info(f"路由视图已替换: {rule} -> {endpoint}")
-            return True
-        self.main_app.add_url_rule(rule, endpoint, view_func, methods=methods)
-        self.log.info(f"路由已修改: {rule} -> {endpoint}")
-        return True
-
-    def get_flask_app(self):
-        """获取原始 Flask 应用实例"""
-        return self.main_app
-
-    def set_error_handler(self, error_code, handler_func: Callable):
-        """设置错误处理器"""
-        self.main_app.errorhandler(error_code)(handler_func)
-        self.log.info(f"错误处理器已设置: {error_code}")
-        return True
-
-    # ---- 系统命令 ----
-    def execute_system_command(self, command: str):
-        """执行系统命令（需谨慎使用）"""
-        try:
-            self.log.info(f"执行系统命令: {command}")
-            process = subprocess.Popen(
-                shlex.split(command),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True
-            )
-            stdout, stderr = process.communicate()
-            return {
-                'returncode': process.returncode,
-                'stdout': stdout,
-                'stderr': stderr,
-            }
-        except Exception as e:
-            self.log.error(f"执行系统命令失败: {e}")
-            return {
-                'returncode': -1,
-                'stdout': '',
-                'stderr': str(e),
-            }

@@ -1,0 +1,16 @@
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cg fill='white'%3E%3Crect x='7.5' y='7.5' width='7' height='7' rx='1.6'/%3E%3Crect x='17.5' y='7.5' width='7' height='7' rx='1.6'/%3E%3Crect x='7.5' y='17.5' width='7' height='7' rx='1.6'/%3E%3Crect x='17.5' y='17.5' width='7' height='7' rx='1.6'/%3E%3C/g%3E%3C/svg%3E">
+<!-- 主题必须在首屏渲染前定好，否则深色用户会先看到一闪的白屏。
+     所以这段小脚本内联、且放在样式表之前。css_ver 由 main.py 的
+     context_processor 全局注入，登录 / 注册页同样走 Flask 渲染，拿得到。 -->
+<script>
+  (function () {
+    try {
+      var t = localStorage.getItem('wm-theme');
+      var auto = (t !== 'light' && t !== 'dark');   // 没存过、或选了「跟随系统」
+      if (t === 'dark' || (auto && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    } catch (e) {}
+  })();
+</script>
+<link rel="stylesheet" href="/static/css/windmoon.css?v={{ css_ver }}">

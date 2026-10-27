@@ -25,7 +25,7 @@ from flask import (
 )
 import flask
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 from gevent import pywsgi
 
 # ---------- 导入插件系统 ----------
@@ -83,7 +83,7 @@ PANEL_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.10.4")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.11.0")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
@@ -99,7 +99,7 @@ ENABLE_REGISTRATION = AUTH_CONFIG.get("enable_registration", True)
 DEFAULT_ROLE = AUTH_CONFIG.get("default_role", "user")
 REQUIRE_INVITE = AUTH_CONFIG.get("require_invite", True)  # 注册是否需要邀请码
 
-# 插件目录。转成绝对路径：插件用 core_api.plugin_dir() / plugin_data_dir() 拿到它
+# 插件目录。转成绝对路径：插件用 core_api.plugin_data_dir() 拿到它
 # （文档里承诺是绝对路径），而且插件会把这些路径存进自己的 json，一旦进程切过 cwd
 # 相对路径就失效了。配置里写绝对路径也照样能用。
 PLUGIN_DIR = os.path.join(PANEL_ROOT, _cfg.get("plugin_dir", "plugins"))
@@ -131,9 +131,12 @@ def _static_ver(rel_path: str) -> str:
     改了 windmoon.css 之后，浏览器手里那份缓存可能还是旧的（没有 Cache-Control
     时浏览器会按 Last-Modified 做启发式缓存），表现就是「改了没生效」。给 URL
     挂上 `?v=`，文件一变 URL 就变，缓存自然失效。
+
+    用 PANEL_ROOT 拼绝对路径 —— 不依赖进程的当前工作目录，从别的目录启动面板
+    也照样能拿到正确的 mtime。
     """
     try:
-        return str(int(os.path.getmtime(os.path.join("core/static", rel_path))))
+        return str(int(os.path.getmtime(os.path.join(PANEL_ROOT, "core", "static", rel_path))))
     except OSError:
         return "0"
 
@@ -216,15 +219,13 @@ class _PlainFileFormatter(logging.Formatter):
 to_cmd = logging.StreamHandler(sys.stdout)
 to_cmd.setLevel(_numeric_level)
 
+# 控制台和文件**各用各的** formatter：_EasyConsoleFormatter 会输出 ANSI 色码，
+# 共用一份的话 LOG_COLORED=true（默认）时色码会混进日志文件。
 if LOG_COLORED:
-    formatter = _EasyConsoleFormatter()
+    to_cmd.setFormatter(_EasyConsoleFormatter())
 else:
-    # 文件日志无色，但要把业务侧的 {blue}…{/} 染色标记剥干净
-    formatter = _PlainFileFormatter(
-        '[%(asctime)s] [%(name)s / %(levelname)s] > %(message)s'
-    )
-
-to_cmd.setFormatter(formatter)
+    to_cmd.setFormatter(_PlainFileFormatter(
+        '[%(asctime)s] [%(name)s / %(levelname)s] > %(message)s'))
 log.handlers = []
 log.addHandler(to_cmd)
 log.setLevel(_numeric_level)
@@ -267,7 +268,9 @@ if LOG_FILE_ENABLED:
 
     to_file = logging.FileHandler(log_file, encoding='utf-8')
     to_file.setLevel(_numeric_level)
-    to_file.setFormatter(formatter)
+    # 文件永远无色，并把业务侧的 {blue}…{/} 染色标记剥干净（那是控制台专用的）
+    to_file.setFormatter(_PlainFileFormatter(
+        '[%(asctime)s] [%(name)s / %(levelname)s] > %(message)s'))
     log.addHandler(to_file)
 
 
@@ -376,8 +379,8 @@ def require_admin(f):
 # 谁就能调（/qqbot_api/*、/qq_lottery/api/admin/* 当时是全部敞开的，连登录都不查）。
 # 这里统一收口，按三种身份放行：
 #
-#   1. 免登录：登录/注册/静态资源，以及插件用 public=True 自报「我自己带鉴权」的接口
-#      （MC 上报用的请求头密钥就是这一类）
+#   1. 免登录：登录/注册/静态资源，以及 mc_console 的模板/上报接口
+#      （PUBLIC_PREFIXES 那几个前缀，安全边界由它自己的密钥与 token 兜住）
 #   2. 管理员：全通，不受插件白名单约束
 #   3. 普通用户：只通「自己有权限的插件」的页面与接口
 #
@@ -426,7 +429,7 @@ def _guard_request():
         return None                     # 没匹配上任何路由，交给 Flask 出 404
 
     path = rule.rule
-    if path in PUBLIC_RULES or path in app_state.public_endpoints:
+    if path in PUBLIC_RULES:
         return None
     if path.startswith(PUBLIC_PREFIXES):
         return None
@@ -472,104 +475,70 @@ def _guard_request():
 # Flask 路由
 # =====================================================================
 
-AJAX_webpages_list = app_state.ajax_webpages  # 向后兼容
-
 # ---- 登录相关（公开） ----
 
-@app.route('/login', methods=['GET', 'POST'])
-def login_page():
-    """登录页面"""
-    if 'username' in session:
-        return redirect('/')
-    if request.method == 'GET':
-        return render_template('login.html')
+def _do_login(username: str, password: str):
+    """校验用户名密码，成功则写入登录 session。
 
-    if request.is_json:
-        data = request.get_json()
-        username = data.get('username', '').strip()
-        password = data.get('password', '')
-    else:
-        username = request.form.get('username', '').strip()
-        password = request.form.get('password', '')
-
+    HTML 路由与 AJAX 路由共用，路由层只负责把结果摆成各自的响应格式。
+    返回 (ok, 结果, 状态码)：ok=True 时结果是用户名、状态码 None；
+    失败时结果是给用户看的错误信息、状态码是配套的 HTTP 码。
+    """
+    username = (username or '').strip()
+    password = password or ''
     if not username or not password:
-        if request.is_json:
-            return jsonify({'success': False, 'message': '用户名和密码不能为空'}), 400
-        return render_template('login.html', error='用户名和密码不能为空'), 400
-
+        return False, '用户名和密码不能为空', 400
     if app_user_auth.verify_password(username, password):
         session['username'] = username
         session['role'] = app_user_auth.get_role(username)
         log.info(f"用户 {username} 登录成功")
-        if request.is_json:
-            return jsonify({'success': True, 'message': '登录成功', 'redirect': '/'})
-        return redirect('/')
-
+        return True, username, None
     log.warning(f"用户 {username} 登录失败")
-    if request.is_json:
-        return jsonify({'success': False, 'message': '用户名或密码错误'}), 401
-    return render_template('login.html', error='用户名或密码错误'), 401
+    return False, '用户名或密码错误', 401
 
 
-@app.route('/register', methods=['GET', 'POST'])
-def register_page():
-    """注册页面"""
-    if request.method == 'GET':
-        if not ENABLE_REGISTRATION:
-            return redirect('/login')
-        return render_template('register.html', require_invite=REQUIRE_INVITE)
+def _do_register(username: str, password: str, invite_code: str):
+    """注册新用户（含邀请码校验与消耗）。返回值格式同 `_do_login`。
 
+    HTML 路由与 AJAX 路由共用，路由层只负责把结果摆成各自的响应格式。
+    """
     if not ENABLE_REGISTRATION:
-        if request.is_json:
-            return jsonify({'success': False, 'message': '当前未开放注册'}), 403
-        return render_template('register.html', error='当前未开放注册'), 403
-
-    if request.is_json:
-        data = request.get_json()
-        username = data.get('username', '').strip()
-        password = data.get('password', '')
-        invite_code = data.get('invite_code', '').strip() if REQUIRE_INVITE else ''
-    else:
-        username = request.form.get('username', '').strip()
-        password = request.form.get('password', '')
-        invite_code = request.form.get('invite_code', '').strip() if REQUIRE_INVITE else ''
-
+        return False, '当前未开放注册', 403
+    username = (username or '').strip()
+    password = password or ''
+    invite_code = (invite_code or '').strip() if REQUIRE_INVITE else ''
     if not username or not password:
-        if request.is_json:
-            return jsonify({'success': False, 'message': '用户名和密码不能为空'}), 400
-        return render_template('register.html', error='用户名和密码不能为空', require_invite=REQUIRE_INVITE), 400
-
-    # 验证邀请码
+        return False, '用户名和密码不能为空', 400
     if REQUIRE_INVITE and not invite_code:
-        if request.is_json:
-            return jsonify({'success': False, 'message': '需要邀请码'}), 400
-        return render_template('register.html', error='需要邀请码', require_invite=REQUIRE_INVITE), 400
-
+        return False, '需要邀请码', 400
     if REQUIRE_INVITE:
         valid, reason = invite_mgr.validate(invite_code)
         if not valid:
-            if request.is_json:
-                return jsonify({'success': False, 'message': f'邀请码无效: {reason}'}), 400
-            return render_template('register.html', error=f'邀请码无效: {reason}', require_invite=REQUIRE_INVITE), 400
-
+            return False, f'邀请码无效: {reason}', 400
     if app_user_auth.user_exists(username):
-        if request.is_json:
-            return jsonify({'success': False, 'message': '用户名已存在'}), 409
-        return render_template('register.html', error='用户名已存在', require_invite=REQUIRE_INVITE), 409
+        return False, '用户名已存在', 409
+    if not app_user_auth.create_user(username, password, role=DEFAULT_ROLE):
+        return False, '注册失败', 500
+    if REQUIRE_INVITE and invite_code:
+        invite_mgr.use(invite_code, used_by=username)
+    log.info(f"新用户注册: {username} (角色: {DEFAULT_ROLE})")
+    return True, username, None
 
-    success = app_user_auth.create_user(username, password, role=DEFAULT_ROLE)
-    if success:
-        # 消耗邀请码
-        if REQUIRE_INVITE and invite_code:
-            invite_mgr.use(invite_code, used_by=username)
-        log.info(f"新用户注册: {username} (角色: {DEFAULT_ROLE})")
-        if request.is_json:
-            return jsonify({'success': True, 'message': '注册成功'})
+
+@app.route('/login', methods=['GET'])
+def login_page():
+    """登录页面。提交走 /api/login（fetch JSON），这里只出页面壳。"""
+    if 'username' in session:
+        return redirect('/')
+    return render_template('login.html')
+
+
+@app.route('/register', methods=['GET'])
+def register_page():
+    """注册页面。提交走 /api/register（fetch JSON），这里只出页面壳。"""
+    if not ENABLE_REGISTRATION:
         return redirect('/login')
-
-    if request.is_json:
-        return jsonify({'success': False, 'message': '注册失败'}), 500
-    return render_template('register.html', error='注册失败', require_invite=REQUIRE_INVITE), 500
+    return render_template('register.html', require_invite=REQUIRE_INVITE)
 
 
 @app.route('/logout')
@@ -708,7 +677,6 @@ def _kernel_version() -> str:
     """系统内核。Linux 上 uname -r 给的是 6.8.0-142-generic，尾巴上那截
     -generic / -amd64 / -aws 是发行版的 flavor 后缀，面板上显示成
     linux-6.8.0-142 就够看了；Windows 上是 NT 版本号（10.0.26200）。"""
-    import re
     import platform
     try:
         if platform.system() == 'Windows':
@@ -963,20 +931,10 @@ def api_system():
 def api_login():
     """AJAX 登录接口"""
     data = request.get_json() or {}
-    username = data.get('username', '').strip()
-    password = data.get('password', '')
-
-    if not username or not password:
-        return jsonify({'success': False, 'message': '用户名和密码不能为空'}), 400
-
-    if app_user_auth.verify_password(username, password):
-        session['username'] = username
-        session['role'] = app_user_auth.get_role(username)
-        log.info(f"用户 {username} 通过 API 登录")
+    ok, result, status = _do_login(data.get('username', ''), data.get('password', ''))
+    if ok:
         return jsonify({'success': True, 'message': '登录成功', 'redirect': '/'})
-
-    log.warning(f"用户 {username} API 登录失败")
-    return jsonify({'success': False, 'message': '用户名或密码错误'}), 401
+    return jsonify({'success': False, 'message': result}), status
 
 
 @app.route('/api/logout', methods=['POST'])
@@ -992,35 +950,13 @@ def api_logout():
 @app.route('/api/register', methods=['POST'])
 def api_register():
     """AJAX 注册接口"""
-    if not ENABLE_REGISTRATION:
-        return jsonify({'success': False, 'message': '当前未开放注册'}), 403
-
     data = request.get_json() or {}
-    username = data.get('username', '').strip()
-    password = data.get('password', '')
-    invite_code = data.get('invite_code', '').strip() if REQUIRE_INVITE else ''
-
-    if not username or not password:
-        return jsonify({'success': False, 'message': '用户名和密码不能为空'}), 400
-
-    if REQUIRE_INVITE and not invite_code:
-        return jsonify({'success': False, 'message': '需要邀请码'}), 400
-
-    if REQUIRE_INVITE:
-        valid, reason = invite_mgr.validate(invite_code)
-        if not valid:
-            return jsonify({'success': False, 'message': f'邀请码无效: {reason}'}), 400
-
-    if app_user_auth.user_exists(username):
-        return jsonify({'success': False, 'message': '用户名已存在'}), 409
-
-    success = app_user_auth.create_user(username, password, role=DEFAULT_ROLE)
-    if success:
-        if REQUIRE_INVITE and invite_code:
-            invite_mgr.use(invite_code, used_by=username)
-        log.info(f"新用户通过 API 注册: {username}")
+    ok, result, status = _do_register(
+        data.get('username', ''), data.get('password', ''),
+        data.get('invite_code', ''))
+    if ok:
         return jsonify({'success': True, 'message': '注册成功'})
-    return jsonify({'success': False, 'message': '注册失败'}), 500
+    return jsonify({'success': False, 'message': result}), status
 
 
 # ---- 管理员 API ----
@@ -1517,9 +1453,8 @@ class MainApplication:
     def __init__(self):
         self.api = MainAppAPI(app, log, app_state)
         self.core_api = CoreAPI(app, log, app_state)
-        # 系统组件（群聊控制等）要用这两个：一个注册页面/侧边栏，一个给接口挂权限
+        # 系统组件（群聊控制等）要用它注册页面与侧边栏
         self.core_api.attach_main_api(self.api)
-        self.core_api.attach_admin_guard(require_admin)
         # 群聊控制是多个插件共用的一条路由，没法在注册时把权限绑死到某一个插件，
         # 所以把「这个用户有没有这个插件的权限」这个判断交给它，按 feature 现查。
         self.core_api.attach_plugin_permission(app_user_auth.can_use_plugin)
@@ -1595,6 +1530,24 @@ class MainApplication:
         )
 
         # ---- 管理路由：插件管理 (需要管理员权限) ----
+        # 依赖检查结果按（插件目录, requirements.txt 的 mtime）做进程内短缓存：
+        # check() 底下是 importlib.metadata 全量扫已装包，而依赖安装期间前端
+        # 会轮询插件列表，不缓存的话每次轮询都白扫一遍。requirements 变了
+        # （mtime 变）缓存键就变，自然失效。
+        _dep_check_cache: dict = {}
+
+        def _dep_check_cached(plugin_dir_name):
+            req_path = self.plugin_dep_manager.requirements_path(plugin_dir_name)
+            try:
+                cache_key = (plugin_dir_name, os.path.getmtime(req_path))
+            except OSError:
+                cache_key = (plugin_dir_name, None)
+            result = _dep_check_cache.get(cache_key)
+            if result is None:
+                result = self.plugin_dep_manager.check(plugin_dir_name)
+                _dep_check_cache[cache_key] = result
+            return result
+
         def _admin_plugins_list():
             # 用缓存的扫描结果，不每次重新扫目录 —— 首次调用或热重载后会刷新。
             # 手动改了 config.json 想立刻生效的话，调一次 /api/admin/plugins/reload。
@@ -1614,7 +1567,7 @@ class MainApplication:
             items = []
             for name, cfg in configs.items():
                 status = self.plugin_controller.get_plugin_status(name)
-                dep_check = self.plugin_dep_manager.check(cfg.plugin_dir_name)
+                dep_check = _dep_check_cached(cfg.plugin_dir_name)
                 items.append({
                     'name': cfg.name,
                     'description': cfg.description,
@@ -1779,7 +1732,9 @@ class MainApplication:
 
         def _admin_plugin_toggle(name):
             # 切换 config.json 中的 use 字段
-            configs = self.plugin_controller.scan_plugins()
+            configs = self.plugin_controller._scanned_configs
+            if not configs:
+                configs = self.plugin_controller.scan_plugins()
             cfg = configs.get(name)
             if not cfg:
                 return flask.jsonify({'success': False, 'message': '未找到该插件'}), 404
@@ -1797,10 +1752,17 @@ class MainApplication:
                 main['use'] = not bool(current)
                 data['main'] = main
 
-                with open(cfg_path, 'w', encoding='utf-8') as f:
+                # 先写临时文件再替换（与 _admin_plugin_config_save 同一套）：
+                # 写一半失败也不会把配置留成半截
+                tmp_path = cfg_path + '.tmp'
+                with open(tmp_path, 'w', encoding='utf-8') as f:
                     json.dump(data, f, ensure_ascii=False, indent=2)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp_path, cfg_path)
 
-                # 重新扫描以更新内存中的配置
+                # 重新扫描以更新内存中的配置：load_plugin 按 _scanned_configs 里的
+                # enabled 决定加不加载，不刷新的话切完马上点「加载」会被当成禁用拒掉
                 self.plugin_controller.scan_plugins()
                 return flask.jsonify({'success': True, 'message': f'插件 {name} 状态已切换'} )
             except Exception as e:
@@ -1810,7 +1772,10 @@ class MainApplication:
         app.add_url_rule('/api/admin/plugins/<name>/toggle', 'admin_plugin_toggle', require_admin(_admin_plugin_toggle), methods=['POST'])
 
         def _admin_plugin_config(name):
-            configs = self.plugin_controller.scan_plugins()
+            # 用缓存的扫描结果拿路径即可；缓存空了（首次调用/刚清空）才全量扫描
+            configs = self.plugin_controller._scanned_configs
+            if not configs:
+                configs = self.plugin_controller.scan_plugins()
             cfg = configs.get(name)
             if not cfg:
                 return flask.jsonify({'success': False, 'message': '未找到该插件'}), 404
@@ -2414,7 +2379,6 @@ class MainApplication:
 
         log.info("插件系统初始化完成，开始加载插件!")
         self.plugin_controller.plugins_loads()
-        app_state.plugins_num = self.plugin_controller.get_plugin_num()
         app_state.reset_plugins()
         for plugin in self.plugin_controller.get_plugin_list():
             app_state.add_plugin_info(

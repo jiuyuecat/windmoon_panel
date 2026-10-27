@@ -588,6 +588,15 @@
     };
   }
 
+  /* 保存 / 仅重连后的反馈都写进设置弹窗里那条 #qq-note */
+  function showNote(msg) {
+    const note = $('qq-note');
+    if (!note) return;
+    note.hidden = false; note.className = 'alert alert--info mb-3';
+    note.innerHTML = '<svg class="ic ic-14"><use href="/static/icons.svg#i-info-circle"></use></svg>' +
+                     '<span>' + WM.esc(msg) + '</span>';
+  }
+
   function saveQq() {
     const body = collectQq();
     if (!body) return;
@@ -597,10 +606,7 @@
       restore();
       if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
       renderQq(res.data);                       // 回显服务端规范化后的值
-      const note = $('qq-note');
-      note.hidden = false; note.className = 'alert alert--info mb-3';
-      note.innerHTML = '<svg class="ic ic-14"><use href="/static/icons.svg#i-info-circle"></use></svg>' +
-                       '<span>' + WM.esc(res.message || '已保存') + '</span>';
+      showNote(res.message || '已保存');
       setTimeout(loadQqStatus, 1500);           // 连接是后台异步建的
     });
   }
@@ -628,10 +634,7 @@
       const restore = WM.busy(btn, '重连中...');
       WM.fetchJSON(`${QQ_API}/reconnect`, { method: 'POST' }).then(res => {
         restore();
-        const note = $('qq-note');
-        note.hidden = false; note.className = 'alert alert--info mb-3';
-        note.innerHTML = '<svg class="ic ic-14"><use href="/static/icons.svg#i-info-circle"></use></svg>' +
-                         '<span>' + WM.esc(res.message || '') + '</span>';
+        showNote(res.message || '');
         setTimeout(loadQqStatus, 1500);
       });
     });

@@ -11,15 +11,15 @@
      `server_console` 表，切走再回来还在。
   2. **命令分组**：给服务器起个组名（「原版服指令」这种），一键把命令发给整组。
      真实数据里就是这么分的四组。
-  3. **设置**：权限档、图片模式、回显群。
+  3. **设置**：图片模式、回显群。
 
 `permissions` 是从 EasyBot 迁过来的字段，用来控制**群内触发**远程命令的权限。
-EasyBot 的配置里没有触发词，我们无从得知它原本怎么触发，所以面板这边只保留字段、
-**不接群内触发** —— 页面上把它标成「未启用」，免得改了半天没反应。要在群里执行
+EasyBot 的配置里没有触发词，我们无从得知它原本怎么触发，所以面板**不接群内触发**
+—— 这个字段页面上不再展示、也不再可改（存量值原样留在配置里）。要在群里执行
 命令，用「自定义命令」页配一条类型 1 的命令即可。
 
-自动刷新只在控制台页可见且没弹窗时跑，并且跟着页面清理走（`WM.onPageCleanup`）——
-不清理的话来回切几次就会有好几个定时器同时在拉历史。
+自动刷新只在控制台页可见且没弹窗时跑（`K.autoTimer` 统一处理页面隐藏/弹窗暂停
+与换页清理）—— 不清理的话来回切几次就会有好几个定时器同时在拉历史。
 """
 
 from ..kit import JS_KIT, card, head
@@ -41,7 +41,6 @@ _JS = r'''
   };
 
   var S = { data: null, targets: [], lines: [], sending: false };
-  var timer = null;
   var cmdHistory = [];
   var histIdx = -1;
 
@@ -159,15 +158,10 @@ _JS = r'''
       operator: '面板'
     };
     K.post(API.run, body).then(function (res) {
-      var out = document.getElementById('mc-con-out');
       if (!res.ok) {
-        var d = res.data || {};
-        if ((d.results || []).length) {
-          WM.toast(res.message || '下发失败', 'danger');
-          load(false);
-          return;
-        }
         WM.toast(res.message || '下发失败', 'danger');
+        // 拿得到部分结果（某几台下发过）就把回显刷出来，别让用户以为什么都没发生
+        if (((res.data || {}).results || []).length) load(false);
         return;
       }
       cmdHistory.push(command);
@@ -255,10 +249,8 @@ _JS = r'''
 
   function paintSettings() {
     var c = (S.data && S.data.config) || {};
-    var perms = (S.data && S.data.perm_labels) || {};
     var groups = (S.data && S.data.groups) || [];   // QQ 群（回显目标）
 
-    var perm = String(c.permissions == null ? 1 : c.permissions);
     document.getElementById('mc-con-set').innerHTML =
       '<div class="row between items-center" style="margin-bottom:12px">' +
         '<div style="min-width:0"><div class="text-sm">结果渲染成图片</div>' +
@@ -274,18 +266,6 @@ _JS = r'''
               K.esc(g.name || g.group_id) + '（' + K.esc(g.group_id) + '）</option>';
           }).join('') +
         '</select><p class="hint mt-1">下发时把「命令 + 结果」发一份到这个群，留个记录</p></div>' +
-      '<label class="text-sm">群内触发权限（未启用）</label>' +
-      '<div class="row gap-2 mt-1">' +
-        '<select class="input" id="mc-con-perm" disabled>' +
-          Object.keys(perms).map(function (k) {
-            return '<option value="' + k + '"' + (k === perm ? ' selected' : '') + '>' +
-              K.esc(perms[k]) + '</option>';
-          }).join('') +
-        '</select>' +
-      '</div>' +
-      '<p class="hint mt-1">这项迁移自 EasyBot，用于「在群里直接执行命令」。' +
-        'EasyBot 的配置里没有触发词，面板无从得知它原本怎么触发，所以**没有接群内触发**，' +
-        '改它现在不会有任何效果。要在群里执行命令，用「自定义命令」页的类型 1。</p>' +
       '<button class="btn btn--sm btn--primary mt-2" id="mc-con-save" type="button">保存设置</button>';
 
     document.getElementById('mc-con-save').addEventListener('click', function () {
@@ -394,26 +374,15 @@ _JS = r'''
 
   /* ---------------- 刷新与清理 ---------------- */
 
-  function startTimer() {
-    stopTimer();
-    if (document.getElementById('mc-con-auto').checked) {
-      timer = setInterval(function () {
-        if (document.hidden) return;
-        if (document.querySelector('.overlay')) return;   // 弹窗开着别动 DOM
-        load(false);
-      }, 5000);
-    }
-  }
-  function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
-
-  document.getElementById('mc-con-auto').addEventListener('change', startTimer);
+  // 定时器与 visibilitychange 监听的换页清理由 K.autoTimer 自己登记，
+  // 不再需要 window.__mcConCleanup 这类全局键。
+  var auto = K.autoTimer(5000, function () { load(false); },
+    function () {
+      var el = document.getElementById('mc-con-auto');
+      return !!el && el.checked;
+    });
+  document.getElementById('mc-con-auto').addEventListener('change', function () { auto.start(); });
   document.getElementById('mc-con-reload').addEventListener('click', function () { load(true); });
-
-  function onVisibility() {
-    if (document.hidden) stopTimer();
-    else { load(false); startTimer(); }
-  }
-  document.addEventListener('visibilitychange', onVisibility);
 
   K.get(API.opt).then(function (res) {
     if (!K.page()) return;
@@ -425,14 +394,6 @@ _JS = r'''
     paintSettings();
     load(true);
     loadPlayers();
-  });
-
-  // 本页会被反复注入（换页/重进）。旧定时器和 document 级监听器不会自己消失，
-  // 必须显式清掉，否则来回切几次就会有好几个定时器同时在拉历史。
-  if (window.__mcConCleanup) window.__mcConCleanup();
-  window.__mcConCleanup = WM.onPageCleanup(function () {
-    stopTimer();
-    document.removeEventListener('visibilitychange', onVisibility);
   });
 })();
 '''

@@ -548,13 +548,6 @@
 
   var installTimer = null;
 
-  function fmtSize(n) {
-    n = parseInt(n, 10) || 0;
-    if (n >= 1048576) { return (n / 1048576).toFixed(1) + ' MB'; }
-    if (n >= 1024) { return (n / 1024).toFixed(0) + ' KB'; }
-    return n ? n + ' B' : '';
-  }
-
   var STEP_NAMES = { pip: '安装 Playwright', download: '下载内核',
                      unpack: '解压', verify: '验证' };
 
@@ -581,10 +574,10 @@
     $('sys-render-install-msg').textContent = (step ? '[' + step + '] ' : '') + text;
     if (st.total) {
       $('sys-render-install-pct').textContent =
-        fmtSize(st.received) + ' / ' + fmtSize(st.total) +
+        WM.fmtBytes(st.received) + ' / ' + WM.fmtBytes(st.total) +
         (st.percent != null ? '（' + st.percent + '%）' : '');
     } else {
-      $('sys-render-install-pct').textContent = fmtSize(st.received);
+      $('sys-render-install-pct').textContent = WM.fmtBytes(st.received);
     }
     var bar = $('sys-render-install-bar');
     var width = st.percent != null ? st.percent

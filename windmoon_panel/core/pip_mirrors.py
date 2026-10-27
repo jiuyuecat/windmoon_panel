@@ -202,9 +202,3 @@ def rank_indexes(root=None, log=None, force: bool = False,
     if root and any(r.get("mbps") for r in results):
         _save_cache(root, results)
     return results + fallbacks
-
-
-def first_index(root=None, log=None, **kwargs) -> str:
-    """只想要一个最快的源。"""
-    ranked = rank_indexes(root, log=log, **kwargs)
-    return ranked[0]["url"]

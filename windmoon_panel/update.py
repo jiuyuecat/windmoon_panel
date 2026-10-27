@@ -40,7 +40,6 @@ Windmoon Panel 整仓更新脚本
 import argparse
 import fnmatch
 import importlib.util
-import io
 import json
 import os
 import re
