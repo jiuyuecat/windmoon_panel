@@ -1022,6 +1022,23 @@ def save_server_profile(server_id: str, data: Dict[str, Any]) -> None:
     _exec_write(_run)
 
 
+def get_server_memory(server_id: str) -> Optional[dict]:
+    """读某台服务器最近上报的内存占用（MB）。没上报过返回 None。
+
+    仪表盘「MC 服务器状态」表的内存列要用；只取 UI 需要的三个字段，
+    其余硬件档案（CPU/OS 等）只在远程命令页按需另读。
+    """
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT max_memory, memory_used, memory_total "
+            "FROM server_profile WHERE server_id=? ORDER BY time DESC LIMIT 1",
+            (server_id,)).fetchone()
+    if not row:
+        return None
+    return {"max_memory": row["max_memory"], "memory_used": row["memory_used"],
+            "memory_total": row["memory_total"]}
+
+
 def add_console(server_id: str, kind: str, content: str, operator: str = "",
                 time_: Optional[int] = None) -> None:
     def _run(conn):

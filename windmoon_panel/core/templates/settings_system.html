@@ -1,27 +1,18 @@
 <style>
-/* 曲线行：预览 + 名字 + 色点 + 上下移 + 开关，一行排下。
-   选色收进行尾的弹层（.chart-pop）：10 个预设色板 + 自定义色号 + 「默认」，
-   点色点展开、点行外或选完点「完成」收起 —— 10 个色板常驻行内会把每条
-   曲线挤成两行，弹层化后行高减半。 */
-.lay-item[data-chart-row] { position: relative; }
-.chart-dot {
-  width: 20px; height: 20px; border-radius: 50%; flex: none;
-  border: 2px solid var(--border); background: var(--swatch, transparent);
-  cursor: pointer; padding: 0;
+/* 曲线行：预览 + 名字 + 上下移 + 开关一行；颜色球直接平铺在第二行，
+   点一下即选中（没有弹层）。自定义色号输入框和「默认」也放在同一行末尾。 */
+.lay-item[data-chart-row] { position: relative; flex-direction: column; align-items: stretch; gap: 0; }
+.lay-item[data-chart-row] .lay-name { flex: 1 1 auto; min-width: 0; }
+.chart-swatches {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-top: 9px; padding-top: 10px; border-top: 1px dashed var(--border);
 }
-.chart-dot:hover { border-color: var(--primary); }
-.chart-pop {
-  position: absolute; top: calc(100% + 6px); left: 34px; z-index: 30;
-  min-width: 264px; padding: 12px;
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--r-md, 10px); box-shadow: var(--sh-lg);
+.chart-swatches .chart-swatch { width: 22px; height: 22px; }
+.chart-swatches .chart-color-input { width: 110px; height: 28px; font-size: 12px; }
+/* 「默认」是文字按钮，别被上面的宽高压成正方形（两字会竖排） */
+.chart-swatches .chart-swatch--reset {
+  width: auto; height: 26px; padding: 0 12px; font-size: 12px;
 }
-.chart-pop-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-.chart-pop .chart-swatch { width: 26px; height: 26px; }
-/* 「默认」是文字按钮，别被上面那条 26×26 压成正方形（两字会竖排） */
-.chart-pop .chart-swatch--reset { width: auto; height: 26px; padding: 0 12px; font-size: 12px; }
-.chart-pop-foot { display: flex; align-items: center; gap: 8px; }
-.chart-pop-foot .chart-color-input { width: 96px; flex: 1; }
 </style>
 
 <div class="page-head">
@@ -265,13 +256,11 @@
 
   function rowHtml(item) {
     var key = item.key, label = CHART_LABEL[key] || key;
-    // 一行排完：预览 + 名字 + 色点（点开选色弹层）+ 上下移 + 开关
+    // 第一行：预览 + 名字 + 上下移 + 开关；第二行：颜色球平铺（点一下即选中）。
     return '<div class="lay-item" data-chart-row="' + WM.esc(key) + '">' +
         '<div class="chart-cfg-main">' +
           '<span class="chart-preview chart--' + WM.esc(key) + '"></span>' +
           '<span class="truncate lay-name">' + WM.esc(label) + '</span>' +
-          '<button class="chart-dot" type="button" data-color-btn ' +
-            'aria-label="' + WM.esc(label) + '的选色" title="选色"></button>' +
           '<button class="btn btn--sm btn--ghost btn--icon lay-move" type="button"' +
             ' data-move="-1" aria-label="上移">' +
             '<svg class="ic ic-13"><use href="/static/icons.svg#i-chevron-up"></use></svg></button>' +
@@ -281,29 +270,22 @@
           '<label class="switch switch--sm shrink-0" title="显示 / 隐藏">' +
             '<input type="checkbox" data-on' + (item.enabled ? ' checked' : '') + '><i></i></label>' +
         '</div>' +
-        // 选色弹层：预设色板 + 自定义色号 + 「默认」（提交空串 = 回面板内置色）。
-        // 平时 hidden，点色点展开；data-color 输入框虽然藏在这，收集/校验逻辑照旧。
-        '<div class="chart-pop" hidden>' +
-          '<div class="chart-pop-grid">' +
-            PRESETS.map(function (hex) {
-              return '<button class="chart-swatch" type="button" data-hex="' + hex +
-                     '" style="--swatch:' + hex + '" title="' + hex + '"' +
-                     ' aria-label="' + hex + '"></button>';
-            }).join('') +
-          '</div>' +
-          '<div class="chart-pop-foot">' +
-            '<input class="input mono chart-color-input" type="text" data-color maxlength="7"' +
-              ' spellcheck="false" autocomplete="off" placeholder="' +
-              WM.esc(defaultColor(key)) + '" aria-label="' + WM.esc(label) + '的颜色">' +
-            '<button class="chart-swatch chart-swatch--reset" type="button" data-reset>默认</button>' +
-            '<button class="btn btn--sm" type="button" data-pop-close>完成</button>' +
-          '</div>' +
+        // 颜色球直接摊开，不用点开弹层。末尾保留自定义色号输入（提交空串 = 回内置色）。
+        '<div class="chart-swatches">' +
+          PRESETS.map(function (hex) {
+            return '<button class="chart-swatch" type="button" data-hex="' + hex +
+                   '" style="--swatch:' + hex + '" title="' + hex + '"' +
+                   ' aria-label="' + hex + '"></button>';
+          }).join('') +
+          '<input class="input mono chart-color-input" type="text" data-color maxlength="7"' +
+            ' spellcheck="false" autocomplete="off" placeholder="' +
+            WM.esc(defaultColor(key)) + '" aria-label="' + WM.esc(label) + '的颜色">' +
+          '<button class="chart-swatch chart-swatch--reset" type="button" data-reset>默认</button>' +
         '</div>' +
     '</div>';
   }
 
-  /** 把一行控件的样式跟它的值对上：色点色、预览色、弹层里色板高亮、
-      关掉时压暗、色号写错标红。 */
+  /** 把一行控件的样式跟它的值对上：预览色、色板高亮、关掉时压暗、色号写错标红。 */
   function syncRow(row) {
     var input = row.querySelector('[data-color]');
     var on = row.querySelector('[data-on]').checked;
@@ -311,14 +293,10 @@
     var valid = !text || COLOR_RE.test(text);
     row.classList.toggle('off', !on);
     input.classList.toggle('bad', !valid);
-    // 生效色：填了合法自定义色用它，否则用面板内置色（浅/深主题各一套）。
-    // 色点和预览一起换，色点就是「现在这条线是什么颜色」的快照。
-    var dot = row.querySelector('[data-color-btn]');
-    var effective = text && valid ? text : defaultColor(row.dataset.chartRow);
-    if (dot) dot.style.setProperty('--swatch', effective || 'transparent');
+    // 预览块跟着当前生效色走：填了合法自定义色用它，否则交回 CSS 里的内置色。
     var preview = row.querySelector('.chart-preview');
     if (text && valid) preview.style.setProperty('--chart-color', text);
-    else preview.style.removeProperty('--chart-color');   // 交回 CSS 里的内置色
+    else preview.style.removeProperty('--chart-color');
     row.querySelectorAll('[data-hex]').forEach(function (b) {
       b.classList.toggle('on', valid && b.dataset.hex.toLowerCase() === text.toLowerCase());
     });
@@ -340,34 +318,11 @@
     refreshArrows();
   }
 
-  /** 关掉所有选色弹层（点行外时）。 */
-  function closeAllPops(except) {
-    $('sys-charts').querySelectorAll('.chart-pop').forEach(function (pop) {
-      if (pop !== except) pop.hidden = true;
-    });
-  }
-
   $('sys-charts').addEventListener('click', function (e) {
     var row = e.target.closest('[data-chart-row]');
     if (!row) return;
 
-    // 色点：开关本行的选色弹层（同时关掉别的行的）
-    if (e.target.closest('[data-color-btn]')) {
-      var pop = row.querySelector('.chart-pop');
-      var willOpen = pop.hidden;
-      closeAllPops();
-      pop.hidden = !willOpen;
-      if (willOpen) {
-        var inp = row.querySelector('[data-color]');
-        if (inp && !inp.value) inp.placeholder = defaultColor(row.dataset.chartRow);
-      }
-      return;
-    }
-    if (e.target.closest('[data-pop-close]')) {
-      row.querySelector('.chart-pop').hidden = true;
-      return;
-    }
-
+    // 色球：点一下直接选中，写进本行的隐藏色号输入框
     var swatch = e.target.closest('[data-hex]');
     if (swatch) {
       row.querySelector('[data-color]').value = swatch.dataset.hex;
@@ -390,14 +345,6 @@
     refreshArrows();
     markDirty('charts', true);
   });
-
-  // 点弹层和色点以外的地方收起弹层。监听器挂 document（不随片段消失），
-  // 切页时在 onPageCleanup 里摘掉。
-  function onDocClosePop(e) {
-    if (e.target.closest('.chart-pop') || e.target.closest('[data-color-btn]')) return;
-    closeAllPops();
-  }
-  document.addEventListener('click', onDocClosePop);
 
   $('sys-charts').addEventListener('input', function (e) {
     if (!e.target.matches('[data-color]')) return;
@@ -727,7 +674,6 @@
   WM.onPageCleanup(function () {
     stopInstallPoll();
     document.removeEventListener('wm:layedit', onLayEditEvt);
-    document.removeEventListener('click', onDocClosePop);
   });
 
   function loadAll() {

@@ -1,231 +1,282 @@
 <style>
-/* 「数据简报」卡：一排数字，每块顶上一条粉→蓝的渐变细边。
-   渐变是品牌色直接写死；文字颜色走主题变量，深浅主题都不违和。 */
-.mc-brief { display:flex; flex-wrap:wrap; gap:16px 28px; }
-.mc-brief__item { flex:1 1 110px; min-width:110px; }
-.mc-brief__item::before {
-  content:""; display:block; height:3px; border-radius:999px;
-  background:linear-gradient(90deg,#f472b6,#60a5fa); margin-bottom:10px;
-}
-.mc-brief__num { font-size:26px; font-weight:700; line-height:1.25; color:var(--text); }
-.mc-brief__num small { font-size:15px; font-weight:600; color:var(--muted); }
-.mc-brief__label { font-size:12px; color:var(--muted); margin-top:2px; }
+/* ===== 监控大屏布局（仪表盘专属；令牌已入 windmoon.css） ===== */
 
-/* 「系统信息」键值对两列排（窄屏单列）——右列整体变窄后，
-   单列七行会把卡片拉得比左边的折线图还高。 */
-.info-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px 22px; }
-@media (max-width:1100px) { .info-grid { grid-template-columns:1fr; } }
+/* 数据简报：一排数字，每块一条迷你折线 */
+.brief-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 20px; }
+.brief-item { display: flex; flex-direction: column; gap: 8px; }
+.brief-val { font-size: 28px; font-weight: 700; letter-spacing: -1px; line-height: 1; font-variant-numeric: tabular-nums; }
+.brief-val small { font-size: 14px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
+.brief-val.ok { color: var(--ok); }
+.brief-val.on { color: var(--primary); }
+.brief-lbl { font-size: 12px; color: var(--muted); }
+.brief-spark { height: 24px; width: 100%; }
+.brief-spark path { fill: none; stroke-width: 2; stroke-linecap: round; }
+
+/* MC 服务器状态：左列表 + 右汇总 */
+.mc-layout { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
+.mc-list { display: flex; flex-direction: column; gap: 8px; }
+.mc-item {
+  display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; align-items: center;
+  padding: 10px 14px; background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; font-size: 13px;
+}
+.mc-item.header { background: transparent; border: none; padding-bottom: 4px;
+  color: var(--muted); font-size: 12px; }
+.mc-name { font-weight: 500; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mc-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-dot { width: 6px; height: 6px; border-radius: 50%; flex: none;
+  background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.mc-dot.off { background: var(--muted); box-shadow: none; }
+.mc-dot.never { background: var(--subtle); box-shadow: none; }
+.mc-num { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mc-num.muted { color: var(--muted); font-weight: 400; }
+.mc-num.tps .lo { color: var(--ok); } .mc-num.tps .warn { color: var(--warn); }
+.mc-summary {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 16px; display: flex;
+  flex-direction: column; justify-content: center; gap: 12px;
+}
+.mc-sum-item { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.mc-sum-val { font-size: 20px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
+.mc-sum-lbl { font-size: 12px; color: var(--muted); white-space: nowrap; flex: none; }
+
+/* 主体两列 */
+.main-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
+
+/* 系统资源：进度条 + 网格折线 */
+.res-item { display: flex; flex-direction: column; gap: 10px; margin-bottom: 22px; }
+.res-item:last-child { margin-bottom: 0; }
+.res-header { display: flex; justify-content: space-between; align-items: flex-end; }
+.res-title { font-size: 14px; font-weight: 600; }
+.res-val { font-size: 16px; font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.res-val span { font-size: 12px; font-weight: 400; color: var(--muted);
+  font-family: inherit; margin-left: 4px; }
+.res-chart-wrap {
+  height: 60px; width: 100%; position: relative;
+  background: var(--surface-2); border-radius: 8px; border: 1px solid var(--border);
+  background-image:
+    linear-gradient(to right, var(--border) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+  background-size: 20px 20px; overflow: hidden;
+}
+.res-chart-wrap svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.res-chart-wrap path { vector-effect: non-scaling-stroke; }
+.res-item[data-chart="cpu"] .res-chart-wrap { --chart-color: var(--chart-cpu); }
+.res-item[data-chart="mem"] .res-chart-wrap { --chart-color: var(--chart-mem); }
+.res-item[data-chart="net"] .res-chart-wrap { --chart-color: var(--chart-net); }
+
+/* 磁盘：两列小格 */
+.disk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+  margin-top: 20px; border-top: 1px solid var(--border); padding-top: 20px; }
+.disk-item { background: var(--surface-2); padding: 12px; border-radius: 8px;
+  border: 1px solid var(--border); }
+.disk-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 8px; }
+.disk-head .name { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 500; }
+.disk-head .val { color: var(--muted); font-variant-numeric: tabular-nums; }
+.disk-progress { height: 6px; background: var(--surface); border-radius: 3px; overflow: hidden; }
+.disk-progress div { height: 100%; background: var(--primary); border-radius: 3px; }
+
+/* 右侧信息区 */
+.info-list { display: flex; flex-direction: column; }
+.info-row { display: flex; justify-content: space-between; align-items: baseline;
+  padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 13px; gap: 16px; }
+.info-row:last-child { border: none; padding-bottom: 0; }
+.info-row .k { color: var(--muted); flex: none; }
+.info-row .v { font-weight: 500; text-align: right; word-break: break-all; }
+.info-row .v.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+
+/* QQ 面板 */
+.qq-badge-row { display: flex; align-items: center; margin-bottom: 4px; }
+.badge { background: var(--ok-soft); color: var(--ok); padding: 2px 8px;
+  border-radius: 100px; font-size: 12px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 4px; }
+.badge.warn { background: var(--warn-soft); color: var(--warn); }
+.badge.danger { background: var(--danger-soft); color: var(--danger); }
+.badge.muted { background: var(--surface-2); color: var(--muted); }
+.badge-dot { width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+
+@media(max-width: 1200px){ .brief-grid { grid-template-columns: repeat(4, 1fr); } }
+@media(max-width: 1024px){
+  .brief-grid { grid-template-columns: repeat(3, 1fr); }
+  .main-grid { grid-template-columns: 1fr; }
+  .mc-layout { grid-template-columns: 1fr; }
+}
 </style>
 
 <div class="page-head">
   <div>
     <h1>仪表盘</h1>
-    <p>面板与插件的整体运行状况</p>
+    <p>全局运行状况与 MC 服务器实时监控</p>
   </div>
 </div>
 
-<!-- ===== 数据简报（MC 社区模块）===== -->
-<!-- mc_console 没起来（初始化失败 / 数据库读不了）时 /api/system 里没有 mc 键，
-     JS 会把整张卡 hidden —— 这里默认也是 hidden，不让空壳闪一下。 -->
-<div class="card" id="mc-brief-card" hidden>
+<!-- ===== 1. 数据简报（MC 社区模块） ===== -->
+<div class="card" id="mc-brief-card" hidden style="margin-bottom:20px;">
   <div class="card-head">
     <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-bar-chart"></use></svg>
-    <div><h3>数据简报</h3></div>
+    <h3>数据简报</h3>
   </div>
   <div class="card-body">
-    <div class="mc-brief">
-      <div class="mc-brief__item">
-        <div class="mc-brief__num" id="mc-brief-players">–</div>
-        <div class="mc-brief__label">总玩家数（人）</div>
+    <div class="brief-grid">
+      <div class="brief-item">
+        <div class="brief-val" id="mc-brief-players">–</div>
+        <div class="brief-lbl">总玩家数（人）</div>
+        <svg class="brief-spark" viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M0 18 L20 14 L40 16 L60 10 L80 12 L100 6" stroke="var(--chart-cpu)"/></svg>
       </div>
-      <div class="mc-brief__item">
-        <div class="mc-brief__num" id="mc-brief-online">–</div>
-        <div class="mc-brief__label">在线玩家（人）</div>
+      <div class="brief-item">
+        <div class="brief-val on" id="mc-brief-online">–</div>
+        <div class="brief-lbl">在线玩家</div>
+        <svg class="brief-spark" viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M0 12 L20 12 L40 12 L60 12 L80 12 L100 12" stroke="var(--primary)"/></svg>
       </div>
-      <div class="mc-brief__item">
-        <div class="mc-brief__num" id="mc-brief-bound">–</div>
-        <div class="mc-brief__label">绑定的数量（人）</div>
+      <div class="brief-item">
+        <div class="brief-val" id="mc-brief-bound">–</div>
+        <div class="brief-lbl">绑定数量（人）</div>
+        <svg class="brief-spark" viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M0 22 L20 20 L40 21 L60 16 L80 14 L100 10" stroke="var(--chart-mem)"/></svg>
       </div>
-      <div class="mc-brief__item">
-        <div class="mc-brief__num" id="mc-brief-unbound">–</div>
-        <div class="mc-brief__label">未绑定数量（人）</div>
+      <div class="brief-item">
+        <div class="brief-val" id="mc-brief-unbound">–</div>
+        <div class="brief-lbl">未绑定数量（人）</div>
+        <svg class="brief-spark" viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M0 6 L20 8 L40 10 L60 14 L80 16 L100 20" stroke="var(--chart-net)"/></svg>
       </div>
-      <div class="mc-brief__item">
-        <div class="mc-brief__num" id="mc-brief-servers">–</div>
-        <div class="mc-brief__label">在线服务器（台）</div>
+      <div class="brief-item">
+        <div class="brief-val ok" id="mc-brief-servers">–</div>
+        <div class="brief-lbl">在线服务器（台）</div>
+        <svg class="brief-spark" viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M0 12 L20 12 L40 12 L60 12 L80 12 L100 12" stroke="var(--ok)"/></svg>
       </div>
-      <div class="mc-brief__item">
-        <div class="mc-brief__num" id="mc-brief-groups">–</div>
-        <div class="mc-brief__label">启用群组（个）</div>
+      <div class="brief-item">
+        <div class="brief-val" id="mc-brief-groups">–</div>
+        <div class="brief-lbl">启用群组（个）</div>
+        <svg class="brief-spark" viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M0 12 L20 12 L40 12 L60 12 L80 12 L100 12" stroke="var(--chart-cpu)"/></svg>
       </div>
-      <div class="mc-brief__item">
-        <div class="mc-brief__num" id="mc-brief-records">–</div>
-        <div class="mc-brief__label">互通记录（条）</div>
+      <div class="brief-item">
+        <div class="brief-val" id="mc-brief-records">–</div>
+        <div class="brief-lbl">互通记录（条）</div>
+        <svg class="brief-spark" viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M0 20 L20 18 L40 15 L60 12 L80 10 L100 6" stroke="var(--primary)"/></svg>
       </div>
     </div>
   </div>
 </div>
 
-<!-- ===== 主体两列：左（宽）系统资源折线，右（窄）系统信息 + QQ 连接 ===== -->
-<!-- 这张网格不加 .start：两列要一样高（右列「系统信息 + QQ 连接」更高），
-     由 grid 的 stretch 把左列拉齐，多出来的高度给三条曲线（.card--fill）。 -->
-<div class="grid split-r">
+<!-- ===== 2. MC 服务器状态（实时列表 + 汇总） ===== -->
+<div class="card" style="margin-bottom:20px;">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
+    <h3>MC 服务器状态</h3>
+    <div class="actions">
+      <span class="badge muted" id="mc-state-badge"><span class="badge-dot"></span>加载中…</span>
+      <a class="btn btn--sm" href="#mc_home" data-nav>管理服务器</a>
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="mc-layout">
+      <div>
+        <div class="mc-item header">
+          <span>服务器名称</span><span>在线玩家</span><span>TPS</span><span>内存占用</span>
+        </div>
+        <div class="mc-list" id="mc-servers">
+          <div class="loading">
+            <svg class="ic ic-18 ic-spin"><use href="/static/icons.svg#i-spinner"></use></svg>
+            <span>正在读取服务器状态…</span>
+          </div>
+        </div>
+      </div>
+      <div class="mc-summary">
+        <div class="mc-sum-item">
+          <span class="mc-sum-lbl">总在线玩家</span>
+          <span class="mc-sum-val" id="mc-sum-players">–</span>
+        </div>
+        <div class="mc-sum-item">
+          <span class="mc-sum-lbl">总占用内存</span>
+          <span class="mc-sum-val" id="mc-sum-mem">–</span>
+        </div>
+        <div class="mc-sum-item">
+          <span class="mc-sum-lbl">在线服务器</span>
+          <span class="mc-sum-val" id="mc-sum-online">–</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 3. 主体两列：系统资源 + 右侧信息 ===== -->
+<div class="main-grid">
+  <!-- 系统资源 -->
   <div class="card card--fill">
     <div class="card-head">
-      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
-      <div><h3>系统资源</h3></div>
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-tachometer"></use></svg>
+      <h3>系统资源</h3>
     </div>
     <div class="card-body" id="res-body">
-      <!-- 一条资源 = 一行文字 + 一个方框折线，包在 .res-item 里：
-           这一条要能整体挪位置、整体关掉（「系统设置 → 仪表盘曲线」），
-           所以标题行和它的曲线必须同进同出。data-chart 是它的身份，
-           顺序 / 开关 / 颜色都按这个键从服务端配置里取。 -->
       <div class="res-item" data-chart="cpu">
-        <div class="row between text-sm"><span class="muted">CPU</span>
-          <span><b id="res-cpu">–</b></span></div>
-        <div class="chart chart--cpu" id="res-cpu-chart" role="img" aria-label="CPU 占用率最近变化"></div>
+        <div class="res-header">
+          <span class="res-title">CPU</span>
+          <span class="res-val"><b id="res-cpu">–</b></span>
+        </div>
+        <div class="res-chart-wrap" id="res-cpu-chart" role="img" aria-label="CPU 占用率最近变化"></div>
       </div>
 
       <div class="res-item" data-chart="mem">
-        <div class="row between text-sm"><span class="muted">内存</span>
-          <span><b id="res-mem">–</b></span></div>
-        <div class="chart chart--mem" id="res-mem-chart" role="img" aria-label="内存占用率最近变化"></div>
+        <div class="res-header">
+          <span class="res-title">内存</span>
+          <span class="res-val"><b id="res-mem">–</b></span>
+        </div>
+        <div class="res-chart-wrap" id="res-mem-chart" role="img" aria-label="内存占用率最近变化"></div>
       </div>
 
       <div class="res-item" data-chart="net">
-        <div class="row between text-sm">
-          <span class="muted">网卡 <span id="res-net-name" class="mono"></span></span>
-          <span><b id="res-net">–</b></span></div>
-        <div class="chart chart--net" id="res-net-chart" role="img" aria-label="网卡收发速率最近变化"></div>
+        <div class="res-header">
+          <span class="res-title">网卡 <span class="mono" id="res-net-name" style="font-size:12px;font-weight:400;color:var(--muted)"></span></span>
+          <span class="res-val" style="font-size:14px"><b id="res-net">–</b></span>
+        </div>
+        <div class="res-chart-wrap" id="res-net-chart" role="img" aria-label="网卡收发速率最近变化"></div>
       </div>
 
-      <!-- 磁盘不画折线：一块盘一行纯文字（跟右边「系统信息」那几行一个样式），
-           有几块盘就列几行。它不是折线，所以**不带** data-chart —— 不参与
-           「仪表盘曲线」里的排序和开关，永远待在最后一行。
-           哪几块盘不显示由「系统设置 → 仪表盘磁盘」勾。行数不定，这几行由 JS 生成。 -->
       <div class="res-item">
-        <div class="row between text-sm">
-          <span class="muted">磁盘</span>
-          <span class="hint" id="res-disk-hint">–</span></div>
-        <div id="res-disks"></div>
+        <div class="res-header">
+          <span class="res-title">磁盘 <span class="hint" id="res-disk-hint"></span></span>
+        </div>
+        <div class="disk-grid" id="res-disks"></div>
       </div>
     </div>
   </div>
 
-  <!-- 右列：系统信息在上、QQ 连接在下。 -->
-  <div class="stack stack--fill">
-
-    <!-- ===== 系统信息 ===== -->
+  <!-- 右侧：系统信息 + QQ 连接 -->
+  <div style="display:flex;flex-direction:column;gap:20px;">
     <div class="card">
       <div class="card-head">
-        <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-tachometer"></use></svg>
-        <div><h3>系统信息</h3></div>
+        <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-info-circle"></use></svg>
+        <h3>系统信息</h3>
       </div>
-      <div class="card-body">
-        <div class="info-grid">
-          <div class="row between text-sm" style="grid-column:1/-1">
-            <span class="muted shrink-0">处理器</span>
-            <span id="info-cpu" class="mono right" style="overflow-wrap:break-word">–</span>
-          </div>
-          <div class="row between text-sm">
-            <span class="muted shrink-0">操作系统</span>
-            <span id="info-os" class="right" style="overflow-wrap:break-word">–</span>
-          </div>
-          <div class="row between text-sm">
-            <span class="muted shrink-0">系统内核</span>
-            <span id="info-kernel" class="mono right" style="overflow-wrap:break-word">–</span>
-          </div>
-          <div class="row between text-sm">
-            <span class="muted shrink-0">系统运行时长</span>
-            <span id="info-uptime">–</span>
-          </div>
-          <div class="row between text-sm">
-            <span class="muted shrink-0">面板运行时长</span>
-            <span id="info-panel-uptime">–</span>
-          </div>
-          <div class="row between text-sm">
-            <span class="muted shrink-0">Python 版本</span>
-            <span id="info-python" class="mono">–</span>
-          </div>
-          <div class="row between text-sm" style="grid-column:1/-1">
-            <span class="muted shrink-0">面板版本</span>
-            <span id="info-version" class="mono">–</span>
-          </div>
+      <div class="card-body" style="padding:0 20px;">
+        <div class="info-list">
+          <div class="info-row"><span class="k">处理器</span><span class="v mono" id="info-cpu">–</span></div>
+          <div class="info-row"><span class="k">操作系统</span><span class="v" id="info-os">–</span></div>
+          <div class="info-row"><span class="k">系统内核</span><span class="v mono" id="info-kernel">–</span></div>
+          <div class="info-row"><span class="k">系统运行时长</span><span class="v" id="info-uptime">–</span></div>
+          <div class="info-row"><span class="k">面板运行时长</span><span class="v" id="info-panel-uptime">–</span></div>
+          <div class="info-row"><span class="k">Python 版本</span><span class="v mono" id="info-python">–</span></div>
+          <div class="info-row"><span class="k">面板版本</span><span class="v mono" id="info-version">–</span></div>
         </div>
       </div>
     </div>
 
-    <!-- ===== QQ 连接 ===== -->
     <div class="card">
       <div class="card-head">
         <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-plug"></use></svg>
-        <div><h3>QQ 连接</h3></div>
+        <h3>QQ 连接</h3>
         <div class="actions">
-          <span id="qq-badge" class="badge">加载中</span>
+          <span id="qq-badge" class="badge muted"><span class="badge-dot"></span>加载中</span>
           <button id="qq-toggle-settings" class="btn btn--sm" type="button">
             <svg class="ic ic-13"><use href="/static/icons.svg#i-cog"></use></svg>设置
           </button>
         </div>
       </div>
-      <div class="card-body qq-strip">
-        <div id="qq-summary" class="text-sm">
-          <div class="row between">
-            <span class="muted shrink-0">地址</span>
-            <span id="qq-summary-url" class="mono right">–</span>
-          </div>
-          <div class="hint" id="qq-summary-reconnect" style="margin-top:7px" hidden></div>
-          <div class="row between" style="margin-top:7px" id="qq-summary-error-row" hidden>
-            <span class="muted shrink-0">最后错误</span>
-            <span id="qq-summary-error" class="right" style="color:var(--danger)"></span>
-          </div>
-        </div>
-
-        <div id="qq-settings" hidden>
-          <div id="qq-note" class="alert alert--info mb-3" hidden></div>
-
-          <div class="grid cols-2">
-            <div class="field" style="grid-column:1/-1">
-              <label class="switch-row" style="cursor:pointer">
-                <span class="switch"><input id="qq-enabled" type="checkbox"><i></i></span>
-                <span class="txt"><b>启用 QQ 连接</b><span>关掉则完全不连 QQ，面板其余功能不受影响</span></span>
-              </label>
-            </div>
-
-            <div class="field">
-              <label for="qq-url">WebSocket 地址</label>
-              <input id="qq-url" class="input mono" type="text" placeholder="ws://localhost:3002">
-            </div>
-
-            <div class="field">
-              <label for="qq-token">访问令牌</label>
-              <input id="qq-token" class="input mono" type="text" placeholder="没有就留空">
-            </div>
-
-            <div class="field">
-              <label for="qq-reconnect">断线重连间隔（秒）</label>
-              <input id="qq-reconnect" class="input" type="number" min="1" step="1">
-            </div>
-
-            <div class="field">
-              <label for="qq-heartbeat">心跳间隔（秒）</label>
-              <input id="qq-heartbeat" class="input" type="number" min="1" step="1" placeholder="留空 = 不主动 ping">
-            </div>
-
-            <div class="field" style="grid-column:1/-1">
-              <label for="qq-scope">作用域（可选）</label>
-              <input id="qq-scope" class="input mono" type="text"
-                     placeholder="留空 = 处理所有群，如 619473451,967257195">
-              <p class="hint">只收这些群的消息。一般留空 —— 某个功能在哪些群生效，
-                去那个插件的「群聊控制」页面配。</p>
-            </div>
-          </div>
-
-          <div class="flex justify-end gap-2 mt-4">
-            <button id="qq-reconnect" class="btn" type="button">
-              <svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>仅重连
-            </button>
-            <button id="qq-save" class="btn btn--primary" type="button">保存并重连</button>
-          </div>
+      <div class="card-body" style="padding:0 20px;">
+        <div class="info-list">
+          <div class="info-row"><span class="k">地址</span><span class="v mono" id="qq-summary-url">–</span></div>
+          <div class="info-row" id="qq-summary-reconnect-row" style="display:none"><span class="k">重连</span><span class="v" id="qq-summary-reconnect">–</span></div>
+          <div class="info-row" id="qq-summary-error-row" style="display:none"><span class="k">最后错误</span><span class="v" style="color:var(--danger)" id="qq-summary-error">–</span></div>
         </div>
       </div>
     </div>
@@ -235,14 +286,10 @@
 <script>
 (function () {
   'use strict';
-  const QQ_API = '/api/admin/qq';
-
   const $ = id => document.getElementById(id);
 
   /* ==================== 系统资源 ==================== */
 
-  /* 网速。psutil 那头给的是字节，这里也按字节算，标签写成 Kbps / Mbps
-     （也就是 KB/s、MB/s 的意思，跟标题行的「发送 / 接收」对得上）。 */
   function bps(n) {
     let v = Number(n) || 0;
     if (v < 1024) return Math.round(v) + 'Bps';
@@ -252,18 +299,12 @@
     return (v >= 100 ? Math.round(v) : v.toFixed(1)) + u[i];
   }
 
-  /* CPU 主频，写成「（3.52 GHz）」直接缀在占用率后面 —— 任务管理器标题行
-     就是「16%（3.52 GHz）」。拿不到主频（有些虚拟机 / 容器读不出来）就什么都不加。 */
   function cpuFreqText(mhz) {
     const v = Number(mhz) || 0;
     if (!v) return '';
     return v >= 1000 ? `（${(v / 1000).toFixed(2)} GHz）` : `（${Math.round(v)} MHz）`;
   }
 
-  /* CPU / 内存 / 网速改成任务管理器那种方框折线，看的是「最近怎么变的」，
-     原来的进度条只有当前值。上限 60 个点，默认 1 秒一个。
-     历史挂在 window 上：这个片段每切一次页回来都会重跑一遍脚本，存在闭包里
-     的话曲线每次都得从零开始长。 */
   const HISTORY = 60;
   const series = window.__wmSysSeries || (window.__wmSysSeries = {});
   ['cpu', 'mem', 'net'].forEach(k => { if (!Array.isArray(series[k])) series[k] = []; });
@@ -274,9 +315,6 @@
     if (a.length > HISTORY) a.splice(0, a.length - HISTORY);
   }
 
-  /* 纵轴量程。占用率写死 0~100；网速没有上限，按窗口里的峰值定 —— 任务管理器
-     也是这么干的（峰值一涨，整条曲线重新缩放）。峰值取 1/2/5×10ⁿ 这种整齐档位，
-     不然每来一个点量程都变一点，曲线整体高度会一直抖。 */
   function niceMax(v) {
     if (!(v > 0)) return 1;
     const exp = Math.pow(10, Math.floor(Math.log10(v)));
@@ -286,13 +324,9 @@
 
   function chartMax(key) {
     if (key !== 'net') return 100;
-    // 下限 64 KB/s：网卡闲着的时候老老实实画一条贴底的线，
-    // 而不是把每秒几 KB 的心跳流量放大成满格
     return niceMax(Math.max(64 * 1024, Math.max.apply(null, series.net.concat([0]))));
   }
 
-  /* 阶梯折线：每个采样点占一格宽，横向走满一格再竖直跳到新值 —— 这就是
-     任务管理器那条线的画法。x/y 都用 0~100 的百分比，好跟着方框一起拉伸。 */
   function chartPaths(data, max) {
     const n = HISTORY, k = data.length, step = 100 / n, top = 3;
     const yOf = v => 100 - top - (100 - top * 2) * Math.min(1, Math.max(0, v / max));
@@ -304,7 +338,6 @@
       line += ` H ${(xl + step).toFixed(2)}`;
       if (i < k - 1) line += ` V ${yOf(data[i + 1]).toFixed(2)}`;
     });
-    // 折线下面那层淡色填充，补到方框底边
     const area = line ? `${line} V 100 H ${((n - k) * step).toFixed(2)} Z` : '';
     return { line, area };
   }
@@ -313,28 +346,27 @@
     const box = $(id);
     if (!box) return;
     const { line, area } = chartPaths(series[key], chartMax(key));
-    // 颜色是写死在 class 上的（chart--cpu / --mem / --net），这里不再按占用率
-    // 改 class —— 三条线各一个固定色才分得清谁是谁
     box.innerHTML = line
       ? '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
-        `<path class="chart-area" d="${area}"></path>` +
-        `<path class="chart-line" d="${line}"></path></svg>`
-      : '';                                   // 还没采到样：留一个空格子
+        `<path d="${area}" fill="var(--chart-color,var(--primary))" opacity="0.12"></path>` +
+        `<path d="${line}" fill="none" stroke="var(--chart-color,var(--primary))" stroke-width="2" stroke-linejoin="round"></path></svg>`
+      : '';
   }
 
-  /* 写 DOM，**只在值真变了才动**。
-     每秒重写一遍 textContent 会把用户正拉着的那段选区一起清掉（选中系统信息
-     里几行想复制，松手就没了），整块看着也一直在闪。不变的行就别碰它。 */
   function writeIfChanged(el, value) {
     if (!el) return;
     const next = value || '–';
     if (el.textContent !== next) el.textContent = next;
   }
-
   function setText(id, value) { writeIfChanged($(id), value); }
 
-  /* 磁盘：一块盘一行纯文字。只在这组盘**变了**（数量或顺序）的时候重建 DOM，
-     否则每秒重写一次 innerHTML 会把用户正选着的那段文字清掉。 */
+  /* 需要带 <small> 之类的富文本时才用（值都是本页自己拼的数字/单位，安全）。 */
+  function writeHtmlIfChanged(el, html) {
+    if (!el) return;
+    if (el.innerHTML !== html) el.innerHTML = html;
+  }
+  function setHtml(id, html) { writeHtmlIfChanged($(id), html); }
+
   function renderDisks(list) {
     const box = $('res-disks');
     if (!box) return;
@@ -342,49 +374,41 @@
     if (box.dataset.layout !== layout) {
       box.dataset.layout = layout;
       box.innerHTML = list.map(d =>
-        '<div class="row between text-sm" style="margin-top:7px">' +
-          '<span class="muted shrink-0 mono truncate" style="max-width:42%">' +
-            WM.esc(d.name) + '</span>' +
-          '<span class="mono right">–</span>' +
+        '<div class="disk-item">' +
+          '<div class="disk-head"><span class="name">' + WM.esc(d.name) + '</span>' +
+            '<span class="val">–</span></div>' +
+          '<div class="disk-progress"><div style="width:0%"></div></div>' +
         '</div>').join('');
+      if (!list.length) box.innerHTML = '<p class="hint" style="grid-column:1/-1">未检测到磁盘</p>';
     }
-    // 行数是刚照 layout 对齐过的，按下标一一对应就行，不用再查一遍 DOM
     list.forEach((d, i) => {
-      const row = box.children[i];
-      if (!row) return;
-      writeIfChanged(row.lastElementChild,
+      const item = box.children[i];
+      if (!item) return;
+      writeIfChanged(item.querySelector('.val'),
         WM.fmtBytes(d.used) + ' / ' + WM.fmtBytes(d.total) + `（${Math.round(d.percent)}%）`);
+      const bar = item.querySelector('.disk-progress div');
+      if (bar) bar.style.width = Math.max(0, Math.min(100, d.percent || 0)) + '%';
     });
-    setText('res-disk-hint', list.length ? `共 ${list.length} 块` : '未检测到磁盘');
+    setText('res-disk-hint', list.length ? `共 ${list.length} 块` : '');
   }
 
-  /* 「系统设置 → 仪表盘磁盘」里取消勾选的盘不显示。配置里存的是「藏起来哪些」
-     而不是「显示哪些」—— 所以新插上的 U 盘不用先去勾一下就能自己冒出来。
-     名字按大小写不敏感比：Windows 上手改配置写成 d:\ 也得算同一块盘。 */
   function visibleDisks(list, hidden) {
     if (!hidden.length) return list;
     const off = hidden.map(s => String(s).toLowerCase());
     return list.filter(d => off.indexOf(String(d.name).toLowerCase()) < 0);
   }
 
-  /* 三条曲线的顺序 / 开关 / 颜色是面板全局设置（服务端 panel.yaml），每次轮询
-     都会跟着 /api/system 下来，所以在「系统设置」里改完不用刷新页面就能看到。
-     只有真变了才动 DOM：每秒重排一次节点会让曲线闪。 */
   function applyChartConfig(list, body) {
     const sig = list.map(c => c.key + (c.enabled ? '1' : '0') + (c.color || '')).join('|');
     if (body.dataset.charts === sig) return;
     body.dataset.charts = sig;
-    // 磁盘那一项没有 data-chart，拿它当锚点：三条曲线依次插到它前面，
-    // 顺序自然就是配置里的顺序，磁盘也永远留在最后
     const tail = body.querySelector(':scope > .res-item:not([data-chart])');
     list.forEach(c => {
       const item = body.querySelector('.res-item[data-chart="' + c.key + '"]');
       if (!item) return;
       item.hidden = !c.enabled;
-      const chart = item.querySelector('.chart');
+      const chart = item.querySelector('.res-chart-wrap');
       if (chart) {
-        // 自定义色写在元素内联样式上（压过 .chart--cpu 那套内置色）；
-        // 没自定义就删掉，让 CSS 里的内置色重新接管
         if (c.color) chart.style.setProperty('--chart-color', c.color);
         else chart.style.removeProperty('--chart-color');
       }
@@ -394,18 +418,11 @@
 
   function loadSystem(armPolling) {
     WM.fetchJSON('/api/system').then(res => {
-      // 请求发出后用户可能已经切走了 —— 那时这些节点全没了，直接写会抛
-      // 「Cannot set properties of null」。轮询起来之后这种撞车每几秒就可能来一次。
-      // 哨兵用卡片体（#res-body）而不是 #res-cpu：#res-cpu 在曲线被关掉时也还在，
-      // 但以后要是连标题行一起换了，这里就会失效 —— 卡片体是一定在的。
       const body = $('res-body');
       if (!body) return;
       if (!res.ok) return;
       const d = res.data;
 
-      // ---- 数据简报（MC 社区模块）。/api/system 里没有 mc 键 = 模块没起来，
-      //      整张卡收掉，别在页面上留一块空壳。在线数（玩家 / 服务器）要桥活着
-      //      才有，缺了就显示 –，别的列照常。
       const brief = d.mc;
       const briefCard = $('mc-brief-card');
       if (briefCard) {
@@ -430,7 +447,6 @@
 
       applyChartConfig(d.charts || [], body);
 
-      // CPU：占用率后面缀上当前主频
       const cpu = Math.round(d.cpu_percent || 0);
       setText('res-cpu', cpu + '%' + cpuFreqText(d.cpu_freq_mhz));
       pushSample('cpu', cpu); drawChart('res-cpu-chart', 'cpu');
@@ -439,11 +455,8 @@
       setText('res-mem', WM.fmtBytes(d.memory_used) + ' / ' + WM.fmtBytes(d.memory_total) + `（${memPct}%）`);
       pushSample('mem', memPct); drawChart('res-mem-chart', 'mem');
 
-      // 网速：折线画的是「发送 + 接收」合计（一条线看得清趋势），标题行给两个数
       const net = d.net;
       if (net) {
-        // 换了网卡（在「系统设置」里改的）就把旧采样丢掉，
-        // 别把两块卡的流量接成一条曲线
         if (window.__wmNetIface !== net.interface) {
           window.__wmNetIface = net.interface;
           series.net.length = 0;
@@ -460,8 +473,6 @@
 
       renderDisks(visibleDisks(d.disks || [], d.disks_hidden || []));
 
-      // ---- 系统信息卡片。处理器型号后面缀核心数；型号 / 发行版名可能挺长，
-      //      交给这两行自己折行（右对齐），不截断 —— 这几个值就是要看全的。
       const cpuModel = (d.cpu_model || '未知') + `（${d.cpu_count}核）`;
       setText('info-cpu', cpuModel);
       setText('info-os', d.os_name);
@@ -471,24 +482,18 @@
       setText('info-python', d.python_version);
       setText('info-version', 'v' + d.panel.version);
 
-      // 刷新间隔是服务端统一配的（布局管理页），0 = 关掉自动刷新。
-      // 只在首次加载时开轮询，之后的手动刷新不重开 —— 否则每次点「刷新」
-      // 都会把计时器清零，反而把节奏打乱。
       if (armPolling) startSysPolling(d.refresh_seconds);
     });
   }
 
-  /* CPU / 内存 / 网速的自动刷新。间隔由服务端定，默认 1 秒。 */
   let sysTimer = null;
   let sysSec = 1;
-
   function startSysPolling(sec) {
     stopSysPolling();
     sysSec = Number(sec) || 0;
     if (sysSec <= 0) return;
     sysTimer = setInterval(() => {
       if (document.hidden) return;
-      // 已经换到别的页面了：元素没了就收手，别对着空气刷
       if (!$('res-cpu')) { stopSysPolling(); return; }
       loadSystem();
     }, sysSec * 1000);
@@ -496,23 +501,22 @@
   function stopSysPolling() { if (sysTimer) { clearInterval(sysTimer); sysTimer = null; } }
 
   function onVisibility() {
-    // 后台标签页不轮询 —— 看不见的数字没必要每秒算一次
     if (document.hidden) stopSysPolling();
     else if ($('res-cpu')) { loadSystem(); startSysPolling(sysSec); }
   }
 
-  /* ==================== QQ 连接 ==================== */
+  /* ==================== QQ 连接（只读展示） ==================== */
 
   function qqBadge(text, kind) {
     const el = $('qq-badge');
     if (!el) return;
-    el.className = 'badge' + (kind ? ' badge--' + kind : '');
-    el.innerHTML = (kind ? '<i class="dot"></i>' : '') + WM.esc(text);
+    el.className = 'badge' + (kind ? ' ' + kind : ' muted');
+    el.innerHTML = '<span class="badge-dot"></span>' + WM.esc(text);
   }
 
   function renderQq(data) {
     const s = data.settings || {};
-    if (!s.enabled) qqBadge('未启用');
+    if (!s.enabled) qqBadge('未启用', 'muted');
     else if (data.connected) qqBadge('已连接', 'ok');
     else if (data.running) qqBadge('断开重连中', 'warn');
     else qqBadge('未连接', 'danger');
@@ -520,127 +524,245 @@
     const t = (id, v) => { const e = $(id); if (e) e.textContent = v; };
     t('qq-summary-url', s.url || '–');
 
-    // 「已重连 N 次」只在真的重连过时出现（换行 hint，不占固定行）
     const rec = $('qq-summary-reconnect');
-    if (rec) {
+    const recRow = $('qq-summary-reconnect-row');
+    if (rec && recRow) {
       if (data.reconnect_count) {
         rec.textContent = `已重连 ${data.reconnect_count} 次` +
-          (s.reconnect_delay != null ? ` · 重连间隔 ${s.reconnect_delay} 秒` : '');
-        rec.hidden = false;
+          (s.reconnect_delay != null ? ` · 间隔 ${s.reconnect_delay}s` : '');
+        recRow.style.display = '';
       } else {
-        rec.hidden = true;
+        recRow.style.display = 'none';
       }
     }
 
-    const row = $('qq-summary-error-row');
-    if (row) {
-      // 只在「确实启用了连接、但连不上」时才当成错误显示。
-      // 关掉连接时后端也会回一条 "QQ 连接未启用"，那不是错误，标红会误导人。
+    const errRow = $('qq-summary-error-row');
+    if (errRow) {
       if (s.enabled && data.last_error) {
-        row.hidden = false;
+        errRow.style.display = '';
         t('qq-summary-error', data.last_error);
       } else {
-        row.hidden = true;
+        errRow.style.display = 'none';
       }
     }
-
-    // 群名、令牌这类外部数据一律走 .value，不走 innerHTML
-    const v = (id, val) => { const e = $(id); if (e) e.value = val == null ? '' : val; };
-    const en = $('qq-enabled'); if (en) en.checked = !!s.enabled;
-    v('qq-url', s.url);
-    v('qq-token', s.token);
-    v('qq-reconnect', s.reconnect_delay);
-    v('qq-heartbeat', s.heartbeat == null ? '' : s.heartbeat);
-    v('qq-scope', (s.scope && s.scope.length) ? s.scope.join(',') : '');
   }
 
   function loadQqStatus() {
-    WM.fetchJSON(QQ_API).then(res => {
+    WM.fetchJSON('/api/admin/qq').then(res => {
       if (!res.ok) { qqBadge('读取失败', 'danger'); return; }
       renderQq(res.data);
     });
   }
 
-  function collectQq() {
-    const v = id => { const e = $(id); return e ? e.value.trim() : ''; };
-    const scopeRaw = v('qq-scope');
-    let scope = [];
-    if (scopeRaw) {
-      scope = scopeRaw.split(/[,，\s]+/).filter(Boolean).map(x => parseInt(x, 10));
-      if (scope.some(isNaN)) { WM.toast('作用域里有不是数字的群号，请检查', 'danger'); return null; }
+  /* ==================== QQ 连接设置（弹窗，功能保留原样） ==================== */
+
+  function qqSettingsHtml() {
+    return '' +
+      '<div class="field" style="margin-bottom:14px">' +
+        '<label class="switch-row" style="cursor:pointer">' +
+          '<span class="switch"><input id="qq-enabled" type="checkbox"><i></i></span>' +
+          '<span class="txt"><b>启用 QQ 连接</b><span>关掉则完全不连 QQ</span></span>' +
+        '</label>' +
+      '</div>' +
+      '<div class="grid cols-2">' +
+        '<div class="field"><label for="qq-url">WebSocket 地址</label>' +
+          '<input id="qq-url" class="input mono" type="text" placeholder="ws://localhost:3002"></div>' +
+        '<div class="field"><label for="qq-token">访问令牌</label>' +
+          '<input id="qq-token" class="input mono" type="text" placeholder="没有就留空"></div>' +
+        '<div class="field"><label for="qq-reconnect">断线重连间隔（秒）</label>' +
+          '<input id="qq-reconnect" class="input" type="number" min="1" step="1"></div>' +
+        '<div class="field"><label for="qq-heartbeat">心跳间隔（秒）</label>' +
+          '<input id="qq-heartbeat" class="input" type="number" min="1" step="1" placeholder="留空 = 不主动 ping"></div>' +
+        '<div class="field" style="grid-column:1/-1"><label for="qq-scope">作用域（可选）</label>' +
+          '<input id="qq-scope" class="input mono" type="text" placeholder="留空 = 处理所有群，如 619473451,967257195">' +
+          '<p class="hint">只收这些群的消息。功能在哪些群生效，去那个插件的「群聊控制」配。</p></div>' +
+      '</div>' +
+      '<div id="qq-note" class="alert alert--info" style="display:none;margin-top:12px"></div>';
+  }
+
+  function qqModalOpen() {
+    WM.fetchJSON('/api/admin/qq').then(res => {
+      if (!res.ok) { WM.toast(res.message || '读取设置失败', 'danger'); return; }
+      const data = res.data;
+      const s = data.settings || {};
+      const bodyEl = document.createElement('div');
+      bodyEl.innerHTML = qqSettingsHtml();
+      const foot = document.createElement('div');
+      foot.className = 'flex gap-2';
+      const reconnectBtn = WM.el('button', 'btn', '仅重连'); reconnectBtn.type = 'button';
+      foot.appendChild(reconnectBtn);
+      const saveBtn = WM.el('button', 'btn btn--primary', '保存并重连'); saveBtn.type = 'button';
+      foot.appendChild(saveBtn);
+      const m = WM.modal({ title: 'QQ 连接设置', size: 'lg', icon: 'plug', body: bodyEl, footer: foot });
+
+      const $m = id => bodyEl.querySelector('#' + id);
+      $m('qq-enabled').checked = !!s.enabled;
+      const v = (id, val) => { const e = $m(id); if (e) e.value = val == null ? '' : val; };
+      v('qq-url', s.url); v('qq-token', s.token);
+      v('qq-reconnect', s.reconnect_delay);
+      v('qq-heartbeat', s.heartbeat == null ? '' : s.heartbeat);
+      v('qq-scope', (s.scope && s.scope.length) ? s.scope.join(',') : '');
+
+      function collect() {
+        const g = id => { const e = $m(id); return e ? e.value.trim() : ''; };
+        const scopeRaw = g('qq-scope');
+        let scope = [];
+        if (scopeRaw) {
+          scope = scopeRaw.split(/[,，\s]+/).filter(Boolean).map(x => parseInt(x, 10));
+          if (scope.some(isNaN)) { WM.toast('作用域里有不是数字的群号，请检查', 'danger'); return null; }
+        }
+        const hb = g('qq-heartbeat');
+        const delay = parseInt(g('qq-reconnect'), 10);
+        return { enabled: !!$m('qq-enabled').checked, url: g('qq-url'), token: g('qq-token'),
+                 reconnect_delay: isNaN(delay) ? 5 : delay,
+                 heartbeat: hb === '' ? null : (parseFloat(hb) || null), scope: scope };
+      }
+      function showNote(msg) {
+        const note = $m('qq-note');
+        if (!note) return;
+        note.style.display = 'block';
+        note.textContent = msg;
+      }
+      function afterSave() {
+        loadQqStatus();
+        setTimeout(loadQqStatus, 1500);
+      }
+      reconnectBtn.addEventListener('click', () => {
+        const restore = WM.busy(reconnectBtn, '重连中...');
+        WM.fetchJSON('/api/admin/qq/reconnect', { method: 'POST', body: {} }).then(res => {
+          restore();
+          showNote(res.message || '');
+          afterSave();
+        });
+      });
+      saveBtn.addEventListener('click', () => {
+        const body = collect();
+        if (!body) return;
+        const restore = WM.busy(saveBtn, '保存中...');
+        WM.fetchJSON('/api/admin/qq', { method: 'POST', body }).then(res => {
+          restore();
+          if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
+          showNote(res.message || '已保存');
+          afterSave();
+        });
+      });
+    });
+  }
+
+  /* ==================== MC 服务器状态（/api/mc/admin/state） ==================== */
+
+  function fmtMem(mb) {
+    if (!mb) return '–';
+    return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB';
+  }
+
+  function tpsClass(tps) {
+    if (tps == null) return '';
+    return tps >= 18 ? 'lo' : 'warn';
+  }
+  function fmtTps(tps) {
+    if (tps == null || tps < 0) return '<span class="muted">–</span>';
+    return tps.toFixed(1);
+  }
+
+  function renderMcServers(data) {
+    const box = $('mc-servers');
+    if (!box) return;
+    const servers = (data.servers || []).filter(s => s.enabled !== false);
+    const badge = $('mc-state-badge');
+    const onlineCount = servers.filter(s => s.online).length;
+
+    if (badge) {
+      if (onlineCount === 0) {
+        badge.className = 'badge muted';
+        badge.innerHTML = '<span class="badge-dot"></span>暂无在线';
+      } else {
+        badge.className = 'badge';
+        badge.innerHTML = '<span class="badge-dot"></span>' + onlineCount + ' 台在线';
+      }
     }
-    const hb = v('qq-heartbeat');
-    const delay = parseInt(v('qq-reconnect'), 10);
-    return {
-      enabled: !!($('qq-enabled') || {}).checked,
-      url: v('qq-url'),
-      token: v('qq-token'),
-      reconnect_delay: isNaN(delay) ? 5 : delay,
-      heartbeat: hb === '' ? null : (parseFloat(hb) || null),
-      scope: scope,
-    };
+
+    if (!servers.length) {
+      box.innerHTML = WM.emptyInto
+        ? '' : '<div class="empty"><p>还没有添加服务器</p></div>';
+      box.innerHTML = '<div class="empty"><b>还没有添加服务器</b>' +
+        '<p>去「MC 服务器」页添加，并把密钥填进服务器上的插件</p></div>';
+    } else {
+      box.innerHTML = servers.map(s => {
+        const st = s.status || {};
+        const online = !!s.online;
+        const ever = s.ever_reported;
+        const dotCls = !ever ? 'never' : (online ? '' : 'off');
+        const players = st.online != null ? st.online : '–';
+        const tps = st.tps;
+        const mem = s.memory;
+        return '<div class="mc-item">' +
+          '<div class="mc-name"><span class="mc-dot ' + dotCls + '"></span>' +
+            '<span class="nm">' + WM.esc(s.name || s.id) + '</span></div>' +
+          '<span class="mc-num">' + (players === '–' ? '<span class="muted">–</span>' : WM.esc(String(players))) + '</span>' +
+          '<span class="mc-num tps ' + tpsClass(tps) + '">' + fmtTps(tps) + '</span>' +
+          '<span class="mc-num">' + (mem ? fmtMem(mem.memory_used) + ' <span class="muted">/ ' +
+            fmtMem(mem.max_memory) + '</span>' : '<span class="muted">–</span>') + '</span>' +
+        '</div>';
+      }).join('');
+    }
+
+    // 汇总
+    let totalPlayers = 0, totalMem = 0, totalMemMax = 0;
+    servers.forEach(s => {
+      const st = s.status || {};
+      if (s.online && st.online != null) totalPlayers += st.online;
+      if (s.memory) {
+        totalMem += s.memory.memory_used || 0;
+        totalMemMax += s.memory.max_memory || 0;
+      }
+    });
+    setText('mc-sum-players', String(totalPlayers));
+    setText('mc-sum-online', String(onlineCount) + ' / ' + servers.length);
+    setHtml('mc-sum-mem', totalMemMax
+      ? WM.esc(fmtMem(totalMem)) + ' <small style="font-size:12px;color:var(--muted)">/ ' +
+        WM.esc(fmtMem(totalMemMax)) + '</small>'
+      : '–');
   }
 
-  /* 保存 / 仅重连后的反馈都写进设置弹窗里那条 #qq-note */
-  function showNote(msg) {
-    const note = $('qq-note');
-    if (!note) return;
-    note.hidden = false; note.className = 'alert alert--info mb-3';
-    note.innerHTML = '<svg class="ic ic-14"><use href="/static/icons.svg#i-info-circle"></use></svg>' +
-                     '<span>' + WM.esc(msg) + '</span>';
-  }
-
-  function saveQq() {
-    const body = collectQq();
-    if (!body) return;
-    const btn = $('qq-save');
-    const restore = WM.busy(btn, '保存中...');
-    WM.fetchJSON(QQ_API, { method: 'POST', body }).then(res => {
-      restore();
-      if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
-      renderQq(res.data);                       // 回显服务端规范化后的值
-      showNote(res.message || '已保存');
-      setTimeout(loadQqStatus, 1500);           // 连接是后台异步建的
+  function loadMcServers() {
+    WM.fetchJSON('/api/mc/admin/state').then(res => {
+      if (!res.ok) return;
+      renderMcServers(res.data);
     });
   }
 
   /* ==================== 绑定 ==================== */
 
   function bind() {
-    // 「设置」不再在卡内展开（低频操作不占仪表盘位置）：把表单整块搬进弹窗。
-    // WM.modal 关闭只摘 overlay、不销毁 body —— #qq-settings 元素和它上面的
-    // 监听器都还活着，下次点「设置」再搬一次就行。
-    let qqModal = null;
-    $('qq-toggle-settings').addEventListener('click', () => {
-      const box = $('qq-settings');
-      if (!box) return;
-      if (qqModal) { qqModal.close(); qqModal = null; }
-      qqModal = WM.modal({
-        title: 'QQ 连接设置', size: 'lg', icon: 'plug',
-        body: box,
-      });
-      box.hidden = false;
-    });
-    $('qq-save').addEventListener('click', saveQq);
-    $('qq-reconnect').addEventListener('click', () => {
-      const btn = $('qq-reconnect');
-      const restore = WM.busy(btn, '重连中...');
-      WM.fetchJSON(`${QQ_API}/reconnect`, { method: 'POST' }).then(res => {
-        restore();
-        showNote(res.message || '');
-        setTimeout(loadQqStatus, 1500);
-      });
-    });
-
-    // 首次加载：true = 拿到响应后按服务端配的间隔开自动刷新
     loadSystem(true);
     loadQqStatus();
+    loadMcServers();
+
+    const qqSettingsBtn = $('qq-toggle-settings');
+    if (qqSettingsBtn) qqSettingsBtn.addEventListener('click', qqModalOpen);
+    // MC 服务器表 5 秒刷一次（资源是 1 秒，这个不需要那么频）
+    const mcTimer = setInterval(() => {
+      if (document.hidden) return;
+      if (!$('mc-servers')) { clearInterval(mcTimer); return; }
+      loadMcServers();
+    }, 5000);
 
     document.addEventListener('visibilitychange', onVisibility);
-    // 本页会被 AJAX 反复注入，定时器和 document 级监听器不会随 innerHTML
-    // 一起消失 —— 不主动清的话，来回切几次就有好几个定时器同时在刷
+
+    // 「管理服务器」链接触发侧边栏跳转
+    const navBtn = document.querySelector('[data-nav]');
+    if (navBtn) {
+      navBtn.addEventListener('click', e => {
+        e.preventDefault();
+        if (window.location.hash !== '#mc_home') window.location.hash = '#mc_home';
+        else window.dispatchEvent(new Event('hashchange'));
+      });
+    }
+
     WM.onPageCleanup(function () {
       stopSysPolling();
+      clearInterval(mcTimer);
       document.removeEventListener('visibilitychange', onVisibility);
     });
   }

@@ -16,39 +16,40 @@
 /* ====================== 1. 令牌 ====================== */
 
 :root {
-  --bg:            #f5f6f8;
+  /* 监控大屏浅色主题：发丝边框、纯白面、蓝强调 */
+  --bg:            #f8fafc;
   --surface:       #ffffff;
-  --surface-2:     #fafbfc;
-  --border:        #e6e8eb;
-  --border-strong: #d5d8dd;
+  --surface-2:     #f1f5f9;
+  --border:        #e2e8f0;
+  --border-strong: #cbd5e1;
 
-  --text:   #111827;
-  --muted:  #6b7280;
-  --subtle: #9ca3af;
+  --text:   #0f172a;
+  --muted:  #64748b;
+  --subtle: #94a3b8;
 
-  --primary:       #4f46e5;
-  --primary-hover: #4338ca;
-  --primary-soft:  #eef2ff;
+  --primary:       #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-soft:  #eff6ff;
   --primary-fg:    #ffffff;
 
   --ok:      #059669;  --ok-soft:     #ecfdf5;
-  --warn:    #b45309;  --warn-soft:   #fffbeb;
+  --warn:    #d97706;  --warn-soft:   #fffbeb;
   --danger:  #dc2626;  --danger-soft: #fef2f2;
   --info:    #2563eb;  --info-soft:   #eff6ff;
 
-  /* 仪表盘三条资源曲线的**出厂**颜色：CPU 淡蓝 / 内存绿 / 网卡粉。
+  /* 仪表盘三条资源曲线的**出厂**颜色：CPU 蓝 / 内存绿 / 网卡紫。
      一条线一个固定色，跟 Windows 任务管理器一个思路 —— 图例在标题行上，
      颜色才是「哪条是哪条」的唯一线索。
      这三个值只是默认值：面板设置里可以逐条改色（改过的存 config/panel.yaml），
      这里改了不影响已经自定义过的那几条。 */
-  --chart-cpu: #60a5fa;
-  --chart-mem: #22c55e;
-  --chart-net: #ec4899;
+  --chart-cpu: #3b82f6;
+  --chart-mem: #10b981;
+  --chart-net: #8b5cf6;
 
-  --r-sm: 6px;  --r: 10px;  --r-lg: 14px;
-  --sh-sm: 0 1px 2px rgba(16,24,40,.06);
-  --sh:    0 1px 3px rgba(16,24,40,.08), 0 1px 2px rgba(16,24,40,.04);
-  --sh-lg: 0 12px 32px rgba(16,24,40,.14);
+  --r-sm: 8px;  --r: 12px;  --r-lg: 16px;
+  --sh-sm: 0 1px 3px rgba(2,6,23,.05);
+  --sh:    0 1px 3px rgba(2,6,23,.06), 0 1px 2px rgba(2,6,23,.04);
+  --sh-lg: 0 12px 32px rgba(2,6,23,.10);
 
   --sidebar-w: 240px;
   /* 顶栏和左侧品牌行共用这一根底边线，高度必须一起变 —— 只调其中一个，
@@ -56,35 +57,36 @@
   --topbar-h:  64px;
 }
 
-/* 深色主题：只覆盖令牌，组件一行都不用改 */
+/* 深色主题：只覆盖令牌，组件一行都不用改（监控大屏深色，发丝位阶，深蓝灰） */
 :root[data-theme="dark"] {
-  --bg:            #16181d;
-  --surface:       #1e2127;
-  --surface-2:     #262a32;
-  --border:        #2e333d;
-  --border-strong: #3c424e;
+  --bg:            #09090b;
+  --surface:       #121214;
+  --surface-2:     #18181b;
+  --border:        #27272a;
+  --border-strong: #3f3f46;
 
-  --text:   #e8eaed;
-  --muted:  #9aa3af;
-  --subtle: #7c8494;
+  --text:   #fafafa;
+  --muted:  #a1a1aa;
+  --subtle: #52525b;
 
-  --primary:       #6366f1;
-  --primary-hover: #7c7ff5;
-  --primary-soft:  #232742;
+  --primary:       #3b82f6;
+  --primary-hover: #2563eb;
+  --primary-soft:  #1e293b;
+  --primary-fg:    #ffffff;
 
-  --ok:     #34d399;  --ok-soft:     #13322a;
-  --warn:   #fbbf24;  --warn-soft:   #33290f;
-  --danger: #f87171;  --danger-soft: #371b1b;
+  --ok:     #10b981;  --ok-soft:     #0d2a1f;
+  --warn:   #f59e0b;  --warn-soft:   #2a2110;
+  --danger: #ef4444;  --danger-soft: #2c1515;
   --info:   #60a5fa;  --info-soft:   #17263a;
 
   /* 深色底下这三个色要提亮一档，否则绿的那条压在深色卡片上发闷 */
-  --chart-cpu: #7cb1fa;
-  --chart-mem: #4ade80;
-  --chart-net: #f472b6;
+  --chart-cpu: #60a5fa;
+  --chart-mem: #34d399;
+  --chart-net: #a78bfa;
 
-  --sh-sm: 0 1px 2px rgba(0,0,0,.35);
+  --sh-sm: 0 1px 3px rgba(0,0,0,.4);
   --sh:    0 1px 3px rgba(0,0,0,.45);
-  --sh-lg: 0 12px 32px rgba(0,0,0,.5);
+  --sh-lg: 0 12px 32px rgba(0,0,0,.55);
 
   color-scheme: dark;
 }

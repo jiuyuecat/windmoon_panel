@@ -197,6 +197,8 @@ def api_state():
             "last_seen": last_seen,
             "seen_ago": (now - last_seen) if last_seen else None,
             "status": status,
+            # 最近上报的内存占用（MB）。仪表盘「MC 服务器状态」表用；没上报过是 None。
+            "memory": db.get_server_memory(sid),
             # 双向桥的实时会话：有值说明插件 2.0 连上来了，能下发命令
             "bridge": _bridge.session_of(sid) if _bridge else None,
         })
