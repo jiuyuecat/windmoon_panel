@@ -439,6 +439,24 @@ def get_social_account(sid: int) -> Optional[dict]:
     return _social_row(row) if row else None
 
 
+def list_social_for_refresh(after_id: int = 0, limit: int = 20):
+    """批量刷新 QQ 资料用：按 id 升序取一批 (id, uuid)，并返回还剩多少条。
+
+    返回 (items, remaining)；remaining 是 id > after_id 的总条数（含本批）。
+    前端每处理完一批就把 after_id 设成本批最后一个 id，直到 remaining 为 0。
+    """
+    aid = int(after_id or 0)
+    lim = max(1, min(100, int(limit or 20)))
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id, uuid FROM social_account WHERE id > ? ORDER BY id LIMIT ?",
+            (aid, lim)).fetchall()
+        remaining = conn.execute(
+            "SELECT COUNT(*) AS c FROM social_account WHERE id > ?", (aid,)).fetchone()["c"]
+    items = [{"id": int(r["id"]), "uuid": str(r["uuid"])} for r in rows]
+    return items, int(remaining)
+
+
 def find_social_account(platform: str, uuid: str) -> Optional[dict]:
     with connect() as conn:
         row = conn.execute(
@@ -765,6 +783,19 @@ def add_player_server(pid: int, server_id: str) -> bool:
     return bool(_exec_write(_run))
 
 
+def remove_player_server(pid: int, server_id: str) -> bool:
+    """删掉一条归属关系。不存在返回 False。"""
+    if not server_id:
+        return False
+
+    def _run(conn):
+        cur = conn.execute(
+            "DELETE FROM player_server WHERE player_id=? AND server_id=?",
+            (int(pid), str(server_id)))
+        return cur.rowcount > 0
+    return bool(_exec_write(_run))
+
+
 def set_player_servers(pid: int, server_ids: Iterable[str]) -> None:
     wanted = {str(s) for s in server_ids if s}
 
@@ -1049,13 +1080,23 @@ def add_console(server_id: str, kind: str, content: str, operator: str = "",
     _exec_write(_run)
 
 
-def list_console(server_id: str = "", limit: int = 200) -> List[dict]:
-    where, args = "", []
+def list_console(server_id: str = "", limit: int = 200,
+                 after_id: int = 0) -> List[dict]:
+    """读控制台记录，按 id 升序返回。
+
+    `after_id` 给了就只取比它新的（增量追加用），否则取最近 limit 条。
+    """
+    where, args = [], []
     if server_id:
-        where, args = "WHERE server_id=?", [server_id]
+        where.append("server_id=?")
+        args.append(server_id)
+    if after_id:
+        where.append("id>?")
+        args.append(int(after_id))
+    clause = ("WHERE " + " AND ".join(where)) if where else ""
     with connect() as conn:
         rows = conn.execute(
-            f"SELECT * FROM server_console {where} ORDER BY id DESC LIMIT ?",
+            f"SELECT * FROM server_console {clause} ORDER BY id DESC LIMIT ?",
             args + [int(limit)]).fetchall()
     return [dict(r) for r in reversed(rows)]
 

@@ -23,7 +23,11 @@
 
 import json
 import os
+import secrets
+import shutil
 import sqlite3
+import time
+import zipfile
 from typing import Any, Dict, List, Optional
 
 from . import db, settings
@@ -570,6 +574,170 @@ def find_source() -> str:
                     return cand
         here = parent
     return ""
+
+
+# ======================================================================
+# 上传导入：页面上传 EasyBot.db / zip，不再让用户填目录路径
+# ======================================================================
+
+_UPLOAD_ROOT = "migrate_upload"
+# 单次上传上限 1 GB、解压后上限 2 GB —— EasyBot.db 通常几十到几百 MB，
+# 留足余量，同时挡住误传大文件把磁盘写满。
+MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
+_MAX_UNCOMPRESSED = 2 * 1024 * 1024 * 1024
+
+
+def upload_root() -> str:
+    """临时上传目录：<面板数据目录>/mc/migrate_upload/<token>/。"""
+    from . import ctx
+    root = os.path.join(ctx.data_dir(), _UPLOAD_ROOT)
+    os.makedirs(root, exist_ok=True)
+    return root
+
+
+def purge_uploads(max_age: int = 6 * 3600) -> None:
+    """清掉超过 max_age 秒没动过的上传目录（上传后没点导入的残留）。"""
+    root = upload_root()
+    now = time.time()
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return
+    for name in names:
+        path = os.path.join(root, name)
+        try:
+            if os.path.isdir(path) and now - os.path.getmtime(path) > max_age:
+                shutil.rmtree(path, ignore_errors=True)
+        except OSError:
+            pass
+
+
+def _valid_token(token: str) -> bool:
+    return len(token) == 16 and all(c in "0123456789abcdef" for c in token)
+
+
+def _safe_extract(zf: zipfile.ZipFile, dest: str) -> None:
+    """解压 zip，跳过绝对路径与 ../ 越界项，并限制解压后总体积。"""
+    root = os.path.abspath(dest)
+    total = 0
+    for member in zf.infolist():
+        name = member.filename.replace("\\", "/")
+        if not name or name.startswith("/") or ".." in name.split("/"):
+            continue
+        target = os.path.abspath(os.path.join(root, name))
+        if target != root and not target.startswith(root + os.sep):
+            continue
+        if member.is_dir():
+            os.makedirs(target, exist_ok=True)
+            continue
+        total += max(0, int(member.file_size))
+        if total > _MAX_UNCOMPRESSED:
+            raise ValueError("压缩包解压后太大（超过 2 GB）")
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with zf.open(member) as src, open(target, "wb") as out:
+            shutil.copyfileobj(src, out)
+
+
+def _find_db_dir(base: str, depth: int = 2) -> str:
+    """在解压目录里找 EasyBot.db，最多往下找 depth 层（压缩包常多套一层文件夹）。"""
+    if os.path.isfile(os.path.join(base, "EasyBot.db")):
+        return base
+    if depth <= 0:
+        return ""
+    try:
+        entries = sorted(os.listdir(base))
+    except OSError:
+        return ""
+    for entry in entries:
+        path = os.path.join(base, entry)
+        if os.path.isdir(path):
+            found = _find_db_dir(path, depth - 1)
+            if found:
+                return found
+    return ""
+
+
+def prepare_upload(stream, filename: str) -> Dict[str, Any]:
+    """把上传的文件落盘成「含 EasyBot.db 的目录」，返回 {token, dir, name, dp}。
+
+    支持两种：
+      - `.zip`：解压后找 EasyBot.db（可同时带上同目录的 dp/ 配置）；
+      - 其他（.db / .sqlite / .db3 / 无后缀）：原样存成 EasyBot.db。
+    """
+    purge_uploads()
+    token = secrets.token_hex(8)
+    token_dir = os.path.join(upload_root(), token)
+    os.makedirs(token_dir, exist_ok=True)
+
+    name = os.path.basename(str(filename or "EasyBot.db")).strip() or "EasyBot.db"
+    low = name.lower()
+
+    if low.endswith(".zip"):
+        tmp_zip = os.path.join(token_dir, "upload.zip")
+        stream.save(tmp_zip)
+        if os.path.getsize(tmp_zip) > MAX_UPLOAD_BYTES:
+            shutil.rmtree(token_dir, ignore_errors=True)
+            raise ValueError("文件太大（上限 1 GB）")
+        try:
+            with zipfile.ZipFile(tmp_zip) as zf:
+                _safe_extract(zf, token_dir)
+        except zipfile.BadZipFile:
+            shutil.rmtree(token_dir, ignore_errors=True)
+            raise ValueError("压缩包损坏或不是 zip 文件")
+        except Exception:
+            shutil.rmtree(token_dir, ignore_errors=True)
+            raise
+        finally:
+            try:
+                os.remove(tmp_zip)
+            except OSError:
+                pass
+        db_dir = _find_db_dir(token_dir)
+        if not db_dir:
+            shutil.rmtree(token_dir, ignore_errors=True)
+            raise ValueError("压缩包里没有找到 EasyBot.db")
+    else:
+        db_dir = token_dir
+        db_path = os.path.join(token_dir, "EasyBot.db")
+        stream.save(db_path)
+        if os.path.getsize(db_path) > MAX_UPLOAD_BYTES:
+            shutil.rmtree(token_dir, ignore_errors=True)
+            raise ValueError("文件太大（上限 1 GB）")
+
+    rel = os.path.relpath(db_dir, token_dir)
+    with open(os.path.join(token_dir, "_upload.json"), "w", encoding="utf-8") as f:
+        json.dump({"dir": rel, "name": name}, f)
+
+    return {
+        "token": token,
+        "dir": db_dir,
+        "name": name,
+        "dp": os.path.isdir(os.path.join(db_dir, "dp")),
+    }
+
+
+def resolve_upload(token: str) -> str:
+    """上传 token → 源目录。过期/不存在返回空串。"""
+    if not _valid_token(str(token or "")):
+        return ""
+    token_dir = os.path.join(upload_root(), token)
+    meta_path = os.path.join(token_dir, "_upload.json")
+    try:
+        with open(meta_path, encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        return ""
+    db_dir = os.path.abspath(os.path.join(token_dir, str(meta.get("dir") or ".")))
+    token_abs = os.path.abspath(token_dir)
+    if db_dir != token_abs and not db_dir.startswith(token_abs + os.sep):
+        return ""
+    return db_dir if os.path.isfile(os.path.join(db_dir, "EasyBot.db")) else ""
+
+
+def drop_upload(token: str) -> None:
+    if not _valid_token(str(token or "")):
+        return
+    shutil.rmtree(os.path.join(upload_root(), token), ignore_errors=True)
 
 
 def inspect(easybot_dir: str) -> Dict[str, Any]:

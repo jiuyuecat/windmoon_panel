@@ -345,7 +345,9 @@ def _forward_console(results, command: str, operator: str) -> str:
 def console_history():
     sid = str(request.args.get("server_id") or "")
     limit = atoi(request.args.get("limit"), 100, low=1, high=500)
-    return ok(lines=db.list_console(sid, limit=limit), server_id=sid)
+    after_id = atoi(request.args.get("after_id"), 0, low=0)
+    return ok(lines=db.list_console(sid, limit=limit, after_id=after_id),
+              server_id=sid)
 
 
 def console_clear():

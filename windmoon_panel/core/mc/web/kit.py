@@ -19,10 +19,11 @@ ICON_LG = lambda name, size=18: ('<svg class="ic ic-%d" style="color:var(--prima
 
 
 def head(title: str, desc: str, actions: str = "") -> str:
-    """页面顶部：标题 + 一句话说明 + 右侧动作按钮。"""
+    """页面顶部：标题 + 一句话说明 + 右侧动作按钮。描述为空时不输出空段落。"""
+    desc_html = ('<p>%s</p>' % desc) if desc else ""
     return (
-        '<div class="page-head"><div><h1>%s</h1><p>%s</p></div>'
-        '<div class="actions">%s</div></div>' % (title, desc, actions)
+        '<div class="page-head"><div><h1>%s</h1>%s</div>'
+        '<div class="actions">%s</div></div>' % (title, desc_html, actions)
     )
 
 

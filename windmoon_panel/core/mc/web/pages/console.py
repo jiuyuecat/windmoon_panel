@@ -18,8 +18,9 @@ EasyBot 的配置里没有触发词，我们无从得知它原本怎么触发，
 —— 这个字段页面上不再展示、也不再可改（存量值原样留在配置里）。要在群里执行
 命令，用「自定义命令」页配一条类型 1 的命令即可。
 
-自动刷新只在控制台页可见且没弹窗时跑（`K.autoTimer` 统一处理页面隐藏/弹窗暂停
-与换页清理）—— 不清理的话来回切几次就会有好几个定时器同时在拉历史。
+控制台按「增量追加」更新：页面打开时拉一次历史，之后每 3 秒只问 `after_id`
+之后的新记录；有新行就追加到末尾，不整块重绘，也不刷新服务器列表/在线玩家/分组。
+定时器与页面隐藏的清理自己登记在 `WM.onPageCleanup` 里，换页不会留下多个轮询。
 """
 
 from ..kit import JS_KIT, card, head
@@ -74,11 +75,7 @@ _JS = r'''
           '" data-srv="' + K.esc(s.id) + '" type="button">' +
           (isOnline(s.id) ? '<i class="dot dot-live"></i>' : '<i class="dot"></i>') +
           K.esc(s.name) + '</button>';
-      }).join('') + '</div>' +
-      '<p class="hint mt-1" id="mc-con-target">' +
-        (S.targets.length
-          ? '将下发到：' + S.targets.map(nameOf).map(K.esc).join('、')
-          : '点上面的服务器（或分组）选择目标，可以多选') + '</p>';
+      }).join('') + '</div>';
   }
 
   function nameOf(id) {
@@ -110,16 +107,15 @@ _JS = r'''
 
   /* ---------------- 控制台 ---------------- */
 
-  function load(showLoading) {
-    var box = document.getElementById('mc-con-out');
-    if (showLoading && !S.lines.length) WM.loadingInto(box, '读取历史…');
-    var sid = S.targets.length === 1 ? S.targets[0] : '';
-    return K.get(API.hist, { server_id: sid, limit: 300 }).then(function (res) {
-      if (!K.page()) return;
-      if (!res.ok) { WM.errorInto(box, res.message); return; }
-      S.lines = (res.data || {}).lines || [];
-      paintOut(!showLoading);
-    });
+  function lineHtml(l) {
+    var out = l.kind === 'out';
+    return '<div class="mono text-xs" style="padding:2px 0;display:flex;gap:8px">' +
+      '<span class="muted shrink-0" style="width:66px">' + K.esc(K.ts(l.time, true).slice(11)) + '</span>' +
+      '<span class="shrink-0" style="width:14px;color:' + (out ? 'var(--success)' : 'var(--primary)') + '">' +
+        (out ? '&lt;' : '&gt;') + '</span>' +
+      '<span class="shrink-0 muted" style="width:52px">' + K.esc(l.operator || '-') + '</span>' +
+      '<span style="white-space:pre-wrap;word-break:break-all" class="grow">' +
+        K.esc(l.content || '') + '</span></div>';
   }
 
   function paintOut(keepScroll) {
@@ -130,17 +126,55 @@ _JS = r'''
       return;
     }
     var nearBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
-    box.innerHTML = S.lines.map(function (l) {
-      var out = l.kind === 'out';
-      return '<div class="mono text-xs" style="padding:2px 0;display:flex;gap:8px">' +
-        '<span class="muted shrink-0" style="width:66px">' + K.esc(K.ts(l.time, true).slice(11)) + '</span>' +
-        '<span class="shrink-0" style="width:14px;color:' + (out ? 'var(--success)' : 'var(--primary)') + '">' +
-          (out ? '&lt;' : '&gt;') + '</span>' +
-        '<span class="shrink-0 muted" style="width:52px">' + K.esc(l.operator || '-') + '</span>' +
-        '<span style="white-space:pre-wrap;word-break:break-all" class="grow">' +
-          K.esc(l.content || '') + '</span></div>';
-    }).join('');
+    box.innerHTML = S.lines.map(lineHtml).join('');
     if (!keepScroll || nearBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  function lastId() {
+    return S.lines.length ? (Number(S.lines[S.lines.length - 1].id) || 0) : 0;
+  }
+
+  /* afterId > 0 时只取新行并追加；否则整块重画（打开页面 / 切换目标 / 清空后） */
+  function load(showLoading, afterId) {
+    var box = document.getElementById('mc-con-out');
+    if (!box) return Promise.resolve();
+    if (showLoading && !S.lines.length) WM.loadingInto(box, '读取历史…');
+    var sid = S.targets.length === 1 ? S.targets[0] : '';
+    var params = { server_id: sid, limit: 300 };
+    if (afterId) params.after_id = afterId;
+    return K.get(API.hist, params).then(function (res) {
+      if (!K.page()) return;
+      if (!res.ok) { WM.errorInto(box, res.message); return; }
+      var lines = (res.data || {}).lines || [];
+      if (!afterId) {
+        S.lines = lines;
+        paintOut(!showLoading);
+        return;
+      }
+      // 请求期间用户可能切了目标服务器，旧服务器的行不能追加到新视图里
+      var curSid = S.targets.length === 1 ? S.targets[0] : '';
+      if (curSid !== sid || !lines.length) return;
+      appendLines(lines);
+    });
+  }
+
+  function appendLines(lines) {
+    var box = document.getElementById('mc-con-out');
+    if (!box) return;
+    var nearBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
+    if (!S.lines.length) box.innerHTML = '';       // 去掉空态占位
+    lines.forEach(function (l) {
+      var tmp = document.createElement('div');
+      tmp.innerHTML = lineHtml(l);
+      box.appendChild(tmp.firstElementChild);
+      S.lines.push(l);
+    });
+    // 只保留最近 300 条，页面开很久也不会越堆越长
+    while (S.lines.length > 300) {
+      S.lines.shift();
+      if (box.firstElementChild) box.removeChild(box.firstElementChild);
+    }
+    if (nearBottom) box.scrollTop = box.scrollHeight;
   }
 
   function send() {
@@ -160,8 +194,8 @@ _JS = r'''
     K.post(API.run, body).then(function (res) {
       if (!res.ok) {
         WM.toast(res.message || '下发失败', 'danger');
-        // 拿得到部分结果（某几台下发过）就把回显刷出来，别让用户以为什么都没发生
-        if (((res.data || {}).results || []).length) load(false);
+        // 拿得到部分结果（某几台下发过）就把回显追加出来，别让用户以为什么都没发生
+        if (((res.data || {}).results || []).length) load(false, lastId());
         return;
       }
       cmdHistory.push(command);
@@ -169,7 +203,7 @@ _JS = r'''
       input.value = '';
       var d = res.data || {};
       if (d.forward_error) WM.toast(d.forward_error, 'warn');
-      load(false);
+      load(false, lastId());
     }).catch(function (err) {
       WM.toast((err && err.message) || '下发失败', 'danger');
     }).then(function () { S.sending = false; });
@@ -253,8 +287,7 @@ _JS = r'''
 
     document.getElementById('mc-con-set').innerHTML =
       '<div class="row between items-center" style="margin-bottom:12px">' +
-        '<div style="min-width:0"><div class="text-sm">结果渲染成图片</div>' +
-        '<p class="hint">渲染器就绪后生效；没有渲染器时自动退回文本</p></div>' +
+        '<div style="min-width:0"><div class="text-sm">图片模式（没有渲染器时会退回文本模式）</div></div>' +
         '<span class="switch shrink-0"><input type="checkbox" id="mc-con-img"' +
           (c.image_mode ? ' checked' : '') + '><i></i></span></div>' +
       '<div style="margin-bottom:12px"><label class="text-sm">回显到 QQ 群</label>' +
@@ -372,17 +405,17 @@ _JS = r'''
     });
   });
 
-  /* ---------------- 刷新与清理 ---------------- */
+  /* ---------------- 增量刷新与清理 ---------------- */
 
-  // 定时器与 visibilitychange 监听的换页清理由 K.autoTimer 自己登记，
-  // 不再需要 window.__mcConCleanup 这类全局键。
-  var auto = K.autoTimer(5000, function () { load(false); },
-    function () {
-      var el = document.getElementById('mc-con-auto');
-      return !!el && el.checked;
-    });
-  document.getElementById('mc-con-auto').addEventListener('change', function () { auto.start(); });
-  document.getElementById('mc-con-reload').addEventListener('click', function () { load(true); });
+  // 每 3 秒只问「比最后一条更新的记录」，有新行就追加；页面隐藏 / 开着弹窗时跳过。
+  // 换页时由 WM.onPageCleanup 统一清掉，来回切不会留下多个定时器。
+  var pollTimer = setInterval(function () {
+    if (document.hidden) return;
+    if (document.querySelector('.overlay')) return;
+    if (!document.getElementById('mc-con-out')) return;
+    load(false, lastId());
+  }, 3000);
+  WM.onPageCleanup(function () { clearInterval(pollTimer); });
 
   K.get(API.opt).then(function (res) {
     if (!K.page()) return;
@@ -400,22 +433,15 @@ _JS = r'''
 
 
 def get_html() -> str:
-    body = head(
-        "远程命令", "给服务器下发命令并看回显，记录留在面板里",
-        actions='<label class="row gap-2 text-sm muted" style="cursor:pointer">'
-                '<span class="switch switch--sm"><input type="checkbox" id="mc-con-auto" checked><i></i></span>'
-                '自动刷新</label>'
-                '<button class="btn btn--sm" id="mc-con-reload" type="button">'
-                '<svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>刷新</button>'
-    )
+    body = head("远程命令", "")
     body += card(
-        "目标服务器", "可以选多台；点分组名则整组一起发",
+        "目标服务器", "",
         icon="server",
         body='<div id="mc-con-servers">加载中…</div>',
     )
     body += '<div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(280px,1fr);gap:16px;margin-top:16px">'
     body += '<div>' + card(
-        "控制台", "回车发送；↑ ↓ 翻用过的命令",
+        "控制台", "",
         icon="terminal",
         actions='<button class="btn btn--sm btn--danger-ghost" id="mc-con-clear" type="button">'
                 '<svg class="ic ic-13"><use href="/static/icons.svg#i-trash-o"></use></svg>清空</button>',
@@ -428,14 +454,14 @@ def get_html() -> str:
              '</div>',
     ) + '</div>'
     body += '<div>' + card(
-        "在线玩家", "选中一台服务器后显示；点名字 = 命令里的 %变量% 按他解析",
+        "在线玩家", "",
         icon="users", tight=True,
         body='<div id="mc-con-players" class="card-body">—</div>',
     ) + '</div>'
     body += '</div>'
     body += '<div class="grid cols-2" style="gap:16px;margin-top:16px">'
     body += card(
-        "命令分组", "把服务器分成一组一组，发命令时整组下发",
+        "命令分组", "",
         icon="folder",
         actions='<button class="btn btn--sm" id="mc-con-grp-new" type="button">'
                 '<svg class="ic ic-13"><use href="/static/icons.svg#i-plus"></use></svg>新建分组</button>',

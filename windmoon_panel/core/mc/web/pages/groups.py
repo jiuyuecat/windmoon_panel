@@ -70,11 +70,6 @@ _JS = r'''
               : '人数未知') +
             ' · 最后同步 ' + K.esc(K.ago(g.updated_at)) +
           '</div>' +
-          (welcome
-            ? '<div class="text-xs muted mt-1" style="display:-webkit-box;-webkit-line-clamp:2;' +
-              '-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap">' +
-              K.esc(welcome) + '</div>'
-            : '') +
         '</div>' +
         '<div class="row gap-2 shrink-0">' +
           '<button class="btn btn--sm' + (g.enabled ? ' mcg-on' : '') + '" data-g="toggle" ' +

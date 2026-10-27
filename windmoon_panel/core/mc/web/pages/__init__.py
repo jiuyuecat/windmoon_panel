@@ -15,7 +15,7 @@ mc_console 的页面与侧边栏
 一条、下面的 `_LOADERS` 里把 key 对上模块的 `get_html`。
 """
 
-from . import (bind_query, bind_settings, commands, console, feedback,
+from . import (bind_settings, commands, console, feedback,
                groups, nickname, players, social, sync,
                template)  # noqa: F401
 from ..page import get_html as servers_html
@@ -32,7 +32,6 @@ _LOADERS = {
     "mc_page_data_groups": groups.get_html,
 
     "mc_page_bind_config": bind_settings.get_html,
-    "mc_page_bind_query": bind_query.get_html,
 
     "mc_page_cmd_custom": commands.get_html,
     "mc_page_cmd_console": console.get_html,
@@ -62,13 +61,7 @@ TREE = [
             {"name": "社交账号", "icon": "fa-user-circle", "page": "mc_page_data_social"},
             {"name": "玩家管理", "icon": "fa-users", "page": "mc_page_data_players"},
             {"name": "群组管理", "icon": "fa-sitemap", "page": "mc_page_data_groups"},
-        ],
-    },
-    {
-        "name": "绑定管理", "icon": "fa-link", "page": "mc_page_bind",
-        "children": [
             {"name": "绑定设置", "icon": "fa-key", "page": "mc_page_bind_config"},
-            {"name": "绑定查询", "icon": "fa-search", "page": "mc_page_bind_query"},
         ],
     },
     {

@@ -113,6 +113,49 @@ def social_refresh():
               account=db.get_social_account(sid))
 
 
+def social_refresh_all():
+    """一键刷新全部社交账号的 QQ 资料（昵称 + 头像）。
+
+    分批做：前端每次传 `after_id`，后端按 id 升序处理 `limit` 条后把
+    `next_after_id` / `remaining` 回去，前端接着调下一批。这样一个请求不会被
+    几百个账号拖到超时，页面上也能显示进度。
+    """
+    payload = body()
+    after_id = atoi(payload.get("after_id"), 0)
+    limit = atoi(payload.get("limit"), 20)
+
+    if not qq_available():
+        return fail("QQ 未连接，无法补全资料")
+
+    rows, remaining = db.list_social_for_refresh(after_id, limit)
+    updated = 0
+    failed = 0
+    last_id = after_id
+    for row in rows:
+        last_id = row["id"]
+        try:
+            info = qq_sync().get_stranger_info(int(row["uuid"]))
+        except Exception:
+            failed += 1
+            continue
+        fields = {"avatar_url": avatar_of(row["uuid"])}
+        nick = str((info or {}).get("nickname") or "").strip()
+        if nick:
+            fields["name"] = nick
+        try:
+            db.update_social_account(row["id"], **fields)
+        except Exception:
+            failed += 1
+            continue
+        if info:
+            updated += 1
+        else:
+            failed += 1
+
+    return ok(updated=updated, failed=failed, next_after_id=last_id,
+              remaining=max(0, remaining - len(rows)))
+
+
 # ======================================================================
 # 玩家
 # ======================================================================
@@ -284,6 +327,21 @@ def player_servers():
     return ok(message=message, servers=db.list_player_servers(pid))
 
 
+def player_server_remove():
+    """删掉玩家的一条归属服务器（详情里点垃圾桶）。"""
+    payload = body()
+    pid = atoi(payload.get("id"), 0)
+    sid = str(payload.get("server_id") or "").strip()
+    player = db.get_player(pid)
+    if player is None:
+        return fail("玩家不存在", 404)
+    if not sid:
+        return fail("缺少 server_id")
+    if not db.remove_player_server(pid, sid):
+        return fail("这条归属关系不存在", 404)
+    return ok(message="已删除该归属", servers=db.list_player_servers(pid))
+
+
 def player_online():
     """实时在线玩家：直接问服务器，不信快照表。
 
@@ -442,6 +500,7 @@ ROUTES = [
     (social_update, "/api/mc/admin/social/update", ["POST"]),
     (social_delete, "/api/mc/admin/social/delete", ["POST"]),
     (social_refresh, "/api/mc/admin/social/refresh", ["POST"]),
+    (social_refresh_all, "/api/mc/admin/social/refresh-all", ["POST"]),
 
     (player_list, "/api/mc/admin/players", ["GET"]),
     (player_detail, "/api/mc/admin/players/detail", ["GET"]),
@@ -451,6 +510,7 @@ ROUTES = [
     (player_bind, "/api/mc/admin/players/bind", ["POST"]),
     (player_unbind, "/api/mc/admin/players/unbind", ["POST"]),
     (player_servers, "/api/mc/admin/players/servers", ["POST"]),
+    (player_server_remove, "/api/mc/admin/players/server/remove", ["POST"]),
     (player_online, "/api/mc/admin/players/online", ["GET"]),
 
     (group_list, "/api/mc/admin/groups", ["GET"]),

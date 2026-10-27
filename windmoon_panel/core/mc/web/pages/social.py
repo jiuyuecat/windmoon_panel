@@ -23,7 +23,8 @@ _JS = r'''
     detail: '/api/mc/admin/social/detail',
     update: '/api/mc/admin/social/update',
     del:    '/api/mc/admin/social/delete',
-    refresh:'/api/mc/admin/social/refresh'
+    refresh:'/api/mc/admin/social/refresh',
+    refreshAll: '/api/mc/admin/social/refresh-all'
   };
 
   var L = K.list({
@@ -54,6 +55,51 @@ _JS = r'''
 
   K.search('mc-social-q', function (kw) { L.keyword(kw); });
   L.load(true);
+
+  /* ---------------- 一键刷新全部 QQ 资料 ----------------
+     分批调接口：每次 20 个，按 id 往后推，直到 remaining 为 0。
+     这样一个请求不会被几百个账号拖到超时，按钮上还能显示进度。 */
+  var refreshAllBtn = document.getElementById('mc-social-refresh-all');
+
+  function refreshAll() {
+    if (!refreshAllBtn || refreshAllBtn.disabled) return;
+    var total = 0, updated = 0, failed = 0;
+    var oldHtml = refreshAllBtn.innerHTML;
+    refreshAllBtn.disabled = true;
+
+    function restore() {
+      if (refreshAllBtn) { refreshAllBtn.disabled = false; refreshAllBtn.innerHTML = oldHtml; }
+    }
+    function paint(done) {
+      if (!refreshAllBtn) return;
+      refreshAllBtn.innerHTML = '<svg class="ic ic-13 ic-spin"><use href="/static/icons.svg#i-spinner"></use></svg> ' +
+        (total ? done + ' / ' + total : done);
+    }
+    function step(afterId) {
+      if (!document.getElementById('mc-social-refresh-all')) return Promise.resolve();
+      return K.post(API.refreshAll, { after_id: afterId, limit: 20 }).then(function (res) {
+        if (!res.ok) throw new Error(res.message || '刷新失败');
+        var d = res.data || {};
+        updated += d.updated || 0;
+        failed += d.failed || 0;
+        var remaining = d.remaining || 0;
+        if (!total) total = updated + failed + remaining;
+        paint(updated + failed);
+        if (remaining > 0) return step(d.next_after_id || 0);
+        restore();
+        WM.toast('已刷新 ' + updated + ' 个账号' +
+                 (failed ? '，' + failed + ' 个没取到资料' : ''),
+                 failed ? 'warn' : 'ok');
+        L.refresh();
+      });
+    }
+    step(0).catch(function (e) {
+      restore();
+      WM.toast((e && e.message) || '刷新失败', 'danger');
+    });
+  }
+
+  if (refreshAllBtn) refreshAllBtn.addEventListener('click', refreshAll);
 
   /* ---------------- 详情 ---------------- */
 
@@ -179,7 +225,10 @@ def get_html() -> str:
         "全部社交账号",
         "列表按最近活动排序。点一行看详情、解绑或删除。",
         icon="user-circle",
-        actions=search_box("mc-social-q", "搜 QQ 号或昵称…"),
+        actions=('<button class="btn btn--sm" id="mc-social-refresh-all" type="button">' +
+                 '<svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>' +
+                 '一键刷新 QQ 资料</button>' +
+                 search_box("mc-social-q", "搜 QQ 号或昵称…")),
         body_id="mc-social", tight=True,
         foot='<div id="mc-social-foot" hidden></div>',
     )

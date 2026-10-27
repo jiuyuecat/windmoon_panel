@@ -4,9 +4,7 @@
 
 EasyBot 接管过来最实在的一页：1390 多个玩家，查人、看绑定、改归属都在这。
 
-页面上分两块：
-  上：玩家列表（搜索 + 筛选 + 分页），点一行开详情
-  下：实时在线玩家（直接问服务器要，不看快照表）
+页面上只有一块：玩家列表（搜索 + 筛选 + 分页），点一行开详情。
 
 **关于同名玩家**：真实数据里存在「同名不同 UUID」的人，也有「同一 UUID 改过名」
 留下的两行（迁移时按 UUID 合并成了一行）。所以详情里会额外列出同名玩家，提醒
@@ -33,8 +31,7 @@ _JS = r'''
     del:     '/api/mc/admin/players/delete',
     bind:    '/api/mc/admin/players/bind',
     unbind:  '/api/mc/admin/players/unbind',
-    servers: '/api/mc/admin/players/servers',
-    online:  '/api/mc/admin/players/online',
+    serverRemove: '/api/mc/admin/players/server/remove',
     options: '/api/mc/admin/options'
   };
 
@@ -109,7 +106,7 @@ _JS = r'''
       var total = d.record_total || records.length;
 
       var recRows = records.length ? records.map(function (r) {
-        return '<div class="list-item" style="padding:6px 0">' +
+        return '<div class="list-item" style="padding:9px 14px;align-items:flex-start">' +
           K.badge(r.type_label || '记录') +
           '<div class="grow" style="min-width:0">' +
             '<div class="text-sm" style="word-break:break-word">' +
@@ -117,19 +114,21 @@ _JS = r'''
             '<div class="hint">' + K.esc(r.server_name || r.server_id || '未知服务器') +
               ' · ' + K.esc(K.ts(r.time)) + '</div>' +
           '</div></div>';
-      }).join('') : '<p class="text-sm muted">还没有历史记录。</p>';
+      }).join('') : '<p class="text-sm muted" style="padding:10px 14px">还没有历史记录。</p>';
 
-      var assigned = {};
-      servers.forEach(function (s) { assigned[s.id] = true; });
-      var all = OPTIONS.servers || [];
-      var srvBox = all.length ? all.map(function (s) {
-        return '<label class="row gap-2 items-center text-sm" style="padding:4px 0;cursor:pointer">' +
-          '<span class="switch switch--sm"><input type="checkbox" data-srv="' + K.esc(s.id) + '"' +
-            (assigned[s.id] ? ' checked' : '') + '><i></i></span>' +
-          '<span>' + K.esc(s.name) + '</span>' +
-          (s.enabled ? '' : '<span class="badge">已停用</span>') +
-        '</label>';
-      }).join('') : '<p class="text-sm muted">面板里还没有服务器。</p>';
+      /* 归属服务器：只读列表 + 每行一个删除按钮。记录由玩家进服时自动写入 */
+      var srvBox = servers.length ? servers.map(function (s) {
+        return '<div class="list-item" data-srv-row="' + K.esc(s.id) + '">' +
+          K.icon('server', 'ic-14') +
+          '<div class="grow" style="min-width:0">' +
+            '<b class="text-sm">' + K.esc(s.name || s.id) + '</b>' +
+            (s.exists === false ? ' <span class="badge">服务器已删除</span>' : '') +
+          '</div>' +
+          '<button class="btn btn--sm btn--ghost btn--icon" data-srv-del="' +
+            K.esc(s.id) + '" type="button" title="删除归属">' +
+            K.icon('trash') + '</button>' +
+        '</div>';
+      }).join('') : '<p class="text-sm muted" style="padding:10px 14px">还没有归属服务器。玩家进服后会自动记录。</p>';
 
       var body =
         '<div class="grid cols-2" style="gap:12px 24px">' +
@@ -137,7 +136,9 @@ _JS = r'''
           K.field('UUID', p.uuid || '（历史数据没有 UUID，按游戏名识别）') +
           K.field('绑定账号', p.social_uuid
             ? ((p.social_name || '未知昵称') + '（' + p.social_uuid + '）') : '未绑定') +
-          K.field('最近活动', K.ts(p.last_updated_at) + '（' + K.ago(p.last_updated_at) + '）') +
+          '<div><div class="text-xs muted">最近活动</div>' +
+            '<div style="word-break:break-all">' + K.esc(K.ts(p.last_updated_at)) + '</div>' +
+            '<div class="hint">' + K.esc(K.ago(p.last_updated_at)) + '</div></div>' +
           K.field('首次记录', K.ts(p.created_at)) +
           K.field('IP', p.ip_string || p.ip || '–') +
         '</div>' +
@@ -157,7 +158,8 @@ _JS = r'''
             '</div></div>'
           : '') +
         '<h4 class="text-sm" style="margin:16px 0 6px">归属服务器</h4>' +
-        '<div class="card" style="box-shadow:none"><div class="card-body">' + srvBox + '</div></div>' +
+        '<div class="card" style="box-shadow:none"><div class="card-body tight" id="mc-player-srv-list">' +
+          srvBox + '</div></div>' +
         '<h4 class="text-sm" style="margin:16px 0 6px">最近记录（共 ' + total + ' 条）</h4>' +
         '<div class="card" style="box-shadow:none"><div class="card-body tight">' + recRows + '</div></div>';
 
@@ -170,18 +172,28 @@ _JS = r'''
           (p.social_account_id
             ? '<button class="btn btn--sm" data-x="unbind" type="button">解绑</button>' : '') +
           '<button class="btn btn--sm btn--danger-ghost" data-x="del" type="button">删除</button>' +
-          '<button class="btn btn--primary btn--sm" data-x="save" type="button" ' +
-            'style="margin-left:auto">保存归属</button>' +
         '</div>'
       });
 
-      m.el.querySelector('[data-x="save"]').addEventListener('click', function () {
-        var picked = Array.prototype.map.call(
-          m.el.querySelectorAll('[data-srv]:checked'), function (el) { return el.dataset.srv; });
-        K.run(this, function () {
-          return K.post(API.servers, { id: id, servers: picked }).then(function (res) {
-            WM.toast(res.message, res.ok ? 'ok' : 'danger');
-            if (res.ok) { m.close(); L.refresh(); }
+      /* 归属列表里的垃圾桶：删掉这一条归属，立即生效 */
+      m.el.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-srv-del]');
+        if (!btn) return;
+        var sid = btn.dataset.srvDel;
+        K.run(btn, function () {
+          return K.post(API.serverRemove, { id: id, server_id: sid }).then(function (res) {
+            if (!res.ok) { WM.toast(res.message || '删除失败', 'danger'); return; }
+            var rows = m.el.querySelectorAll('[data-srv-row]');
+            Array.prototype.forEach.call(rows, function (row) {
+              if (row.dataset.srvRow === sid) row.remove();
+            });
+            if (!m.el.querySelectorAll('[data-srv-row]').length) {
+              var box = m.el.querySelector('#mc-player-srv-list');
+              if (box) box.innerHTML =
+                '<p class="text-sm muted" style="padding:10px 14px">还没有归属服务器。玩家进服后会自动记录。</p>';
+            }
+            WM.toast(res.message || '已删除该归属', 'ok');
+            L.refresh();
           });
         });
       });
@@ -282,60 +294,6 @@ _JS = r'''
     });
   });
 
-  /* ---------------- 实时在线 ---------------- */
-
-  function loadOnline() {
-    var box = document.getElementById('mc-online');
-    if (!box) return;
-    WM.loadingInto(box, '正在问服务器…');
-    K.get(API.online).then(function (res) {
-      if (!K.page()) return;
-      if (!res.ok) { WM.errorInto(box, res.message); return; }
-      var data = res.data || {};
-      var items = data.items || [];
-      var hint = document.getElementById('mc-online-hint');
-
-      if (!data.bridge) {
-        if (hint) hint.textContent = '';
-        WM.emptyInto(box, '双向桥没启用',
-          '在线玩家要实时问服务器，走的是双向 WebSocket。到「MC 服务器」页确认桥已启动。',
-          'plug');
-        return;
-      }
-      var total = items.reduce(function (n, it) { return n + (it.players || []).length; }, 0);
-      if (hint) {
-        hint.textContent = items.length
-          ? (items.length + ' 台服务器在线，共 ' + total + ' 人')
-          : '此刻没有服务器连着双向桥';
-      }
-      if (!items.length) {
-        WM.emptyInto(box, '没有连上来的服务器',
-          '插件升到 2.0 之后（/wm reload）会连上双向桥，这里就能看到实时在线玩家。',
-          'plug');
-        return;
-      }
-      box.innerHTML = items.map(function (it) {
-        var players = it.players || [];
-        var names = players.map(function (p) {
-          var name = typeof p === 'string' ? p : (p.player_name || '');
-          var uuid = (typeof p === 'object' && p.player_uuid) ? (' title="' + K.esc(p.player_uuid) + '"') : '';
-          return '<span class="badge"' + uuid + '>' + K.esc(name) + '</span>';
-        }).join(' ');
-        return '<div style="padding:8px 0;border-bottom:1px solid var(--border)">' +
-          '<div class="row gap-2 items-center">' + K.icon('server') +
-            '<b class="text-sm">' + K.esc(it.server_name) + '</b>' +
-            '<span class="hint">' + players.length + ' 人在线</span></div>' +
-          '<div class="row gap-2 wrap" style="margin-top:6px">' +
-            (names || '<span class="hint">服务器里没人</span>') + '</div>' +
-        '</div>';
-      }).join('');
-    });
-  }
-
-  document.getElementById('mc-online-refresh').addEventListener('click', loadOnline);
-  loadOnline();
-  var timer = setInterval(function () { if (!K.page()) return; loadOnline(); }, 30000);
-  WM.onPageCleanup(function () { clearInterval(timer); });
 
   root.addEventListener('click', function (e) {
     var r = e.target.closest('[data-act="open"]');
@@ -362,12 +320,4 @@ def get_html() -> str:
         body_id="mc-players", tight=True,
         foot='<div id="mc-players-foot" hidden></div>',
     )
-    body += '<div style="margin-top:16px">' + card(
-        "实时在线玩家", "直接问服务器要的名单，不是缓存",
-        icon="plug",
-        actions='<span class="hint" id="mc-online-hint"></span>'
-                '<button class="btn btn--sm" id="mc-online-refresh" type="button">'
-                '<svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>刷新</button>',
-        body='<div id="mc-online" class="card-body tight"></div>',
-    ) + '</div>'
     return '<div id="mc-root">%s</div>\n<script>%s</script>' % (body, _JS)

@@ -2,15 +2,20 @@
 /* ===== 监控大屏布局（仪表盘专属；令牌已入 windmoon.css） ===== */
 
 /* 数据简报：一排数字，每块一条迷你折线 */
-.brief-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 20px; }
-.brief-item { display: flex; flex-direction: column; gap: 8px; }
-.brief-val { font-size: 28px; font-weight: 700; letter-spacing: -1px; line-height: 1; font-variant-numeric: tabular-nums; }
+/* 数据简报：七块带边框的小卡，数字在上、标签在下 */
+.brief-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 12px; }
+.brief-item {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-2); transition: border-color .15s;
+}
+.brief-item:hover { border-color: var(--border-strong); }
+.brief-val { font-size: 26px; font-weight: 700; letter-spacing: -1px; line-height: 1.05;
+  font-variant-numeric: tabular-nums; }
 .brief-val small { font-size: 14px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
 .brief-val.ok { color: var(--ok); }
 .brief-val.on { color: var(--primary); }
 .brief-lbl { font-size: 12px; color: var(--muted); }
-.brief-spark { height: 24px; width: 100%; }
-.brief-spark path { fill: none; stroke-width: 2; stroke-linecap: round; }
 
 /* MC 服务器状态：左列表 + 右汇总 */
 .mc-layout { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
@@ -33,12 +38,20 @@
 .mc-num.tps .lo { color: var(--ok); } .mc-num.tps .warn { color: var(--warn); }
 .mc-summary {
   background: var(--surface-2); border: 1px solid var(--border);
-  border-radius: 8px; padding: 16px; display: flex;
-  flex-direction: column; justify-content: center; gap: 12px;
+  border-radius: 8px; padding: 4px 18px;
+  display: grid; grid-template-rows: repeat(3, 1fr);
 }
-.mc-sum-item { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.mc-sum-val { font-size: 20px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
-.mc-sum-lbl { font-size: 12px; color: var(--muted); white-space: nowrap; flex: none; }
+.mc-sum-item {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  min-height: 44px;
+}
+.mc-sum-item + .mc-sum-item { border-top: 1px solid var(--border); }
+.mc-sum-val {
+  font-size: 18px; font-weight: 700; line-height: 1.2;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.mc-sum-lbl { font-size: 13px; color: var(--muted); white-space: nowrap; flex: none; }
 
 /* 主体两列 */
 .main-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
@@ -102,12 +115,12 @@
   .main-grid { grid-template-columns: 1fr; }
   .mc-layout { grid-template-columns: 1fr; }
 }
+@media(max-width: 620px){ .brief-grid { grid-template-columns: repeat(2, 1fr); } }
 </style>
 
 <div class="page-head">
   <div>
     <h1>仪表盘</h1>
-    <p>全局运行状况与 MC 服务器实时监控</p>
   </div>
 </div>
 
@@ -122,37 +135,30 @@
       <div class="brief-item">
         <div class="brief-val" id="mc-brief-players">–</div>
         <div class="brief-lbl">总玩家数（人）</div>
-        <svg class="brief-spark" viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M0 18 L20 14 L40 16 L60 10 L80 12 L100 6" stroke="var(--chart-cpu)"/></svg>
       </div>
       <div class="brief-item">
         <div class="brief-val on" id="mc-brief-online">–</div>
         <div class="brief-lbl">在线玩家</div>
-        <svg class="brief-spark" viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M0 12 L20 12 L40 12 L60 12 L80 12 L100 12" stroke="var(--primary)"/></svg>
       </div>
       <div class="brief-item">
         <div class="brief-val" id="mc-brief-bound">–</div>
         <div class="brief-lbl">绑定数量（人）</div>
-        <svg class="brief-spark" viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M0 22 L20 20 L40 21 L60 16 L80 14 L100 10" stroke="var(--chart-mem)"/></svg>
       </div>
       <div class="brief-item">
         <div class="brief-val" id="mc-brief-unbound">–</div>
         <div class="brief-lbl">未绑定数量（人）</div>
-        <svg class="brief-spark" viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M0 6 L20 8 L40 10 L60 14 L80 16 L100 20" stroke="var(--chart-net)"/></svg>
       </div>
       <div class="brief-item">
         <div class="brief-val ok" id="mc-brief-servers">–</div>
         <div class="brief-lbl">在线服务器（台）</div>
-        <svg class="brief-spark" viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M0 12 L20 12 L40 12 L60 12 L80 12 L100 12" stroke="var(--ok)"/></svg>
       </div>
       <div class="brief-item">
         <div class="brief-val" id="mc-brief-groups">–</div>
         <div class="brief-lbl">启用群组（个）</div>
-        <svg class="brief-spark" viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M0 12 L20 12 L40 12 L60 12 L80 12 L100 12" stroke="var(--chart-cpu)"/></svg>
       </div>
       <div class="brief-item">
         <div class="brief-val" id="mc-brief-records">–</div>
         <div class="brief-lbl">互通记录（条）</div>
-        <svg class="brief-spark" viewBox="0 0 100 24" preserveAspectRatio="none"><path d="M0 20 L20 18 L40 15 L60 12 L80 10 L100 6" stroke="var(--primary)"/></svg>
       </div>
     </div>
   </div>
@@ -359,13 +365,6 @@
     if (el.textContent !== next) el.textContent = next;
   }
   function setText(id, value) { writeIfChanged($(id), value); }
-
-  /* 需要带 <small> 之类的富文本时才用（值都是本页自己拼的数字/单位，安全）。 */
-  function writeHtmlIfChanged(el, html) {
-    if (!el) return;
-    if (el.innerHTML !== html) el.innerHTML = html;
-  }
-  function setHtml(id, html) { writeHtmlIfChanged($(id), html); }
 
   function renderDisks(list) {
     const box = $('res-disks');
@@ -719,9 +718,8 @@
     });
     setText('mc-sum-players', String(totalPlayers));
     setText('mc-sum-online', String(onlineCount) + ' / ' + servers.length);
-    setHtml('mc-sum-mem', totalMemMax
-      ? WM.esc(fmtMem(totalMem)) + ' <small style="font-size:12px;color:var(--muted)">/ ' +
-        WM.esc(fmtMem(totalMemMax)) + '</small>'
+    setText('mc-sum-mem', totalMemMax
+      ? fmtMem(totalMem) + ' / ' + fmtMem(totalMemMax)
       : '–');
   }
 

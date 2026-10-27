@@ -2,15 +2,12 @@
 绑定设置页
 ==========
 
-EasyBot 的绑定验证码流程，配置面拆成三块：
+EasyBot 的绑定验证码流程，配置面拆成两块：
 
   1. **全局规则**：绑定模式、验证码长度/字符集/有效期、一个 QQ 最多绑几个玩家、
      哪些服务器必须绑定才能进、是否允许自助解绑。
   2. **提示消息**：七条消息模板。这些是**直接发给玩家的**，包括带 §/& 颜色代码的
      游戏内提示，所以用大文本框编辑、原样保存，不做任何转义或格式化。
-  3. **按服务器 / 按群的覆盖**：消息模板可以针对某台服务器或某个群单独覆盖
-     （EasyBot 的 server_messages / group_messages）。只列覆盖过的目标，
-     不覆盖就沿用全局 —— 覆盖表里留一条空记录会让游戏里显示空白，所以清空 = 删掉。
 
 占位符是从 EasyBot 真实数据里抄的（#user #why #name #code #time <#social_account>），
 每个输入框旁边都写着这一条支持哪些，省得猜。
@@ -29,8 +26,8 @@ _JS = r'''
     get:   '/api/mc/admin/bind',
     save:  '/api/mc/admin/bind/save',
     reset: '/api/mc/admin/bind/reset',
-    code:  '/api/mc/admin/bind/code',
-    players: '/api/mc/admin/players'
+    queryGet:  '/api/mc/admin/bind/query',
+    querySave: '/api/mc/admin/bind/query/save'
   };
 
   var S = { data: null, scope: 'global', target: '' };
@@ -122,7 +119,6 @@ _JS = r'''
       S.data = res.data || {};
       paintBasic(S.data.basic || {}, S.data.modes || {});
       paintMessages(S.data.messages || {});
-      paintOverrides();
       var c = document.getElementById('mc-bind-codecount');
       if (c) c.textContent = (S.data.code_stats || 0) + ' 个验证码还没过期';
     });
@@ -191,157 +187,74 @@ _JS = r'''
     });
   });
 
-  /* ---------------- 覆盖 ---------------- */
+  /* ---------------- 绑定查询 ---------------- */
 
-  function paintOverrides() {
-    var box = document.getElementById('mc-bind-overrides');
-    var srv = S.data.server_messages || {};
-    var grp = S.data.group_messages || {};
-    var srvNames = {}; (S.data.servers || []).forEach(function (s) { srvNames[s.id] = s.name; });
-    var grpNames = {}; (S.data.groups || []).forEach(function (g) { grpNames[g.group_id] = g.name; });
+  function qrow(id, title, desc, on) {
+    return '<div><div class="row between items-center">' +
+      '<div style="min-width:0"><div class="text-sm">' + K.esc(title) + '</div>' +
+      '<p class="hint">' + K.esc(desc) + '</p></div>' +
+      '<span class="switch shrink-0"><input type="checkbox" id="' + id + '"' +
+        (on ? ' checked' : '') + '><i></i></span>' +
+    '</div></div>';
+  }
 
-    function list(table, names, kind) {
-      var keys = Object.keys(table);
-      if (!keys.length) {
-        return '<p class="hint">没有' + (kind === 'server' ? '服务器' : '群') + '级别的覆盖</p>';
-      }
-      return keys.map(function (k) {
-        var n = Object.keys(table[k] || {}).length;
-        return '<div class="list-item" style="padding:6px 0">' +
-          '<div class="grow" style="min-width:0">' +
-            '<div class="text-sm">' + K.esc(names[k] || k) + '</div>' +
-            '<div class="hint"><code class="mono">' + K.esc(k) + '</code> · 覆盖了 ' + n + ' 条消息</div>' +
-          '</div>' +
-          '<button class="btn btn--sm" data-ov="edit" data-kind="' + kind + '" data-target="' + K.esc(k) + '" ' +
-            'type="button">编辑</button>' +
-          '<button class="btn btn--sm btn--danger-ghost" data-ov="clear" data-kind="' + kind + '" ' +
-            'data-target="' + K.esc(k) + '" type="button">清除</button>' +
+  function loadQuery() {
+    K.get(API.queryGet).then(function (res) {
+      var box = document.getElementById('mc-bq-form');
+      if (!box) return;
+      if (!res.ok) { WM.errorInto(box, res.message); return; }
+      var c = (res.data || {}).config || {};
+      box.innerHTML =
+        '<div class="grid cols-2" style="gap:16px 24px">' +
+          qrow('mc-bq-enable', '启用绑定查询',
+               '关掉之后机器人不再响应群里的查询消息', c.enable !== false) +
+          qrow('mc-bq-self', '允许玩家查自己',
+               '关闭则只有白名单里的人能查', c.enable_self !== false) +
+          '<div><label class="text-sm">触发前缀</label>' +
+            '<input class="input mt-1" id="mc-bq-prefix" value="' + K.esc(c.prefix || '') + '" ' +
+              'placeholder="绑定"><p class="hint mt-1">消息以它开头才当查询，避免误触发</p></div>' +
+          '<div><label class="text-sm">查自己用的词</label>' +
+            '<input class="input mt-1" id="mc-bq-qself" value="' + K.esc(c.q_self || '') + '" ' +
+              'placeholder="我的绑定"></div>' +
+          '<div><label class="text-sm">查别人用的词</label>' +
+            '<input class="input mt-1" id="mc-bq-qother" value="' + K.esc(c.q_other || '') + '" ' +
+              'placeholder="查询"><p class="hint mt-1">后面跟游戏名或 QQ 号</p></div>' +
+          '<div style="grid-column:1/-1"><label class="text-sm">白名单</label>' +
+            '<input class="input mt-1" id="mc-bq-allow" value="' +
+              K.esc((c.allow_users || []).join(', ')) + '" ' +
+              'placeholder="QQ 号，逗号分隔；留空 = 不限制">' +
+            '<p class="hint mt-1">填了之后，只有这些人能用「查别人」</p></div>' +
         '</div>';
-      }).join('');
-    }
-
-    box.innerHTML =
-      '<div class="grid cols-2" style="gap:24px">' +
-        '<div><h4 class="text-sm" style="margin:0 0 8px">按服务器覆盖</h4>' +
-          list(srv, srvNames, 'server') + '</div>' +
-        '<div><h4 class="text-sm" style="margin:0 0 8px">按群覆盖</h4>' +
-          list(grp, grpNames, 'group') + '</div>' +
-      '</div>';
-  }
-
-  function editOverride(kind, target) {
-    var table = (kind === 'server' ? S.data.server_messages : S.data.group_messages) || {};
-    var current = table[target] || {};
-    var fields = (S.data.fields || []).map(function (f) {
-      return { k: f.key, label: f.label + (f.placeholders ? '（' + f.placeholders + '）' : ''),
-               type: 'textarea', rows: 3, value: current[f.key] || '',
-               hint: '留空 = 用全局默认' };
-    });
-    K.formModal({
-      title: (kind === 'server' ? '服务器' : '群') + '覆盖 · ' + target,
-      icon: 'sliders', okText: '保存覆盖',
-      intro: '只填需要改的那几条，留空的条目会跟着全局走。',
-      fields: fields,
-      onSubmit: function (v) {
-        return K.post(API.save, { scope: kind, target: target, messages: v }).then(function (res) {
-          WM.toast(res.message, res.ok ? 'ok' : 'danger');
-          if (res.ok) load();
-          return res.ok;
-        });
-      }
     });
   }
 
-  root.addEventListener('click', function (e) {
-    var btn = e.target.closest('[data-ov]');
-    if (!btn) return;
-    var kind = btn.dataset.kind, target = btn.dataset.target;
-    if (btn.dataset.ov === 'edit') { editOverride(kind, target); return; }
-    if (btn.dataset.ov === 'clear') {
-      K.confirm({
-        title: '清除覆盖',
-        body: '「' + K.esc(target) + '」上覆盖的消息会被删掉，改用全局模板。',
-        okText: '清除'
-      }).then(function (yes) {
-        if (!yes) return;
-        K.post(API.save, { scope: kind, target: target, messages: {} }).then(function (res) {
-          WM.toast(res.message, res.ok ? 'ok' : 'danger');
-          if (res.ok) load();
-        });
-      });
-    }
-  });
-
-  /* ---------------- 手动发码 ---------------- */
-
-  // 玩家搜索：输入即查（防抖），选中后记住 id/名字，发码时按 id 走 ——
-  // 同名玩家在真实数据里是存在的，按名字发码会发错人。
-  var pick = { id: 0, name: '' };
-  var timer = null;
-  var input = document.getElementById('mc-issue-name');
-  var listBox = document.getElementById('mc-issue-list');
-
-  function paintResults(rows) {
-    if (!rows.length) { listBox.innerHTML = '<p class="hint">没有匹配的玩家</p>'; return; }
-    listBox.innerHTML = rows.map(function (p) {
-      var bound = p.social_account_id ? '已绑定' : '未绑定';
-      return '<div class="list-item" style="padding:6px 0;cursor:pointer" data-pid="' + p.id + '" ' +
-        'data-pname="' + K.esc(p.name) + '">' +
-        '<div class="grow" style="min-width:0"><div class="text-sm">' + K.esc(p.name) + '</div>' +
-        '<div class="hint"><code class="mono">' + K.esc(p.uuid || '无 UUID') + '</code> · ' + bound + '</div></div>' +
-        '<span class="btn btn--sm">选它</span></div>';
-    }).join('');
-  }
-
-  input.addEventListener('input', function () {
-    var q = input.value.trim();
-    pick = { id: 0, name: '' };
-    clearTimeout(timer);
-    if (!q) { listBox.innerHTML = '<p class="hint">输入游戏名开始搜索</p>'; return; }
-    timer = setTimeout(function () {
-      K.get(API.players, { q: q, limit: 8 }).then(function (res) {
-        if (!res.ok) { listBox.innerHTML = '<p class="hint">' + K.esc(res.message) + '</p>'; return; }
-        paintResults((res.data && res.data.items) || []);
-      });
-    }, 250);
-  });
-
-  listBox.addEventListener('click', function (e) {
-    var item = e.target.closest('[data-pid]');
-    if (!item) return;
-    pick = { id: Number(item.dataset.pid), name: item.dataset.pname };
-    input.value = pick.name;
-    listBox.innerHTML = '<p class="hint">已选中「' + K.esc(pick.name) + '」，点「生成验证码」</p>';
-  });
-
-  document.getElementById('mc-issue-go').addEventListener('click', function () {
-    if (!pick.id) { WM.toast('先在上面的搜索框里选中一个玩家', 'danger'); return; }
-    var qq = document.getElementById('mc-issue-qq').value.trim();
+  document.getElementById('mc-bq-save').addEventListener('click', function () {
     var btn = this;
     K.run(btn, function () {
-      return K.post(API.code, { player_id: pick.id, social: qq }).then(function (res) {
-        var out = document.getElementById('mc-issue-out');
-        if (!res.ok) { WM.toast(res.message, 'danger'); out.innerHTML = ''; return; }
-        var d = res.data || {};
-        out.innerHTML =
-          '<div class="list-item" style="padding:8px 0">' +
-            '<div class="grow"><div class="mono" style="font-size:20px;letter-spacing:2px">' +
-              K.esc(d.code) + '</div>' +
-            '<div class="hint">' + K.esc(d.message || '') + '</div></div></div>';
-        WM.toast('已生成验证码 ' + d.code, 'ok');
-        load();
+      var allow = document.getElementById('mc-bq-allow').value || '';
+      return K.post(API.querySave, {
+        enable: document.getElementById('mc-bq-enable').checked,
+        enable_self: document.getElementById('mc-bq-self').checked,
+        prefix: document.getElementById('mc-bq-prefix').value,
+        q_self: document.getElementById('mc-bq-qself').value,
+        q_other: document.getElementById('mc-bq-qother').value,
+        allow_users: allow
+      }).then(function (res) {
+        WM.toast(res.message, res.ok ? 'ok' : 'danger');
+        if (res.ok) loadQuery();
       });
     });
   });
 
   load();
+  loadQuery();
 })();
 '''
 
 
 def get_html() -> str:
     body = head(
-        "绑定设置", "验证码规则、绑定上限，以及发给玩家的每一条提示",
+        "绑定设置", "验证码规则、绑定上限、提示消息与群内查询配置",
         actions='<span class="hint" id="mc-bind-codecount"></span>'
                 '<button class="btn btn--sm btn--danger-ghost" id="mc-bind-reset" type="button">'
                 '<svg class="ic ic-13"><use href="/static/icons.svg#i-undo"></use></svg>恢复默认</button>'
@@ -361,24 +274,10 @@ def get_html() -> str:
         body='<div id="mc-bind-msgs">加载中…</div>',
     ) + '</div>'
     body += '<div style="margin-top:16px">' + card(
-        "按服务器 / 按群覆盖", "只改个别地方的提示，不动全局",
-        icon="sliders",
-        body='<div id="mc-bind-overrides">加载中…</div>',
-    ) + '</div>'
-    body += '<div style="margin-top:16px">' + card(
-        "手动发验证码", "玩家名字打不对、或管理员当面帮忙时用这个。生成的码带 QQ 号，"
-                       "玩家可以在游戏内输入 /wm bind &lt;码&gt; 完成绑定",
-        icon="key",
-        body='<div class="grid cols-2" style="gap:16px 24px">'
-             '<div><label class="text-sm">游戏名</label>'
-             '<input class="input mt-1" id="mc-issue-name" placeholder="输入游戏名搜索">'
-             '<div id="mc-issue-list" class="mt-1"><p class="hint">输入游戏名开始搜索</p></div></div>'
-             '<div><label class="text-sm">QQ 号（选填）</label>'
-             '<input class="input mt-1" id="mc-issue-qq" placeholder="留空则这张码只能在群里用">'
-             '<p class="hint mt-1">填了 QQ 号，码就绑定了那个 QQ，玩家在游戏内输码即可完成；'
-             '不填则这张码要在群里发「绑定 码」，由群消息认人。</p>'
-             '<button class="btn btn--sm btn--primary mt-2" id="mc-issue-go" type="button">'
-             '<svg class="ic ic-13"><use href="/static/icons.svg#i-key"></use></svg>生成验证码</button>'
-             '<div id="mc-issue-out" class="mt-2"></div></div></div>',
+        "绑定查询", "玩家在群里查自己绑了哪些账号，以及触发词与白名单",
+        icon="search",
+        actions='<button class="btn btn--sm btn--primary" id="mc-bq-save" type="button">'
+                '<svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存</button>',
+        body='<div id="mc-bq-form">加载中…</div>',
     ) + '</div>'
     return '<div id="mc-root">%s</div>\n<script>%s</script>' % (body, _JS)

@@ -557,6 +557,13 @@ class BridgeServer:
         player = await self.runtime.run_blocking(
             db.upsert_player, name, uuid, str(info.get("ip") or ""), "")
 
+        # 进服就记一条「归属服务器」—— 这样玩家去过哪些服会自动累积，
+        # 不再只有 EasyBot 迁移时写进来的那批。已存在时 add_player_server
+        # 是 INSERT OR IGNORE，重复进服不会产生重复行。
+        if player and player.get("id"):
+            await self.runtime.run_blocking(
+                db.add_player_server, player["id"], session.server_id)
+
         # 交给业务层（绑定拦截、群名片、群服互通都挂在这个事件上）。
         # event 对象上可以设 kick=True / kick_message=... 来拦人。
         event = await self.bus.emit(

@@ -549,7 +549,7 @@ _JS = r'''
 
 def get_html() -> str:
     body = head(
-        "自定义命令", "群里发个关键词，面板把结果（或图片）发回群；直接在卡片上改，改完点卡片里的「保存」",
+        "自定义命令", "",
         actions='<button class="btn btn--sm btn--primary" id="mc-cmd-save" type="button" hidden>保存</button>'
                 '<button class="btn btn--sm btn--primary" id="mc-cmd-new" type="button">'
                 '<svg class="ic ic-13"><use href="/static/icons.svg#i-plus"></use></svg>新建命令</button>'
