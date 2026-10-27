@@ -50,7 +50,6 @@ from core.qq_connection import QQConnection
 # 同上：只依赖标准库。playwright 推迟到真正渲染时才导入 ——
 # 面板不会因为「没装渲染引擎」而起不来，只会在渲染时明确报错。
 from core.render import RenderService as _RenderService
-from core import render as _render_lib
 # 浏览器核心下载（设置 → 系统设置 → 图片渲染 里那个按钮）。同理：只用标准库，
 # 下载动作跑在它自己起的后台线程里，面板不会因为它在下载而卡住。
 from core import browser_install as _browser_install
@@ -83,7 +82,7 @@ PANEL_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.11.0")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.11.1")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
@@ -255,6 +254,51 @@ class _NullLog:
 
     def flush(self):
         pass
+
+
+class _FilteredErrorLog:
+    """pywsgi 的错误日志：只吞「客户端乱发数据」的协议解析噪音，其余照写 stderr。
+
+    公网上的 RDP / SSH 扫描器会往面板端口乱发二进制包，gevent 解析失败后会把
+    「Expected GET method」「Invalid HTTP method」这类行打到 error_log。这些不是
+    面板的错误，也没进过 Flask，没必要刷屏。真正的异常（应用 500、内部错误）
+    走的是 loop.handle_error / flask logger，不经过这里，因此不会被吞。
+
+    注意：gevent 还会把 error_log 当作 WSGI 的 environ['wsgi.errors']，
+    所以这里按内容过滤而不是整体丢弃。
+    """
+
+    # gevent.pywsgi 里 _InvalidClientRequest / _InvalidClientInput 的全部消息形态
+    _NOISE = (
+        "Expected GET method; Got command=",
+        "Invalid http version:",
+        "Invalid HTTP method:",
+        "Invalid headers status:",
+        "Invalid Content-Length:",
+        "Unexpected Content-Length",
+        "Invalid request (from ",
+    )
+
+    def __init__(self, stream=None):
+        self._stream = stream if stream is not None else sys.stderr
+
+    def write(self, data):
+        try:
+            text = data if isinstance(data, str) else str(data)
+        except Exception:
+            return
+        if any(marker in text for marker in self._NOISE):
+            return
+        try:
+            self._stream.write(text)
+        except Exception:
+            pass
+
+    def flush(self):
+        try:
+            self._stream.flush()
+        except Exception:
+            pass
 
 
 if LOG_FILE_ENABLED:
@@ -1434,8 +1478,17 @@ def wsgi_run(host="0.0.0.0", port=56789, app=None, after_listen=None):
     # 轮询一次，控制台全被它刷屏。平时指向垃圾桶；日志级别调成 DEBUG 排查问题时
     # 指回 stderr，访问行就回来了。应用错误（500 的堆栈）由 flask.app logger 记，
     # 不受影响。
-    access_log = sys.stderr if _numeric_level <= logging.DEBUG else _NullLog()
-    server = pywsgi.WSGIServer((host, int(port)), app, log=access_log)
+    #
+    # error_log 是另一个参数：gevent 把「解析不了客户端数据」的协议错误写进它
+    # （公网扫描器往端口发 RDP 包就会触发）。平时挂过滤包装，只静音这类噪音；
+    # DEBUG 级别下原样输出，方便排查。
+    if _numeric_level <= logging.DEBUG:
+        access_log = sys.stderr
+        error_log = sys.stderr
+    else:
+        access_log = _NullLog()
+        error_log = _FilteredErrorLog()
+    server = pywsgi.WSGIServer((host, int(port)), app, log=access_log, error_log=error_log)
     if after_listen is not None:
         try:
             after_listen()
@@ -2039,27 +2092,17 @@ class MainApplication:
             return flask.jsonify(result)
 
         def _admin_render_browsers():
-            """重新探测本机浏览器。用户装/挪了浏览器之后点一下就能刷新下拉框，
+            """重新探测本机浏览器。用户装/挪了浏览器之后点一下就能刷新状态，
             不用重启面板。"""
-            found = _render_lib.find_browser('')
-            explicit = str((get_panel_config().get('renderer') or {})
-                           .get('chrome_path') or '').strip()
             return flask.jsonify({
                 'success': True,
-                'auto': found or '',
-                # 用户手填的路径单独回一条：它和自动探测的结果可能不一样，
-                # 页面上要能看出「我指定的那个到底存不存在」
-                'custom': explicit,
-                'custom_exists': bool(explicit and os.path.isfile(
-                    os.path.expandvars(os.path.expanduser(explicit)))),
                 'status': self.render_service.status(),
                 # 「下载浏览器核心」那一块要的东西：可选下载源、推荐版本、
-                # 内核装到哪、当前有没有任务在跑（页面加载时直接照着画）
+                # 当前有没有任务在跑（页面加载时直接照着画）
                 'mirrors': _browser_install.mirrors(),
                 'default_mirror': _browser_install.DEFAULT_MIRROR,
                 'default_version': (_browser_install.playwright_chrome_version()
                                     or _browser_install.FALLBACK_VERSION),
-                'browser_dir': self.browser_installer.browser_dir(),
                 'install': self.browser_installer.status(),
             })
 

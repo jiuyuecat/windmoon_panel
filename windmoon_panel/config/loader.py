@@ -388,11 +388,8 @@ _PANEL_HEADER = """# ===========================================================
 #                              mc_console 的图片模板、命令回图都走它。
 #                              引擎固定是 playwright（只有一个后端，没得选），
 #                              装没装由服务自己探测，所以这里没有 engine 项。
-#                                 chrome_path   浏览器可执行文件路径。
-#                                               留空 = 自动探测（Chrome → Edge
-#                                               → Chromium → PATH）。填了就只认
-#                                               这一个，找不到会明确报错而不是
-#                                               偷偷换一个浏览器
+#                              浏览器由面板自己下载（系统设置 →「下载浏览器核心」），
+#                              探测顺序见 core/render.py 的 find_browser()。
 #                                 concurrency   同时渲染几张。无头浏览器吃内存，
 #                                               1~8，默认 2
 #                                 timeout_ms    单张图的超时，1000~120000
@@ -414,7 +411,6 @@ _PANEL_DEFAULTS = {
                          for k in _PANEL_CHART_KEYS],
     "dashboard_disks_hidden": [],
     "renderer": {
-        "chrome_path": "",
         "concurrency": 2,
         "timeout_ms": 20000,
         "device_scale": 2,
@@ -519,13 +515,7 @@ def _normalize_renderer(raw) -> dict:
     raw = raw if isinstance(raw, dict) else {}
     default = _PANEL_DEFAULTS["renderer"]
 
-    # 浏览器路径只做长度与去空格。**不校验文件是否存在**：设置页可能是在
-    # 另一台机器上配的，或者浏览器刚被挪了位置 —— 真渲染时会明确报错，
-    # 比在这里静默清空路径好（清空了就变成「自动探测」，问题更难看出来）。
-    chrome_path = str(raw.get("chrome_path") or "").strip()[:260]
-
     return {
-        "chrome_path": chrome_path,
         "concurrency": _norm_int(raw.get("concurrency"), default["concurrency"], 1, 8),
         "timeout_ms": _norm_int(raw.get("timeout_ms"), default["timeout_ms"],
                                 1000, 120000),

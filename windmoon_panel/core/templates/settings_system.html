@@ -27,7 +27,6 @@
 <div class="page-head">
   <div>
     <h1>系统设置</h1>
-    <p>面板全局设置，改动后点右上角「保存」</p>
   </div>
   <div class="actions">
     <!-- 编辑侧边栏是立即生效的动作（不参与下面的「保存」），放页头跟「保存」并排；
@@ -86,7 +85,7 @@
 <div class="card">
   <div class="card-head">
     <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-eye"></use></svg>
-    <div><h3>图片渲染 <span class="badge" id="sys-render-badge" style="vertical-align:1px">读取中…</span></h3><p>把 HTML 截成 PNG，全插件共用</p></div>
+    <div><h3>图片渲染 <span class="badge" id="sys-render-badge" style="vertical-align:1px">读取中…</span></h3></div>
     <div class="actions">
       <button class="btn btn--sm" id="sys-render-probe" type="button">
         <svg class="ic ic-13"><use href="/static/icons.svg#i-play"></use></svg>自检
@@ -95,12 +94,6 @@
   </div>
   <div class="card-body">
     <div class="grid cols-2">
-      <div class="field" style="grid-column:1/-1">
-        <label for="sys-render-chrome">浏览器路径</label>
-        <input class="input mono" id="sys-render-chrome" type="text"
-               placeholder="留空 = 自动探测（Chrome → Edge → Chromium）" autocomplete="off">
-        <p class="hint" id="sys-render-chrome-hint" hidden></p>
-      </div>
       <div class="field">
         <label for="sys-render-conc">并发数（1–8）</label>
         <input class="input" id="sys-render-conc" type="number" min="1" max="8"
@@ -504,7 +497,6 @@
 
   function fillRender(panel, status) {
     var r = (panel && panel.renderer) || {};
-    $('sys-render-chrome').value = r.chrome_path || '';
     $('sys-render-conc').value = r.concurrency || 2;
     $('sys-render-timeout').value = r.timeout_ms || 20000;
     $('sys-render-scale').value = r.device_scale || 2;
@@ -514,7 +506,6 @@
 
   function renderPatch() {
     return {
-      chrome_path: $('sys-render-chrome').value.trim(),
       concurrency: parseInt($('sys-render-conc').value, 10) || 2,
       timeout_ms: parseInt($('sys-render-timeout').value, 10) || 20000,
       device_scale: parseInt($('sys-render-scale').value, 10) || 2,
@@ -522,8 +513,8 @@
     };
   }
 
-  // 渲染表单的五个控件，动了哪个都只标脏 —— 真正提交在右上角「保存」里
-  ['sys-render-chrome', 'sys-render-conc', 'sys-render-timeout', 'sys-render-scale']
+  // 渲染表单的四个控件，动了哪个都只标脏 —— 真正提交在右上角「保存」里
+  ['sys-render-conc', 'sys-render-timeout', 'sys-render-scale']
     .forEach(function (id) {
       $(id).addEventListener('input', function () { markDirty('render', true); });
     });
@@ -615,29 +606,13 @@
     });
   }
 
-  /* 手填的浏览器路径只在**不存在**时出一句红字 —— 后端对「留空」也回
-     custom_exists=false，所以必须先看 custom 有没有值，别把留空当填错。 */
-  function paintChromeHint(d) {
-    var hint = $('sys-render-chrome-hint');
-    if (!hint) return;
-    var custom = String((d && d.custom) || '').trim();
-    if (custom && d.custom_exists === false) {
-      hint.hidden = false;
-      hint.style.color = 'var(--danger)';
-      hint.textContent = '指定的浏览器路径不存在，渲染会失败';
-    } else {
-      hint.hidden = true;
-    }
-  }
-
-  // 下载源下拉 + 版本占位 + 任务状态一起刷新（点「重新探测」也走这条）
+  /* 下载源下拉 + 版本占位 + 任务状态一起刷新（点「重新探测」也走这条） */
   function refreshBrowsers() {
     return WM.fetchJSON('/api/admin/render/browsers').then(function (res) {
       if (!$('sys-render-mirror')) return null;      // 请求期间用户切走了
       if (!res.ok) return null;
       var d = res.data || {};
       paintRender(d.status);
-      paintChromeHint(d);
       var sel = $('sys-render-mirror');
       if (sel && sel.dataset.filled !== '1' && (d.mirrors || []).length) {
         sel.innerHTML = d.mirrors.map(function (m) {

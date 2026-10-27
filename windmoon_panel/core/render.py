@@ -160,17 +160,12 @@ def _under_panel_dir(path: str) -> bool:
     return os.path.abspath(path).startswith(os.path.abspath(root) + os.sep)
 
 
-def find_browser(explicit: str = "") -> Optional[str]:
+def find_browser() -> Optional[str]:
     """找可用的浏览器可执行文件。返回绝对路径，找不到返回 None。
 
-    传了 `explicit`（用户在系统设置里填的路径）就**只认它** —— 用户特意指定
-    了一个路径却还是静默回落到别的浏览器，出了问题会非常难查。
+    浏览器由面板自己下载（系统设置 →「下载浏览器核心」），所以顺序是：
+    系统已装的候选路径 → 面板下载的内核 → PATH 里的常见名字。
     """
-    explicit = str(explicit or "").strip()
-    if explicit:
-        explicit = os.path.expandvars(os.path.expanduser(explicit))
-        return explicit if os.path.isfile(explicit) else None
-
     for path in _candidates():
         if os.path.isfile(path):
             return path
@@ -219,7 +214,6 @@ class RenderService:
     def settings(self) -> dict:
         """当前渲染设置（已经和默认值合并过）。没有 engine 项 —— 后端只有一个。"""
         base = {
-            "chrome_path": "",
             "concurrency": DEFAULT_CONCURRENCY,
             "timeout_ms": DEFAULT_TIMEOUT_MS,
             "device_scale": DEFAULT_SCALE,
@@ -257,12 +251,9 @@ class RenderService:
     def status(self) -> dict:
         """给系统设置页看的当前状态。"""
         cfg = self.settings()
-        explicit = str(cfg.get("chrome_path") or "").strip()
-        browser = find_browser(cfg.get("chrome_path"))
+        browser = find_browser()
         panel_browser = find_panel_browser() or ""
-        if browser and explicit:
-            source = "custom"
-        elif browser and panel_browser and os.path.abspath(browser) == os.path.abspath(panel_browser):
+        if browser and panel_browser and os.path.abspath(browser) == os.path.abspath(panel_browser):
             source = "panel"
         elif browser:
             source = "system"
@@ -299,7 +290,7 @@ class RenderService:
         if not _has_module("playwright"):
             return ""
         if browser_path is None:
-            browser_path = find_browser(self.settings().get("chrome_path"))
+            browser_path = find_browser()
         if not browser_path:
             return ""
         return "playwright"
@@ -335,7 +326,7 @@ class RenderService:
         # settings() 和两遍 find_browser()（后者是实打实的文件系统探测）。
         # 改动设置不用重启的语义没变 —— 每次渲染仍然现读，只是同一次渲染内复用。
         cfg = self.settings()
-        browser_path = find_browser(cfg.get("chrome_path"))
+        browser_path = find_browser()
         engine = self._pick_engine(browser_path)
         if not engine:
             # 这条也在 `_set_error` 之外（下面那个 try 还没进），所以得单独记一笔：
@@ -393,10 +384,10 @@ class RenderService:
                     "height": int(height) if height else 600}
         with sync_playwright() as pw:
             launch_kwargs = {"headless": bool(cfg.get("headless", True))}
-            if cfg.get("chrome_path") or _under_panel_dir(browser_path):
-                # 用户指定的路径、或面板自己下载的内核 —— 直接指可执行文件。
-                # 这两种都不能走 channel：channel 只认系统装的 Chrome，服务器上
-                # 没有系统浏览器，试一次就是白等一个失败的进程。
+            if _under_panel_dir(browser_path):
+                # 面板自己下载的内核 —— 直接指可执行文件，不能走 channel：
+                # channel 只认系统装的 Chrome，服务器上通常没有，试一次就是
+                # 白等一个失败的进程。
                 launch_kwargs["executable_path"] = browser_path
             else:
                 # 走 channel 复用系统 Chrome，比 executable_path 更省心

@@ -30,7 +30,7 @@
 <div class="card" id="mc-brief-card" hidden>
   <div class="card-head">
     <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-bar-chart"></use></svg>
-    <div><h3>数据简报</h3><p>玩家、服务器与群组概况</p></div>
+    <div><h3>数据简报</h3></div>
   </div>
   <div class="card-body">
     <div class="mc-brief">
@@ -73,7 +73,7 @@
   <div class="card card--fill">
     <div class="card-head">
       <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
-      <div><h3>系统资源</h3><p id="res-updated">面板所在机器</p></div>
+      <div><h3>系统资源</h3></div>
     </div>
     <div class="card-body" id="res-body">
       <!-- 一条资源 = 一行文字 + 一个方框折线，包在 .res-item 里：
@@ -119,7 +119,7 @@
     <div class="card">
       <div class="card-head">
         <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-tachometer"></use></svg>
-        <div><h3>系统信息</h3><p>面板所在机器的软硬件</p></div>
+        <div><h3>系统信息</h3></div>
       </div>
       <div class="card-body">
         <div class="info-grid">
@@ -159,7 +159,7 @@
     <div class="card">
       <div class="card-head">
         <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-plug"></use></svg>
-        <div><h3>QQ 连接</h3><p>系统层连接，所有插件共用这一条</p></div>
+        <div><h3>QQ 连接</h3></div>
         <div class="actions">
           <span id="qq-badge" class="badge">加载中</span>
           <button id="qq-toggle-settings" class="btn btn--sm" type="button">
@@ -470,13 +470,6 @@
       setText('info-panel-uptime', WM.fmtDur(d.panel_uptime || 0));
       setText('info-python', d.python_version);
       setText('info-version', 'v' + d.panel.version);
-
-      // 副标题不再挂「更新于 HH:MM:SS」这种每秒一跳的秒表 —— 那正是「整块在刷新」
-      // 的观感来源，还让选中卡片里任何一段都会被打断。刷新开着没有，看曲线在不在
-      // 动就知道，这里只把服务端配的间隔写一次。
-      const sec = Number(d.refresh_seconds) || 0;
-      setText('res-updated', sec > 0 ? `面板所在机器 · 每 ${sec} 秒自动刷新`
-                                     : '面板所在机器 · 自动刷新已关');
 
       // 刷新间隔是服务端统一配的（布局管理页），0 = 关掉自动刷新。
       // 只在首次加载时开轮询，之后的手动刷新不重开 —— 否则每次点「刷新」
