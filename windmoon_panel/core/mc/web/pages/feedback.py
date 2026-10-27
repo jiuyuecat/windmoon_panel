@@ -6,8 +6,11 @@
 （`store.py` 的 tickets、`/api/mc/admin/ticket/*`）—— 那是历史名字，改数据层没必要；
 **页面上**统一叫「玩家反馈」，因为它就是玩家反馈，不是客服工单。
 
-从「MC 服务器」页拆出来的：那一页要塞服务器清单、密钥、在线状态、转发设置、桥接参数，
+从「MC 服务器」页拆出来的：那一页要塞服务器清单、密钥、在线状态、转发设置，
 再叠一份反馈列表就太长了（而且反馈是天天要看的东西，值得自己一页）。
+
+**桥接参数**也搬到了这一页，放在反馈列表上面：双向桥是收工单这条链路的入口
+（工单是插件通过它送上来的），配置放在反馈页比放在服务器页更顺路。
 
 默认只看**待处理**的；处理完点一下「标记已处理」，没转发进群的可以「补发」。
 """
@@ -21,12 +24,16 @@ _JS = r'''
   var root = document.getElementById('mc-root');
   if (!root) return;
 
+  var $ = function (id) { return document.getElementById(id); };
+
   var API = {
     list:     '/api/mc/admin/tickets',
     tUpdate:  '/api/mc/admin/ticket/update',
     tDelete:  '/api/mc/admin/ticket/delete',
     tForward: '/api/mc/admin/ticket/forward',
-    tClear:   '/api/mc/admin/ticket/clear'
+    tClear:   '/api/mc/admin/ticket/clear',
+    bridge:   '/api/mc/admin/bridge/settings',
+    save:     '/api/mc/admin/settings'
   };
 
   var filter = 'pending';
@@ -153,6 +160,66 @@ _JS = r'''
     reload();
   });
 
+  /* ---------------- 桥接参数 ----------------
+     这张卡从「MC 服务器」页搬来的：桥是收工单这条链路的入口，
+     配置放在反馈页比放在服务器页顺路。桥**没有开关**，一直开着。 */
+
+  function paintBridge(s) {
+    var set = (s && s.settings) || {};
+    $('mc-bs-port').value = set.ws_port || 24770;
+    $('mc-bs-host').value = set.ws_host || '0.0.0.0';
+    $('mc-bs-hb').value = set.heartbeat_timeout || 180;
+    $('mc-bs-tpl').value = set.ticket_template || '';
+    var badge = $('mc-bs-badge');
+    if (badge) {
+      if (s && s.running) {
+        badge.className = 'badge badge--ok';
+        badge.innerHTML = '<i class="dot dot-live"></i>运行中';
+      } else {
+        badge.className = 'badge badge--danger';
+        badge.innerHTML = '<i class="dot"></i>未运行';
+      }
+    }
+  }
+
+  function loadBridge() {
+    return K.get(API.bridge).then(function (res) {
+      if (!K.page()) return;
+      if (!res.ok) return;
+      paintBridge(res.data || {});
+      growTpl();
+    });
+  }
+
+  // 模板框按内容自动增高：默认模板就是 5 行，写长了不能被截掉看不见。
+  function growTpl() {
+    var el = $('mc-bs-tpl');
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = (el.scrollHeight + 2) + 'px';
+  }
+
+  var tplInput = $('mc-bs-tpl');
+  if (tplInput) tplInput.addEventListener('input', growTpl);
+
+  var saveBridgeBtn = document.getElementById('mc-bs-save');
+  if (saveBridgeBtn) {
+    saveBridgeBtn.addEventListener('click', function () {
+      var btn = this;
+      K.run(btn, function () {
+        return K.post(API.save, {
+          ws_port: ($('mc-bs-port').value || '').trim(),
+          ws_host: ($('mc-bs-host').value || '').trim(),
+          heartbeat_timeout: ($('mc-bs-hb').value || '').trim(),
+          ticket_template: $('mc-bs-tpl').value
+        }).then(function (res) {
+          WM.toast(res.message, res.ok ? 'ok' : 'danger');
+          if (res.ok) loadBridge();
+        });
+      });
+    });
+  }
+
   /* ---------------- 自动刷新（页面隐藏时暂停） ---------------- */
 
   // 定时器与 visibilitychange 监听的换页清理由 K.autoTimer 自己登记，
@@ -171,6 +238,7 @@ _JS = r'''
   }
 
   reload();          // 首次加载也把 filter 带上，别依赖服务端的默认值
+  loadBridge();
   auto.start();
 })();
 '''
@@ -184,8 +252,44 @@ def get_html() -> str:
         '<button class="btn btn--sm" id="mc-fb-refresh" type="button">'
         '<svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>刷新</button>'
     )
-    body = head("玩家反馈", "玩家在游戏里用 /wm feedback 提交的反馈，处理完点一下「标记已处理」",
+    body = head("玩家反馈", "",
                 actions)
+    # 桥接参数：三个短字段并排一行，模板文本框独占一行（它要宽），
+    # 保存按钮贴着右上角 —— 比原来「两列网格 + 一堆小字」清爽。
+    body += (
+        '<div class="card">'
+        '<div class="card-head">'
+        '<svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-sliders"></use></svg>'
+        '<div class="grow" style="min-width:0"><h3>桥接参数</h3></div>'
+        '<span class="badge" id="mc-bs-badge" style="margin-left:auto">–</span>'
+        '</div>'
+        '<div class="card-body">'
+        '<div class="grid cols-3" style="gap:12px 16px">'
+        '<div>'
+        '<label class="text-sm" for="mc-bs-port">监听端口</label>'
+        '<input class="input mt-1" id="mc-bs-port" type="text" inputmode="numeric" placeholder="24770">'
+        '</div>'
+        '<div>'
+        '<label class="text-sm" for="mc-bs-host">监听地址</label>'
+        '<input class="input mt-1" id="mc-bs-host" type="text" placeholder="0.0.0.0">'
+        '</div>'
+        '<div>'
+        '<label class="text-sm" for="mc-bs-hb">心跳超时（秒）</label>'
+        '<input class="input mt-1" id="mc-bs-hb" type="text" inputmode="numeric" placeholder="180">'
+        '</div>'
+        '</div>'
+        '<div style="margin-top:14px">'
+        '<label class="text-sm" for="mc-bs-tpl">反馈文本模板</label>'
+        '<textarea class="input mt-1" id="mc-bs-tpl" rows="5" '
+        'style="width:100%;font-family:monospace;resize:vertical"></textarea>'
+        '</div>'
+        '<div class="row" style="margin-top:12px;justify-content:flex-end">'
+        '<button class="btn btn--primary btn--sm" id="mc-bs-save" type="button">'
+        '<svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存并重启桥'
+        '</button>'
+        '</div>'
+        '</div></div>'
+    )
     body += card(
         "反馈列表", "", icon="ticket",
         actions=(

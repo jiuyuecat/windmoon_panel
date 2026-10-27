@@ -79,12 +79,12 @@ _JS = r'''
 
 def get_html() -> str:
     body = head(
-        "群名片更改", "玩家进服时把他的群名片改成游戏名",
+        "群名片更改", "",
         actions='<button class="btn btn--sm btn--primary" id="mc-rn-save" type="button">'
                 '<svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存</button>'
     )
     body += card(
-        "规则", "每一项旁边的说明就是它的实际效果",
+        "规则", "",
         icon="font",
         body='<div id="mc-rn-form">加载中…</div>',
     )

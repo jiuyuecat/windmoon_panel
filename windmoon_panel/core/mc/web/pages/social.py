@@ -221,9 +221,8 @@ _JS = r'''
 
 
 def get_html() -> str:
-    body = head("社交账号", "已绑定的 QQ 号，以及各自绑了哪些玩家") + card(
-        "全部社交账号",
-        "列表按最近活动排序。点一行看详情、解绑或删除。",
+    body = head("社交账号", "") + card(
+        "全部社交账号", "",
         icon="user-circle",
         actions=('<button class="btn btn--sm" id="mc-social-refresh-all" type="button">' +
                  '<svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>' +

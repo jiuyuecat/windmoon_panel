@@ -254,27 +254,27 @@ _JS = r'''
 
 def get_html() -> str:
     body = head(
-        "绑定设置", "验证码规则、绑定上限、提示消息与群内查询配置",
+        "绑定设置", "",
         actions='<span class="hint" id="mc-bind-codecount"></span>'
                 '<button class="btn btn--sm btn--danger-ghost" id="mc-bind-reset" type="button">'
                 '<svg class="ic ic-13"><use href="/static/icons.svg#i-undo"></use></svg>恢复默认</button>'
     )
     body += card(
-        "验证规则", "这些规则决定玩家怎么绑、能绑几个、多久失效",
+        "验证规则", "",
         icon="key",
         actions='<button class="btn btn--sm btn--primary" id="mc-bind-save-basic" type="button">'
                 '<svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存</button>',
         body='<div id="mc-bind-basic">加载中…</div>',
     )
     body += '<div style="margin-top:16px">' + card(
-        "提示消息", "发给玩家的原文，可以直接写颜色代码（§ 或 &）",
+        "提示消息", "",
         icon="quote-left",
         actions='<button class="btn btn--sm btn--primary" id="mc-bind-save-msgs" type="button">'
                 '<svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存</button>',
         body='<div id="mc-bind-msgs">加载中…</div>',
     ) + '</div>'
     body += '<div style="margin-top:16px">' + card(
-        "绑定查询", "玩家在群里查自己绑了哪些账号，以及触发词与白名单",
+        "绑定查询", "",
         icon="search",
         actions='<button class="btn btn--sm btn--primary" id="mc-bq-save" type="button">'
                 '<svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存</button>',

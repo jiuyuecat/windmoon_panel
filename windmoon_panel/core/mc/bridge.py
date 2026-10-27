@@ -40,7 +40,7 @@ REQUEST_TIMEOUT = 15.0
 # 换这个值要同步的地方：本文件、`service._bridge_port()`、`settings.py` 的
 # DEFAULTS、`web/page.py` 里输入框的占位与 JS 兜底、`tools/mc_fake_client.py`，
 # 以及 `config.json` 那段已废弃的字段说明（只为读起来一致）。
-# 真实生效的值存在 `data/mc/mc_core.db`（键 bridge），面板「MC 服务器 → 桥接参数」可改。
+# 真实生效的值存在 `data/mc/mc_core.db`（键 bridge），面板「玩家反馈 → 桥接参数」可改。
 DEFAULT_PORT = 24770
 DEFAULT_INTERVAL = 30
 
@@ -171,7 +171,7 @@ class BridgeServer:
             self._starting = False
             self._last_error = f"端口 {self.port} 占用或无法绑定: {exc}"
             self._error(f"MC 桥接无法启动：{self._last_error}"
-                        f"（改端口：面板 → MC 服务器 → 桥接参数）")
+                        f"（改端口：面板 → 玩家反馈 → 桥接参数）")
             return
         except Exception as exc:
             self._starting = False

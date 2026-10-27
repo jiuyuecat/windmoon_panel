@@ -216,6 +216,22 @@ def api_state():
     })
 
 
+def api_bridge_settings():
+    """读桥接参数。给「玩家反馈」页的桥接参数卡用 —— 那页不需要服务器清单，
+    所以不共用 `api_state`（那个会把服务器和工单全带回来）。"""
+    cfg = _bridge_cfg()
+    return jsonify({
+        "success": True,
+        "settings": {
+            "ws_host": cfg.get("ws_host") or "0.0.0.0",
+            "ws_port": cfg.get("ws_port") or 24770,
+            "heartbeat_timeout": cfg.get("heartbeat_timeout") or 180,
+            "ticket_template": cfg.get("ticket_template") or "",
+        },
+        "running": bool(_bridge.status().get("running")) if _bridge else False,
+    })
+
+
 def api_bridge_players():
     """实时在线玩家（直接问服务器，不信缓存）。"""
     if _bridge is None:
@@ -390,9 +406,6 @@ def api_settings_save():
         template = str(body.get("ticket_template") or "").strip()
         section["ticket_template"] = template or DEFAULT_TEMPLATE
 
-    if "ws_enabled" in body:
-        section["ws_enabled"] = bool(body["ws_enabled"])
-
     if "ws_host" in body:
         host = str(body.get("ws_host") or "").strip()
         section["ws_host"] = host or "0.0.0.0"
@@ -418,11 +431,11 @@ def api_settings_save():
         return jsonify({"success": False, "message": f"保存失败: {e}"}), 500
 
     # 桥参数改完要立刻对上，否则「保存了但没生效」会让人以为改坏了。
-    # 按用户现在的意图分三种：关掉的要停、刚打开的要点、改了地址的要重启。
+    # 桥**没有开关**（一直开着），所以只有两种情况：没在跑 → 起；
+    # 改了地址端口 → 重启。
     if _bridge is None:
         return jsonify({"success": True, "message": "设置已保存"})
 
-    enabled = section.get("ws_enabled", True) is not False
     running = bool(_bridge.status().get("running"))
     host, port = _bridge_host(), _bridge_port()
 
@@ -437,11 +450,6 @@ def api_settings_save():
             raise
 
     try:
-        if not enabled:
-            # stop() 是同步的，它自己把关闭协程投回事件循环
-            if running:
-                _bridge.stop()
-            return jsonify({"success": True, "message": "设置已保存，双向桥已停止"})
         if not running:
             _restart()
             return jsonify({"success": True,
@@ -504,11 +512,11 @@ def init(app, runtime, bus, qq, qq_sync, render, log,
 
 
 def start_bridge():
-    """启动双向桥。放在插件加载之后调用，保证其他插件的监听器已经挂好。"""
+    """启动双向桥。放在插件加载之后调用，保证其他插件的监听器已经挂好。
+
+    桥**没有开关**：它是面板收工单、下发远程命令的唯一通道，一直开着。
+    """
     if _bridge is None:
-        return
-    if _setting("ws_enabled", True) is False:
-        _log.info("双向桥已在设置里关闭（MC 服务器 → 桥接参数）")
         return
     _bridge.start()
 

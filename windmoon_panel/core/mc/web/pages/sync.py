@@ -284,12 +284,12 @@ details.group-pick[open] .group-pick-chev { transform: rotate(90deg); }
 </style>
 """
     body = head(
-        "群服互通", "游戏与 QQ 群之间的消息转发、跨服广播与违禁词",
+        "群服互通", "",
         actions='<button class="btn btn--sm btn--primary" id="mc-sync-save" type="button">'
                 '<svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存这台服务器</button>'
     )
     body += '<div class="grid" style="grid-template-columns:minmax(200px,260px) minmax(0,1fr);gap:16px">'
-    body += card("服务器", "每台服务器一份设置", icon="server", tight=True,
+    body += card("服务器", "", icon="server", tight=True,
                  body='<div id="mc-sync-servers" style="max-height:420px;overflow:auto">加载中…</div>')
     body += '<div>' + card("互通设置", "", icon="cog",
                            body='<div id="mc-sync-form">加载中…</div>') + '</div>'

@@ -10,6 +10,7 @@
 参数（默认 qq），以后接别的平台不用改表。
 """
 
+import asyncio
 import os
 import secrets
 import time
@@ -17,9 +18,9 @@ import time
 from flask import request
 
 from .. import binding, db, settings
-# qq_sync 是同步门面（Flask 线程专用），data_dir 是运行时数据目录；
-# 其余用 ctx 前缀的（server_name / bridge / online_players …）也来自根 ctx。
-from ..ctx import (bridge, data_dir, error, online_players, qq_available,
+# qq_sync 是同步门面（Flask 线程专用），qq 是异步门面（循环线程里 await），
+# data_dir 是运行时数据目录；其余用 ctx 前缀的（server_name / bridge / …）也来自根 ctx。
+from ..ctx import (bridge, call, data_dir, error, online_players, qq, qq_available,
                    qq_sync, server_name, server_options, servers)
 from .common import atoi, body, fail, ok, page_args, truthy
 
@@ -113,12 +114,48 @@ def social_refresh():
               account=db.get_social_account(sid))
 
 
+#: 一条 get_stranger_info 的等待上限。QQ 后端若已确认在超时边界上缓慢返回，
+#: 适当调大不会炸，但会让「每一批」都等满这么久才放弃。
+_QQ_STRANGER_TIMEOUT = 3.0
+
+#: 一批里最多同时发多少个 get_stranger_info。`get_stranger_info` 是普通 OneBot
+#: action，并发是线程安全的（各自带 echo 配对）；QQ 后端通常能并行处理。
+#: 一次把整批（默认 20）全发出去往往比「只开一半」更快，但别发太多 —— 要给
+#: 后端留点并发量，也别把面板对 QQ 的连接打满。
+_QQ_POOL = 16
+
+
+async def _fetch_batch(api, batch, pool, timeout):
+    """并发拉一批 QQ 昵称：uuid -> 昵称。
+
+    `api` 是 QQAPI 异步门面（在循环线程里 await 它）。逐个 await 会串行（一批
+    20 个 = 20 个 QQ 往返累加），这里用信号量限住并发、`asyncio.gather` 一次发
+    出一批 —— 一批的耗时被「最慢那一个」包住，而不是 20 倍。单个失败 / 返回
+    空给空串，不拖垮整批。
+    """
+    sem = asyncio.Semaphore(pool)
+
+    async def _one(row):
+        async with sem:
+            try:
+                info = await api.get_stranger_info(int(row["uuid"]), timeout=timeout)
+            except Exception:
+                return row["uuid"], ""
+            return row["uuid"], str((info or {}).get("nickname") or "").strip()
+
+    out = await asyncio.gather(*(_one(r) for r in batch))
+    return dict(out)
+
+
 def social_refresh_all():
     """一键刷新全部社交账号的 QQ 资料（昵称 + 头像）。
 
     分批做：前端每次传 `after_id`，后端按 id 升序处理 `limit` 条后把
     `next_after_id` / `remaining` 回去，前端接着调下一批。这样一个请求不会被
     几百个账号拖到超时，页面上也能显示进度。
+
+    **一批内并发拉昵称**（见 `_fetch_batch`）：一批只用「最慢那一个」的时间，
+    而不是 20 倍串行。downstream 慢时提速一个数量级。
     """
     payload = body()
     after_id = atoi(payload.get("after_id"), 0)
@@ -128,18 +165,23 @@ def social_refresh_all():
         return fail("QQ 未连接，无法补全资料")
 
     rows, remaining = db.list_social_for_refresh(after_id, limit)
+    if not rows:
+        return ok(updated=0, failed=0, next_after_id=after_id, remaining=0)
+
+    # 并发拉昵称（QQAPI 异步门面；call 在循环线程上跑并等待结果）。
+    # 一批默认 20 个、并发上限 16，最多两波，波内每号 ≤3s，整体给足 12s。
+    nicks = call(
+        _fetch_batch(qq(), rows, _QQ_POOL, _QQ_STRANGER_TIMEOUT),
+        timeout=12.0,
+        what="一键刷新 QQ 资料",
+    )
+
     updated = 0
     failed = 0
-    last_id = after_id
     for row in rows:
-        last_id = row["id"]
-        try:
-            info = qq_sync().get_stranger_info(int(row["uuid"]))
-        except Exception:
-            failed += 1
-            continue
-        fields = {"avatar_url": avatar_of(row["uuid"])}
-        nick = str((info or {}).get("nickname") or "").strip()
+        uuid = row["uuid"]
+        nick = nicks.get(uuid, "")
+        fields = {"avatar_url": avatar_of(uuid)}
         if nick:
             fields["name"] = nick
         try:
@@ -147,12 +189,13 @@ def social_refresh_all():
         except Exception:
             failed += 1
             continue
-        if info:
+        if nick:
             updated += 1
         else:
             failed += 1
 
-    return ok(updated=updated, failed=failed, next_after_id=last_id,
+    return ok(updated=updated, failed=failed,
+              next_after_id=rows[-1]["id"],
               remaining=max(0, remaining - len(rows)))
 
 

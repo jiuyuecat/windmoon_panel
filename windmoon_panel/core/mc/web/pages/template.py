@@ -573,7 +573,7 @@ _JS = r'''
 
 def get_html() -> str:
     body = head(
-        "图片模板", "上传模板包、配触发词、试渲染一张看看效果",
+        "图片模板", "",
         actions='<button class="btn btn--primary" id="mc-tpl-upload" type="button">'
                 + ICON("upload") + ' 上传模板包</button>')
 
@@ -584,7 +584,7 @@ def get_html() -> str:
     )
 
     body += '<div style="margin-top:16px">' + card(
-        "模板包", "EasyBot 的模板包可以直接上传使用；模板跑在无头浏览器里",
+        "模板包", "",
         icon="cubes",
         actions=search_box("mc-tpl-search", "搜索包名 / 作者") +
                 '<span class="hint" id="mc-tpl-hint"></span>',

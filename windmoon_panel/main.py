@@ -82,7 +82,7 @@ PANEL_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.11.4")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.11.5")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，

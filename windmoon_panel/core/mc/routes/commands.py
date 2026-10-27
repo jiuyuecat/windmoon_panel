@@ -189,7 +189,7 @@ def console_run():
     # 里的 bridge 变成局部变量，右边的 bridge() 反而读不到（UnboundLocalError）。
     b = bridge()
     if b is None:
-        return fail("双向桥未启用（MC 服务器 → 桥接参数里可以打开）")
+        return fail("双向桥未运行（面板 → 玩家反馈 → 桥接参数）")
 
     payload = body()
     command = str(payload.get("command") or "").strip()

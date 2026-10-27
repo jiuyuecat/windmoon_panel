@@ -305,12 +305,12 @@ _JS = r'''
 
 def get_html() -> str:
     body = head(
-        "玩家管理", "玩家档案、绑定关系、归属服务器与历史记录",
+        "玩家管理", "",
         actions='<button class="btn btn--sm btn--primary" id="mc-players-add" type="button">'
                 '<svg class="ic ic-13"><use href="/static/icons.svg#i-user-plus"></use></svg>新建玩家</button>'
     )
     body += card(
-        "全部玩家", "点一行看详情。搜索支持游戏名、UUID、绑定的 QQ 号。",
+        "全部玩家", "",
         icon="users",
         actions=(search_box("mc-players-q", "搜游戏名 / UUID / QQ…",
                             extra='<select class="input" id="mc-players-server" '

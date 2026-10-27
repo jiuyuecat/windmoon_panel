@@ -240,7 +240,7 @@ _JS = r'''
 
 def get_html() -> str:
     body = head(
-        "群组管理", "机器人所在的 QQ 群",
+        "群组管理", "",
         actions='<span class="badge" id="mc-groups-qq">–</span>'
                 '<button class="btn btn--sm btn--primary" id="mc-groups-sync" type="button">'
                 '<svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>从 QQ 刷新</button>'

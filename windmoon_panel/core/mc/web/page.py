@@ -1,8 +1,11 @@
-"""「MC 服务器」管理页 —— 服务器清单、密钥、在线状态、转发设置与桥接参数。
+"""「MC 服务器」管理页 —— 服务器清单、密钥、在线状态与转发设置。
 
 玩家反馈（原「玩家工单」）在 2.5.0 拆去了「扩展管理 → 玩家反馈」，这一页只留
 和服务器本身有关的东西。数据接口没变（`/api/mc/admin/ticket/*` 还在），只是
 页面上不再有那一块。
+
+**桥接参数**也在 3.11.5 搬去了「玩家反馈」页（放在反馈列表上面）—— 双向桥是
+收工单那条链路的入口，跟着工单放更顺路。
 """
 
 from .kit import JS_KIT, card
@@ -228,51 +231,8 @@ def get_html():
   </div>
 </div>
 
-<!-- 桥接参数。上一张就是 .card（转发设置），16px 由 CSS 的 .card + .card 给；
-     行内那句 margin-top:16px 一直和它重复，顺手去掉，免得两个来源各写一份。 -->
-<div class="card">
-  <div class="card-head">
-    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-sliders"></use></svg>
-    <div><h3>桥接参数</h3></div>
-  </div>
-  <div class="card-body">
-    <div class="grid cols-2" style="gap:16px 24px">
-      <div class="row between items-center">
-        <div>
-          <div class="text-sm">启用双向桥</div>
-          <div class="hint">关掉后面板不再监听桥端口，MC 服务器将无法连接</div>
-        </div>
-        <span class="switch shrink-0"><input type="checkbox" id="mc-ws-enabled"><i></i></span>
-      </div>
-      <div>
-        <label class="text-sm" for="mc-ws-port">监听端口</label>
-        <input class="input mt-1" id="mc-ws-port" type="text" inputmode="numeric" placeholder="24770">
-      </div>
-      <div>
-        <label class="text-sm" for="mc-ws-host">监听地址</label>
-        <input class="input mt-1" id="mc-ws-host" type="text" placeholder="0.0.0.0">
-        <div class="hint mt-1">0.0.0.0 = 所有网卡都收；填内网 IP 可限制只让本机网络连</div>
-      </div>
-      <div>
-        <label class="text-sm" for="mc-hb">心跳超时（秒）</label>
-        <input class="input mt-1" id="mc-hb" type="text" inputmode="numeric" placeholder="180">
-        <div class="hint mt-1">超过这么久没收到心跳就当作掉线，最小 30 秒</div>
-      </div>
-    </div>
-    <div class="mt-1" style="margin-top:16px">
-      <label class="text-sm" for="mc-tpl">反馈文本模板</label>
-      <textarea class="input mt-1" id="mc-tpl" rows="4" style="width:100%;font-family:monospace"></textarea>
-      <div class="hint mt-1">
-        可用占位符：{time} {player} {server} {issue} {reported_by}
-      </div>
-    </div>
-    <div class="row mt-1" style="margin-top:16px">
-      <button class="btn btn--primary" id="mc-save-bridge" type="button">
-        <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存并重启桥
-      </button>
-    </div>
-  </div>
-</div>
+<!-- 桥接参数卡已挪到「玩家反馈」页（反馈列表上方）—— 双向桥本来就是收工单那条
+     链路的一部分，放在反馈页比放在服务器页更顺路。 -->
 
 <!-- 从 EasyBot 导入数据。上一张就是 .card，16px 间距由 CSS 的 .card + .card 给。 -->
 '''
@@ -391,12 +351,6 @@ def get_html():
     $('mc-group').value = c.forward_group || '';
     $('mc-notify-online').checked = c.notify_online !== false;
     $('mc-notify-offline').checked = c.notify_offline !== false;
-
-    $('mc-ws-enabled').checked = c.ws_enabled !== false;
-    $('mc-ws-port').value = c.ws_port || 24770;
-    $('mc-ws-host').value = c.ws_host || '0.0.0.0';
-    $('mc-hb').value = c.heartbeat_timeout || 180;
-    $('mc-tpl').value = c.ticket_template || '';
 
     var badge = $('mc-qq-badge');
     if (S.qqConnected) {
@@ -567,21 +521,6 @@ def get_html():
       notify_offline: $('mc-notify-offline').checked
     };
     WM.busy($('mc-save'), '保存中');
-    WM.fetchJSON(API.settings, { method: 'POST', body: body }).then(function (res) {
-      WM.toast(res.message, res.ok ? 'ok' : 'danger');
-      if (res.ok) load(false);
-    });
-  });
-
-  $('mc-save-bridge').addEventListener('click', function () {
-    var body = {
-      ws_enabled: $('mc-ws-enabled').checked,
-      ws_port: ($('mc-ws-port').value || '').trim(),
-      ws_host: ($('mc-ws-host').value || '').trim(),
-      heartbeat_timeout: ($('mc-hb').value || '').trim(),
-      ticket_template: $('mc-tpl').value
-    };
-    WM.busy($('mc-save-bridge'), '保存中');
     WM.fetchJSON(API.settings, { method: 'POST', body: body }).then(function (res) {
       WM.toast(res.message, res.ok ? 'ok' : 'danger');
       if (res.ok) load(false);
