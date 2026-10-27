@@ -170,16 +170,6 @@ DEFAULTS: Dict[str, Any] = {
         "renamePassAdmin": False,
     },
 
-    # ---- 远程命令（对应 dp/robot.json 的 rconOptions）----
-    # keys 是 EasyBot 的原始结构：[{key: 分组名, servers: [服务器 id, …]}]，
-    # 面板按它渲染「命令分组」；下发时选中的分组决定命令发给哪些服。
-    "console_options": {
-        "keys": [],
-        "image_mode": False,
-        "permissions": PERM_GROUP_ADMIN,
-        "forward_group": 0,            # 面板自加：控制台回显是否顺带发到某个群
-    },
-
     # ---- 图片模板：关键词（对应 dp/template_keywords.json）----
     "template_keywords": {
         "kvs": {},

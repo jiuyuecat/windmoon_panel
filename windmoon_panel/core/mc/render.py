@@ -174,37 +174,6 @@ async def command_card(cmd: dict = None, body: str = "", base: dict = None) -> s
 
 
 # ======================================================================
-# 挂钩：远程命令控制台出图
-# ======================================================================
-
-async def console_card(title: str = "", command: str = "", operator: str = "",
-                       results: list = None, lines: list = None) -> str:
-    """远程命令的控制台回显图。"""
-    results = results or []
-    rows = []
-    for r in results:
-        ok_ = bool(r.get("success"))
-        rows.append(
-            '<div class="row"><span class="k">%s</span><span class="v">%s</span></div>'
-            % (_esc(str(r.get("name") or "")),
-               _esc(strip_colors(str(r.get("result") or ""))) or
-               ('<span class="tag">成功</span>' if ok_ else '<span class="tag">失败</span>')))
-    if not rows:
-        for line in (lines or []):
-            rows.append('<div class="row"><span class="v">%s</span></div>'
-                        % _esc(strip_colors(line)))
-    html = _page(
-        '<div class="card">'
-        '<div class="hd"><span class="title">%s</span>'
-        '<span class="tag">%s</span></div>%s'
-        '<div class="ft">Windmoon Panel</div></div>'
-        % (_esc(strip_colors(title) or "远程命令"),
-           _esc(strip_colors(operator) or "面板"),
-           "".join(rows) or '<div class="row"><span class="v">（没有输出）</span></div>'))
-    return await _render(html, width=640)
-
-
-# ======================================================================
 
 def _esc(text: str) -> str:
     return (str(text or "")

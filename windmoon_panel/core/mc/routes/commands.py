@@ -17,10 +17,8 @@ import uuid
 
 from flask import request
 
-from .. import commands as engine
 from .. import db, settings, words
-from ..ctx import (bridge, call, live_server_ids, qq_available, send_group,
-                   server_label, server_options)
+from ..ctx import bridge, call, live_server_ids, server_label, server_options
 from ..render import strip_colors
 from .common import atoi, body, fail, ok, truthy
 
@@ -173,62 +171,19 @@ def command_duplicate():
 # ======================================================================
 
 def console_get():
-    """远程命令页的配置：命令分组、图片模式、回显群。"""
-    cfg = settings.get("console_options")
-    groups = []
-    for item in (cfg.get("keys") or []):
-        if not isinstance(item, dict):
-            continue
-        groups.append({"key": str(item.get("key") or ""),
-                       "servers": [str(s) for s in (item.get("servers") or [])]})
-
-    servers = server_options()
-    known = {str(s["id"]) for s in servers}
-    grouped = {s for g in groups for s in g["servers"]}
+    """远程命令页需要的数据：可选服务器与在线状态（下拉框用）。"""
     return ok(
-        config={**cfg, "keys": groups},
-        servers=servers,
+        servers=server_options(),
         online=live_server_ids(),
-        groups=[{"group_id": g["group_id"], "name": g["name"]} for g in db.list_groups()],
-        ungrouped=[s["id"] for s in servers if str(s["id"]) not in grouped],
-        stale=sorted(grouped - known),
     )
 
 
-def console_save():
-    """保存远程命令设置。分组（keys）整段替换 —— 页面上是一整块编辑区。"""
-    payload = body()
-    cfg = settings.get("console_options")
-
-    if "keys" in payload:
-        known = {str(s["id"]) for s in server_options()}
-        groups = []
-        for item in (payload.get("keys") or []):
-            if not isinstance(item, dict):
-                continue
-            name = str(item.get("key") or "").strip()
-            if not name:
-                continue
-            servers = [str(s) for s in (item.get("servers") or []) if str(s) in known]
-            groups.append({"key": name, "servers": servers})
-        cfg["keys"] = groups
-
-    if "image_mode" in payload:
-        cfg["image_mode"] = truthy(payload.get("image_mode"))
-    if "forward_group" in payload:
-        cfg["forward_group"] = atoi(payload.get("forward_group"), 0, low=0)
-
-    settings.save("console_options", cfg)
-    saved = settings.get("console_options")
-    return ok(message="远程命令设置已保存", config={**saved, "keys": saved.get("keys") or []})
-
-
 def console_run():
-    """给一台或多台服务器下发命令，结果写进控制台历史。
+    """给一台服务器下发命令，结果写进控制台历史。
 
-    `server_ids` 一次可以给多台 —— 页面上选了「命令分组」就是这个形状。
-    逐台下发、逐台记历史，某台不在线**不影响**其他台：批量下发的场景里，
-    因为一台服没连上就整批不发，是最容易让人以为功能坏了的行为。
+    接口仍接受 `server_ids` 数组（保留批量形状），页面上从下拉框只选一台。
+    某台不在线不影响其他台：批量下发的场景里，因为一台服没连上就整批不发，
+    是最容易让人以为功能坏了的行为。
     """
     # 局部变量别叫 bridge：它和模块顶部导入的 bridge() 同名，赋值会让整个函数
     # 里的 bridge 变成局部变量，右边的 bridge() 反而读不到（UnboundLocalError）。
@@ -310,38 +265,7 @@ def console_run():
         message = f"{len(done)} 台成功" + (f"，{len(failed)} 台失败" if failed else "")
 
     return ok(results=results, message=message,
-              forward_error=_forward_console(results, command, operator),
               success_count=len(done), fail_count=len(failed))
-
-
-def _forward_console(results, command: str, operator: str) -> str:
-    """把这次下发与结果发到回显群（`console_options.forward_group`）。
-
-    回显群是**面板自加**的字段（EasyBot 的 rconOptions 里没有），空着就不发。
-    发失败只返回一句原因，不影响下发结果本身 —— 命令已经在服务器上跑过了。
-    """
-    cfg = settings.get("console_options") or {}
-    gid = atoi(cfg.get("forward_group"), 0, low=0)
-    if not gid:
-        return ""
-    if not qq_available():
-        return "QQ 没连接，没能回显"
-
-    lines = [f"【远程命令】{operator}：{command}"]
-    for r in results:
-        head = f"{r['name']}：" if len(results) > 1 else ""
-        lines.append(f"{head}{r['result']}")
-    text = "\n".join(lines)
-
-    if cfg.get("image_mode"):
-        image = call(engine.render_or_empty(
-            "console_card", title="远程命令", command=command, operator=operator,
-            results=results, lines=lines), timeout=25, what="渲染控制台图片")
-        if image:
-            text = f"[CQ:image,file={image}]"
-
-    sent, err = send_group(gid, text)
-    return "" if sent else f"回显失败：{err}"
 
 
 def console_history():
@@ -513,7 +437,6 @@ ROUTES = [
     (command_delete, "/api/mc/admin/commands/delete", ["POST"]),
     (command_duplicate, "/api/mc/admin/commands/duplicate", ["POST"]),
     (console_get, "/api/mc/admin/console/options", ["GET"]),
-    (console_save, "/api/mc/admin/console/options/save", ["POST"]),
     (console_run, "/api/mc/admin/console/run", ["POST"]),
     (console_history, "/api/mc/admin/console", ["GET"]),
     (console_clear, "/api/mc/admin/console/clear", ["POST"]),

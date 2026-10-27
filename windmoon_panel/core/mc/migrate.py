@@ -354,7 +354,7 @@ def _migrate_configs(easybot_dir: str, report, logger) -> None:
         settings.save(key, data)
         report["configs"].append(filename)
 
-    # ---- robot.json：拆成「群名片」与「远程命令」两份 ----
+    # ---- robot.json：群名片设置（rconOptions 那套命令分组已删除，不再导入）----
     robot = _read_json(os.path.join(dp, "robot.json"))
     if isinstance(robot, dict):
         settings.save("rename_options", {
@@ -364,31 +364,7 @@ def _migrate_configs(easybot_dir: str, report, logger) -> None:
             "renamePassOwner": bool(robot.get("renamePassOwner", True)),
             "renamePassAdmin": bool(robot.get("renamePassAdmin")),
         })
-        # rconOptions.keys 里的 servers 存的是 EasyBot 的 Token，换成我们的服务器 id；
-        # 对不上的保留原值并在报告里提一句（服务器可能早就删了）
-        rcon = robot.get("rconOptions") or {}
-        keys, unmapped = [], 0
-        for item in (rcon.get("keys") or []):
-            if not isinstance(item, dict):
-                continue
-            mapped = []
-            for token in (item.get("servers") or []):
-                ours = _server_of_token(str(token))
-                if ours:
-                    mapped.append(ours)
-                else:
-                    unmapped += 1
-            keys.append({"key": str(item.get("key") or ""), "servers": mapped})
-        settings.save("console_options", {
-            "keys": keys,
-            "image_mode": bool(rcon.get("image_mode")),
-            "permissions": int(rcon.get("permissions", 1) or 1),
-            "forward_group": 0,
-        })
-        report["configs"] += ["robot.json (rename_options)", "robot.json (console_options)"]
-        if unmapped:
-            report["warnings"].append(
-                f"远程命令有 {unmapped} 个服务器 Token 对不上，相关分组里的服务器会少几个")
+        report["configs"].append("robot.json (rename_options)")
 
     _log(logger, f"配置: {len(report['configs'])} 份")
 
