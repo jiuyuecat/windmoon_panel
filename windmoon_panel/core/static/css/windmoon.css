@@ -9,19 +9,36 @@
      2. 基础与图标
      3. 小工具类（.flex/.mt-2 这种）
      4. 组件（card / btn / table / modal / toast …）
-     5. 骨架布局（sidebar / topbar / auth）
-     6. 响应式
+     5. 插件卡片（.plug-*）
+     6. 骨架布局（sidebar / topbar / auth）
+     7. 响应式
    ========================================================================== */
 
 /* ====================== 1. 令牌 ====================== */
 
 :root {
-  /* 监控大屏浅色主题：发丝边框、纯白面、蓝强调 */
-  --bg:            #f8fafc;
-  --surface:       #ffffff;
-  --surface-2:     #f1f5f9;
-  --border:        #e2e8f0;
-  --border-strong: #cbd5e1;
+  /* 浅色主题：淡灰紫底 + 三层极淡渐变 + 半透明玻璃面。
+     底色刻意不用纯白 —— 纯白底上再压半透明白卡片会糊成一片、看不出层次；
+     灰紫底能让卡片的「白」和背景的「粉蓝青」同时透出来，才有玻璃感。 */
+  --bg:            #f2f2f7;
+
+  /* 背景渐变层：三团 radial-gradient 叠在 --bg 上（粉紫 / 淡蓝 / 淡青）。
+     alpha 都压得很低、边缘在 60% 附近就收到 transparent，作用只是让页面
+     有氛围、不抢内容的注意力 —— 真正的层次由上面那层半透明白卡片来给。 */
+  --bg-grad:
+    radial-gradient(1250px 700px at 2% -16%, rgba(255,206,232,.95), transparent 66%),
+    radial-gradient(1150px 640px at 97% -10%, rgba(198,220,255,.95), transparent 62%),
+    radial-gradient(1050px 760px at 50% 116%, rgba(196,243,238,.92), transparent 64%),
+    var(--bg);
+
+  --surface:       rgba(255,255,255,.62);   /* 玻璃面：卡片 / 浮层 */
+  /* 次级底比玻璃面更「实」一点、也更深一点：内层小块（仪表盘那些小格子）
+     画的是白色描边 --border，白描边压在近白底上会看不见，这层底色就是
+     用来给白色描边当参照物的 —— 深一点，白边才浮得出来。 */
+  --surface-2:     rgba(226,231,240,.58);
+  --surface-solid: rgba(255,255,255,.88);   /* 输入框这类「要读字」的面，要更实 */
+  --border:        rgba(255,255,255,.72);   /* 玻璃的白边：浮在渐变上才看得到 */
+  --border-strong: rgba(15,23,42,.13);      /* 要看得见的那根发丝线（分隔线用这个） */
 
   --text:   #0f172a;
   --muted:  #64748b;
@@ -30,7 +47,27 @@
   --primary:       #2563eb;
   --primary-hover: #1d4ed8;
   --primary-soft:  #eff6ff;
-  --primary-fg:    #ffffff;
+  --primary-fg:    #f8f9fc;
+
+  /* 开关滑块。单独给一个令牌：纯白滑块在浅色主题里会「糊」在轨道上，
+     偏一点点冷灰反而更像实体按键。 */
+  --knob: #f7f7f9;
+
+  /* 毛玻璃滤镜。模糊半径不能太大：背景那三团渐变本身就是大色块，
+     模糊一上去就只剩下「色晕」，看不出玻璃。14px + 一点饱和度提升，
+     刚好把色块揉成柔光、同时保留一点彩度。 */
+  --glass: blur(14px) saturate(1.25);
+
+  /* 左下角操作按钮（切换主题 / 退出登录）—— 淡粉暖色系 */
+  --side-btn-bg:        rgba(253,226,238,.78);
+  --side-btn-bg-hover:  rgba(248,203,224,.95);
+  --side-btn-fg:        #a83a68;
+  --side-btn-bg-danger: rgba(255,235,229,.80);
+  --side-btn-fg-danger: #c0523c;
+
+  /* 插件卡片：版本号小胶囊（粉） */
+  --plug-ver-bg: #fde2ef;
+  --plug-ver-fg: #c2417d;
 
   --ok:      #059669;  --ok-soft:     #ecfdf5;
   --warn:    #d97706;  --warn-soft:   #fffbeb;
@@ -47,9 +84,12 @@
   --chart-net: #8b5cf6;
 
   --r-sm: 8px;  --r: 12px;  --r-lg: 16px;
-  --sh-sm: 0 1px 3px rgba(2,6,23,.05);
-  --sh:    0 1px 3px rgba(2,6,23,.06), 0 1px 2px rgba(2,6,23,.04);
-  --sh-lg: 0 12px 32px rgba(2,6,23,.10);
+  /* 浅色下的阴影带一点紫灰调，不用纯黑 —— 纯黑阴影压在淡紫渐变上会显脏。
+     而且玻璃面的边框是白色的、边框本身不出彩，就全靠这层阴影把卡片「托」起来，
+     所以这层阴影要比原来稍重一点。 */
+  --sh-sm: 0 1px 2px rgba(2,6,23,.05), 0 2px 8px rgba(120,100,160,.06);
+  --sh:    0 1px 3px rgba(2,6,23,.06), 0 6px 18px rgba(120,100,160,.08);
+  --sh-lg: 0 12px 32px rgba(70,50,110,.14);
 
   --sidebar-w: 240px;
   /* 顶栏和左侧品牌行共用这一根底边线，高度必须一起变 —— 只调其中一个，
@@ -57,22 +97,45 @@
   --topbar-h:  64px;
 }
 
-/* 深色主题：只覆盖令牌，组件一行都不用改（监控大屏深色，发丝位阶，深蓝灰） */
+/* 深色主题：只覆盖令牌，组件一行都不用改。
+   底色从「接近纯黑」换成了有质感的深灰 —— 纯黑底上任何阴影都看不见，
+   卡片糊成一片；深灰底 + 半透明玻璃面才有前后层次。 */
 :root[data-theme="dark"] {
-  --bg:            #09090b;
-  --surface:       #121214;
-  --surface-2:     #18181b;
-  --border:        #27272a;
-  --border-strong: #3f3f46;
+  --bg:            #1e1e1e;
+  --surface:       rgba(46,46,50,.72);
+  --surface-2:     rgba(58,58,64,.60);
+  --surface-solid: rgba(38,38,42,.92);
+  --border:        rgba(255,255,255,.10);
+  --border-strong: rgba(255,255,255,.20);
 
-  --text:   #fafafa;
-  --muted:  #a1a1aa;
-  --subtle: #52525b;
+  /* 深色下的渐变层：同样三色，但换成低饱和的深色调（紫 / 蓝 / 青），
+     alpha 也压低 —— 深色主题里背景太亮会把卡片「洗」白。 */
+  --bg-grad:
+    radial-gradient(1200px 620px at 6% -14%, rgba(96,66,120,.38), transparent 62%),
+    radial-gradient(1100px 560px at 94% -8%, rgba(56,86,140,.38), transparent 58%),
+    radial-gradient(1000px 700px at 52% 112%, rgba(52,116,110,.36), transparent 60%),
+    var(--bg);
+
+  --text:   #f2f2f4;
+  --muted:  #b4b4bd;
+  --subtle: #85858f;
 
   --primary:       #3b82f6;
   --primary-hover: #2563eb;
   --primary-soft:  #1e293b;
-  --primary-fg:    #ffffff;
+  --primary-fg:    #f8f9fc;
+
+  --knob: #ececf1;
+
+  /* 深色下的侧栏按钮：底色压深一档，文字提到粉亮的程度才看得清 */
+  --side-btn-bg:        rgba(96,44,74,.62);
+  --side-btn-bg-hover:  rgba(120,54,90,.80);
+  --side-btn-fg:        #f0a7c8;
+  --side-btn-bg-danger: rgba(96,46,38,.62);
+  --side-btn-fg-danger: #f2a58f;
+
+  --plug-ver-bg: rgba(120,58,90,.50);
+  --plug-ver-fg: #f0a7c8;
 
   --ok:     #10b981;  --ok-soft:     #0d2a1f;
   --warn:   #f59e0b;  --warn-soft:   #2a2110;
@@ -84,9 +147,10 @@
   --chart-mem: #34d399;
   --chart-net: #a78bfa;
 
-  --sh-sm: 0 1px 3px rgba(0,0,0,.4);
-  --sh:    0 1px 3px rgba(0,0,0,.45);
-  --sh-lg: 0 12px 32px rgba(0,0,0,.55);
+  /* 阴影不用纯黑半透明 —— 纯黑在深灰底上会显出脏边，改用带蓝的深灰 */
+  --sh-sm: 0 1px 3px rgba(20,20,24,.45);
+  --sh:    0 1px 3px rgba(20,20,24,.50);
+  --sh-lg: 0 12px 32px rgba(20,20,24,.55);
 
   color-scheme: dark;
 }
@@ -97,7 +161,10 @@
 html, body { height: 100%; }
 body {
   margin: 0;
-  background: var(--bg);
+  /* 渐变铺满整屏：background-attachment:fixed 让背景按视口定位，
+     页面滚多长都不会在边缘露出底下的纯色（普通 background 就会滚出去）。 */
+  background: var(--bg-grad);
+  background-attachment: fixed;
   color: var(--text);
   font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
         "Hiragino Sans GB", "Microsoft YaHei", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -112,7 +179,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; }
 p { margin: 0; }
 button { font: inherit; cursor: pointer; color: inherit; }
 code, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .92em; }
-code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border); }
+code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border-strong); }
 ::selection { background: var(--primary-soft); }
 
 /* 图标：<svg class="ic"><use href="/static/icons.svg#i-refresh"></use></svg> */
@@ -182,10 +249,20 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .page-head .actions { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 /* ---- 卡片 ---- */
+/* 卡片是「浮在渐变上」的一层，所以必须是半透明的 + 毛玻璃：
+   背景色不给透明度，backdrop-filter 就等于白干（模糊的是卡片自己的底色，
+   什么都看不出来）。--surface 已经是半透明白，所以这里直接用。 */
 .card {
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--r); box-shadow: var(--sh-sm); overflow: hidden;
+  backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
 }
+/* --border 是「玻璃的白边」，浮在页面渐变上的外框用它才好看；
+   但它压在白色卡片里就等于白线画白底 —— 看不见。所以内容区里把
+   --border 重定向到 --border-strong：卡片内部的分隔线（包括别的模板里
+   直接写 var(--border) 的那些）自动换成看得见的发丝线，不用逐个模板去改。 */
+.card-body, .card-head, .card-foot, .plug-card, .modal-body, .modal-foot
+  { --border: var(--border-strong); }
 /* 竖向堆叠的卡片之间留 16px。注意下面两条：这条只该管「直上直下」的卡片，
    网格 / 横向排列里的卡片不能吃它 —— 那些容器自己有 gap，再叠一个上边距会让
    第二张起整体下沉 16px、高度还矮 16px。仪表盘那排磁贴就踩过：四张里后三张
@@ -198,7 +275,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .card + .grid, .grid + .grid, .grid + .card { margin-top: 16px; }
 .card-head {
   display: flex; align-items: center; gap: 12px;
-  padding: 14px 18px; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+  padding: 14px 18px; border-bottom: 1px solid var(--border-strong); flex-wrap: wrap;
 }
 .card-head h3 { font-size: 14.5px; }
 .card-head p { font-size: 12px; color: var(--subtle); margin-top: 2px; }
@@ -206,7 +283,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .card-body { padding: 18px; }
 .card-body.tight { padding: 0; }
 .card-foot {
-  padding: 12px 18px; border-top: 1px solid var(--border);
+  padding: 12px 18px; border-top: 1px solid var(--border-strong);
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   background: var(--surface-2);
 }
@@ -244,8 +321,8 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
   border: 1px solid var(--border-strong); border-radius: var(--r-sm);
   background-color: var(--surface-2);
   background-image:
-    repeating-linear-gradient(to right,  var(--border) 0 1px, transparent 1px 10%),
-    repeating-linear-gradient(to bottom, var(--border) 0 1px, transparent 1px 25%);
+    repeating-linear-gradient(to right,  var(--border-strong) 0 1px, transparent 1px 10%),
+    repeating-linear-gradient(to bottom, var(--border-strong) 0 1px, transparent 1px 25%);
 }
 .chart--cpu { --chart-color: var(--chart-cpu); }
 .chart--mem { --chart-color: var(--chart-mem); }
@@ -290,7 +367,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .btn--primary { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); }
 .btn--primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
-.btn--danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn--danger { background: var(--danger); border-color: var(--danger); color: var(--primary-fg); }
 .btn--danger:hover { filter: brightness(.94); }
 .btn--ghost { border-color: transparent; background: transparent; color: var(--muted); }
 .btn--ghost:hover { background: var(--surface-2); color: var(--text); }
@@ -303,7 +380,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .badge {
   display: inline-flex; align-items: center; gap: 5px;
   padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
-  background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--muted); border: 1px solid var(--border-strong);
   white-space: nowrap;
 }
 .badge--ok      { background: var(--ok-soft);      color: var(--ok);      border-color: transparent; }
@@ -320,8 +397,10 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .field > label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .hint { font-size: 11.5px; color: var(--subtle); line-height: 1.55; }
 .input, .select, .textarea {
+  /* 输入框用更实的底（--surface-solid）：卡片是半透明白，输入框再半透明的话
+     背景渐变会从字缝里透出来，浅色主题下几乎看不清输入内容。 */
   width: 100%; padding: 7px 10px; border-radius: var(--r-sm);
-  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+  border: 1px solid var(--border-strong); background: var(--surface-solid); color: var(--text);
   font: inherit; font-size: 13px; outline: none;
   transition: border-color .12s, box-shadow .12s;
 }
@@ -351,7 +430,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 }
 .switch i::after {
   content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px;
-  border-radius: 50%; background: #fff; box-shadow: var(--sh-sm); transition: transform .16s;
+  border-radius: 50%; background: var(--knob); box-shadow: var(--sh-sm); transition: transform .16s;
 }
 .switch input:checked + i { background: var(--primary); }
 .switch input:checked + i::after { transform: translateX(16px); }
@@ -369,7 +448,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 
 /* 分段选择 */
 .segmented { display: inline-flex; padding: 3px; gap: 3px; background: var(--surface-2);
-              border: 1px solid var(--border); border-radius: var(--r-sm); }
+              border: 1px solid var(--border-strong); border-radius: var(--r-sm); }
 .segmented button {
   border: 0; background: none; padding: 4px 11px; border-radius: 5px;
   font-size: 12.5px; color: var(--muted); font-weight: 500;
@@ -378,7 +457,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .segmented button.on { background: var(--surface); color: var(--text); box-shadow: var(--sh-sm); }
 
 /* 标签页 */
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-strong); flex-wrap: wrap; }
 .tabs button {
   border: 0; background: none; padding: 10px 14px; font-size: 13px; color: var(--muted);
   border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500;
@@ -399,7 +478,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .chip {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 3px 6px 3px 10px; border-radius: 999px; font-size: 12.5px;
-  background: var(--surface-2); border: 1px solid var(--border);
+  background: var(--surface-2); border: 1px solid var(--border-strong);
 }
 .chip button {
   border: 0; background: none; padding: 2px; border-radius: 50%;
@@ -422,9 +501,9 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .table th {
   text-align: left; font-size: 11.5px; font-weight: 600; color: var(--subtle);
   text-transform: uppercase; letter-spacing: .4px;
-  padding: 10px 16px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+  padding: 10px 16px; background: var(--surface-2); border-bottom: 1px solid var(--border-strong);
 }
-.table td { padding: 11px 16px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.table td { padding: 11px 16px; border-bottom: 1px solid var(--border-strong); vertical-align: middle; }
 .table tr:last-child td { border-bottom: 0; }
 .table tbody tr:hover { background: var(--surface-2); }
 .table .right, .table th.right { text-align: right; }
@@ -433,7 +512,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 /* 通用列表项 */
 .list-item {
   display: flex; align-items: center; gap: 12px;
-  padding: 13px 16px; border-bottom: 1px solid var(--border);
+  padding: 13px 16px; border-bottom: 1px solid var(--border-strong);
 }
 .list-item:last-child { border-bottom: 0; }
 .list-item:hover { background: var(--surface-2); }
@@ -459,10 +538,10 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .pager { display: flex; align-items: center; gap: 5px; }
 .pager button {
   min-width: 30px; height: 30px; padding: 0 8px; border-radius: var(--r-sm);
-  border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: 12.5px;
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--muted); font-size: 12.5px;
 }
 .pager button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
-.pager button.on { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+.pager button.on { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); font-weight: 600; }
 .pager button:disabled { opacity: .4; cursor: not-allowed; }
 
 /* ---- 模态框 ---- */
@@ -471,28 +550,30 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
   display: flex; align-items: center; justify-content: center; padding: 20px;
   backdrop-filter: blur(2px);
 }
-:root[data-theme="dark"] .overlay { background: rgba(0,0,0,.6); }
+:root[data-theme="dark"] .overlay { background: rgba(28,28,30,.62); }
 .modal {
   width: 100%; max-width: 520px; max-height: 88vh; display: flex; flex-direction: column;
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--r-lg); box-shadow: var(--sh-lg); overflow: hidden;
+  backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
 }
 .modal--lg { max-width: 760px; }
 .modal--sm { max-width: 400px; }
 .modal-head { display: flex; align-items: center; gap: 10px; padding: 15px 18px;
-              border-bottom: 1px solid var(--border); flex: none; }
+              border-bottom: 1px solid var(--border-strong); flex: none; }
 .modal-head h3 { font-size: 15px; flex: 1; }
 .modal-body { padding: 18px; overflow-y: auto; }
 .modal-body.tight { padding: 0; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 13px 18px;
-              border-top: 1px solid var(--border); background: var(--surface-2); flex: none; }
+              border-top: 1px solid var(--border-strong); background: var(--surface-2); flex: none; }
 
 /* 下拉菜单 */
 .menu {
   position: absolute; right: 0; top: calc(100% + 4px); z-index: 60;
   min-width: 170px; padding: 5px;
-  background: var(--surface); border: 1px solid var(--border);
+  background: var(--surface); border: 1px solid var(--border-strong);
   border-radius: var(--r); box-shadow: var(--sh-lg);
+  backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
 }
 .menu button, .menu a {
   display: flex; align-items: center; gap: 8px; width: 100%;
@@ -502,7 +583,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .menu button:hover, .menu a:hover { background: var(--surface-2); }
 .menu button.danger { color: var(--danger); }
 .menu button.danger:hover { background: var(--danger-soft); }
-.menu .sep { height: 1px; background: var(--border); margin: 5px 4px; }
+.menu .sep { height: 1px; background: var(--border-strong); margin: 5px 4px; }
 .menu-wrap { position: relative; }
 
 /* ---- Toast ---- */
@@ -511,8 +592,9 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .toast {
   display: flex; align-items: center; gap: 9px; min-width: 220px; max-width: 360px;
   padding: 11px 14px; border-radius: var(--r); font-size: 13px;
-  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--sh-lg);
+  background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--sh-lg);
   animation: wm-toast-in .18s ease-out;
+  backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
 }
 .toast .ic { color: var(--ok); }
 .toast--danger .ic { color: var(--danger); }
@@ -523,8 +605,10 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 @keyframes wm-toast-out { to   { opacity: 0; transform: translateY(8px) } }
 
 /* ---- 控制台 ---- */
+/* 底色不用近纯黑：纯黑块压在深色卡片上就是一个黑洞，看不出边界。
+   #23252b 是带一点冷灰的深色，配浅色字才有「终端」的质感。 */
 .console {
-  background: #0d1117; color: #c9d1d9; border-radius: var(--r-sm);
+  background: #23252b; color: #c9d1d9; border-radius: var(--r-sm);
   font: 12.5px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   padding: 12px 14px; max-height: 40vh; overflow: auto;
 }
@@ -541,8 +625,8 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .console--wrap > div + div { margin-top: 3px; }
 
 /* 折叠面板 */
-.accordion { border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; }
-.acc-item { border-bottom: 1px solid var(--border); }
+.accordion { border: 1px solid var(--border-strong); border-radius: var(--r); overflow: hidden; }
+.acc-item { border-bottom: 1px solid var(--border-strong); }
 .acc-item:last-child { border-bottom: 0; }
 .acc-head {
   display: flex; align-items: center; gap: 10px; width: 100%;
@@ -553,7 +637,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .acc-item.open .acc-head { background: var(--surface-2); }
 .acc-head .chev { margin-left: auto; color: var(--subtle); transition: transform .18s; }
 .acc-item.open .acc-head .chev { transform: rotate(90deg); }
-.acc-body { display: none; padding: 16px; border-top: 1px solid var(--border); background: var(--surface); }
+.acc-body { display: none; padding: 16px; border-top: 1px solid var(--border-strong); background: var(--surface); }
 .acc-item.open .acc-body { display: block; }
 /* 折叠面板里嵌进去的是完整的子页面，它自带 .page-head 的 21px 大标题 ——
    嵌在卡片里会显得比父级标题还大，压小一号。 */
@@ -561,25 +645,98 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .acc-body .page-head h1 { font-size: 16px; }
 .acc-body .page-head p { font-size: 12px; }
 
-/* ====================== 5. 骨架布局 ====================== */
+/* ====================== 5. 插件卡片 ====================== */
+/* 插件管理页的卡片网格。整页只有这一套类名（.plug-*），
+   模板侧（plugins.html）按这套类名写，这里按同一套类名配样式。 */
+
+.plug-grid {
+  display: grid; gap: 16px;
+  /* auto-fill + minmax(300px,1fr)：一行能放几张放几张，
+     剩下的宽度会自动分给每一列（1fr）。窄到放不下 300px 时自动收成单列，
+     不用再写一条媒体查询。 */
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+.plug-card {
+  /* 半透明玻璃面 + 毛玻璃：和 .card 同一套思路，只是模糊半径小一点 ——
+     卡片之间的间距只有 16px，模糊太强会让相邻两张互相「吃」掉边缘。 */
+  background: var(--surface);
+  /* 描边用 --border-strong（可见的发丝线）而不是玻璃白边：插件卡是直接浮在
+     页面渐变上的，白边在浅色渐变上根本看不出来。 */
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh);
+  padding: 17px 18px;
+  /* 竖排：图标行 / 描述 / 版本行 / 底部操作条。同一行的插件卡片高度由网格拉齐，
+     底部那条用 margin-top:auto 顶到最下面（见 .plug-foot）。 */
+  display: flex; flex-direction: column; gap: 12px;
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+/* 悬停时轻微上浮 + 阴影加深，给一点「这张卡可以点」的暗示 */
+.plug-card:hover { transform: translateY(-2px); box-shadow: var(--sh-lg); }
+
+.plug-top { display: flex; align-items: center; gap: 12px; }
+.plug-icon {
+  width: 44px; height: 44px; border-radius: 50%; flex: none;
+  display: grid; place-items: center;
+  font-size: 19px; font-weight: 700; color: var(--knob);
+  /* 圆块的底色由 --hue 决定。
+     注意：--hue 是**前端在元素的 style 上设的**（el.style.setProperty('--hue', 210)），
+     不要指望 data-hue="210" 能被 CSS 读到 —— attr() 至今只在 content 属性上
+     有实际支持，用它取自定义属性会静默失效。这里写死 fallback 210（蓝），
+     JS 没设 --hue 时就是统一的蓝色圆块，不会变成透明。
+     颜色用逗号的老写法 hsl(h, s%, l%)：它比空格分隔的新写法兼容性好，
+     而 var() 代入的又必须是个纯数字（150 而不是 150deg），
+     两种写法对 var() 的要求是一样的，所以没理由不用兼容面更广的那个。 */
+  background: hsl(var(--hue, 210), 72%, 60%);
+  box-shadow: 0 2px 8px hsla(var(--hue, 210), 60%, 50%, .28);
+}
+.plug-ident { flex: 1; min-width: 0; }
+.plug-name { font-size: 14.5px; font-weight: 600; line-height: 1.35; }
+.plug-author { font-size: 12px; color: var(--subtle); margin-top: 1px; }
+.plug-state { flex: none; }
+
+.plug-desc {
+  font-size: 12.5px; color: var(--muted); line-height: 1.6;
+  /* 描述长度不可控，让它自己换行、别把卡片撑得老高 */
+  overflow-wrap: anywhere;
+}
+.plug-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* 版本号做成粉色小胶囊（参考图里那枚粉色的 v1.0.0） */
+.plug-ver { background: var(--plug-ver-bg); color: var(--plug-ver-fg); border-color: transparent; }
+.plug-note { font-size: 11.5px; color: var(--subtle); }
+
+.plug-foot {
+  border-top: 1px solid var(--border-strong); padding-top: 12px;
+  display: flex; align-items: center; gap: 8px;
+  /* 顶到卡片底部：同一行里描述长短不一，底部操作条要齐平 */
+  margin-top: auto;
+}
+.plug-toggle-txt { font-size: 12.5px; color: var(--muted); }
+
+/* ====================== 6. 骨架布局 ====================== */
 
 .app { display: flex; min-height: 100vh; }
 
 .sidebar {
   width: var(--sidebar-w); flex: none;
-  background: var(--surface); border-right: 1px solid var(--border);
+  background: var(--surface); border-right: 1px solid var(--border-strong);
   display: flex; flex-direction: column;
   position: sticky; top: 0; height: 100vh; z-index: 40;
+  /* 侧边栏是浮在渐变上的一整块玻璃：透出背景的粉蓝青，
+     再用 backdrop-filter 把它揉成柔光，和右侧内容区拉开层次。 */
+  backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
 }
 .brand {
   height: var(--topbar-h); flex: none;
   display: flex; align-items: center; gap: 10px; padding: 0 16px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-strong);
 }
 .brand-mark {
   width: 32px; height: 32px; border-radius: 8px; flex: none;
   background: linear-gradient(135deg, var(--primary), var(--primary-hover));
-  display: grid; place-items: center; color: #fff;
+  display: grid; place-items: center; color: var(--primary-fg);
 }
 /* 文字块要吃掉图标右边的整条宽度，品牌名才能跟着这一格的宽度排版 */
 .brand-wrap { flex: 1; min-width: 0; overflow: hidden; }
@@ -615,17 +772,22 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .nav-parent.open .nav-caret { transform: rotate(180deg); }
 .nav-sub {
   padding-left: 12px; margin: 1px 0 4px 11px;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--border-strong);
 }
 .nav-item--child { font-size: 13px; padding: 7px 10px; }
 /* 子项不再画左侧那条主色竖条：它会跑到缩进里面去，跟顶层项的竖条对不齐，
    反而显得乱。子项靠软底色 + 主色文字区分就够了。 */
 .nav-sub .nav-item.on::before { display: none; }
 
+/* ---- 侧边栏底部：用户信息 + 两个整宽按钮 ----
+   以前是「头像 + 名字 + 一个退出图标」挤在一行（240px 宽里塞三个东西），
+   现在拆成上下两段：上面一行是用户信息，下面竖排两个整宽圆角按钮。
+   按钮整宽铺满侧边栏、图标在左文字在右，是参考图里那套「操作区」的排法。 */
 .sidebar-foot {
-  flex: none; padding: 12px; border-top: 1px solid var(--border);
-  display: flex; align-items: center; gap: 10px;
+  flex: none; padding: 12px; border-top: 1px solid var(--border-strong);
+  display: flex; flex-direction: column; gap: 10px;
 }
+.sidebar-user { display: flex; align-items: center; gap: 10px; }
 .avatar {
   width: 30px; height: 30px; border-radius: 8px; flex: none;
   background: var(--primary-soft); color: var(--primary);
@@ -636,20 +798,40 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
                        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-foot .who span { font-size: 11px; color: var(--subtle); }
 
+/* 两个操作按钮竖排 */
+.side-actions { display: flex; flex-direction: column; gap: 8px; }
+.side-action {
+  width: 100%; height: 34px; padding: 0 14px;
+  border-radius: 999px;                 /* 全圆角，跟参考图那一排胶囊一致 */
+  justify-content: flex-start; gap: 8px; /* 图标左、文字右，整体贴左 */
+  background: var(--side-btn-bg); color: var(--side-btn-fg);
+  border: 1px solid transparent;
+  font-size: 13px; font-weight: 500;
+  transition: background .12s, color .12s;
+}
+.side-action:hover { background: var(--side-btn-bg-hover); color: var(--side-btn-fg); }
+.side-action .ic { width: 15px; height: 15px; vertical-align: -3px; }
+/* 退出登录用稍暖（偏橘红）的一档，和上面那个「切换主题」区分开 */
+.side-action--danger { background: var(--side-btn-bg-danger); color: var(--side-btn-fg-danger); }
+.side-action--danger:hover { background: var(--danger-soft); color: var(--danger); }
+
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
 .topbar {
   height: var(--topbar-h); flex: none;
-  background: var(--surface); border-bottom: 1px solid var(--border);
+  background: var(--surface); border-bottom: 1px solid var(--border-strong);
   display: flex; align-items: center; gap: 12px; padding: 0 20px;
   position: sticky; top: 0; z-index: 30;
+  /* 顶栏是浮在渐变上的窄条，同样走毛玻璃 —— 半透明背景 + 背景模糊，
+     内容从底下滚过去时能看到一层柔光，层次比实色条清楚。 */
+  backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
 }
 .crumb { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--subtle); }
 .crumb b { color: var(--text); font-weight: 600; }
 .topbar .grow { flex: 1; }
 .search {
   display: flex; align-items: center; gap: 7px;
-  background: var(--surface-2); border: 1px solid var(--border);
+  background: var(--surface-2); border: 1px solid var(--border-strong);
   border-radius: var(--r-sm); padding: 6px 10px; width: 220px; color: var(--subtle);
 }
 .search input { border: 0; background: none; outline: none; width: 100%;
@@ -669,7 +851,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .lay-list { display: flex; flex-direction: column; gap: 6px; }
 .lay-item {
   display: flex; align-items: center; gap: 10px;
-  padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--r-sm);
+  padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: var(--r-sm);
   background: var(--surface); transition: border-color .12s, box-shadow .12s, opacity .12s;
 }
 .lay-item .grip { color: var(--subtle); cursor: grab; flex: none; }
@@ -694,7 +876,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .lay-editbar {
   display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px;
   padding: 4px 2px 10px; margin-bottom: 8px;
-  border-bottom: 1px dashed var(--border);
+  border-bottom: 1px dashed var(--border-strong);
 }
 .lay-editbar-tip {
   display: flex; align-items: center; gap: 5px; flex: 1 1 100%;
@@ -742,27 +924,30 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 /* ---- 登录 / 注册 ---- */
 .auth {
   min-height: 100vh; display: grid; place-items: center; padding: 24px;
-  background: radial-gradient(1100px 500px at 50% -8%, var(--primary-soft), transparent 70%), var(--bg);
+  /* 登录页也走同一套渐变底，跟面板内部是同一张皮 */
+  background: var(--bg-grad);
+  background-attachment: fixed;
 }
 .auth-card {
   width: 100%; max-width: 380px; background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--r-lg);
   box-shadow: var(--sh-lg); padding: 28px;
+  backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
 }
 .auth-mark {
   width: 44px; height: 44px; border-radius: 12px; margin: 0 auto 14px;
   background: linear-gradient(135deg, var(--primary), var(--primary-hover));
-  display: grid; place-items: center; color: #fff; box-shadow: var(--sh);
+  display: grid; place-items: center; color: var(--primary-fg); box-shadow: var(--sh);
 }
 .auth h1 { font-size: 19px; text-align: center; }
 .auth-sub { text-align: center; color: var(--muted); font-size: 13px; margin: 4px 0 22px; }
 .auth form { display: flex; flex-direction: column; gap: 14px; }
 .auth .btn { height: 38px; width: 100%; margin-top: 4px; }
 .auth-foot { text-align: center; font-size: 12.5px; color: var(--subtle); margin-top: 18px;
-             padding-top: 16px; border-top: 1px solid var(--border); }
+             padding-top: 16px; border-top: 1px solid var(--border-strong); }
 .auth-foot a { color: var(--primary); font-weight: 600; }
 
-/* ====================== 6. 响应式 ====================== */
+/* ====================== 7. 响应式 ====================== */
 
 .only-mobile { display: none; }
 
@@ -783,6 +968,9 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 @media (max-width: 620px) {
   .grid.cols-2, .grid.cols-3, .grid.cols-4, .grid.cols-auto, .grid.split-r
     { grid-template-columns: 1fr; }
+  /* 插件卡片同理：窄屏一律单列（auto-fill 的 minmax 本来也会收成一列，
+     这里写死是为了让 620px 断点下的行为是确定的，不靠 minmax 的计算结果）。 */
+  .plug-grid { grid-template-columns: 1fr; }
   /* 窄屏表格改为横向滚动，而不是把单元格挤成竖排文字 */
   .card-body.tight, .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .table { min-width: 520px; }

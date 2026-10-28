@@ -82,7 +82,7 @@ PANEL_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.11.5")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.11.6")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
@@ -444,6 +444,8 @@ PUBLIC_RULES = {
 ADMIN_ONLY_PAGES = {
     'admin_users',
     'settings_system', 'settings_logs',
+    # 插件管理是管理员功能：普通用户既不该进得来，也不该看到侧边栏条目
+    'plugins',
 }
 
 # mc_console 是核心模块，它的接口不在插件归属表（web_endpoint_owners）里，
@@ -617,6 +619,8 @@ def load_page(page_name):
         'settings_system': 'settings_system.html',
         'settings_logs': 'settings_logs.html',
         'admin_users': 'admin_users.html',
+        # 「插件管理」独立成顶级页面了（原先塞在系统设置页里）
+        'plugins': 'plugins.html',
     }
     if page_name in templates_map:
         return render_template(templates_map[page_name])
@@ -1220,6 +1224,8 @@ SIDEBAR_GROUPS = [
 SIDEBAR_BUILTIN_GROUP = {
     "dashboard": "main",
     "admin_users": "main",
+    # 「插件管理」是顶级条目（不是子项），跟仪表盘 / 用户管理同一层
+    "plugins": "main",
     "settings_system": "main",
     "settings_logs": "main",
 }
@@ -1238,6 +1244,8 @@ SIDEBAR_KNOWN_GROUPS = {g["key"] for g in SIDEBAR_GROUPS}
 # 「用户管理」和三个设置页都是各自唯一的入口，一律列上。
 SIDEBAR_REQUIRED = {
     "dashboard", "admin_users",
+    # 插件管理是插件的**唯一**入口，藏了就再也点不回来
+    "plugins",
     "settings_system", "settings_logs",
 }
 
@@ -1601,6 +1609,25 @@ class MainApplication:
                 _dep_check_cache[cache_key] = result
             return result
 
+        def _plugin_display_name(cfg):
+            """插件卡片上显示的名字：config.json 里的 main.name。
+
+            扫描出来的 cfg.name 本来就是 main.name，但这里直接读一次原始配置 ——
+            插件可能在扫描之后被手工改过 config.json，这时磁盘上的才是最新的。
+            读不到（文件缺失 / JSON 坏了）就返回空串，由调用方退回 cfg.name。
+            """
+            cfg_path = os.path.join(self.plugin_controller.plugin_dir,
+                                    cfg.plugin_dir_name, 'config.json')
+            try:
+                with open(cfg_path, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+            except (OSError, ValueError):
+                return ''
+            main = data.get('main')
+            if not isinstance(main, dict):
+                return ''
+            return str(main.get('name') or '').strip()
+
         def _admin_plugins_list():
             # 用缓存的扫描结果，不每次重新扫目录 —— 首次调用或热重载后会刷新。
             # 手动改了 config.json 想立刻生效的话，调一次 /api/admin/plugins/reload。
@@ -1623,6 +1650,9 @@ class MainApplication:
                 dep_check = _dep_check_cached(cfg.plugin_dir_name)
                 items.append({
                     'name': cfg.name,
+                    # 卡片上显示的「插件名」：直接取 config.json 的 main.name，
+                    # 取不到（文件缺失 / 格式坏了）就退回目录名 —— 名字总要有一个
+                    'display_name': _plugin_display_name(cfg) or cfg.name,
                     'description': cfg.description,
                     'enabled': cfg.enabled,
                     'loaded': self.plugin_controller.is_loaded(name),
@@ -1784,7 +1814,10 @@ class MainApplication:
         app.add_url_rule('/api/admin/plugins/<name>/reload', 'admin_plugin_reload', require_admin(_admin_plugin_reload), methods=['POST'])
 
         def _admin_plugin_toggle(name):
-            # 切换 config.json 中的 use 字段
+            # 切换 config.json 中的 use 字段。
+            # 请求体可带 {"enabled": true|false} —— 设成指定状态；不带就是老行为（翻转）。
+            # 前端是「开关」控件，必须能设定而不是只能翻转：一旦界面状态和
+            # 服务器实际状态对不上（比如刷新前别人改过），翻转就会改反。
             configs = self.plugin_controller._scanned_configs
             if not configs:
                 configs = self.plugin_controller.scan_plugins()
@@ -1796,13 +1829,33 @@ class MainApplication:
             if not os.path.exists(cfg_path):
                 return flask.jsonify({'success': False, 'message': '配置文件不存在'}), 404
 
+            # 解析请求体：只认布尔型的 enabled
+            body = flask.request.get_json(silent=True) or {}
+            if not isinstance(body, dict):
+                body = {}
+            raw_enabled = body.get('enabled')
+            if 'enabled' in body and not isinstance(raw_enabled, bool):
+                # 允许 0/1 这种数字写法，其余类型一律当参数错误 —— 悄悄按别的意思
+                # 处理（比如当成翻转）只会让前端的开关和服务器状态越差越远
+                if raw_enabled in (0, 1):
+                    raw_enabled = bool(raw_enabled)
+                else:
+                    return flask.jsonify({'success': False,
+                                          'message': 'enabled 必须是布尔值'}), 400
+            has_target = 'enabled' in body
+
             try:
                 with open(cfg_path, 'r', encoding='utf-8') as f:
                     data = json.load(f)
 
-                main = data.get('main', {})
+                main = data.get('main')
+                if not isinstance(main, dict):
+                    # 配置文件被人手改坏了（main 不是对象）：当作空对象重写一份，
+                    # 免得整个接口 500、插件再也切不动
+                    main = {}
                 current = main.get('use', True)
-                main['use'] = not bool(current)
+                # 有目标值就设成目标值，没有就翻转当前值
+                main['use'] = bool(raw_enabled) if has_target else (not bool(current))
                 data['main'] = main
 
                 # 先写临时文件再替换（与 _admin_plugin_config_save 同一套）：
@@ -1817,7 +1870,11 @@ class MainApplication:
                 # 重新扫描以更新内存中的配置：load_plugin 按 _scanned_configs 里的
                 # enabled 决定加不加载，不刷新的话切完马上点「加载」会被当成禁用拒掉
                 self.plugin_controller.scan_plugins()
-                return flask.jsonify({'success': True, 'message': f'插件 {name} 状态已切换'} )
+                new_state = bool(main['use'])
+                return flask.jsonify({'success': True,
+                                      'message': f'插件 {name} 已{"启用" if new_state else "禁用"}',
+                                      # 把当前值回给前端：开关控件要按服务器的真实状态回画
+                                      'enabled': new_state})
             except Exception as e:
                 log.error(f'切换插件状态失败: {e}')
                 return flask.jsonify({'success': False, 'message': '操作失败'}), 500
@@ -2379,13 +2436,36 @@ class MainApplication:
             log.warning(f"广播 panel_ready 失败: {type(e).__name__}: {e}")
 
     def register_builtin_sidebar(self):
-        """登记面板自带的侧边栏（用户管理 / 三个设置页 / mc_console 那一栏）。
+        """登记面板自带的侧边栏（插件管理 / 用户管理 / 三个设置页 / mc_console 那一栏）。
 
         这些页面由本文件的路由和核心模块提供（见 load_page 的 templates_map），
         不属于任何插件，所以要在这里手动登记，否则侧边栏里根本点不到。
         抽成方法是为了能单独调 —— `run()` 会一直阻塞在服务循环里，测试没法只跑
         前半段。
         """
+        # 「插件管理」插到索引 1 —— 也就是紧跟在「仪表盘」（索引 0）正下方、
+        # 「用户管理」前面。用 insert 而不是 append：append 会把它甩到菜单末尾，
+        # 而插件管理是常用入口，理应跟在仪表盘后面。
+        app_state.sidebar_data['menu'].insert(1, {
+            'name': '插件管理',
+            'icon': 'fa-puzzle-piece',
+            'page': 'plugins',
+        })
+
+        # 光改 menu 的注册顺序还不够：build_sidebar_items() 会优先按
+        # config/layout.yaml 里存过的 order 排序，老用户的 layout 里没有
+        # plugins 这一项，插件管理就会被排到主菜单最后。这里在缺失时补一条，
+        # 位置跟注册顺序一致（仪表盘后面）；用户之后在布局管理里想拖到哪都行。
+        layout = get_layout_config()
+        order = dict(layout.get('order') or {})
+        main_order = list(order.get('main') or [])
+        if 'plugins' not in main_order:
+            pos = main_order.index('dashboard') + 1 if 'dashboard' in main_order else 0
+            main_order.insert(pos, 'plugins')
+            order['main'] = main_order
+            save_layout_config({'order': order,
+                                'hidden': layout.get('hidden') or []})
+
         # 全部平铺在主菜单里，和「仪表盘」同一层。分组只决定画在哪一栏，
         # 权限仍由 ADMIN_ONLY_PAGES 按页面名拦。
         app_state.sidebar_data['menu'].append({
@@ -2403,7 +2483,7 @@ class MainApplication:
                 'icon': icon,
                 'page': page,
             })
-        log.debug("已注册用户管理 / 系统设置 / 实时日志侧边栏")
+        log.debug("已注册插件管理 / 用户管理 / 系统设置 / 实时日志侧边栏")
 
         # ---- mc_console 的侧边栏（核心模块，不走插件注册表）----
         # 条目自带 group="mc"，不写 owner —— 它不参与插件权限/清理。

@@ -1,0 +1,557 @@
+<!-- 插件管理：独立的卡片式页面（从系统设置页搬过来）。
+     布局照 NapCat 的插件卡片：圆形首字母头像 + 名称 + 开发者 + 状态徽标，
+     底部是启用开关和设置 / 更多 / 删除按钮。 -->
+<div class="page-head">
+  <div><h1>插件管理</h1></div>
+  <div class="actions">
+    <input id="plugin-file-input" type="file" accept=".zip" hidden>
+    <button id="deps-cleanup-btn" class="btn btn--sm" type="button">
+      <svg class="ic ic-13"><use href="/static/icons.svg#i-trash"></use></svg>清理依赖
+    </button>
+    <button id="upload-plugin-btn" class="btn btn--sm btn--primary" type="button">
+      <svg class="ic ic-13"><use href="/static/icons.svg#i-plus"></use></svg>上传插件
+    </button>
+  </div>
+</div>
+
+<div id="plugin-list" class="plug-grid"></div>
+
+<script>
+/* 插件管理（整段从系统设置页搬来）：独立 IIFE，只管插件这一摊事。 */
+(function () {
+  'use strict';
+
+  var ADMIN_PLUGINS_URL = '/api/admin/plugins';
+  var pluginCache = {};            // {插件名: 最近一次拉到的原始数据}
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  // 卡片不在这页（理论上不会发生）就直接收工，别往 document 上挂监听器
+  if (!$('plugin-list')) return;
+
+  /* ==================== 小工具 ==================== */
+
+  /** 名字 → 稳定的色相（0~360）。同一个插件每次刷新都是同一个颜色，
+      列表重排时不会「换脸」；用哈希而不是随机数，避免每次进来颜色乱跳。 */
+  function hueOf(name) {
+    var s = String(name || '');
+    var h = 0;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
+    return h;
+  }
+
+  /** 头像里的首字母：没有名字就画个问号，总比空着强。 */
+  function initialOf(name) {
+    var s = String(name || '').trim();
+    return s ? s.charAt(0).toUpperCase() : '?';
+  }
+
+  /** 状态徽标：四选一 —— 加载失败 / 运行中 / 未加载 / 已禁用。
+      顺序不能换：加载失败要盖住「运行中」，因为插件挂了就是没跑起来。 */
+  function stateOf(p) {
+    if (p.error) return { cls: 'badge badge--danger', text: '加载失败' };
+    if (p.enabled && p.loaded) return { cls: 'badge badge--ok', text: '运行中' };
+    if (p.enabled && !p.loaded) return { cls: 'badge badge--warn', text: '未加载' };
+    return { cls: 'badge', text: '已禁用' };
+  }
+
+  /* 依赖提示：缺什么、正在装什么、装失败的原因，都写在卡片上。
+     failed 状态放在 missing 里面判断 —— 依赖已经满足时（用户改好了
+     requirements 或手动装了包）就该消失，不能一直挂着上次的失败记录。 */
+  function depNoteOf(p) {
+    var ds = p.deps_status || {};
+    var requires = p.requires || [];
+    var missing = p.missing || [];
+    if (ds.state === 'running') {
+      return '<span class="plug-note" style="color:var(--primary)">' +
+             '<svg class="ic ic-13"><use href="/static/icons.svg#i-spinner"></use></svg>' +
+             WM.esc(ds.message || '正在安装依赖…') + '</span>';
+    }
+    if (missing.length) {
+      if (ds.state === 'failed') {
+        return '<span class="plug-note" style="color:var(--danger)">' +
+               '<svg class="ic ic-13"><use href="/static/icons.svg#i-exclamation-triangle"></use></svg>' +
+               '依赖未就绪：' + WM.esc(ds.error || '未知原因') + '</span>';
+      }
+      return '<span class="plug-note" style="color:var(--warn)">' +
+             '<svg class="ic ic-13"><use href="/static/icons.svg#i-download"></use></svg>' +
+             '缺依赖：' + WM.esc(missing.join('；')) + '（加载时自动安装）</span>';
+    }
+    if (requires.length) {
+      return '<span class="plug-note" style="color:var(--subtle)">依赖：' +
+             WM.esc(requires.join('、')) + '</span>';
+    }
+    return '';
+  }
+
+  /* 谁依赖我：跟上面的依赖提示是两回事（一个是它要什么，一个是它被谁要），
+     所以单独一条，两个同时出现也不打架。 */
+  function dependentsNoteOf(p) {
+    var dependents = p.dependents || [];
+    if (!dependents.length) return '';
+    return '<span class="plug-note" style="color:var(--warn)">' +
+           '<svg class="ic ic-13"><use href="/static/icons.svg#i-sitemap"></use></svg>' +
+           '被 ' + WM.esc(dependents.join('、')) + ' 依赖</span>';
+  }
+
+  /* ==================== 卡片 ==================== */
+
+  function menuHtml(p) {
+    var dependents = p.dependents || [];
+    var cascade = '级联重载' + (dependents.length ? ' (' + dependents.length + ')' : '');
+    return '<div class="menu-wrap">' +
+             '<button class="btn btn--ghost btn--icon" data-more="' + WM.esc(p.name) +
+               '" type="button" title="更多操作" aria-label="更多操作">' +
+               '<svg class="ic"><use href="/static/icons.svg#i-bars"></use></svg></button>' +
+             '<div class="menu" data-menu="' + WM.esc(p.name) + '" hidden>' +
+               '<button data-action="load"><svg class="ic ic-14">' +
+                 '<use href="/static/icons.svg#i-play"></use></svg>加载</button>' +
+               '<button data-action="unload"><svg class="ic ic-14">' +
+                 '<use href="/static/icons.svg#i-power-off"></use></svg>卸载</button>' +
+               '<div class="sep"></div>' +
+               '<button data-action="reload" data-cascade="false"><svg class="ic ic-14">' +
+                 '<use href="/static/icons.svg#i-refresh"></use></svg>重载</button>' +
+               '<button data-action="reload" data-cascade="true"><svg class="ic ic-14">' +
+                 '<use href="/static/icons.svg#i-refresh"></use></svg>' + WM.esc(cascade) + '</button>' +
+             '</div>' +
+           '</div>';
+  }
+
+  function cardHtml(p) {
+    var name = p.name || '';
+    var title = p.display_name || name;          // 显示名优先，缺了退回目录名
+    var author = p.author || '未知';
+    // 色相要**同时**写进 data-hue 和 --hue：CSS 里 attr() 读自定义属性是不生效的，
+    // 圆块底色只认 style 上的 --hue（见 windmoon.css 的 .plug-icon 注释）。
+    var hue = hueOf(name);
+    var st = stateOf(p);
+    var ver = p.version
+      ? '<span class="badge plug-ver">v' + WM.esc(p.version) + '</span>' : '';
+    // 加载错误也放进 plug-note：光看「加载失败」没人知道错在哪
+    var notes = p.error
+      ? '<span class="plug-note" style="color:var(--danger)">' +
+        '<svg class="ic ic-13"><use href="/static/icons.svg#i-exclamation-circle"></use></svg>' +
+        WM.esc(p.error) + '</span>' : '';
+    notes += depNoteOf(p);
+    notes += dependentsNoteOf(p);
+
+    return '<div class="plug-card" data-name="' + WM.esc(name) + '">' +
+             '<div class="plug-top">' +
+               '<div class="plug-icon" data-hue="' + hue + '" style="--hue: ' + hue + '" aria-hidden="true">' +
+                 WM.esc(initialOf(title)) + '</div>' +
+               '<div class="plug-ident">' +
+                 '<div class="plug-name">' + WM.esc(title) + '</div>' +
+                 '<div class="plug-author">by ' + WM.esc(author) + '</div>' +
+               '</div>' +
+               '<span class="plug-state ' + st.cls + '">' + WM.esc(st.text) + '</span>' +
+             '</div>' +
+             '<p class="plug-desc">' + WM.esc(p.description || '暂无描述') + '</p>' +
+             '<div class="plug-meta">' + ver + notes + '</div>' +
+             '<div class="plug-foot">' +
+               '<span class="switch"><input type="checkbox" data-toggle="' + WM.esc(name) +
+                 '" aria-label="启用或禁用该插件"' + (p.enabled ? ' checked' : '') + '><i></i></span>' +
+               '<span class="plug-toggle-txt">' + (p.enabled ? '已启用' : '已禁用') + '</span>' +
+               '<div class="grow"></div>' +
+               '<button class="btn btn--ghost btn--icon" data-cfg="' + WM.esc(name) +
+                 '" type="button" title="设置" aria-label="设置">' +
+                 '<svg class="ic"><use href="/static/icons.svg#i-cog"></use></svg></button>' +
+               menuHtml(p) +
+               '<button class="btn btn--danger-ghost btn--icon" data-del="' + WM.esc(name) +
+                 '" type="button" title="删除" aria-label="删除">' +
+                 '<svg class="ic"><use href="/static/icons.svg#i-trash"></use></svg></button>' +
+             '</div>' +
+           '</div>';
+  }
+
+  function renderPlugins(plugins) {
+    var box = $('plugin-list');
+    if (!box) return;
+    if (!plugins.length) {
+      WM.emptyInto(box, '暂无插件', '把插件压缩包拖进来，或点右上角「上传插件」', 'puzzle-piece');
+      return;
+    }
+    box.innerHTML = plugins.map(cardHtml).join('');
+  }
+
+  /* ==================== 列表 ==================== */
+
+  function loadPluginData() {
+    var box = $('plugin-list');
+    if (!box) return;
+    WM.loadingInto(box, '正在加载插件列表...');
+
+    // 这页只对管理员开放，直接打管理接口；403 就明说没权限，
+    // 不像以前那样退回公开接口 —— 公开接口没有加载 / 删除这些操作。
+    WM.fetchJSON(ADMIN_PLUGINS_URL).then(function (res) {
+      if (!$('plugin-list')) return;          // 请求期间用户已经切走了
+      if (!res.ok) {
+        WM.errorInto(box, res.status === 403
+          ? '只有管理员可以管理插件'
+          : (res.message || '读取插件列表失败'));
+        return;
+      }
+      var plugins = (res.data && res.data.plugins) || [];
+      Object.keys(pluginCache).forEach(function (k) { delete pluginCache[k]; });
+      plugins.forEach(function (p) { pluginCache[p.name] = p; });
+      renderPlugins(plugins);
+    }).catch(function (e) {
+      WM.errorInto($('plugin-list'), e.message);
+    });
+  }
+
+  /* ==================== 启用 / 禁用 ==================== */
+
+  function paintToggle(input) {
+    var txt = input.closest('.plug-foot').querySelector('.plug-toggle-txt');
+    if (txt) txt.textContent = input.checked ? '已启用' : '已禁用';
+  }
+
+  function onToggleChange(e) {
+    var input = e.target.closest('input[data-toggle]');
+    if (!input) return;
+    var name = input.dataset.toggle;
+    var want = input.checked;
+    input.disabled = true;                   // 请求期间置灰，防止连点打两次
+    WM.fetchJSON(ADMIN_PLUGINS_URL + '/' + encodeURIComponent(name) + '/toggle',
+      { method: 'POST', body: { enabled: want } })
+      .then(function (res) {
+        input.disabled = false;
+        if (!res.ok) {
+          input.checked = !want;             // 失败把开关拨回去，别让界面骗人
+          paintToggle(input);
+          WM.toast(res.message || '切换失败', 'danger');
+          return;
+        }
+        WM.toast(res.message || (want ? '已启用' : '已禁用'), 'ok');
+        loadPluginData();                    // 以服务端状态为准重画一遍
+      });
+  }
+
+  /* ==================== 更多（加载 / 卸载 / 重载） ==================== */
+
+  function runPluginAction(name, action, cascade) {
+    var dependents = (pluginCache[name] || {}).dependents || [];
+    var what = { load: '加载', unload: '卸载' }[action] || action;
+    if (action === 'reload') {
+      what = cascade ? '级联重载' : '重载';
+      if (cascade && dependents.length) what += '（会连带重载：' + dependents.join('、') + '）';
+    }
+    WM.confirm({
+      title: '插件操作',
+      body: '确认对插件「' + name + '」执行「' + what + '」？',
+      danger: action === 'unload'
+    }).then(function (yes) {
+      if (!yes) return;
+      var init = { method: 'POST' };
+      if (action === 'reload') init.body = { cascade: !!cascade };
+      WM.fetchJSON(ADMIN_PLUGINS_URL + '/' + encodeURIComponent(name) + '/' + action, init)
+        .then(function (res) {
+          WM.toast(res.message || (res.ok ? '操作成功' : '操作失败'), res.ok ? 'ok' : 'danger');
+          loadPluginData();
+          // 依赖在后台装，装完插件才真正加载 —— 轮询几次把状态刷出来
+          if (action === 'load' && res.data && res.data.installing) pollPluginDeps(40);
+        });
+    });
+  }
+
+  /* 依赖安装中：定期刷新插件列表，直到没有 running 的依赖状态 */
+  var depPollTimer = null;
+  function pollPluginDeps(times) {
+    if (depPollTimer) clearTimeout(depPollTimer);
+    if (times <= 0) return;
+    depPollTimer = setTimeout(function () {
+      loadPluginData();
+      var busy = Object.keys(pluginCache).some(function (k) {
+        return (pluginCache[k].deps_status || {}).state === 'running';
+      });
+      pollPluginDeps(busy ? times - 1 : 0);
+    }, 2000);
+  }
+
+  /* ==================== 删除 ==================== */
+
+  function deletePlugin(name) {
+    var dependents = (pluginCache[name] || {}).dependents || [];
+    WM.confirm({
+      title: '删除插件',
+      html: '确认删除插件「' + WM.esc(name) + '」？目录会被移到 data/plugin_trash/（可反悔），'
+          + '它装的 pip 依赖不会自动删，之后可在「清理依赖」里查看。'
+          + (dependents.length
+              ? '<br><b>注意：' + WM.esc(dependents.join('、')) + ' 依赖它。</b>' : ''),
+      danger: true
+    }).then(function (yes) {
+      if (!yes) return;
+      WM.fetchJSON(ADMIN_PLUGINS_URL + '/' + encodeURIComponent(name) + '/delete', { method: 'POST' })
+        .then(function (res) {
+          WM.toast(res.message || (res.ok ? '已删除' : '删除失败'), res.ok ? 'ok' : 'danger');
+          loadPluginData();
+        });
+    });
+  }
+
+  /* ==================== 配置文件 ==================== */
+
+  function openConfigModal(name, text) {
+    var form = WM.el('div');
+    form.innerHTML =
+      '<div class="field">' +
+        '<textarea id="config-text" class="textarea mono" spellcheck="false"></textarea>' +
+        '<p class="hint" id="config-hint">保存后会做一次 JSON 校验，不合法直接拒绝写入。' +
+          '改完需要重载插件才生效。</p>' +
+      '</div>';
+    form.querySelector('#config-text').value = text;
+
+    var foot = WM.el('div', 'flex gap-2');
+    var cancel = WM.el('button', 'btn', '取消'); cancel.type = 'button';
+    var save = WM.el('button', 'btn btn--primary', '保存'); save.type = 'button';
+    foot.appendChild(cancel); foot.appendChild(save);
+
+    var m = WM.modal({
+      title: '配置文件 · ' + name, size: 'lg', icon: 'file-text-o',
+      body: form, footer: foot
+    });
+    cancel.addEventListener('click', m.close);
+    save.addEventListener('click', function () {
+      var val = form.querySelector('#config-text').value;
+      try { JSON.parse(val); }
+      catch (err) {
+        WM.toast('JSON 格式不合法，未保存：' + err.message, 'danger');
+        return;
+      }
+      var restore = WM.busy(save, '保存中...');
+      WM.fetchJSON(ADMIN_PLUGINS_URL + '/' + encodeURIComponent(name) + '/config',
+        { method: 'POST', body: { config: val } }).then(function (res) {
+          restore();
+          WM.toast(res.message || (res.ok ? '已保存' : '保存失败'), res.ok ? 'ok' : 'danger');
+          if (res.ok) { m.close(); loadPluginData(); }
+        });
+    });
+  }
+
+  function openConfig(name) {
+    WM.fetchJSON(ADMIN_PLUGINS_URL + '/' + encodeURIComponent(name) + '/config')
+      .then(function (res) {
+        if (!res.ok) { WM.toast(res.message || '读取配置失败', 'danger'); return; }
+        openConfigModal(name, res.data.config);
+      });
+  }
+
+  /* ==================== 清理依赖 ==================== */
+
+  function openDepsCleanup() {
+    WM.fetchJSON(ADMIN_PLUGINS_URL + '/deps/cleanup').then(function (res) {
+      if (!res.ok) { WM.toast(res.message || '读取失败', 'danger'); return; }
+      var deletable = res.data.deletable || [];
+      var blocked = res.data.blocked || [];
+      if (!deletable.length && !blocked.length) {
+        WM.toast('没有插件装过的依赖残留', 'ok');
+        return;
+      }
+      var form = WM.el('div');
+      form.innerHTML =
+        '<p class="hint">只列出「装过但已经没有插件在用」的包。面板核心依赖、' +
+          '安装插件前就存在的包、还被别的包依赖的包都不会出现在可删列表里。</p>' +
+        '<div class="field">' +
+          '<label>可安全删除（' + deletable.length + '）</label>' +
+          '<div id="deps-deletable"></div>' +
+        '</div>' +
+        (blocked.length
+          ? '<div class="field"><label>不能删（' + blocked.length + '）</label>' +
+            '<div id="deps-blocked"></div></div>'
+          : '');
+
+      var delBox = form.querySelector('#deps-deletable');
+      if (deletable.length) {
+        delBox.innerHTML = deletable.map(function (d) {
+          return '<label class="flex gap-2" style="align-items:center;padding:2px 0">' +
+            '<input type="checkbox" value="' + WM.esc(d.key) + '" checked>' +
+            '<span class="mono">' + WM.esc(d.name) + '</span>' +
+            '<span class="badge">' + WM.esc(d.version || '?') + '</span>' +
+            (d.note ? '<span class="desc" style="color:var(--warn)">' + WM.esc(d.note) + '</span>' : '') +
+            '</label>';
+        }).join('');
+      } else {
+        delBox.innerHTML = '<p class="hint">没有可安全删除的包。</p>';
+      }
+      var blkBox = form.querySelector('#deps-blocked');
+      if (blkBox) {
+        blkBox.innerHTML = blocked.map(function (b) {
+          return '<div class="desc">' + WM.esc(b.name) + ' ' + WM.esc(b.version || '') +
+                 ' —— ' + WM.esc(b.reason || '') + '</div>';
+        }).join('');
+      }
+
+      var foot = WM.el('div', 'flex gap-2');
+      var cancel = WM.el('button', 'btn', '取消'); cancel.type = 'button';
+      var run = WM.el('button', 'btn btn--danger', '删除选中'); run.type = 'button';
+      run.disabled = !deletable.length;
+      foot.appendChild(cancel); foot.appendChild(run);
+
+      var m = WM.modal({
+        title: '清理插件依赖', size: 'lg', icon: 'trash',
+        body: form, footer: foot
+      });
+      cancel.addEventListener('click', m.close);
+      run.addEventListener('click', function () {
+        var picked = Array.prototype.slice.call(delBox.querySelectorAll('input:checked'))
+          .map(function (x) { return x.value; });
+        if (!picked.length) { WM.toast('没有选中任何包', 'danger'); return; }
+        var restore = WM.busy(run, '删除中...');
+        WM.fetchJSON(ADMIN_PLUGINS_URL + '/deps/cleanup',
+          { method: 'POST', body: { packages: picked } }).then(function (r) {
+            restore();
+            WM.toast(r.message || (r.ok ? '已删除' : '删除失败'), r.ok ? 'ok' : 'danger');
+            if (r.ok) { m.close(); loadPluginData(); }
+          });
+      });
+    });
+  }
+
+  var cleanupBtn = $('deps-cleanup-btn');
+  if (cleanupBtn) cleanupBtn.addEventListener('click', openDepsCleanup);
+
+  /* ==================== 上传插件 ==================== */
+
+  var uploadBtn = $('upload-plugin-btn');
+  var fileInput = $('plugin-file-input');
+  if (uploadBtn && fileInput) uploadBtn.addEventListener('click', function () { fileInput.click(); });
+
+  /* 上传确认文案：按后端 dry_run 返回的 plan.action 分支。
+     plan 里可能带后端拼好的 warning（版本缺省、旧目录配置读不出来等），
+     这里只在 install 分支额外展示，避免和升级/降级的正文重复。 */
+  function uploadConfirmHtml(plan, fileName) {
+    var esc = WM.esc;
+    var name = plan.name || plan.top || fileName;
+    var oldV = plan.old_version || '未知版本';
+    var newV = plan.new_version || '0.0.0';
+    var migs = Array.isArray(plan.migrations) ? plan.migrations : [];
+    var body = '';
+    if (plan.action === 'upgrade') {
+      body = '插件「' + esc(name) + '」将从 v' + esc(oldV) + ' 升级到 v' + esc(newV) + '。';
+      body += migs.length
+        ? '<br>将执行 ' + migs.length + ' 个迁移脚本：<span class="mono">' + esc(migs.join('、')) + '</span>'
+        : '<br>没有需要执行的迁移脚本';
+      body += '。升级前旧插件目录会移到 data/plugin_trash/ 备份。';
+    } else if (plan.action === 'install') {
+      body = '安装插件「' + esc(name) + '」v' + esc(newV) + '。';
+      if (plan.warning) {
+        body += '<br><span style="color:var(--warn)">' + esc(plan.warning) + '</span>';
+      }
+    } else if (plan.action === 'downgrade') {
+      body = '这是旧版本（v' + esc(oldV) + ' → v' + esc(newV) + '），不会执行迁移，' +
+             '数据可能不兼容。确定要覆盖当前版本吗？';
+    } else if (plan.action === 'same') {
+      body = '插件「' + esc(name) + '」已是 v' + esc(newV) + '（同版本），' +
+             '将直接覆盖，不会执行迁移。';
+    }
+    return body;
+  }
+
+  /* 正式上传：multipart file；dry_run / confirm_downgrade 走查询参数。 */
+  function postPluginUpload(file, plan, restore) {
+    var fd = new FormData();
+    fd.append('file', file);
+    var url = '/api/admin/plugins/upload'
+              + (plan.action === 'downgrade' ? '?confirm_downgrade=1' : '');
+    WM.fetchJSON(url, { method: 'POST', form: fd }).then(function (res) {
+      restore();
+      WM.toast(res.message || (res.ok ? '上传成功' : '上传失败'), res.ok ? 'ok' : 'danger');
+      loadPluginData();
+    });
+  }
+
+  if (fileInput) fileInput.addEventListener('change', function () {
+    var file = this.files[0];
+    if (!file) return;
+    this.value = '';                       // 允许再次选择同一个文件
+
+    // 第一步：dry_run，让后端判断 install / upgrade / downgrade / same
+    var fd = new FormData();
+    fd.append('file', file);
+    var restore = WM.busy(uploadBtn, '检查版本...');
+    WM.fetchJSON('/api/admin/plugins/upload?dry_run=1', { method: 'POST', form: fd })
+      .then(function (res) {
+        restore();
+        if (!res.ok) {
+          WM.toast(res.message || '读取插件版本失败', 'danger');
+          return;
+        }
+        var plan = res.data && res.data.plan;
+        if (!plan || !plan.action) {
+          WM.toast('后端未返回版本信息，无法继续上传', 'danger');
+          return;
+        }
+        if (['install', 'upgrade', 'downgrade', 'same'].indexOf(plan.action) < 0) {
+          WM.toast('未知的版本状态：' + plan.action, 'danger');
+          return;
+        }
+
+        var title = {
+          install: '安装插件',
+          upgrade: '升级插件',
+          downgrade: '降级警告',
+          same: '覆盖插件'
+        }[plan.action];
+        WM.confirm({
+          title: title,
+          html: uploadConfirmHtml(plan, file.name),
+          danger: plan.action === 'downgrade',
+          okText: plan.action === 'upgrade' ? '升级'
+                : plan.action === 'downgrade' ? '仍然覆盖' : '确定'
+        }).then(function (yes) {
+          if (!yes) return;
+          postPluginUpload(file, plan, WM.busy(uploadBtn, '上传中...'));
+        });
+      });
+  });
+
+  /* ==================== 事件 ==================== */
+
+  /* 菜单开合：监听器挂在 document 上，不会随 innerHTML 消失 —— 用具名函数，
+     换页时在下面的 onPageCleanup 里摘掉，来回切几次不会越挂越多。
+     齿轮（设置）和垃圾桶（删除）也在这个处理器里认：
+     它们跟「更多」是同一张卡底部的三个按钮，一起处理省得再挂一个监听器。 */
+  function onDocClick(e) {
+    var more = e.target.closest('[data-more]');
+    var node = more
+      ? document.querySelector('[data-menu="' + CSS.escape(more.dataset.more) + '"]')
+      : null;
+    // 点哪儿都先收起其它菜单（只留当前这一个）
+    document.querySelectorAll('[data-menu]').forEach(function (m) {
+      if (m !== node) m.hidden = true;
+    });
+    if (more && node) {
+      node.hidden = !node.hidden;
+      return;
+    }
+
+    var cfg = e.target.closest('[data-cfg]');
+    if (cfg) { openConfig(cfg.dataset.cfg); return; }
+
+    var del = e.target.closest('[data-del]');
+    if (del) { deletePlugin(del.dataset.del); return; }
+
+    var item = e.target.closest('[data-menu] [data-action]');
+    if (!item) return;
+    var menu = item.closest('[data-menu]');
+    var name = menu.dataset.menu;
+    menu.hidden = true;
+    runPluginAction(name, item.dataset.action, item.dataset.cascade === 'true');
+  }
+  document.addEventListener('click', onDocClick);
+
+  // 开关用 change 事件（点击即改值），监听器挂在列表容器上 ——
+  // 卡片重画时容器还在，监听器不用重挂
+  $('plugin-list').addEventListener('change', onToggleChange);
+
+  /* ==================== 收尾 ==================== */
+  // 依赖安装的轮询是 setTimeout 链、菜单开合挂在 document 上 —— 都不会随
+  // innerHTML 一起消失，换页前得手动清掉，否则来回切几次越挂越多。
+  WM.onPageCleanup(function () {
+    if (depPollTimer) { clearTimeout(depPollTimer); depPollTimer = null; }
+    document.removeEventListener('click', onDocClick);
+  });
+
+  loadPluginData();
+})();
+</script>
