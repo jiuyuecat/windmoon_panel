@@ -11,41 +11,57 @@
 
 <div class="auth">
   <div class="auth-card">
-    <div class="auth-mark">
-      <svg class="ic ic-24" aria-hidden="true"><use href="/static/icons.svg#i-th-large"></use></svg>
-    </div>
-    <h1>Windmoon Panel</h1>
-    <p class="auth-sub">风月管理面板 · 请登录以继续</p>
+    <button class="auth-theme" type="button" data-theme-toggle title="切换主题" aria-label="切换主题">
+      <svg class="ic ic-18" aria-hidden="true"><use href="/static/icons.svg#i-moon-o"></use></svg>
+    </button>
 
-    <form id="loginForm" novalidate>
-      <div class="field">
+    <div class="auth-head">
+      <img class="auth-logo" src="/static/logo-wm.svg?v={{ logo_ver }}" alt="Windmoon">
+      <div class="auth-title">
+        <h1>Windmoon <span>Panel</span></h1>
+        <p>风月管理面板 · 请登录以继续</p>
+      </div>
+    </div>
+
+    <form id="loginForm" class="auth-form" novalidate>
+      <div class="auth-field">
         <label for="username">用户名</label>
-        <input class="input" type="text" id="username" name="username"
-               placeholder="请输入用户名" autocomplete="username" required autofocus>
+        <div class="auth-row">
+          <svg class="ic ic-18" aria-hidden="true"><use href="/static/icons.svg#i-user"></use></svg>
+          <input type="text" id="username" name="username"
+                 placeholder="请输入用户名" autocomplete="username" required autofocus>
+        </div>
       </div>
 
-      <div class="field">
+      <div class="auth-field">
         <label for="password">密码</label>
-        <input class="input" type="password" id="password" name="password"
-               placeholder="请输入密码" autocomplete="current-password" required>
+        <div class="auth-row">
+          <svg class="ic ic-18" aria-hidden="true"><use href="/static/icons.svg#i-lock"></use></svg>
+          <input type="password" id="password" name="password"
+                 placeholder="请输入密码" autocomplete="current-password" required>
+        </div>
       </div>
 
-      <button class="btn btn--primary" type="submit" id="loginBtn">登录</button>
+      <div id="errorMsg" class="alert alert--danger auth-error" hidden></div>
+
+      <p class="auth-tip"><span aria-hidden="true">💡</span>没有账户？<a href="/register">使用邀请码注册</a></p>
+
+      <button class="auth-btn" type="submit" id="loginBtn">
+        <svg class="ic ic-18" aria-hidden="true"><use href="/static/icons.svg#i-sign-in"></use></svg>
+        <span class="auth-btn-text">登录</span>
+      </button>
     </form>
-
-    <div id="errorMsg" class="alert alert--danger mt-3" hidden></div>
-
-    <div class="auth-foot">
-      没有账户？<a href="/register">使用邀请码注册</a>
-    </div>
   </div>
 </div>
 
+<script src="/static/js/auth-theme.js?v={{ auth_js_ver }}"></script>
 <script>
 (function () {
   'use strict';
+
   var form = document.getElementById('loginForm');
   var btn = document.getElementById('loginBtn');
+  var btnText = btn.querySelector('.auth-btn-text');
   var errBox = document.getElementById('errorMsg');
 
   function showError(msg) {
@@ -63,9 +79,9 @@
     var password = document.getElementById('password').value;
     if (!username || !password) { showError('用户名和密码不能为空'); return; }
 
-    var old = btn.textContent;
+    var old = btnText.textContent;
     btn.disabled = true;
-    btn.textContent = '登录中...';
+    btnText.textContent = '登录中...';
 
     fetch('/api/login', {
       method: 'POST',
@@ -83,7 +99,7 @@
       showError('网络错误，请稍后重试');
     }).then(function () {
       btn.disabled = false;
-      btn.textContent = old;
+      btnText.textContent = old;
     });
   });
 })();

@@ -9,61 +9,82 @@
 </head>
 <body>
 
-<div class="auth">
+<div class="auth auth--register">
   <div class="auth-card">
-    <div class="auth-mark">
-      <svg class="ic ic-24" aria-hidden="true"><use href="/static/icons.svg#i-user-plus"></use></svg>
+    <button class="auth-theme" type="button" data-theme-toggle title="切换主题" aria-label="切换主题">
+      <svg class="ic ic-18" aria-hidden="true"><use href="/static/icons.svg#i-moon-o"></use></svg>
+    </button>
+
+    <div class="auth-head">
+      <img class="auth-logo" src="/static/logo-wm.svg?v={{ logo_ver }}" alt="Windmoon">
+      <div class="auth-title">
+        <h1>Windmoon <span>Panel</span></h1>
+        <p>风月管理面板 · 创建新账户</p>
+      </div>
     </div>
-    <h1>注册账户</h1>
-    <p class="auth-sub">创建新账户以使用 Windmoon Panel</p>
 
-    <form id="registerForm" novalidate>
-      <div class="field">
+    <form id="registerForm" class="auth-form" novalidate>
+      <div class="auth-field">
         <label for="username">用户名</label>
-        <input class="input" type="text" id="username" name="username"
-               placeholder="请输入用户名" autocomplete="username"
-               minlength="2" maxlength="32" required autofocus>
+        <div class="auth-row">
+          <svg class="ic ic-18" aria-hidden="true"><use href="/static/icons.svg#i-user"></use></svg>
+          <input type="text" id="username" name="username"
+                 placeholder="请输入用户名" autocomplete="username"
+                 minlength="2" maxlength="32" required autofocus>
+        </div>
       </div>
 
-      <div class="field">
+      <div class="auth-field">
         <label for="password">密码</label>
-        <input class="input" type="password" id="password" name="password"
-               placeholder="请输入密码（至少 4 位）" autocomplete="new-password" minlength="4" required>
+        <div class="auth-row">
+          <svg class="ic ic-18" aria-hidden="true"><use href="/static/icons.svg#i-lock"></use></svg>
+          <input type="password" id="password" name="password"
+                 placeholder="请设置密码（至少 4 位）" autocomplete="new-password" minlength="4" required>
+        </div>
       </div>
 
-      <div class="field">
+      <div class="auth-field">
         <label for="confirm_password">确认密码</label>
-        <input class="input" type="password" id="confirm_password" name="confirm_password"
-               placeholder="请再次输入密码" autocomplete="new-password" required>
+        <div class="auth-row">
+          <svg class="ic ic-18" aria-hidden="true"><use href="/static/icons.svg#i-lock"></use></svg>
+          <input type="password" id="confirm_password" name="confirm_password"
+                 placeholder="请再次输入密码" autocomplete="new-password" required>
+        </div>
       </div>
 
       {% if require_invite %}
-      <div class="field">
+      <div class="auth-field">
         <label for="invite_code">邀请码</label>
-        <input class="input mono" type="text" id="invite_code" name="invite_code"
-               placeholder="请输入邀请码" required>
-        <p class="hint">注册需要邀请码，请联系管理员获取。</p>
+        <div class="auth-row">
+          <svg class="ic ic-18" aria-hidden="true"><use href="/static/icons.svg#i-ticket"></use></svg>
+          <input type="text" id="invite_code" name="invite_code"
+                 placeholder="请输入邀请码（管理员提供）" autocomplete="off" required>
+        </div>
       </div>
       {% endif %}
 
-      <button class="btn btn--primary" type="submit" id="registerBtn">注册</button>
+      <div id="errorMsg" class="alert alert--danger auth-error" hidden></div>
+      <div id="successMsg" class="alert alert--ok auth-error" hidden></div>
+
+      <p class="auth-tip"><span aria-hidden="true">💡</span>已有账户？<a href="/login">返回登录</a></p>
+
+      <button class="auth-btn" type="submit" id="registerBtn">
+        <svg class="ic ic-18" aria-hidden="true"><use href="/static/icons.svg#i-user-plus"></use></svg>
+        <span class="auth-btn-text">注册</span>
+      </button>
     </form>
-
-    <div id="errorMsg" class="alert alert--danger mt-3" hidden></div>
-    <div id="successMsg" class="alert alert--ok mt-3" hidden></div>
-
-    <div class="auth-foot">
-      已有账户？<a href="/login">立即登录</a>
-    </div>
   </div>
 </div>
 
+<script src="/static/js/auth-theme.js?v={{ auth_js_ver }}"></script>
 <script>
 (function () {
   'use strict';
+
   var REQUIRE_INVITE = {{ 'true' if require_invite else 'false' }};
   var form = document.getElementById('registerForm');
   var btn = document.getElementById('registerBtn');
+  var btnText = btn.querySelector('.auth-btn-text');
   var errBox = document.getElementById('errorMsg');
   var okBox = document.getElementById('successMsg');
 
@@ -86,32 +107,36 @@
     var invite = REQUIRE_INVITE ? document.getElementById('invite_code').value.trim() : '';
 
     if (!username || !password) { showError('用户名和密码不能为空'); return; }
+    if (username.length < 2) { showError('用户名至少 2 个字符'); return; }
+    if (password.length < 4) { showError('密码至少 4 位'); return; }
     if (password !== confirm) { showError('两次输入的密码不一致'); return; }
     if (REQUIRE_INVITE && !invite) { showError('请填写邀请码'); return; }
 
-    var old = btn.textContent;
+    var old = btnText.textContent;
     btn.disabled = true;
-    btn.textContent = '注册中...';
+    btnText.textContent = '注册中...';
 
     fetch('/api/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: username, password: password, invite_code: invite })
     }).then(function (r) {
-      return r.json().then(function (d) { return d; });
-    }).then(function (d) {
+      return r.json().then(function (d) { return { ok: r.ok, data: d }; });
+    }).then(function (res) {
+      var d = res.data;
       if (d && d.success) {
         showSuccess('注册成功，正在跳转登录页...');
+        btnText.textContent = '注册成功';
         setTimeout(function () { window.location.href = '/login'; }, 1200);
         return;
       }
       showError((d && d.message) || '注册失败');
       btn.disabled = false;
-      btn.textContent = old;
+      btnText.textContent = old;
     }).catch(function () {
       showError('网络错误，请稍后重试');
       btn.disabled = false;
-      btn.textContent = old;
+      btnText.textContent = old;
     });
   });
 })();

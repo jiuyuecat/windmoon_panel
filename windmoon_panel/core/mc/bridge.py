@@ -524,6 +524,7 @@ class BridgeServer:
             "tps": frame.get("tps"),
             "motd": str(frame.get("motd") or ""),
             "version": str(frame.get("version") or ""),
+            "core": str(frame.get("core") or ""),
             "players": names,
         }
         updated, was_online = await self.runtime.run_blocking(

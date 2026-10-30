@@ -82,7 +82,7 @@ PANEL_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # 面板信息
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.11.6")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.11.7")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
@@ -143,7 +143,9 @@ def _static_ver(rel_path: str) -> str:
 @app.context_processor
 def _inject_static_ver() -> dict:
     return {"css_ver": _static_ver("css/windmoon.css"),
-            "js_ver": _static_ver("js/windmoon.js")}
+            "js_ver": _static_ver("js/windmoon.js"),
+            "auth_js_ver": _static_ver("js/auth-theme.js"),
+            "logo_ver": _static_ver("logo-wm.svg")}
 
 log = logging.getLogger(__name__)
 

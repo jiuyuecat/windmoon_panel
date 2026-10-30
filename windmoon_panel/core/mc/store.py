@@ -205,6 +205,7 @@ def update_status(sid, payload):
                     "tps": _num(payload.get("tps")),
                     "motd": str(payload.get("motd") or ""),
                     "version": str(payload.get("version") or ""),
+                    "core": str(payload.get("core") or ""),
                     "players": players if isinstance(players, list) else [],
                 }
                 _save_servers(servers)

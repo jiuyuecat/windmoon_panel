@@ -30,14 +30,18 @@
     EnableRegex=false  消息 == 关键词，或者以「关键词 + 空格」开头（空格后算参数）
     EnableRegex=true   拿关键词当正则搜（用 re.search，不要求从头匹配）
 
-## 文档里查不到的三个字段（EasyBot 主程序闭源）
+## 多账号（字段名与 EasyBot 对齐）
 
-    MultipleAccounts      用几个绑定账号执行：0 = 全部，N = 前 N 个
-    MultipleAccountTips   一次执行了多个账号时，要不要@一下发送者
-    SpecifyOther          允许在命令后面指定「替谁执行」
+    MultipleAccounts      0 = 根据选择（默认第 1 个账号，消息后面加序号选别的）
+                          1 = 全部执行（每个绑定账号各跑一遍）
 
-面板按这个语义实现，页面上也照这么说（命令编辑框里有说明）。这三个字段只影响
-「这个 QQ 绑了好几个游戏账号」的情况，`OneAccount` 的场景下怎么写都一样。
+    MultipleAccountTips   多账号提醒：根据选择模式下，在结果后面提示怎么查看其他账号
+
+    SpecifyOther          允许在命令后面指定「替谁执行」（页面保留开关，暂未接）
+
+EasyBot 的规则是：绑了多个账号时，结果前面 @ 发送者；「根据选择」模式默认只用
+第 1 个账号，发 `关键词 2` 才切到第 2 个。「全部执行」模式会每个账号各出一段，
+每段前面也 @ 发送者。这里按同一套规则实现。
 """
 
 import re
@@ -50,13 +54,17 @@ from . import ctx, db, protocol as P, settings
 LOCAL_VARS = ("player_name", "player_uuid", "social_account", "nick",
               "group_id", "server_name", "server")
 
+#: 命令后面的账号序号：`签到 2` / `签到 2 额外参数`。只认开头的整数，
+#: 后面必须跟空格或直接结束 —— 免得把 `2abc` 这种普通参数当成账号 2。
+_ACCOUNT_ARG_RE = re.compile(r"^(\d+)(?:\s+(.*))?$", re.S)
+
 
 # ======================================================================
 # 匹配
 # ======================================================================
 
 def match_scope(cmd: dict, text: str) -> Optional[dict]:
-    """这条命令认不认这条消息？认的话返回 {scope, arg}。"""
+    """这条命令认不认这条消息？认的话返回 {scope, arg, keyword}。"""
     for scope in (cmd.get("Scopes") or []):
         if not isinstance(scope, dict):
             continue
@@ -69,11 +77,12 @@ def match_scope(cmd: dict, text: str) -> Optional[dict]:
             except re.error:
                 continue                       # 正则写错了不该让整个引擎停摆
             if m:
-                return {"scope": scope, "arg": text[m.end():].strip()}
+                return {"scope": scope, "arg": text[m.end():].strip(),
+                        "keyword": (m.group(0) or kw).strip()}
         elif text == kw:
-            return {"scope": scope, "arg": ""}
+            return {"scope": scope, "arg": "", "keyword": kw}
         elif text.startswith(kw + " "):
-            return {"scope": scope, "arg": text[len(kw):].strip()}
+            return {"scope": scope, "arg": text[len(kw):].strip(), "keyword": kw}
     return None
 
 
@@ -150,12 +159,47 @@ async def _is_panel_admin(uid: str) -> bool:
 # ======================================================================
 
 async def _players_of(uid: str) -> list:
-    """发送者绑定的玩家（按绑定顺序没有保证，所以按名字排一下，结果稳定）。"""
+    """发送者绑定的玩家，按绑定先后排（最早的账号是 1 号）。
+
+    数据库查询本身没有 ORDER BY，这里按 created_at 再按 id 兜底：EasyBot 的
+    「账号序号」就是绑定顺序，不能按游戏名排 —— 改个名就会把 1/2 号对调。
+    """
     social = await ctx.ablocking(db.find_social_account, "qq", uid)
     if not social:
         return []
     rows = await ctx.ablocking(db.find_players_of_social, "qq", str(social["uuid"])) or []
-    return sorted(rows, key=lambda p: str(p.get("name") or ""))
+    return sorted(rows, key=lambda p: (int(p.get("created_at") or 0),
+                                      int(p.get("id") or 0)))
+
+
+def _pick_accounts(cmd: dict, players: list, arg: str):
+    """按 EasyBot 的规则挑这次要执行的账号。
+
+    返回 (chosen, index, rest_arg, error)：
+
+      - 只有一个账号（或没绑定）：原样用这一个，序号参数继续当 `{arg}` 用
+      - 多个账号 + 消息里带序号：用那个账号，序号从 `{arg}` 里剥掉
+      - 多个账号 +「全部执行」：所有账号各跑一遍
+      - 多个账号 +「根据选择」：默认第 1 个
+    """
+    total = len(players)
+    if total <= 1:
+        return (players[:1] or [None], None, arg, "")
+
+    wanted, rest = None, arg
+    m = _ACCOUNT_ARG_RE.match(arg or "")
+    if m:
+        n = int(m.group(1))
+        if not 1 <= n <= total:
+            return ([], None, arg, f"你只绑定了 {total} 个账号，没有第 {n} 个")
+        wanted = n
+        rest = (m.group(2) or "").strip()
+
+    if wanted is not None:
+        return ([players[wanted - 1]], wanted, rest, "")
+    if int(cmd.get("MultipleAccounts") or 0) == 1:
+        return (players, None, arg, "")
+    return ([players[0]], 1, arg, "")
 
 
 async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str,
@@ -163,21 +207,16 @@ async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str
     kind = int(cmd.get("Type") or 0)
     scope = found["scope"]
     arg = found["arg"]
+    keyword = str(found.get("keyword") or "").strip()
     servers = [str(s) for s in (scope.get("Servers") or [])]
 
     if players is None:
         players = await _players_of(uid)
+    players = list(players or [])
     if cmd.get("CustomBindRequired") and not players:
         await ctx.asend_group(gid, f"「{cmd.get('CommandName')}」需要先绑定游戏账号，"
                                    f"请在群里发：绑定 <游戏名>")
         return
-
-    # MultipleAccounts：0 = 全部绑定账号，N = 前 N 个。命令里带 %player_name% 时
-    # 才会真的按账号逐个执行，否则只用第一个账号的变量渲染（避免重复输出）。
-    limit = int(cmd.get("MultipleAccounts") or 0)
-    chosen = players[:limit] if limit > 0 else players
-    if not chosen:
-        chosen = [None]        # 没绑账号也要能跑（比如「赞助」这种纯文本命令）
 
     base = {
         "player_name": str((players[0] or {}).get("name") or "") if players else "",
@@ -195,46 +234,80 @@ async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str
         await ctx.asend_group(gid, f"「{cmd.get('CommandName')}」还没有指定服务器")
         return
 
-    extra = ""
-    if cmd.get("MultipleAccountTips") and len(chosen) > 1:
-        extra = f"[CQ:at,qq={uid}] 已为 {len(chosen)} 个账号执行\n"
+    chosen, index, arg, err = _pick_accounts(cmd, players, arg)
+    if err:
+        await ctx.asend_group(gid, err)
+        return
 
-    out_lines = []
+    online, offline = [], []
     for sid in servers:
-        if not ctx.bridge() or not ctx.bridge().is_online(sid):
-            out_lines.append(f"「{ctx.server_label(sid)}」不在线")
-            continue
-        label = ctx.server_label(sid)
+        if ctx.bridge() and ctx.bridge().is_online(sid):
+            online.append(sid)
+        else:
+            offline.append(f"「{ctx.server_label(sid)}」不在线")
 
-        if kind == 2:
-            template = str((cmd.get("PapiOptions") or {}).get("Text") or "")
-            for who in chosen:
-                vars_ = dict(base)
-                vars_.update(_player_vars(who))
-                vars_["server_name"] = label
+    # 每个账号一整段输出。全部执行时一段一行 @，和 EasyBot 的回复形态一致。
+    account_blocks = []
+    if kind == 2:
+        template = str((cmd.get("PapiOptions") or {}).get("Text") or "")
+        for who in chosen:
+            vars_ = dict(base)
+            vars_.update(_player_vars(who))
+            lines = []
+            for sid in online:
+                vars_["server_name"] = ctx.server_label(sid)
                 text = _fill(template, vars_, arg)
                 resp = await ctx.arequest(sid, P.papi_query(text, vars_["player_name"]))
-                out_lines.append(_unwrap(resp, text))
-            continue
-
+                lines.append(_unwrap(resp, text))
+            account_blocks.append("\n".join(l for l in lines if l is not None))
+    else:
         # Type 1：执行命令。每个选中的账号跑一遍（RunOptions.Commands 可以有多条）
         for who in chosen:
             vars_ = dict(base)
             vars_.update(_player_vars(who))
-            vars_["server_name"] = label
-            for item in ((cmd.get("RunOptions") or {}).get("Commands") or []):
-                raw = str((item or {}).get("Command") or "").strip()
-                if not raw:
-                    continue
-                line = _fill(raw, vars_, arg)
-                resp = await ctx.arequest(
-                    sid, P.run_command(line, player_name=vars_["player_name"],
-                                       enable_papi=bool(cmd.get("EnablePapi"))))
-                out_lines.append(_unwrap(resp, f"{label}: {line}"))
+            lines = []
+            for sid in online:
+                vars_["server_name"] = ctx.server_label(sid)
+                for item in ((cmd.get("RunOptions") or {}).get("Commands") or []):
+                    raw = str((item or {}).get("Command") or "").strip()
+                    if not raw:
+                        continue
+                    line = _fill(raw, vars_, arg).strip()
+                    if not line:
+                        continue
+                    resp = await ctx.arequest(
+                        sid, P.run_command(line, player_name=vars_["player_name"],
+                                           enable_papi=bool(cmd.get("EnablePapi"))))
+                    lines.append(_unwrap(resp, f"{ctx.server_label(sid)}: {line}"))
+            account_blocks.append("\n".join(l for l in lines if l is not None))
+
+    total = len(players)
+    all_mode = int(cmd.get("MultipleAccounts") or 0) == 1
+    parts = []
+    for block in account_blocks:
+        if not block:
+            continue
+        if total > 1 and all_mode and index is None:
+            parts.append(f"[CQ:at,qq={uid}]\n{block}")
+        else:
+            parts.append(block)
+
+    body = "\n".join(parts)
+    if total > 1 and body and not (all_mode and index is None):
+        body = f"[CQ:at,qq={uid}]\n{body}"
+    if offline:
+        body = (body + "\n" if body else "") + "\n".join(offline)
+    if not body:
+        body = "（没有输出）"
+
+    # 多账号提醒只在「根据选择」模式下有意义：全部执行已经把每个账号都发出来了。
+    if cmd.get("MultipleAccountTips") and total > 1 and not all_mode:
+        other = (index + 1) if index and index < total else 1
+        tip_kw = keyword or str(cmd.get("CommandName") or "").strip()
+        body += f'\n💡 提示: 输入 "{tip_kw} {other}" 查看其他账号。'
 
     # ImageMode 走图片模板渲染（S5）。渲染器没就绪时降级成文本 ——
     # 命令不能用「图渲染不出来」当借口什么都不发。
-    body = extra + ("\n".join(l for l in out_lines if l is not None) or "（没有输出）")
     if cmd.get("ImageMode"):
         image = await _render_image(cmd, body, base)
         if image:

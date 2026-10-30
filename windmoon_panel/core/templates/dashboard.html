@@ -18,40 +18,58 @@
 .brief-lbl { font-size: 12px; color: var(--muted); }
 
 /* MC 服务器状态：左列表 + 右汇总 */
-.mc-layout { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
-.mc-list { display: flex; flex-direction: column; gap: 8px; }
-.mc-item {
-  display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; align-items: center;
-  padding: 10px 14px; background: var(--surface-2); border: 1px solid var(--border);
-  border-radius: 8px; font-size: 13px;
+.mc-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(270px, 1fr);
+  gap: 16px; align-items: stretch; }
+.mc-table {
+  min-width: 0; display: flex; flex-direction: column;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 10px; overflow-x: auto; overflow-y: hidden;
 }
-.mc-item.header { background: transparent; border: none; padding-bottom: 4px;
-  color: var(--muted); font-size: 12px; }
+.mc-list { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.mc-item {
+  display: grid;
+  grid-template-columns: minmax(92px, 1.1fr) minmax(0, 1.7fr) 64px 58px minmax(136px, 1.25fr);
+  column-gap: 16px; align-items: center;
+  padding: 11px 14px; border-top: 1px solid var(--border);
+  font-size: 13px; min-width: 0;
+}
+.mc-item.header {
+  border-top: 0; background: var(--surface);
+  padding: 9px 14px 8px;
+  color: var(--muted); font-size: 11.5px; font-weight: 600;
+  letter-spacing: .02em; white-space: nowrap;
+}
 .mc-name { font-weight: 500; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mc-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-core {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); font-size: 11.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
 .mc-dot { width: 6px; height: 6px; border-radius: 50%; flex: none;
   background: var(--ok); box-shadow: 0 0 6px var(--ok); }
 .mc-dot.off { background: var(--muted); box-shadow: none; }
 .mc-dot.never { background: var(--subtle); box-shadow: none; }
-.mc-num { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mc-num { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .mc-num.muted { color: var(--muted); font-weight: 400; }
 .mc-num.tps .lo { color: var(--ok); } .mc-num.tps .warn { color: var(--warn); }
 .mc-summary {
+  min-width: 0; padding: 2px 16px;
   background: var(--surface-2); border: 1px solid var(--border);
-  border-radius: 8px; padding: 4px 18px;
-  display: grid; grid-template-rows: repeat(3, 1fr);
+  border-radius: 10px; display: grid; grid-template-rows: repeat(3, 1fr);
 }
 .mc-sum-item {
   display: flex; justify-content: space-between; align-items: center; gap: 12px;
-  min-height: 44px;
+  min-height: 44px; padding: 10px 0;
 }
 .mc-sum-item + .mc-sum-item { border-top: 1px solid var(--border); }
-.mc-sum-val {
-  font-size: 18px; font-weight: 700; line-height: 1.2;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  white-space: nowrap; font-variant-numeric: tabular-nums;
-}
-.mc-sum-lbl { font-size: 13px; color: var(--muted); white-space: nowrap; flex: none; }
+    .mc-sum-val {
+      font-size: 14px; font-weight: 600; line-height: 1.25; letter-spacing: -.1px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      white-space: nowrap; font-variant-numeric: tabular-nums;
+    }
+    .mc-sum-lbl { font-size: 12px; color: var(--muted); white-space: nowrap; flex: none; }
 
 /* 主体两列 */
 .main-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
@@ -114,6 +132,19 @@
   .brief-grid { grid-template-columns: repeat(3, 1fr); }
   .main-grid { grid-template-columns: 1fr; }
   .mc-layout { grid-template-columns: 1fr; }
+  .mc-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto; }
+  .mc-sum-item { min-height: 0; padding: 12px 0; flex-direction: column;
+    align-items: flex-start; gap: 4px; }
+  .mc-sum-item + .mc-sum-item { border-top: 0; border-left: 1px solid var(--border);
+    padding-left: 16px; }
+}
+@media(max-width: 720px){
+  .mc-item { min-width: 640px; }
+  .mc-summary { grid-template-columns: 1fr; }
+  .mc-sum-item { flex-direction: row; align-items: center; justify-content: space-between;
+    padding: 11px 0; }
+  .mc-sum-item + .mc-sum-item { border-top: 1px solid var(--border); border-left: 0;
+    padding-left: 0; }
 }
 @media(max-width: 620px){ .brief-grid { grid-template-columns: repeat(2, 1fr); } }
 </style>
@@ -176,9 +207,9 @@
   </div>
   <div class="card-body">
     <div class="mc-layout">
-      <div>
+      <div class="mc-table">
         <div class="mc-item header">
-          <span>服务器名称</span><span>在线玩家</span><span>TPS</span><span>内存占用</span>
+          <span>服务器名称</span><span>核心名称</span><span>在线玩家</span><span>TPS</span><span>内存占用</span>
         </div>
         <div class="mc-list" id="mc-servers">
           <div class="loading">
@@ -664,6 +695,19 @@
     return tps.toFixed(1);
   }
 
+  // 插件上报 version（Bukkit.getVersion()，末尾带 " (MC: ...)"）和核心实现名 core。
+  // 显示成 leaf-1.21.11-144-d0ed97c；旧插件没上报 core 时退回纯版本号。
+  function fmtCore(st) {
+    const ver = String((st && st.version) || '').replace(/\s*\(MC:[^)]*\)\s*$/i, '').trim();
+    const core = String((st && st.core) || '').trim();
+    if (!ver) return core || '–';
+    if (!core) return ver;
+    const lowVer = ver.toLowerCase();
+    const lowCore = core.toLowerCase();
+    if (lowVer === lowCore || lowVer.indexOf(lowCore + '-') === 0) return ver;
+    return lowCore + '-' + ver;
+  }
+
   function renderMcServers(data) {
     const box = $('mc-servers');
     if (!box) return;
@@ -695,9 +739,11 @@
         const players = st.online != null ? st.online : '–';
         const tps = st.tps;
         const mem = s.memory;
+        const core = fmtCore(st);
         return '<div class="mc-item">' +
           '<div class="mc-name"><span class="mc-dot ' + dotCls + '"></span>' +
             '<span class="nm">' + WM.esc(s.name || s.id) + '</span></div>' +
+          '<span class="mc-core" title="' + WM.esc(core) + '">' + WM.esc(core) + '</span>' +
           '<span class="mc-num">' + (players === '–' ? '<span class="muted">–</span>' : WM.esc(String(players))) + '</span>' +
           '<span class="mc-num tps ' + tpsClass(tps) + '">' + fmtTps(tps) + '</span>' +
           '<span class="mc-num">' + (mem ? fmtMem(mem.memory_used) + ' <span class="muted">/ ' +

@@ -27,8 +27,9 @@
 from ..kit import JS_KIT, head
 
 _CSS = """
-.mccmd-grid { columns: 22rem; column-gap: 14px; }
-.mccmd-grid .mccmd { break-inside: avoid; margin: 0 0 14px; overflow: hidden; }
+.mccmd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr));
+  gap: 14px; align-items: start; }
+.mccmd-grid .mccmd { margin: 0; overflow: hidden; }
 .mccmd-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; color: #fff; }
 .mccmd-head .ic { width: 16px; height: 16px; flex: none; }
 .mccmd-head.t0 { background: linear-gradient(135deg, #34d399, #059669); }
@@ -150,7 +151,7 @@ _JS = r'''
       CustomBindRequired: g('[data-f="bind"]').checked,
       MultipleAccountTips: g('[data-f="mtips"]').checked,
       SpecifyOther: g('[data-f="other"]').checked,
-      MultipleAccounts: Number((g('[data-f="macc"]') || {}).value || 0),
+      MultipleAccounts: Number(card.dataset.maccMode || 0),
       Scopes: scopes,
       TextOptions: { Text: g('[data-f="text"]').value },
       PapiOptions: { Text: g('[data-f="papitext"]').value },
@@ -199,9 +200,10 @@ _JS = r'''
     });
   }
 
-  function sw(f, label, on) {
+  function sw(f, label, on, title) {
     return '<div class="row between items-center">' +
-      '<div class="text-sm">' + K.esc(label) + '</div>' +
+      '<div class="text-sm"' + (title ? ' title="' + K.esc(title) + '"' : '') + '>' +
+        K.esc(label) + '</div>' +
       '<span class="switch shrink-0"><input type="checkbox" data-f="' + f + '"' +
         (on ? ' checked' : '') + '><i></i></span></div>';
   }
@@ -245,6 +247,7 @@ _JS = r'''
   function renderCard(c) {
     var type = String(c.Type == null ? 0 : c.Type);
     var perm = String(c.Permissions == null ? 0 : c.Permissions);
+    var macc = String(c.MultipleAccounts == null ? 0 : c.MultipleAccounts) === '1' ? '1' : '0';
     var scopes = (c.Scopes && c.Scopes.length) ? c.Scopes
       : [{ KeyWord: '', Servers: [], EnableRegex: false }];
     var dirty = !!c.__dirty;
@@ -264,7 +267,8 @@ _JS = r'''
     }).join('');
 
     return '<div class="card mccmd' + (c.id ? '' : ' newcard') + (dirty ? ' dirty' : '') + '"' +
-      ' data-cid="' + K.esc(c.id || '') + '" data-type="' + type + '" data-perm="' + K.esc(perm) + '">' +
+      ' data-cid="' + K.esc(c.id || '') + '" data-type="' + type + '" data-perm="' + K.esc(perm) + '"' +
+      ' data-macc-mode="' + macc + '">' +
       '<div class="mccmd-head t' + type + '">' +
         K.icon(TYPE_ICON[type] || 'magic') +
         '<input class="mccmd-name" data-f="name" value="' + K.esc(c.CommandName || '') + '" ' +
@@ -293,15 +297,18 @@ _JS = r'''
         '<div class="mccmd-foldbody"' + (open ? '' : ' hidden') + '>' +
           '<div class="mccmd-sec"><label class="mccmd-lab">有权限的用户</label>' +
             '<div class="segmented mccmd-perms">' + perms + '</div></div>' +
+          '<div class="mccmd-sec"><label class="mccmd-lab" title="根据选择：默认第 1 个账号，发「关键词 2」切到第 2 个；全部执行：每个绑定账号各跑一遍">多账号模式</label>' +
+            '<div class="segmented mccmd-perms">' +
+              '<button type="button" data-macc="0"' + (macc === '0' ? ' class="on"' : '') + '>根据选择</button>' +
+              '<button type="button" data-macc="1"' + (macc === '1' ? ' class="on"' : '') + '>全部执行</button>' +
+            '</div></div>' +
           '<div class="mccmd-sec grid cols-2" style="gap:10px 18px">' +
             sw('img', '图片模式', c.ImageMode) +
             sw('papi', '执行时先解析 PAPI', c.EnablePapi) +
             sw('bind', '要求先绑定', c.CustomBindRequired) +
-            sw('mtips', '多账号时 @ 发送者', c.MultipleAccountTips) +
+            sw('mtips', '多账号提醒', c.MultipleAccountTips,
+               '多账号时在结果末尾提示「输入 关键词 2 查看其他账号」') +
             sw('other', '允许指定他人', c.SpecifyOther) +
-            '<div><label class="text-sm">用几个绑定账号执行（0 = 全部）</label>' +
-              '<input class="input mt-1" data-f="macc" type="number" min="0" max="100" value="' +
-                (c.MultipleAccounts == null ? 0 : c.MultipleAccounts) + '"></div>' +
           '</div>' +
           '<div class="mccmd-sec">' +
             '<div class="row between items-center">' +
@@ -370,6 +377,16 @@ _JS = r'''
 
     var p = e.target.closest('[data-p]');
     if (p) { setPerm(card, p); return; }
+
+    var maccBtn = e.target.closest('[data-macc]');
+    if (maccBtn) {
+      card.dataset.maccMode = maccBtn.dataset.macc;
+      Array.prototype.forEach.call(card.querySelectorAll('[data-macc]'), function (b) {
+        b.classList.toggle('on', b === maccBtn);
+      });
+      markDirty(card);
+      return;
+    }
 
     if (e.target.closest('[data-fold]')) {
       var fbtn = card.querySelector('[data-fold]');
@@ -532,6 +549,8 @@ _JS = r'''
   document.getElementById('mc-cmd-new').addEventListener('click', function () {
     if (!grid.querySelector('.mccmd')) grid.innerHTML = '';
     var draft = { id: '', CommandName: '', Type: 0, Permissions: 0,
+      ImageMode: false, EnablePapi: false, CustomBindRequired: false,
+      MultipleAccounts: 0, MultipleAccountTips: true, SpecifyOther: false,
       Scopes: [{ KeyWord: '', Servers: [], EnableRegex: false }],
       TextOptions: { Text: '' }, PapiOptions: { Text: '' }, RunOptions: { Commands: [] } };
     var div = document.createElement('div');

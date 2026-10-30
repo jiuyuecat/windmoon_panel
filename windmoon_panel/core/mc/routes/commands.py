@@ -127,7 +127,7 @@ def command_save():
         "TextOptions": {"Text": str((payload.get("TextOptions") or {}).get("Text") or "")},
         "RunOptions": {"Commands": runs},
         "PapiOptions": {"Text": str((payload.get("PapiOptions") or {}).get("Text") or "")},
-        "MultipleAccounts": atoi(payload.get("MultipleAccounts"), 0, low=0, high=100),
+        "MultipleAccounts": atoi(payload.get("MultipleAccounts"), 0, low=0, high=1),
         "MultipleAccountTips": truthy(payload.get("MultipleAccountTips")),
         "SpecifyOther": truthy(payload.get("SpecifyOther")),
     }

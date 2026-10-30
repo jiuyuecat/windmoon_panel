@@ -69,6 +69,15 @@
   --plug-ver-bg: #fde2ef;
   --plug-ver-fg: #c2417d;
 
+  /* 登录页：粉紫品牌色。面板内部的交互色仍走 --primary（蓝），
+     这里只在登录这张「门面」上用参考图的粉调。 */
+  --auth-card-bg:  rgba(255,255,255,.70);
+  --auth-field-bg: rgba(241,242,247,.88);
+  --auth-accent:   #f04f9b;
+  --auth-accent-2: #ff8ec7;
+  --auth-glow:     rgba(240,79,155,.32);
+  --auth-shadow:   0 26px 60px -22px rgba(74,48,110,.30), 0 10px 26px -14px rgba(240,79,155,.22);
+
   --ok:      #059669;  --ok-soft:     #ecfdf5;
   --warn:    #d97706;  --warn-soft:   #fffbeb;
   --danger:  #dc2626;  --danger-soft: #fef2f2;
@@ -136,6 +145,12 @@
 
   --plug-ver-bg: rgba(120,58,90,.50);
   --plug-ver-fg: #f0a7c8;
+
+  /* 登录页深色：卡片压深、输入框只留一层很淡的白，粉调保持不变 */
+  --auth-card-bg:  rgba(38,38,44,.82);
+  --auth-field-bg: rgba(255,255,255,.055);
+  --auth-glow:     rgba(240,79,155,.26);
+  --auth-shadow:   0 26px 64px -20px rgba(8,8,12,.62), 0 10px 28px -14px rgba(240,79,155,.16);
 
   --ok:     #10b981;  --ok-soft:     #0d2a1f;
   --warn:   #f59e0b;  --warn-soft:   #2a2110;
@@ -737,7 +752,9 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
   width: 32px; height: 32px; border-radius: 8px; flex: none;
   background: linear-gradient(135deg, var(--primary), var(--primary-hover));
   display: grid; place-items: center; color: var(--primary-fg);
+  overflow: hidden;
 }
+.brand-mark img { display: block; width: 100%; height: 100%; }
 /* 文字块要吃掉图标右边的整条宽度，品牌名才能跟着这一格的宽度排版 */
 .brand-wrap { flex: 1; min-width: 0; overflow: hidden; }
 /* 品牌名就是把字号放大到刚好占满这一格（15 → 20px）：240px 的侧边栏里，
@@ -921,31 +938,129 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 /* 侧边栏遮罩（窄屏抽屉） */
 .scrim { position: fixed; inset: 0; background: rgba(16,24,40,.4); z-index: 35; }
 
-/* ---- 登录 / 注册 ---- */
+/* ---- 登录 / 注册（共用一套 auth-* 组件） ----
+   参考图风格：大圆角玻璃卡 + 粉紫品牌色。登录页和注册页只在标题文案、
+   字段数量上不同，结构、输入框、按钮、主题按钮全部共用这里的样式。 */
 .auth {
-  min-height: 100vh; display: grid; place-items: center; padding: 24px;
+  min-height: 100vh; display: grid; place-items: center; padding: 28px 20px;
   /* 登录页也走同一套渐变底，跟面板内部是同一张皮 */
   background: var(--bg-grad);
   background-attachment: fixed;
 }
 .auth-card {
-  width: 100%; max-width: 380px; background: var(--surface);
-  border: 1px solid var(--border); border-radius: var(--r-lg);
-  box-shadow: var(--sh-lg); padding: 28px;
-  backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
+  position: relative;
+  width: 100%; max-width: 440px;
+  padding: 32px 34px 34px;
+  border-radius: 28px;
+  background: var(--auth-card-bg);
+  border: 1px solid var(--border);
+  box-shadow: var(--auth-shadow);
+  backdrop-filter: blur(22px) saturate(1.3);
+  -webkit-backdrop-filter: blur(22px) saturate(1.3);
 }
-.auth-mark {
-  width: 44px; height: 44px; border-radius: 12px; margin: 0 auto 14px;
-  background: linear-gradient(135deg, var(--primary), var(--primary-hover));
-  display: grid; place-items: center; color: var(--primary-fg); box-shadow: var(--sh);
+/* 卡片右上角的主题切换：跟着全站的 data-theme-toggle 约定走 */
+.auth-theme {
+  position: absolute; top: 20px; right: 20px;
+  width: 34px; height: 34px; padding: 0; border-radius: 50%;
+  display: grid; place-items: center;
+  border: 1px solid var(--border-strong); background: var(--surface-2);
+  color: var(--muted); cursor: pointer;
+  transition: color .12s, background .12s, transform .12s;
 }
-.auth h1 { font-size: 19px; text-align: center; }
-.auth-sub { text-align: center; color: var(--muted); font-size: 13px; margin: 4px 0 22px; }
-.auth form { display: flex; flex-direction: column; gap: 14px; }
-.auth .btn { height: 38px; width: 100%; margin-top: 4px; }
-.auth-foot { text-align: center; font-size: 12.5px; color: var(--subtle); margin-top: 18px;
-             padding-top: 16px; border-top: 1px solid var(--border-strong); }
-.auth-foot a { color: var(--primary); font-weight: 600; }
+.auth-theme:hover { color: var(--text); background: var(--surface); transform: rotate(-12deg); }
+.auth-theme:focus-visible { outline: 2px solid var(--auth-accent); outline-offset: 2px; }
+
+.auth-head { display: flex; align-items: center; gap: 15px; margin-bottom: 30px; padding-right: 40px; }
+.auth-logo {
+  width: 64px; height: 64px; border-radius: 18px; flex: none;
+  box-shadow: 0 10px 24px -8px rgba(77,155,245,.45);
+}
+.auth-title { min-width: 0; }
+.auth-title h1 {
+  margin: 0; font-size: clamp(23px, 5.6vw, 29px); font-weight: 800;
+  letter-spacing: -.5px; line-height: 1.14; text-align: left;
+}
+/* 「Panel」用品牌粉渐变，和参考图里 Web Login 的双色标题一个意思 */
+.auth-title h1 span {
+  background: linear-gradient(100deg, var(--auth-accent) 10%, var(--auth-accent-2) 90%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.auth-title p { margin-top: 6px; font-size: 13px; color: var(--muted); }
+
+.auth-form { display: flex; flex-direction: column; gap: 13px; }
+/* 字段是一整块浅灰底，标签压在输入行上方 —— 跟参考图一致 */
+.auth-field {
+  padding: 9px 14px 8px; border-radius: 16px;
+  background: var(--auth-field-bg);
+  border: 1px solid transparent;
+  transition: background .15s, border-color .15s, box-shadow .15s;
+}
+.auth-field:focus-within {
+  border-color: rgba(240,79,155,.55);
+  box-shadow: 0 0 0 4px rgba(240,79,155,.12);
+}
+.auth-field label {
+  display: block; font-size: 11.5px; font-weight: 600;
+  color: var(--muted); letter-spacing: .02em;
+}
+.auth-row { display: flex; align-items: center; gap: 9px; margin-top: 2px; }
+.auth-row .ic { color: var(--subtle); flex: none; }
+.auth-field:focus-within .auth-row .ic { color: var(--auth-accent); }
+.auth-field input {
+  flex: 1; min-width: 0; padding: 3px 0;
+  border: 0; outline: 0; background: transparent;
+  color: var(--text); font: inherit; font-size: 14.5px;
+}
+.auth-field input::placeholder { color: var(--subtle); }
+/* 关掉浏览器自动填充的浅蓝底，否则会破坏整块字段的底色 */
+.auth-field input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 40px var(--auth-field-bg) inset;
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+}
+
+.auth-error { margin-top: 2px; }
+.auth-tip {
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  margin: 3px 0 1px; font-size: 12.5px; color: var(--muted);
+}
+.auth-tip a { color: var(--auth-accent); font-weight: 600; text-decoration: none; }
+.auth-tip a:hover { text-decoration: underline; }
+
+/* 底部胶囊按钮：粉色渐变 + 粉光，参考图里最抢眼的那块 */
+.auth-btn {
+  width: 100%; height: 52px; margin-top: 8px; padding: 0 20px;
+  display: flex; align-items: center; justify-content: center; gap: 9px;
+  border: 0; border-radius: 999px; cursor: pointer;
+  background: linear-gradient(115deg, #ff4d97 0%, #ff76b4 58%, #ffa3d1 100%);
+  color: #fff; font: inherit; font-size: 15.5px; font-weight: 700; letter-spacing: .06em;
+  box-shadow: 0 14px 28px -10px var(--auth-glow), inset 0 1px 0 rgba(255,255,255,.38);
+  transition: transform .12s, box-shadow .18s, filter .12s, opacity .12s;
+}
+.auth-btn:hover { transform: translateY(-1px); filter: brightness(1.04);
+                  box-shadow: 0 18px 34px -10px var(--auth-glow), inset 0 1px 0 rgba(255,255,255,.38); }
+.auth-btn:active { transform: translateY(0); }
+.auth-btn:focus-visible { outline: 2px solid var(--auth-accent); outline-offset: 3px; }
+.auth-btn:disabled { opacity: .66; cursor: default; transform: none; }
+.auth-btn .ic { flex: none; }
+
+/* 注册页字段多，头部收紧一点，短屏也尽量不出现滚动 */
+.auth--register .auth-head { margin-bottom: 24px; }
+
+@media (max-width: 480px) {
+  .auth-card { padding: 26px 22px 26px; border-radius: 24px; }
+  .auth-head { gap: 12px; padding-right: 34px; }
+  .auth-logo { width: 56px; height: 56px; border-radius: 15px; }
+  /* iOS 上输入框字号小于 16px 会在聚焦时放大整个页面 */
+  .auth-field input { font-size: 16px; }
+}
+@media (max-width: 380px) {
+  .auth-card { padding: 24px 20px 24px; }
+  .auth-head { gap: 10px; padding-right: 30px; margin-bottom: 24px; }
+  .auth-logo { width: 50px; height: 50px; border-radius: 14px; }
+  .auth-title h1 { font-size: 21px; letter-spacing: -.3px; }
+  .auth-title p { font-size: 12px; }
+}
 
 /* ====================== 7. 响应式 ====================== */
 
