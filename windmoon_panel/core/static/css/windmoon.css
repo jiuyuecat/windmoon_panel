@@ -49,6 +49,11 @@
   --primary-soft:  #eff6ff;
   --primary-fg:    #f8f9fc;
 
+  /* 左侧导航选中项：跟登录页同一套粉调，不再跟 --primary 的蓝走 */
+  --nav-active-bg:  rgba(240,79,155,.12);
+  --nav-active-fg:  #c23378;
+  --nav-active-bar: #f04f9b;
+
   /* 开关滑块。单独给一个令牌：纯白滑块在浅色主题里会「糊」在轨道上，
      偏一点点冷灰反而更像实体按键。 */
   --knob: #f7f7f9;
@@ -133,6 +138,11 @@
   --primary-hover: #2563eb;
   --primary-soft:  #1e293b;
   --primary-fg:    #f8f9fc;
+
+  /* 深色下选中项：底色稍浓，文字提亮到粉，左侧竖条用更柔的粉 */
+  --nav-active-bg:  rgba(240,79,155,.20);
+  --nav-active-fg:  #ff9cc8;
+  --nav-active-bar: #f472b6;
 
   --knob: #ececf1;
 
@@ -777,10 +787,10 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
   position: relative; margin-bottom: 1px;
 }
 .nav-item:hover { background: var(--surface-2); color: var(--text); }
-.nav-item.on { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+.nav-item.on { background: var(--nav-active-bg); color: var(--nav-active-fg); font-weight: 600; }
 .nav-item.on::before {
   content: ""; position: absolute; left: -10px; top: 50%; transform: translateY(-50%);
-  width: 3px; height: 18px; border-radius: 0 3px 3px 0; background: var(--primary);
+  width: 3px; height: 18px; border-radius: 0 3px 3px 0; background: var(--nav-active-bar);
 }
 /* ---- 二级菜单（面板设置那种「父项只开合、子项才是页面」） ---- */
 .nav-item--parent { cursor: pointer; }

@@ -27,8 +27,10 @@
 from ..kit import JS_KIT, head
 
 _CSS = """
-.mccmd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr));
-  gap: 14px; align-items: start; }
+/* 每一列是独立的纵向流：展开一张卡只把它这一列下面的卡往下推，
+   其他列和整行都不动。列数由脚本按可用宽度算，窄屏自动减列。 */
+.mccmd-grid { display: flex; align-items: flex-start; gap: 14px; }
+.mccmd-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
 .mccmd-grid .mccmd { margin: 0; overflow: hidden; }
 .mccmd-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; color: #fff; }
 .mccmd-head .ic { width: 16px; height: 16px; flex: none; }
@@ -159,9 +161,17 @@ _JS = r'''
     };
   }
 
-  /* DOM 上的卡片现状（含没保存的编辑），返回 [{payload, el}] */
+  /* DOM 上的卡片现状（含没保存的编辑），按视觉顺序返回 [{payload, el}]。
+     每张卡带 data-order，列是按 index 轮流放的，不能直接按 DOM 顺序读 ——
+     那样会变成「第 1 列全部 → 第 2 列全部」，重画后顺序会翻。 */
+  function orderedCards() {
+    return Array.prototype.slice.call(grid.querySelectorAll('.mccmd')).sort(function (a, b) {
+      return (Number(a.dataset.order) || 0) - (Number(b.dataset.order) || 0);
+    });
+  }
+
   function collectDom() {
-    return Array.prototype.map.call(grid.querySelectorAll('.mccmd'), function (card) {
+    return orderedCards().map(function (card) {
       var p = readCard(card);
       p.__dirty = card.classList.contains('dirty') || card.classList.contains('newcard');
       return { payload: p, el: card };
@@ -175,6 +185,46 @@ _JS = r'''
   function updateCount(card) {
     var el = card.querySelector('.mccmd-count');
     if (el) el.textContent = card.querySelectorAll('[data-scope]').length;
+  }
+
+  /* ---------------- 分列布局 ----------------
+     用若干独立的纵向列代替 CSS grid：展开一张卡时，只有它所在列的下方卡片
+     跟着往下走，其他列和上方卡片完全不动。列数按容器宽度算（卡片最小约
+     22rem），窗口变宽变窄时重新分列，但不会重建卡片，展开状态和不保存的
+     编辑都保留。 */
+  var COL_MIN = 352, COL_GAP = 14, _cols = 0;
+
+  function columnCount() {
+    var w = grid.clientWidth || grid.offsetWidth || 0;
+    return Math.max(1, Math.floor((w + COL_GAP) / (COL_MIN + COL_GAP)));
+  }
+
+  function rebuildColumns(n) {
+    var cols = [];
+    grid.innerHTML = '';
+    for (var i = 0; i < n; i++) {
+      var col = document.createElement('div');
+      col.className = 'mccmd-col';
+      grid.appendChild(col);
+      cols.push(col);
+    }
+    _cols = n;
+    return cols;
+  }
+
+  function ensureColumns() {
+    var cols = Array.prototype.slice.call(grid.querySelectorAll('.mccmd-col'));
+    if (!cols.length) cols = rebuildColumns(columnCount());
+    return cols;
+  }
+
+  function reflow() {
+    if (!grid.querySelector('.mccmd')) return;
+    var n = columnCount();
+    if (n === _cols) return;
+    var cards = orderedCards();
+    var cols = rebuildColumns(n);
+    cards.forEach(function (card, i) { cols[i % n].appendChild(card); });
   }
 
   /* ---------------- 渲染 ---------------- */
@@ -244,7 +294,7 @@ _JS = r'''
     '</div>';
   }
 
-  function renderCard(c) {
+  function renderCard(c, order) {
     var type = String(c.Type == null ? 0 : c.Type);
     var perm = String(c.Permissions == null ? 0 : c.Permissions);
     var macc = String(c.MultipleAccounts == null ? 0 : c.MultipleAccounts) === '1' ? '1' : '0';
@@ -267,6 +317,7 @@ _JS = r'''
     }).join('');
 
     return '<div class="card mccmd' + (c.id ? '' : ' newcard') + (dirty ? ' dirty' : '') + '"' +
+      ' data-order="' + (order == null ? 0 : order) + '"' +
       ' data-cid="' + K.esc(c.id || '') + '" data-type="' + type + '" data-perm="' + K.esc(perm) + '"' +
       ' data-macc-mode="' + macc + '">' +
       '<div class="mccmd-head t' + type + '">' +
@@ -324,12 +375,20 @@ _JS = r'''
 
   function paint() {
     if (!S.items.length) {
+      grid.innerHTML = '';
+      _cols = 0;
       WM.emptyInto(grid, '还没有自定义命令',
         '点右上角「新建命令」加一条：给个关键词，选好服务器，群里发关键词就会执行。', 'magic');
       updateSaveBtn();
       return;
     }
-    grid.innerHTML = S.items.map(renderCard).join('');
+    var n = columnCount();
+    var cols = rebuildColumns(n);
+    S.items.forEach(function (c, i) {
+      var div = document.createElement('div');
+      div.innerHTML = renderCard(c, i);
+      cols[i % n].appendChild(div.firstChild);
+    });
     updateSaveBtn();
   }
 
@@ -494,7 +553,7 @@ _JS = r'''
           });
           if (!replaced) S.items.push(saved);
           var div = document.createElement('div');
-          div.innerHTML = renderCard(saved);
+          div.innerHTML = renderCard(saved, job.card.dataset.order);
           job.card.replaceWith(div.firstChild);
           idx++;
           return next();
@@ -518,9 +577,14 @@ _JS = r'''
         var saved = res.data.item || {};
         saved.id = saved.id || saved.CommandId;
         S.items.push(saved);
+        var order = 0;
+        orderedCards().forEach(function (c) {
+          order = Math.max(order, (Number(c.dataset.order) || 0) + 1);
+        });
         var div = document.createElement('div');
-        div.innerHTML = renderCard(saved);
-        grid.appendChild(div.firstChild);
+        div.innerHTML = renderCard(saved, order);
+        var cols = ensureColumns();
+        cols[cols.length - 1].appendChild(div.firstChild);
         updateSaveBtn();
       });
     });
@@ -547,19 +611,28 @@ _JS = r'''
   }
 
   document.getElementById('mc-cmd-new').addEventListener('click', function () {
-    if (!grid.querySelector('.mccmd')) grid.innerHTML = '';
     var draft = { id: '', CommandName: '', Type: 0, Permissions: 0,
       ImageMode: false, EnablePapi: false, CustomBindRequired: false,
       MultipleAccounts: 0, MultipleAccountTips: true, SpecifyOther: false,
       Scopes: [{ KeyWord: '', Servers: [], EnableRegex: false }],
       TextOptions: { Text: '' }, PapiOptions: { Text: '' }, RunOptions: { Commands: [] } };
+    var cols = ensureColumns();
+    Array.prototype.forEach.call(grid.querySelectorAll('.mccmd'), function (c) {
+      c.dataset.order = String((Number(c.dataset.order) || 0) + 1);
+    });
     var div = document.createElement('div');
-    div.innerHTML = renderCard(draft);
+    div.innerHTML = renderCard(draft, 0);
     var el = div.firstChild;
-    grid.insertBefore(el, grid.firstChild);
+    cols[0].insertBefore(el, cols[0].firstChild);
     el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     updateSaveBtn();
   });
+
+  if (window.ResizeObserver) {
+    new ResizeObserver(reflow).observe(grid);
+  } else {
+    window.addEventListener('resize', reflow);
+  }
 
   load();
 })();
