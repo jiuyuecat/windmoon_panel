@@ -151,7 +151,6 @@ _JS = r'''
       ImageMode: g('[data-f="img"]').checked,
       EnablePapi: g('[data-f="papi"]').checked,
       CustomBindRequired: g('[data-f="bind"]').checked,
-      MultipleAccountTips: g('[data-f="mtips"]').checked,
       SpecifyOther: g('[data-f="other"]').checked,
       MultipleAccounts: Number(card.dataset.maccMode || 0),
       Scopes: scopes,
@@ -357,8 +356,6 @@ _JS = r'''
             sw('img', '图片模式', c.ImageMode) +
             sw('papi', '执行时先解析 PAPI', c.EnablePapi) +
             sw('bind', '要求先绑定', c.CustomBindRequired) +
-            sw('mtips', '多账号提醒', c.MultipleAccountTips,
-               '多账号时在结果末尾提示「输入 关键词 2 查看其他账号」') +
             sw('other', '允许指定他人', c.SpecifyOther) +
           '</div>' +
           '<div class="mccmd-sec">' +
@@ -613,7 +610,7 @@ _JS = r'''
   document.getElementById('mc-cmd-new').addEventListener('click', function () {
     var draft = { id: '', CommandName: '', Type: 0, Permissions: 0,
       ImageMode: false, EnablePapi: false, CustomBindRequired: false,
-      MultipleAccounts: 0, MultipleAccountTips: true, SpecifyOther: false,
+      MultipleAccounts: 0, SpecifyOther: false,
       Scopes: [{ KeyWord: '', Servers: [], EnableRegex: false }],
       TextOptions: { Text: '' }, PapiOptions: { Text: '' }, RunOptions: { Commands: [] } };
     var cols = ensureColumns();

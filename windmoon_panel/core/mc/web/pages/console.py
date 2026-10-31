@@ -4,13 +4,14 @@
 
 面板上给服务器发命令，看回显 —— 对应 EasyBot 的「远程命令」页。
 
-页面只有两块：**控制台**（标题右侧的下拉框选服务器 → 输入命令 → 回显）和
-**在线玩家**（点名字填进「变量解析玩家」）。下发与结果都写进 `server_console`
-表，切走再回来还在。
+页面分三块：**控制台**（标题右侧的下拉框选服务器 → 输入命令 → 回显）、
+**在线玩家**（点名字填进「变量解析玩家」）、**群聊触发规则**（群里发
+「关键词 + 空格 + 命令」→ 去掉关键词后原样下发到规则选的服务器）。下发与结果都写进
+`server_console` 表，切走再回来还在。
 
-命令分组、图片模式、回显群这三块（EasyBot 的 `dp/robot.json` → rconOptions）
-**整块已删**：分组被下拉框取代，图片模式与回显群没人用。要在群里执行命令，
-用「自定义命令」页配一条类型 1 的命令即可。
+群聊触发规则是后来加回来的：规则 = 关键词 + 若干目标服务器 + 权限档，
+和「自定义命令」分开存、分开编辑。自定义命令负责文本 / PAPI / 多账号那套完整
+引擎；这里的规则只做最直白的控制台命令转发。
 
 控制台按「增量追加」更新：页面打开时拉一次历史，之后每 3 秒只问 `after_id`
 之后的新记录；有新行就追加到末尾，不整块重绘，也不刷新服务器列表/在线玩家。
@@ -28,13 +29,22 @@ _JS = r'''
 
   var API = {
     opt:    '/api/mc/admin/console/options',
+    rulesSave: '/api/mc/admin/console/rules/save',
     run:    '/api/mc/admin/console/run',
     hist:   '/api/mc/admin/console',
     clear:  '/api/mc/admin/console/clear',
     players:'/api/mc/admin/bridge/players'
   };
 
-  var S = { data: null, sid: '', lines: [], sending: false };
+  /* 与「自定义命令」页同一套四档权限 */
+  var PERM_OPTS = [
+    { v: '0', label: '所有人' },
+    { v: '3', label: '已绑定的用户' },
+    { v: '1', label: '群主及群管理员' },
+    { v: '2', label: '仅群主' }
+  ];
+
+  var S = { data: null, sid: '', lines: [], rules: [], sending: false };
   var cmdHistory = [];
   var histIdx = -1;
 
@@ -247,6 +257,136 @@ _JS = r'''
     WM.toast('命令里的 %变量% 将按「' + btn.dataset.player + '」解析', 'info');
   });
 
+  /* ---------------- 群聊触发规则 ---------------- */
+
+  function rulesBox() { return document.getElementById('mc-rules'); }
+
+  function ruleHtml(rule, idx) {
+    var has = (rule.servers || []).map(String);
+    var chips = has.map(function (sid) {
+      return '<span class="chip" data-srv-id="' + K.esc(sid) + '">' + K.esc(nameOf(sid)) +
+        '<button type="button" data-unsrv="' + K.esc(sid) + '" title="移除这个服务器">&times;</button></span>';
+    }).join('');
+    var rest = servers().filter(function (s) { return has.indexOf(String(s.id)) < 0; });
+    var addSel = '<select class="select select--sm" data-addsrv style="width:auto;max-width:180px">' +
+      '<option value="">+ 添加服务器</option>' +
+      rest.map(function (s) {
+        return '<option value="' + K.esc(s.id) + '">' + K.esc(s.name) + '</option>';
+      }).join('') + '</select>';
+    var perm = String(rule.permission == null ? 1 : rule.permission);
+    var perms = PERM_OPTS.map(function (o) {
+      return '<option value="' + o.v + '"' + (o.v === perm ? ' selected' : '') + '>' +
+        K.esc(o.label) + '</option>';
+    }).join('');
+
+    return '<div class="card" style="box-shadow:none;margin-bottom:10px" data-rule="' + idx + '">' +
+      '<div class="card-body tight">' +
+        '<div class="row gap-2 items-center wrap">' +
+          '<input class="input grow" data-k="keyword" value="' + K.esc(rule.keyword || '') + '" ' +
+            'placeholder="关键词，例如：原版服命令" title="群里发送：关键词 + 空格 + 命令" ' +
+            'style="min-width:180px">' +
+          '<select class="select select--sm" data-k="permission" style="width:auto">' + perms + '</select>' +
+          '<button class="btn btn--sm btn--danger-ghost shrink-0" data-del-rule type="button" ' +
+            'title="删除这条规则">' + K.icon('trash-o') + '</button>' +
+        '</div>' +
+        '<div class="row gap-1 wrap items-center" style="margin-top:8px">' +
+          '<span class="hint shrink-0">服务器</span>' + chips + addSel +
+        '</div>' +
+      '</div></div>';
+  }
+
+  function paintRules() {
+    var box = rulesBox();
+    if (!box) return;
+    if (!S.rules.length) {
+      box.innerHTML = '<p class="text-sm muted" style="margin:0">还没有规则</p>';
+      return;
+    }
+    box.innerHTML = S.rules.map(ruleHtml).join('');
+  }
+
+  /* 以 DOM 为准收规则：用户可能刚改完还没保存 */
+  function collectRules() {
+    var box = rulesBox();
+    if (!box) return;
+    var rows = box.querySelectorAll('[data-rule]');
+    var out = [];
+    Array.prototype.forEach.call(rows, function (row) {
+      var idx = Number(row.dataset.rule);
+      var base = S.rules[idx] || {};
+      var kwEl = row.querySelector('[data-k="keyword"]');
+      var permEl = row.querySelector('[data-k="permission"]');
+      var servers_ = Array.prototype.map.call(row.querySelectorAll('[data-srv-id]'), function (chip) {
+        return chip.dataset.srvId;
+      });
+      out.push({
+        id: base.id || '',
+        keyword: (kwEl.value || '').trim(),
+        servers: servers_,
+        permission: Number(permEl.value || 0)
+      });
+    });
+    S.rules = out;
+  }
+
+  function addRule() {
+    collectRules();
+    S.rules.push({ id: '', keyword: '', servers: [], permission: 1 });
+    paintRules();
+    var rows = rulesBox() ? rulesBox().querySelectorAll('[data-rule]') : [];
+    var last = rows.length ? rows[rows.length - 1].querySelector('[data-k="keyword"]') : null;
+    if (last) last.focus();
+  }
+
+  if (rulesBox()) {
+    rulesBox().addEventListener('click', function (e) {
+      var del = e.target.closest('[data-del-rule]');
+      if (del) {
+        var delRow = del.closest('[data-rule]');
+        collectRules();
+        S.rules.splice(Number(delRow.dataset.rule), 1);
+        paintRules();
+        return;
+      }
+      var rm = e.target.closest('[data-unsrv]');
+      if (!rm) return;
+      var row = rm.closest('[data-rule]');
+      var idx = Number(row.dataset.rule);
+      collectRules();
+      S.rules[idx].servers = (S.rules[idx].servers || []).filter(function (sid) {
+        return String(sid) !== String(rm.dataset.unsrv);
+      });
+      paintRules();
+    });
+
+    rulesBox().addEventListener('change', function (e) {
+      var sel = e.target.closest('[data-addsrv]');
+      if (!sel || !sel.value) return;
+      var row = sel.closest('[data-rule]');
+      var idx = Number(row.dataset.rule);
+      collectRules();
+      S.rules[idx].servers = S.rules[idx].servers || [];
+      if (S.rules[idx].servers.indexOf(sel.value) < 0) S.rules[idx].servers.push(sel.value);
+      paintRules();
+    });
+  }
+
+  var addRuleBtn = document.getElementById('mc-rule-add');
+  if (addRuleBtn) addRuleBtn.addEventListener('click', addRule);
+  var saveRuleBtn = document.getElementById('mc-rule-save');
+  if (saveRuleBtn) saveRuleBtn.addEventListener('click', function () {
+    var btn = this;
+    collectRules();
+    K.run(btn, function () {
+      return K.post(API.rulesSave, { rules: S.rules }).then(function (res) {
+        if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
+        S.rules = ((res.data || {}).rules) || [];
+        paintRules();
+        WM.toast(res.message || '已保存', 'ok');
+      });
+    });
+  });
+
   /* ---------------- 增量刷新与清理 ---------------- */
 
   // 每 3 秒只问「比最后一条更新的记录」，有新行就追加；页面隐藏 / 开着弹窗时跳过。
@@ -263,7 +403,9 @@ _JS = r'''
     if (!K.page()) return;
     if (!res.ok) { WM.errorInto(document.getElementById('mc-con-out'), res.message); return; }
     S.data = res.data || {};
+    S.rules = S.data.rules || [];
     paintServers();
+    paintRules();
     load(true);
     loadPlayers();
   });
@@ -303,4 +445,14 @@ def get_html() -> str:
     body += ('<div class="grid" style="grid-template-columns:minmax(0,2fr) '
              'minmax(280px,1fr);gap:16px">'
              '<div>%s</div><div>%s</div></div>' % (console, players))
+    rules = card(
+        "群聊触发规则", "",
+        icon="list",
+        actions=(
+            '<button class="btn btn--sm" id="mc-rule-add" type="button">+ 添加规则</button>'
+            '<button class="btn btn--sm btn--primary" id="mc-rule-save" type="button">保存</button>'
+        ),
+        body='<div id="mc-rules"></div>',
+    )
+    body += '<div style="margin-top:16px">%s</div>' % rules
     return '<div id="mc-root">%s</div>\n<script>%s</script>' % (body, _JS)

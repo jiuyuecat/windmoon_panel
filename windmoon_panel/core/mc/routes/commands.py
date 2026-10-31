@@ -128,7 +128,6 @@ def command_save():
         "RunOptions": {"Commands": runs},
         "PapiOptions": {"Text": str((payload.get("PapiOptions") or {}).get("Text") or "")},
         "MultipleAccounts": atoi(payload.get("MultipleAccounts"), 0, low=0, high=1),
-        "MultipleAccountTips": truthy(payload.get("MultipleAccountTips")),
         "SpecifyOther": truthy(payload.get("SpecifyOther")),
     }
     commands_map[cid] = item
@@ -171,11 +170,69 @@ def command_duplicate():
 # ======================================================================
 
 def console_get():
-    """远程命令页需要的数据：可选服务器与在线状态（下拉框用）。"""
+    """远程命令页需要的数据：可选服务器、在线状态、群聊触发规则。"""
+    rules = []
+    for item in settings.remote_command_rules():
+        if not isinstance(item, dict):
+            continue
+        rules.append({
+            "id": str(item.get("id") or ""),
+            "keyword": str(item.get("keyword") or ""),
+            "servers": [str(s) for s in (item.get("servers") or []) if str(s)],
+            "permission": atoi(item.get("permission"), settings.PERM_GROUP_ADMIN, low=0, high=3),
+        })
     return ok(
         servers=server_options(),
         online=live_server_ids(),
+        rules=rules,
     )
+
+
+def console_rules_save():
+    """保存远程命令的群聊触发规则（整段替换）。
+
+    一条规则 = 关键词 + 若干目标服务器 + 权限档。同一关键词可以配多台服务器；
+    完全重复的「关键词 + 服务器组合」去重，免得一条消息把同一条命令发两遍。
+    """
+    raw = body().get("rules")
+    if not isinstance(raw, list):
+        return fail("规则格式不对")
+
+    known = {str(s["id"]) for s in server_options()}
+    rules, seen = [], set()
+    for idx, item in enumerate(raw):
+        if not isinstance(item, dict):
+            continue
+        keyword = str(item.get("keyword") or "").strip()
+        if not keyword:
+            return fail(f"第 {idx + 1} 条规则还没填关键词")
+        if len(keyword) > 40:
+            return fail(f"第 {idx + 1} 条规则的关键词太长（最多 40 字）")
+
+        servers = []
+        for sid in (item.get("servers") or []):
+            sid = str(sid or "").strip()
+            if sid in known and sid not in servers:
+                servers.append(sid)
+        if not servers:
+            return fail(f"第 {idx + 1} 条规则还没选服务器")
+
+        key = (keyword, tuple(servers))
+        if key in seen:
+            continue
+        seen.add(key)
+        rules.append({
+            "id": str(item.get("id") or "").strip() or str(uuid.uuid4()),
+            "keyword": keyword,
+            "servers": servers,
+            "permission": atoi(item.get("permission"), settings.PERM_GROUP_ADMIN,
+                               low=0, high=3),
+        })
+
+    if len(rules) > 100:
+        return fail("规则太多了（最多 100 条）")
+    settings.save("remote_commands", {"rules": rules})
+    return ok(message=f"已保存 {len(rules)} 条规则", rules=rules)
 
 
 def console_run():
@@ -437,6 +494,7 @@ ROUTES = [
     (command_delete, "/api/mc/admin/commands/delete", ["POST"]),
     (command_duplicate, "/api/mc/admin/commands/duplicate", ["POST"]),
     (console_get, "/api/mc/admin/console/options", ["GET"]),
+    (console_rules_save, "/api/mc/admin/console/rules/save", ["POST"]),
     (console_run, "/api/mc/admin/console/run", ["POST"]),
     (console_history, "/api/mc/admin/console", ["GET"]),
     (console_clear, "/api/mc/admin/console/clear", ["POST"]),

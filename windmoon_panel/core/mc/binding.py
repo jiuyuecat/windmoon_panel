@@ -272,11 +272,20 @@ async def _social_of(uid: str) -> Optional[dict]:
 
     先按 QQ 号查本地库，查不到再问 QQ 接口要昵称。**接口失败也要建记录** ——
     QQ 掉线不该让绑定功能跟着废掉，昵称回头能在「社交账号」页刷新。
+
+    头像不依赖 QQ 接口：QQ 头像地址是按号拼的，绑定落库时一起写上，避免
+    「群里绑完，社交账号页还是默认头像，得手动点刷新」。
     """
     if not uid:
         return None
+    avatar_url = db.social_avatar_url("qq", str(uid))
     social = await ctx.ablocking(db.find_social_account, "qq", str(uid))
     if social is not None:
+        # 迁移过来的老记录可能没存头像，绑定成功时顺手补上。
+        if avatar_url and not social.get("avatar_url"):
+            await ctx.ablocking(db.update_social_account, social["id"],
+                                avatar_url=avatar_url)
+            social["avatar_url"] = avatar_url
         return social
     name = ""
     try:
@@ -287,7 +296,8 @@ async def _social_of(uid: str) -> Optional[dict]:
                 name = str(info.get("nickname") or "")
     except Exception as e:
         ctx.warn(f"取 QQ {uid} 昵称失败: {type(e).__name__}: {e}")
-    return await ctx.ablocking(db.upsert_social_account, "qq", str(uid), name or f"QQ {uid}")
+    return await ctx.ablocking(db.upsert_social_account, "qq", str(uid),
+                               name or f"QQ {uid}", avatar_url=avatar_url)
 
 
 async def _find_player(row: Optional[dict], name: str) -> Optional[dict]:

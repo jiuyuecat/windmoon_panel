@@ -395,6 +395,15 @@ def set_doc(key: str, value: Any) -> None:
 # 社交账号
 # ======================================================================
 
+def social_avatar_url(platform: str, uuid: str) -> str:
+    """社交账号头像地址。OneBot 的 get_stranger_info 不回头像，QQ 的是按号拼的。"""
+    platform = str(platform or "").strip().lower()
+    uid = str(uuid or "").strip()
+    if platform == "qq" and uid:
+        return f"https://q1.qlogo.cn/g?b=qq&nk={uid}&s=100"
+    return ""
+
+
 def _social_row(row) -> dict:
     return {
         "id": row["id"],

@@ -6,8 +6,8 @@
 `install(bus)`，之后全部行为都由事件驱动。分成独立模块、集中注册，是为了
 「改了哪块行为」和「哪块在跑」这两件事都有唯一答案。
 
-    qq.group_message    sync(互通) → commands(自定义命令) → template_triggers(图片模板)
-                        → binding(绑定/解绑/查询)
+    qq.group_message    sync(互通) → commands(自定义命令 → 群聊远程命令)
+                        → template_triggers(图片模板) → binding(绑定/解绑/查询)
     qq.group_decrease   退群事件
     qq.group_increase   入群欢迎语
     qq.group_card/admin 群成员变了 → 清群名片判定的缓存
@@ -84,13 +84,15 @@ def install(bus) -> int:
     # ---- QQ 群消息 ----
     on("qq.group_message", sync.on_group_message, priority=PRIORITY_FIRST)
     on("qq.group_message", commands.on_group_message, priority=PRIORITY_NORMAL)
+    # 远程命令排在自定义命令后面：两边都配了同一个前缀时，自定义命令先接管。
+    on("qq.group_message", commands.on_remote_message, priority=PRIORITY_NORMAL)
     # 模板关键词排在命令之后：同一个词既配了命令又配了模板时，命令先跑并 ev.stop()
     # 把它拦住 —— 出图的延迟明显比回文本高，用户配了命令说明他要的是那个文本结果。
     on("qq.group_message", template_triggers.on_group_message, priority=PRIORITY_NORMAL)
     on("qq.group_message", binding.on_group_message, priority=PRIORITY_NORMAL)
     on("qq.group_message", binding.on_unbind_message, priority=PRIORITY_NORMAL)
     on("qq.group_message", binding.on_query_message, priority=PRIORITY_NORMAL)
-    count += 6
+    count += 7
 
     # ---- QQ 群成员变动 ----
     on("qq.group_decrease", quit_events.on_group_decrease, priority=PRIORITY_NORMAL)

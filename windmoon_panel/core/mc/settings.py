@@ -149,6 +149,13 @@ DEFAULTS: Dict[str, Any] = {
         "Commands": {},
     },
 
+    # ---- 群聊远程命令（远程命令页的「关键词 → 服务器」规则）----
+    # 与自定义命令分开存：这里的规则只做一件事 —— 去掉前缀，把剩下的原文
+    # 当控制台命令发给指定服务器，不参与命令类型 / 图片 / 多账号那套逻辑。
+    "remote_commands": {
+        "rules": [],
+    },
+
     # ---- 群服互通（对应 dp/sync.json，字段名与真实文件逐一对齐）----
     # EasyBot 那边一份 sync.json 的 option 有二十来个字段，这里一个不少地列出来，
     # 迁移时能整段搬过来，页面上也能按「消息 / 死亡 / 进退 / 双向」分块摆。
@@ -336,3 +343,8 @@ def command_list() -> List[dict]:
         items.append({"id": cid, **cmd})
     items.sort(key=lambda c: str(c.get("CommandName") or ""))
     return items
+
+
+def remote_command_rules() -> List[dict]:
+    """远程命令页的群聊触发规则。"""
+    return (get("remote_commands") or {}).get("rules") or []

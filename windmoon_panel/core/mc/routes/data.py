@@ -29,8 +29,7 @@ PLATFORM = "qq"
 
 def avatar_of(qq: str) -> str:
     """QQ 头像地址。OneBot 的 get_stranger_info 不回头像，但头像是按号拼出来的。"""
-    qq = str(qq or "").strip()
-    return f"https://q1.qlogo.cn/g?b=qq&nk={qq}&s=100" if qq else ""
+    return db.social_avatar_url(PLATFORM, qq)
 
 
 def record_type_label(t: int) -> str:

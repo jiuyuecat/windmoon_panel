@@ -12,7 +12,7 @@
       "TextOptions": {"Text": ""},
       "RunOptions": {"Commands": [{"Command": ""}]},
       "PapiOptions": {"Text": "…%server_online%/%server_max_players%…"},
-      "MultipleAccounts": 1, "MultipleAccountTips": false, "SpecifyOther": false
+      "MultipleAccounts": 1, "SpecifyOther": false
     }
 
 ## Type 决定这条命令干什么
@@ -35,13 +35,21 @@
     MultipleAccounts      0 = 根据选择（默认第 1 个账号，消息后面加序号选别的）
                           1 = 全部执行（每个绑定账号各跑一遍）
 
-    MultipleAccountTips   多账号提醒：根据选择模式下，在结果后面提示怎么查看其他账号
-
     SpecifyOther          允许在命令后面指定「替谁执行」（页面保留开关，暂未接）
 
-EasyBot 的规则是：绑了多个账号时，结果前面 @ 发送者；「根据选择」模式默认只用
-第 1 个账号，发 `关键词 2` 才切到第 2 个。「全部执行」模式会每个账号各出一段，
-每段前面也 @ 发送者。这里按同一套规则实现。
+绑定多个账号时，整条结果只在最前面 @ 一次发送者：
+
+  - 「根据选择」默认只用第 1 个账号，发 `关键词 2` 才切到第 2 个；
+  - 「全部执行」每个账号各出一段，但不会每段都 @；
+  - 玩家只绑了一个账号时既不加 @，也不追加多账号提示。
+
+## 群聊远程命令（远程命令页）
+
+`on_remote_message` 是另一套更简单的规则：关键词只做前缀，并且必须用空格和命令
+隔开（`原版服命令 list`）；空格后面的原文原样作为控制台命令发给规则选的服务器。
+规则存在 `remote_commands` 里，和 `commands`
+完全分开 —— 它不参与 Type / 图片 / 多账号那套引擎，只按「关键词 → 服务器列表 →
+权限档」执行。
 """
 
 import re
@@ -130,6 +138,114 @@ async def on_group_message(ev) -> None:
         except Exception as e:
             ctx.error(f"[命令] 执行「{cmd.get('CommandName')}」出错: {type(e).__name__}: {e}")
             await ctx.asend_group(gid, f"执行「{cmd.get('CommandName')}」时出错：{e}")
+
+
+# ======================================================================
+# 群聊远程命令（远程命令页的「关键词 → 服务器」规则）
+# ======================================================================
+
+async def on_remote_message(ev) -> None:
+    """群里的「关键词 + 空格 + 命令」→ 原样下发到规则指定的服务器。
+
+    和自定义命令的分工：自定义命令负责「关键词 → 模板/PAPI/固定命令」那套完整
+    引擎；这里只做最直白的一件事 —— 前缀和命令之间用空格隔开，空格后面的整段
+    文字就是控制台命令。
+
+    匹配到的规则可能不止一条（同一个前缀配了几台服务器，或者两个前缀都命中），
+    全部执行，结果合并成一条群消息发回去。
+    """
+    text = ctx.plain_text(str(ev.text or ""))
+    if not text:
+        return
+
+    rules = await ctx.ablocking(settings.remote_command_rules)
+    hits = []
+    for rule in rules or []:
+        if not isinstance(rule, dict):
+            continue
+        kw = str(rule.get("keyword") or "").strip()
+        if not kw:
+            continue
+        if text == kw:
+            hits.append((rule, kw, ""))
+        elif text.startswith(kw) and text[len(kw):len(kw) + 1].isspace():
+            # 关键词必须完整出现，后面空一格再写命令；不做「关键词直接粘命令」
+            # 的匹配（`原版服命令list` 不会被当成 `原版服命令 list`）。
+            hits.append((rule, kw, text[len(kw):].strip()))
+    if not hits:
+        return
+
+    ev.stop()       # 这是条远程命令，别再派发给后面模板/绑定等监听器
+
+    gid, uid = str(ev.gid or ""), str(ev.uid or "")
+    sender = ev.data.get("sender") or {}
+    role = str(sender.get("role") or "member")
+    nick = str(sender.get("card") or sender.get("nickname") or "")
+    players = await _players_of(uid)
+    is_admin = await _is_panel_admin(uid)
+
+    blocks = []          # (规则关键词, 服务器名, 回显)
+    problems = []
+
+    def add_problem(msg: str) -> None:
+        if msg not in problems:
+            problems.append(msg)
+
+    for rule, kw, arg in hits:
+        ctx.info(f"用户{{blue}}{uid}({nick or uid}){{/}}在群聊{{blue}}{gid}{{/}}"
+                 f"触发了远程命令[{{blue}}{kw}{{/}}]")
+
+        perm = int(rule.get("permission") or 0)
+        if not settings.check_permission(perm, is_panel_admin=is_admin,
+                                         group_role=role, has_bound=bool(players)):
+            add_problem(f"你没有权限使用「{kw}」")
+            continue
+        if not arg:
+            add_problem(f"在「{kw}」后面加上要执行的命令")
+            continue
+        if len(arg) > 500:
+            add_problem(f"「{kw}」后面的命令太长（最多 500 字）")
+            continue
+
+        servers = [str(s) for s in (rule.get("servers") or []) if str(s)]
+        if not servers:
+            add_problem(f"「{kw}」还没有选择服务器")
+            continue
+
+        player_name = str((players[0] or {}).get("name") or "") if players else ""
+        operator = "群聊"
+        for sid in servers:
+            label = ctx.server_label(sid)
+            if not (ctx.bridge() and ctx.bridge().is_online(sid)):
+                add_problem(f"「{label}」不在线")
+                continue
+            await ctx.ablocking(db.add_console, sid, kind="in", content=arg,
+                                operator=operator)
+            try:
+                resp = await ctx.arequest(
+                    sid, P.run_command(arg, player_name=player_name,
+                                       enable_papi=bool(player_name)))
+                out = _unwrap(resp, "（无输出）")
+            except Exception as e:
+                out = f"下发失败：{type(e).__name__}: {e}"
+            if not out:
+                out = "（无输出）"
+            await ctx.ablocking(db.add_console, sid, kind="out", content=out,
+                                operator="服务器")
+            blocks.append((kw, label, out))
+
+    # 只有一台服务器、一条规则命中时不用加前缀；多台/多条时标清楚是谁回的。
+    with_label = len(blocks) > 1 or len(hits) > 1 or bool(problems)
+    lines = []
+    for kw, label, out in blocks:
+        if with_label:
+            lines.append(f"【{kw} · {label}】\n{out}")
+        else:
+            lines.append(out)
+    lines.extend(problems)
+    body = "\n".join(line for line in lines if line)
+    if body:
+        await ctx.asend_group(gid, body)
 
 
 def permitted(cmd: dict, is_admin: bool, role: str, uid: str,
@@ -246,7 +362,7 @@ async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str
         else:
             offline.append(f"「{ctx.server_label(sid)}」不在线")
 
-    # 每个账号一整段输出。全部执行时一段一行 @，和 EasyBot 的回复形态一致。
+    # 每个账号一整段输出。@ 只加在整条结果最前面，全部执行时也只 @ 一次。
     account_blocks = []
     if kind == 2:
         template = str((cmd.get("PapiOptions") or {}).get("Text") or "")
@@ -283,25 +399,18 @@ async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str
 
     total = len(players)
     all_mode = int(cmd.get("MultipleAccounts") or 0) == 1
-    parts = []
-    for block in account_blocks:
-        if not block:
-            continue
-        if total > 1 and all_mode and index is None:
-            parts.append(f"[CQ:at,qq={uid}]\n{block}")
-        else:
-            parts.append(block)
+    parts = [block for block in account_blocks if block]
 
     body = "\n".join(parts)
-    if total > 1 and body and not (all_mode and index is None):
+    if total > 1 and body:
         body = f"[CQ:at,qq={uid}]\n{body}"
     if offline:
         body = (body + "\n" if body else "") + "\n".join(offline)
     if not body:
         body = "（没有输出）"
 
-    # 多账号提醒只在「根据选择」模式下有意义：全部执行已经把每个账号都发出来了。
-    if cmd.get("MultipleAccountTips") and total > 1 and not all_mode:
+    # 多账号提醒自动判断：只有「根据选择」且确实有多个账号时才追加。
+    if total > 1 and not all_mode:
         other = (index + 1) if index and index < total else 1
         tip_kw = keyword or str(cmd.get("CommandName") or "").strip()
         body += f'\n💡 提示: 输入 "{tip_kw} {other}" 查看其他账号。'
