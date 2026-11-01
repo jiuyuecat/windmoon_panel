@@ -30,6 +30,7 @@ import time
 import uuid
 
 from . import ctx
+from . import fonts
 
 # 面板渲染服务把图写这里。放在插件 data 目录下，卸载插件时一起清掉。
 _OUT_DIR_NAME = "render"
@@ -116,12 +117,13 @@ def available() -> bool:
 # 内置卡片
 # ======================================================================
 # 一张卡片一套配色 —— 面板本身就是深色主题，这里跟着走，用户在群里看到的
-# 图跟面板风格一致。字体用系统字体族，Linux 上会落到 Noto/文泉驿。
+# 图跟面板风格一致。字体优先用用户上传的 WMCommandFont，没有就落到系统
+# 字体族（Linux 上会到 Noto/文泉驿）。
 
 _CARD_CSS = """
   * { box-sizing: border-box; }
-  body { margin:0; font-family: system-ui, "Microsoft YaHei", "PingFang SC",
-         "Noto Sans CJK SC", sans-serif; background:transparent; }
+  body { margin:0; font-family: 'WMCommandFont', system-ui, "Microsoft YaHei",
+         "PingFang SC", "Noto Sans CJK SC", sans-serif; background:transparent; }
   .card { background:#1f2430; color:#e8ecf3; border-radius:12px; padding:18px 20px;
           overflow:hidden; }
   .card.plain { background:#fff; color:#1f2430; }
@@ -139,10 +141,12 @@ _CARD_CSS = """
 
 
 def _page(body_html: str, css: str = "") -> str:
+    # 自定义字体要在 _CARD_CSS 之前：@font-face 先声明，body 的 font-family
+    # 才能立刻用上。没有字体时 command_font_css() 返回空串，等于没这段。
     return ("""<!DOCTYPE html>
 <html><head><meta charset="utf-8">
-<style>%s%s</style></head>
-<body>%s</body></html>""" % (_CARD_CSS, css, body_html))
+<style>%s%s%s</style></head>
+<body>%s</body></html>""" % (fonts.command_font_css(), _CARD_CSS, css, body_html))
 
 
 # ======================================================================

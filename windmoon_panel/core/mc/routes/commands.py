@@ -15,9 +15,9 @@ rconOptions / sync.json），迁移过来就能直接用，以后回头看也认
 
 import uuid
 
-from flask import request
+from flask import request, send_file
 
-from .. import db, settings, words
+from .. import db, fonts, settings, words
 from ..ctx import bridge, call, live_server_ids, server_label, server_options
 from ..render import strip_colors
 from .common import atoi, body, fail, ok, truthy
@@ -72,6 +72,19 @@ def _clean_commands_list(raw) -> list:
     return out
 
 
+def _next_sort(commands_map: dict) -> int:
+    """新命令排到末尾：取现有最大 Sort + 1。"""
+    values = []
+    for cmd in commands_map.values():
+        if not isinstance(cmd, dict):
+            continue
+        try:
+            values.append(int(cmd.get("Sort")))
+        except (TypeError, ValueError):
+            pass
+    return (max(values) if values else -1) + 1
+
+
 def command_save():
     """新建或修改一条命令。`id` 为空 = 新建。"""
     payload = body()
@@ -111,6 +124,7 @@ def command_save():
     perm = atoi(payload.get("Permissions"), settings.PERM_EVERYONE, low=0, high=3)
 
     commands_map = dict(settings.commands_all())
+    settings.ensure_command_sort(commands_map)
     is_new = not cid or cid not in commands_map
     if is_new:
         cid = str(uuid.uuid4())
@@ -122,13 +136,14 @@ def command_save():
         "Type": ctype,
         "EnablePapi": truthy(payload.get("EnablePapi")),
         "Permissions": perm,
-        "CustomBindRequired": truthy(payload.get("CustomBindRequired")),
         "Scopes": scopes,
         "TextOptions": {"Text": str((payload.get("TextOptions") or {}).get("Text") or "")},
         "RunOptions": {"Commands": runs},
         "PapiOptions": {"Text": str((payload.get("PapiOptions") or {}).get("Text") or "")},
         "MultipleAccounts": atoi(payload.get("MultipleAccounts"), 0, low=0, high=1),
         "SpecifyOther": truthy(payload.get("SpecifyOther")),
+        "Sort": _next_sort(commands_map) if is_new
+                else int(commands_map.get(cid, {}).get("Sort") or 0),
     }
     commands_map[cid] = item
     settings.save("commands", {"Commands": commands_map})
@@ -160,9 +175,83 @@ def command_duplicate():
     src["CommandId"] = new_id
     src["CommandName"] = (str(src.get("CommandName") or "") + " 副本")[:40]
     commands_map = dict(settings.commands_all())
+    settings.ensure_command_sort(commands_map)
+    src["Sort"] = _next_sort(commands_map)
     commands_map[new_id] = src
     settings.save("commands", {"Commands": commands_map})
     return ok(message="已复制", item=src)
+
+
+def command_reorder():
+    """保存命令卡片拖动后的顺序（整段替换 Sort）。"""
+    ids = body().get("ids")
+    if not isinstance(ids, list):
+        return fail("排序格式不对")
+    commands_map = dict(settings.commands_all())
+    if not commands_map:
+        return ok(message="没有可排序的命令")
+
+    ordered = []
+    seen = set()
+    for raw in ids:
+        cid = str(raw or "").strip()
+        if cid and cid in commands_map and cid not in seen:
+            seen.add(cid)
+            ordered.append(cid)
+    if not ordered:
+        return fail("没有找到要排序的命令")
+
+    pos = 0
+    for cid in ordered:
+        commands_map[cid]["Sort"] = pos
+        pos += 1
+    # 页面没传的（理论上不会有）统一放末尾，避免它们丢掉顺序
+    for cid, cmd in commands_map.items():
+        if cid not in seen and isinstance(cmd, dict):
+            cmd["Sort"] = pos
+            pos += 1
+    settings.save("commands", {"Commands": commands_map})
+    return ok(message="已保存排序", ids=ordered)
+
+
+# ======================================================================
+# 自定义命令图片模式：字体管理
+# ======================================================================
+
+def command_font_get():
+    return ok(font=fonts.current_font())
+
+
+def command_font_upload():
+    """上传命令图片模式的自定义字体（multipart 字段名：file）。"""
+    f = request.files.get("file")
+    if f is None:
+        return fail("没有收到字体文件")
+    try:
+        font = fonts.save_font(f)
+    except ValueError as exc:
+        return fail(str(exc))
+    except Exception as exc:
+        return fail(f"保存字体失败：{type(exc).__name__}: {exc}")
+    return ok(message="字体已上传", font=font)
+
+
+def command_font_delete():
+    removed = fonts.delete_font()
+    if not removed:
+        return fail("当前没有自定义字体")
+    return ok(message="已删除自定义字体")
+
+
+def command_font_file():
+    """给字体管理弹窗做预览用；实际出图仍由 render.py 以 base64 内嵌。"""
+    path = fonts.font_path()
+    if not path:
+        return fail("当前没有自定义字体", 404)
+    resp = send_file(path, mimetype=fonts.font_mime(path.rsplit(".", 1)[-1]),
+                     conditional=True)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 # ======================================================================
@@ -493,6 +582,11 @@ ROUTES = [
     (command_save, "/api/mc/admin/commands/save", ["POST"]),
     (command_delete, "/api/mc/admin/commands/delete", ["POST"]),
     (command_duplicate, "/api/mc/admin/commands/duplicate", ["POST"]),
+    (command_reorder, "/api/mc/admin/commands/reorder", ["POST"]),
+    (command_font_get, "/api/mc/admin/commands/font", ["GET"]),
+    (command_font_upload, "/api/mc/admin/commands/font/upload", ["POST"]),
+    (command_font_delete, "/api/mc/admin/commands/font/delete", ["POST"]),
+    (command_font_file, "/api/mc/admin/commands/font/file", ["GET"]),
     (console_get, "/api/mc/admin/console/options", ["GET"]),
     (console_rules_save, "/api/mc/admin/console/rules/save", ["POST"]),
     (console_run, "/api/mc/admin/console/run", ["POST"]),

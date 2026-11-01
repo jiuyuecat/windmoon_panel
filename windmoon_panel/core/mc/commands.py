@@ -7,12 +7,12 @@
     "bcc643b0-…": {
       "CommandId": "bcc643b0-…", "CommandName": "总人数-大厅",
       "ImageMode": false, "Type": 2, "EnablePapi": false,
-      "Permissions": 2, "CustomBindRequired": false,
+      "Permissions": 2,
       "Scopes": [{"KeyWord": "总人数", "Servers": ["<服务器id>"], "EnableRegex": false}],
       "TextOptions": {"Text": ""},
       "RunOptions": {"Commands": [{"Command": ""}]},
       "PapiOptions": {"Text": "…%server_online%/%server_max_players%…"},
-      "MultipleAccounts": 1, "SpecifyOther": false
+      "MultipleAccounts": 1, "SpecifyOther": false, "Sort": 0
     }
 
 ## Type 决定这条命令干什么
@@ -329,10 +329,6 @@ async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str
     if players is None:
         players = await _players_of(uid)
     players = list(players or [])
-    if cmd.get("CustomBindRequired") and not players:
-        await ctx.asend_group(gid, f"「{cmd.get('CommandName')}」需要先绑定游戏账号，"
-                                   f"请在群里发：绑定 <游戏名>")
-        return
 
     base = {
         "player_name": str((players[0] or {}).get("name") or "") if players else "",

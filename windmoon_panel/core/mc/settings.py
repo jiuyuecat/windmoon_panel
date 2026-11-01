@@ -334,14 +334,39 @@ def commands_all() -> Dict[str, Any]:
     return (get("commands") or {}).get("Commands") or {}
 
 
+def _command_sort_key(cmd: dict):
+    """命令列表排序：有 Sort 的按数字，缺 Sort 的按名称排在后面。"""
+    try:
+        return (0, int(cmd.get("Sort")))
+    except (TypeError, ValueError):
+        return (1, str(cmd.get("CommandName") or ""))
+
+
+def ensure_command_sort(commands_map: Dict[str, Any]) -> bool:
+    """给缺 Sort 的老命令补上顺序（按当前有效顺序）。
+
+    只在新建 / 复制 / 拖动排序时调用一次；补完后再保存整份 commands。
+    返回是否改动过 commands_map。
+    """
+    if all(isinstance(v, dict) and _command_sort_key(v)[0] == 0
+           for v in commands_map.values()):
+        return False
+    ordered = sorted(commands_map.items(),
+                     key=lambda kv: _command_sort_key(kv[1] if isinstance(kv[1], dict) else {}))
+    for i, (_cid, cmd) in enumerate(ordered):
+        if isinstance(cmd, dict):
+            cmd["Sort"] = i
+    return True
+
+
 def command_list() -> List[dict]:
-    """命令列表（带 id），按名称排序，方便页面直接渲染。"""
+    """命令列表（带 id），按 Sort 排序；老数据没有 Sort 时按名称。"""
     items = []
     for cid, cmd in commands_all().items():
         if not isinstance(cmd, dict):
             continue
         items.append({"id": cid, **cmd})
-    items.sort(key=lambda c: str(c.get("CommandName") or ""))
+    items.sort(key=_command_sort_key)
     return items
 
 
