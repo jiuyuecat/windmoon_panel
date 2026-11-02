@@ -339,7 +339,8 @@ async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str
     if kind == 0:
         text = _fill(str((cmd.get("TextOptions") or {}).get("Text") or ""), base, arg)
         if text.strip():
-            await _send_result(cmd, text, gid, base)
+            mention = f"[CQ:at,qq={uid}]" if cmd.get("ImageMode") else ""
+            await _send_result(cmd, text, gid, base, mention=mention)
         return
 
     if not servers:
@@ -400,7 +401,9 @@ async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str
     body = "\n".join(parts)
     # @ 单独放消息里，不塞进 body：图片模式下 body 会画进卡片，
     # CQ 码会变成卡片里的一行字；实际 @ 要在图片外面由 QQ 渲染。
-    mention = f"[CQ:at,qq={uid}]" if total > 1 and body else ""
+    # 图片模式一律 @ 发送者（和 PAPI 图片回复一致）；文字模式仍是多账号才 @。
+    mention = (f"[CQ:at,qq={uid}]"
+               if cmd.get("ImageMode") or (total > 1 and body) else "")
     if offline:
         body = (body + "\n" if body else "") + "\n".join(offline)
     if not body:

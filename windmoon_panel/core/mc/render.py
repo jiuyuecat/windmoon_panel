@@ -116,16 +116,17 @@ def available() -> bool:
 # ======================================================================
 # 内置卡片
 # ======================================================================
-# 样式照 EasyBot 的命令图片卡量出来的：宽 1024 固定，高度随内容涨；
-# 顶部 60px 命令名条，左下角程序署名、右下角生图时间。颜色/字号是拿示例图
-# 逐像素量的（#252526 头条 / #1e1e1e 底 / 正文 #d4d4d4 / 页脚 #606060）。
-# 字体优先用用户上传的 WMCommandFont，没有就落到系统字体族。
+# 样式照 EasyBot 的命令图片卡量出来的：宽度随内容收缩（最长行决定，
+# 上限 1600），高度随内容涨；顶部 60px 命令名条，左下角程序署名、右下角
+# 生图时间。颜色/字号是拿示例图逐像素量的（#252526 头条 / #1e1e1e 底 /
+# 正文 #d4d4d4 / 页脚 #606060）。字体优先用用户上传的 WMCommandFont，
+# 没有就落到系统字体族。
 
 _CARD_CSS = """
   * { box-sizing: border-box; }
   body { margin:0; font-family: 'WMCommandFont', system-ui, "Microsoft YaHei",
          "PingFang SC", "Noto Sans CJK SC", sans-serif; background:transparent; }
-  .mccard { width:1024px; background:#1e1e1e; color:#d4d4d4;
+  .mccard { width:max-content; max-width:1600px; background:#1e1e1e; color:#d4d4d4;
             border-radius:6px; overflow:hidden; }
   .mchead { height:60px; line-height:60px; padding:0 24px; background:#252526;
             text-align:center; font-size:20px; color:#cccccc;
@@ -157,9 +158,10 @@ async def command_card(cmd: dict = None, body: str = "", base: dict = None) -> s
 
     只吃命令输出，不走模板包 —— 模板包由关键词触发，是另一条链路；把命令
     结果塞给查询模板只会出一张跟命令无关的图。`body` 是命令已经跑出来的
-    文本结果。宽 1024 固定，高度按正文行数自动涨；selector 截 `.mccard`
-    元素本身，所以出图尺寸就是卡片尺寸，不带视口留白。scale 固定 1 ——
-    面板默认倍率是 2，不锁住的话同一张卡会变成 2048 宽，跟示例对不上。
+    文本结果。宽度由最长一行决定（上限 1600），高度按正文行数自动涨；
+    selector 截 `.mccard` 元素本身，所以出图尺寸就是卡片尺寸，不带视口留白。
+    scale 固定 1 —— 面板默认倍率是 2，不锁住的话同一张卡会变成 2048 宽，
+    跟示例对不上。
     """
     cmd = cmd or {}
     base = base or {}
@@ -176,7 +178,7 @@ async def command_card(cmd: dict = None, body: str = "", base: dict = None) -> s
         '<div class="mcfoot"><span>Created by Windmoon Panel</span>'
         '<span>%s</span></div></div>'
         % (_esc(title), _esc(body), _esc(stamp)))
-    return await _render(html, width=1024, scale=1,
+    return await _render(html, width=1600, scale=1,
                          selector=".mccard", omit_background=True)
 
 

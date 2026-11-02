@@ -154,25 +154,32 @@ class AsyncRuntime:
     # 提交工作
     # ------------------------------------------------------------------
 
-    def run_task(self, coro, what: str = "后台任务") -> concurrent.futures.Future:
+    def run_task(self, coro, what: str = "后台任务",
+                 warn_on_return: bool = True) -> concurrent.futures.Future:
         """
         把协程丢进循环跑，**不等结果**，返回 concurrent.futures.Future。
 
         用于定时任务、常驻循环这类后台工作。协程里抛的异常会被记进日志 ——
         不记的话 `run_coroutine_threadsafe` 会把异常悄悄吞掉，表现为「任务莫名
         停了」，很难查。
+
+        `warn_on_return=False` 用于一次性任务：它们干完本来就该正常返回，
+        不该被当成「常驻循环意外退出」记 WARNING。
         """
         future = asyncio.run_coroutine_threadsafe(coro, self.loop)
-        future.add_done_callback(lambda f: self._on_task_done(f, what))
+        future.add_done_callback(
+            lambda f: self._on_task_done(f, what, warn_on_return))
         return future
 
-    def _on_task_done(self, future: concurrent.futures.Future, what: str) -> None:
+    def _on_task_done(self, future: concurrent.futures.Future, what: str,
+                      warn_on_return: bool = True) -> None:
         if future.cancelled():
             return
         exc = future.exception()
         if exc is None:
-            # 常驻任务正常返回 = 循环退出了，值得记一笔
-            self._log("warning", f"{what} 已结束（正常返回）")
+            # 常驻任务正常返回 = 循环退出了，值得记一笔；一次性任务静默收尾。
+            if warn_on_return:
+                self._log("warning", f"{what} 已结束（正常返回）")
             return
         if isinstance(exc, asyncio.CancelledError):
             return

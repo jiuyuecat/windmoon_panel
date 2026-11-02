@@ -255,13 +255,18 @@ class CoreAPI:
     # 异步任务（供插件发起自己的后台工作）
     # ==================================================================
 
-    def run_task(self, coro, what: str = "插件任务"):
+    def run_task(self, coro, what: str = "插件任务",
+                 warn_on_return: bool = False):
         """
         把协程丢进系统循环跑，不等结果。用于常驻循环、一次性后台工作。
 
             core_api.run_task(my_background_loop())
+
+        默认把「正常返回」当作一次性任务的正常收尾，不记日志；常驻循环如果
+        意外退出也想留一条 WARNING，传 `warn_on_return=True`。
         """
-        return self._need_runtime("run_task").run_task(coro, what=what)
+        return self._need_runtime("run_task").run_task(
+            coro, what=what, warn_on_return=warn_on_return)
 
     async def run_blocking(self, fn: Callable, *args, **kwargs):
         """
