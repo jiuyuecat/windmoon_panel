@@ -339,7 +339,7 @@ async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str
     if kind == 0:
         text = _fill(str((cmd.get("TextOptions") or {}).get("Text") or ""), base, arg)
         if text.strip():
-            await ctx.asend_group(gid, text)
+            await _send_result(cmd, text, gid, base)
         return
 
     if not servers:
@@ -398,8 +398,9 @@ async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str
     parts = [block for block in account_blocks if block]
 
     body = "\n".join(parts)
-    if total > 1 and body:
-        body = f"[CQ:at,qq={uid}]\n{body}"
+    # @ 单独放消息里，不塞进 body：图片模式下 body 会画进卡片，
+    # CQ 码会变成卡片里的一行字；实际 @ 要在图片外面由 QQ 渲染。
+    mention = f"[CQ:at,qq={uid}]" if total > 1 and body else ""
     if offline:
         body = (body + "\n" if body else "") + "\n".join(offline)
     if not body:
@@ -413,12 +414,22 @@ async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str
 
     # ImageMode 走图片模板渲染（S5）。渲染器没就绪时降级成文本 ——
     # 命令不能用「图渲染不出来」当借口什么都不发。
+    await _send_result(cmd, body, gid, base, mention=mention)
+
+
+async def _send_result(cmd: dict, body: str, gid: str, base: dict,
+                       mention: str = "") -> None:
+    """按 ImageMode 发图或发文字；渲染失败时降级为文本。
+
+    mention 是 CQ @ 码，只拼在最终消息前面，不参与卡片渲染。
+    """
+    prefix = f"{mention}\n" if mention else ""
     if cmd.get("ImageMode"):
         image = await _render_image(cmd, body, base)
         if image:
-            await ctx.asend_group(gid, f"[CQ:image,file={image}]")
+            await ctx.asend_group(gid, f"{prefix}[CQ:image,file={image}]")
             return
-    await ctx.asend_group(gid, body)
+    await ctx.asend_group(gid, f"{prefix}{body}")
 
 
 async def _render_image(cmd: dict, body: str, base: dict) -> str:
