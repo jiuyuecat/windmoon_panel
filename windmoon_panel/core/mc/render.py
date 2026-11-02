@@ -116,27 +116,26 @@ def available() -> bool:
 # ======================================================================
 # 内置卡片
 # ======================================================================
-# 一张卡片一套配色 —— 面板本身就是深色主题，这里跟着走，用户在群里看到的
-# 图跟面板风格一致。字体优先用用户上传的 WMCommandFont，没有就落到系统
-# 字体族（Linux 上会到 Noto/文泉驿）。
+# 样式照 EasyBot 的命令图片卡量出来的：宽 1024 固定，高度随内容涨；
+# 顶部 60px 命令名条，左下角程序署名、右下角生图时间。颜色/字号是拿示例图
+# 逐像素量的（#252526 头条 / #1e1e1e 底 / 正文 #d4d4d4 / 页脚 #606060）。
+# 字体优先用用户上传的 WMCommandFont，没有就落到系统字体族。
 
 _CARD_CSS = """
   * { box-sizing: border-box; }
   body { margin:0; font-family: 'WMCommandFont', system-ui, "Microsoft YaHei",
          "PingFang SC", "Noto Sans CJK SC", sans-serif; background:transparent; }
-  .card { background:#1f2430; color:#e8ecf3; border-radius:12px; padding:18px 20px;
-          overflow:hidden; }
-  .card.plain { background:#fff; color:#1f2430; }
-  .hd { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
-  .title { font-size:16px; font-weight:600; }
-  .tag { font-size:11px; padding:2px 8px; border-radius:999px;
-         background:rgba(255,255,255,.12); color:#a9b4c6; }
-  .row { display:flex; gap:10px; font-size:13px; line-height:1.7;
-         padding:4px 0; border-bottom:1px solid rgba(255,255,255,.06); }
-  .row:last-child { border-bottom:0; }
-  .k { color:#8b97ab; flex:none; min-width:64px; }
-  .v { white-space:pre-wrap; word-break:break-all; }
-  .ft { margin-top:12px; font-size:11px; color:#6d788c; }
+  .mccard { width:1024px; background:#1e1e1e; color:#d4d4d4;
+            border-radius:6px; overflow:hidden; }
+  .mchead { height:60px; line-height:60px; padding:0 24px; background:#252526;
+            text-align:center; font-size:20px; color:#cccccc;
+            white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .mcbody { padding:10px 10px 0; font-size:35px; line-height:50px;
+            white-space:pre-wrap; word-break:break-all; overflow-wrap:anywhere; }
+  .mcfoot { display:flex; justify-content:space-between; gap:24px;
+            padding:28px 16px 6px 14px; font-size:16px; line-height:22px;
+            color:#606060; white-space:nowrap; }
+  .mcfoot span { overflow:hidden; text-overflow:ellipsis; }
 """
 
 
@@ -154,27 +153,31 @@ def _page(body_html: str, css: str = "") -> str:
 # ======================================================================
 
 async def command_card(cmd: dict = None, body: str = "", base: dict = None) -> str:
-    """自定义命令的「图片模式」出图：命令文本回显 → 简卡图。
+    """自定义命令的「图片模式」出图：命令文本回显 → EasyBot 风格卡片图。
 
     只吃命令输出，不走模板包 —— 模板包由关键词触发，是另一条链路；把命令
     结果塞给查询模板只会出一张跟命令无关的图。`body` 是命令已经跑出来的
-    文本结果。
+    文本结果。宽 1024 固定，高度按正文行数自动涨；selector 截 `.mccard`
+    元素本身，所以出图尺寸就是卡片尺寸，不带视口留白。scale 固定 1 ——
+    面板默认倍率是 2，不锁住的话同一张卡会变成 2048 宽，跟示例对不上。
     """
     cmd = cmd or {}
     base = base or {}
-    body = strip_colors(body)
+    body = strip_colors(body).replace("\r\n", "\n").replace("\r", "\n")
+    if not body.strip():
+        body = "（没有输出）"
 
-    where = str(base.get("server_name") or "").strip() or "服务器"
-    rows = "".join(
-        '<div class="row"><span class="v">%s</span></div>' % _esc(line)
-        for line in (body or "（没有输出）").split("\n") if line.strip())
+    title = str(cmd.get("CommandName") or "").strip() or "命令结果"
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S")
     html = _page(
-        '<div class="card">'
-        '<div class="hd"><span class="title">%s</span>'
-        '<span class="tag">%s</span></div>%s'
-        '<div class="ft">Windmoon Panel</div></div>'
-        % (_esc(str(cmd.get("CommandName") or "命令结果")), _esc(where), rows))
-    return await _render(html, width=520)
+        '<div class="mccard">'
+        '<div class="mchead">%s</div>'
+        '<div class="mcbody">%s</div>'
+        '<div class="mcfoot"><span>Created by Windmoon Panel</span>'
+        '<span>%s</span></div></div>'
+        % (_esc(title), _esc(body), _esc(stamp)))
+    return await _render(html, width=1024, scale=1,
+                         selector=".mccard", omit_background=True)
 
 
 # ======================================================================

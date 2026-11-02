@@ -302,7 +302,7 @@ class RenderService:
     def render(self, html: str = "", *, url: str = "", width: int = 0,
                height: int = 0, scale: int = 0, selector: str = "",
                timeout_ms: int = 0, inject: str = "", wait_ms: int = 0,
-               full_page: bool = True) -> bytes:
+               full_page: bool = True, omit_background: bool = False) -> bytes:
         """渲染成 PNG 字节。**同步阻塞**。
 
         两种入口，给哪个都行（`url` 优先）：
@@ -316,7 +316,9 @@ class RenderService:
         width/height 是视口尺寸（0 = 用默认值，按内容截）；scale 是像素倍率
         （0 = 用设置里的）；selector 给了就只截这个元素；inject 是一段
         **在页面脚本之前**执行的 JS（模板靠它拿到宿主上下文）；wait_ms 是
-        截图前额外等一会儿（给异步渲染留时间，仅 playwright 支持）。
+        截图前额外等一会儿（给异步渲染留时间，仅 playwright 支持）；
+        omit_background 截图时不画页面默认的白色底 —— 页面本身透明时
+        得到带透明通道的 PNG（卡片圆角四角就是透的）。
 
         渲染不出来抛 RenderError —— 调用方自己决定降级成文字还是报错。
         """
@@ -359,7 +361,7 @@ class RenderService:
                 png = self._render_playwright(html, url, width, height, scale,
                                               selector, timeout, cfg,
                                               inject, wait_ms, full_page,
-                                              browser_path)
+                                              omit_background, browser_path)
             except Exception as exc:
                 self._set_error(f"{type(exc).__name__}: {exc}")
                 with self._lock:
@@ -374,7 +376,7 @@ class RenderService:
 
     def _render_playwright(self, html, url, width, height, scale, selector,
                            timeout, cfg, inject, wait_ms, full_page,
-                           browser_path):
+                           omit_background, browser_path):
         from playwright.sync_api import sync_playwright
 
         if not browser_path:
@@ -418,8 +420,10 @@ class RenderService:
                     el = page.query_selector(selector)
                     if el is None:
                         raise RenderFailed(f"页面上找不到选择器 {selector!r}")
-                    return el.screenshot(type="png")
-                return page.screenshot(type="png", full_page=bool(full_page))
+                    return el.screenshot(type="png",
+                                         omit_background=bool(omit_background))
+                return page.screenshot(type="png", full_page=bool(full_page),
+                                       omit_background=bool(omit_background))
             finally:
                 try:
                     browser.close()

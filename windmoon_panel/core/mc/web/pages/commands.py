@@ -51,6 +51,9 @@ _CSS = """
 .mccmd-grid.sorting .mccmd-head { cursor: grab; }
 .mccmd-grid.sorting .mccmd-head:active { cursor: grabbing; }
 #mc-cmd-sort.on { color: var(--primary); border-color: var(--primary); background: var(--primary-soft); }
+/* 保存数据：没改动走 .btn 默认灰底；有未保存改动时整块变绿 */
+#mc-cmd-save.dirty { background: var(--ok); border-color: var(--ok); color: var(--primary-fg); }
+#mc-cmd-save.dirty:hover { background: var(--ok); border-color: var(--ok); filter: brightness(.94); }
 .mccmd-head .ic { width: 16px; height: 16px; flex: none; }
 .mccmd-head.t0 { background: linear-gradient(135deg, #34d399, #059669); }
 .mccmd-head.t1 { background: linear-gradient(135deg, #60a5fa, #2563eb); }
@@ -233,7 +236,11 @@ _JS = r'''
     var listDirty = S.view === 'list' &&
       (Object.keys(S.listDirty).length > 0 ||
        S.items.some(function (c) { return !c.id; }));
-    if (saveBtn) saveBtn.disabled = !(S.orderDirty || tileDirty || listDirty);
+    if (saveBtn) {
+      var dirty = S.orderDirty || tileDirty || listDirty;
+      saveBtn.disabled = !dirty;
+      saveBtn.classList.toggle('dirty', dirty);
+    }
   }
   function updateUndoBtn() {
     if (undoBtn) undoBtn.disabled = S.history.length === 0;
@@ -1346,10 +1353,10 @@ def get_html() -> str:
         + ICON("bars") + '排序</button>'
         '<button class="btn btn--sm" id="mc-cmd-font" type="button">'
         + ICON("font") + '字体管理</button>'
-        '<button class="btn btn--sm" id="mc-cmd-save" type="button" disabled>'
-        + ICON("save") + '保存数据</button>'
         '<button class="btn btn--sm" id="mc-cmd-undo" type="button" disabled>'
         + ICON("undo") + '撤销</button>'
+        '<button class="btn btn--sm" id="mc-cmd-save" type="button" disabled>'
+        + ICON("save") + '保存数据</button>'
         '<button class="btn btn--sm btn--primary" id="mc-cmd-new" type="button">'
         + ICON("plus") + '新建命令</button>'
     )
