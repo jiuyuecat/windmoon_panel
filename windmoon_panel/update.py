@@ -87,6 +87,7 @@ RUNTIME_PATTERNS = [
     "plugins/quiz_system/questions.json",
     "plugins/*/data/*",          # 插件 data/ 下一切（含嵌套的 cache/、wordcloud_picture/）
     "data/browsers/*",           # 「下载浏览器核心」装的浏览器内核（一百多兆，绝不删）
+    "data/tmp/*",                # 渲染器运行时临时产物（Playwright 的 artifacts）
     "data/mc/*",                 # mc_console 核心数据（mc_core.db、模板包）
     "data/migrations.json",      # 已执行的版本迁移记录
 ]

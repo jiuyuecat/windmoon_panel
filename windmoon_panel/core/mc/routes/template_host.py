@@ -10,6 +10,7 @@
     POST /template/api/<pid>/placeholder 解析一段 PAPI 文本（%player_name% 这类）
     GET  /template/api/<pid>/servers    服务器清单（跨服模板用，如「在线玩家列表」）
     POST /template/api/<pid>/players    一台服务器此刻的在线玩家
+    GET  /template/corsanywhere/<pid>/<url>  代取外部资源（EasyBot 的跨域代理）
 
 ## 为什么必须是公开路由
 
@@ -45,6 +46,9 @@ token，或模板回传的那份 `context`），裸请求直接 403。这样「�
 """
 
 import json
+import urllib.error
+import urllib.request
+from urllib.parse import urlparse
 
 from flask import Response, request
 
@@ -74,6 +78,97 @@ def proxy_file(pid: str, path: str):
     # 之后还拿旧文件会很难查（页面看起来「改了没生效」）。
     resp.headers["Cache-Control"] = "public, max-age=60"
     return resp
+
+
+# ======================================================================
+# 跨域代理（EasyBot 的 `/template/corsanywhere/<包id>/<完整URL>`）
+# ======================================================================
+
+#: 允许代取的域名白名单。**必须有白名单** —— 这条路由是公开的，
+#: 没有白名单就等于给了任何人一台开放代理（拿面板去访问内网地址）。
+#: 名单照 EasyBot 模板实际会用的那几个：Mojang 官方接口与皮肤站。
+_CORS_ALLOWED_HOSTS = (
+    "api.mojang.com",
+    "sessionserver.mojang.com",
+    "textures.minecraft.net",
+    "minotar.net",
+    "crafatar.com",
+    "mc-heads.net",
+)
+
+#: 代取内容的大小上限。皮肤 JSON / PNG 都是几十 KB 级，5MB 足够；
+#: 超过就判失败 —— 不然别人可以拿这条路由从大文件站点拖流量。
+_CORS_MAX_BYTES = 5 * 1024 * 1024
+
+
+class _CorsRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """跳转也要守白名单。
+
+    urllib 默认会自动跟随 302。如果目标站点返回一个 `Location: http://内网/`，
+    不检查就会绕过前面的 host 白名单（典型 SSRF 绕过）。这里在每一跳都重新
+    校验 host，不在名单里直接拒绝。
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        try:
+            host = (urlparse(newurl).hostname or "").lower()
+        except ValueError:
+            host = ""
+        if host not in _CORS_ALLOWED_HOSTS:
+            raise urllib.error.HTTPError(
+                newurl, code, "redirect target not allowed", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_CORS_OPENER = urllib.request.build_opener(_CorsRedirectHandler)
+
+
+def cors_anywhere(pid: str, url: str):
+    """代模板去取外部资源（EasyBot 的跨域代理）。
+
+    模板跑在无头浏览器里，直接 `fetch` 别人的接口会被 CORS 挡掉。EasyBot 提供了
+    `/template/corsanywhere/<包id>/<完整URL>` 这条代理，玩家信息模板就靠它去
+    Mojang 查正版皮肤 —— 没有这条，卡片里只能画出一个默认皮肤。
+
+    ## 安全：域名白名单是必须的
+
+    这条路由**公开**（无头浏览器没有面板登录态）。没有白名单的话，任何人都能
+    拿面板当跳板去访问内网地址（`http://192.168.x.x/`）—— 这是典型的 SSRF。
+    所以只放行上面那几个已知的公开域名，其余一律 403；302 跳转也逐跳校验。
+
+    路径里的 `<url>` 会被 Flask 解码成完整网址（`https://api.mojang.com/...`）。
+    """
+    if templates.get_package(pid) is None:
+        return Response("模板包不存在", status=404, mimetype="text/plain")
+
+    target = str(url or "")
+    if not target.startswith(("http://", "https://")):
+        return Response("只支持 http/https", status=400, mimetype="text/plain")
+    try:
+        host = (urlparse(target).hostname or "").lower()
+    except ValueError:
+        host = ""
+    if host not in _CORS_ALLOWED_HOSTS:
+        return Response("这个域名不在允许列表里", status=403, mimetype="text/plain")
+
+    try:
+        req = urllib.request.Request(target, headers={
+            "User-Agent": "WindmoonPanel/3.11 (template cors proxy)",
+            "Accept": "*/*",
+        })
+        with _CORS_OPENER.open(req, timeout=12) as resp:
+            data = resp.read(_CORS_MAX_BYTES + 1)
+            ctype = resp.headers.get("Content-Type") or "application/octet-stream"
+    except Exception as e:
+        return Response(f"取不到资源：{type(e).__name__}: {e}",
+                        status=502, mimetype="text/plain")
+    if len(data) > _CORS_MAX_BYTES:
+        return Response("资源太大", status=502, mimetype="text/plain")
+
+    out = Response(data)
+    out.headers["Content-Type"] = ctype
+    out.headers["Cache-Control"] = "public, max-age=300"
+    return out
 
 
 # ======================================================================
@@ -153,25 +248,43 @@ def api_placeholder(pid: str):
     if known_token is None and not context:
         return fail("缺少渲染上下文（这条接口只给模板渲染用）", 403)
 
-    server_id = str((known_token or context).get("from_server_token") or "")
-    player = str(payload.get("playerName") or
-                 (known_token or context).get("first_player_name") or "")
-    if not server_id:
-        # 没有具体服务器时，`%player_name%` 这类还能用「传进来的玩家名」直接替换，
-        # 剩下的查不了 —— 返回原文，让模板显示成未解析的样子。
-        return Response(_local_substitute(text, player), mimetype="text/plain")
+    source = known_token or context
+    server_id = str(source.get("from_server_token") or "")
+    player = str(payload.get("playerName") or source.get("first_player_name") or "")
+    server_name = str(source.get("server_name") or
+                      (ctx.server_label(server_id) if server_id else ""))
+    player_uuid = str(source.get("player_uuid") or "")
 
-    body = ctx.papi_text(server_id, text, player)
-    return Response(body if body is not None else text, mimetype="text/plain")
+    # 先在本地换掉「不依赖服务器」的变量。这样即使那台服没装 PAPI、或者
+    # expansion 暂时没加载，玩家名也不会显示成 `%player_name%`。
+    local_text = _local_substitute(text, player, server_name, player_uuid)
+    if not server_id:
+        # 没有具体服务器时，剩下的变量查不了 —— 返回本地能换的那部分。
+        return Response(local_text, mimetype="text/plain")
+
+    body = ctx.papi_text(server_id, local_text, player)
+    if body is None:
+        return Response(local_text, mimetype="text/plain")
+    # PAPI 对不认识的 expansion 会原样保留 `%xxx%`；名字类变量这边再兜一次。
+    return Response(_local_substitute(body, player, server_name, player_uuid),
+                    mimetype="text/plain")
 
 
 # 不依赖服务器就能替换的变量（对应 core/commands.py 里的 LOCAL_VARS，
-# 但这里是给模板用的、只有名字类）
-def _local_substitute(text: str, player: str) -> str:
-    if not player:
-        return text
-    out = text.replace("%player_name%", player)
-    out = out.replace("%player%", player)
+# 但这里是给模板用的）。空值不替换，避免把变量换成空串后看不出是哪一项没解析。
+def _local_substitute(text: str, player: str, server_name: str = "",
+                      player_uuid: str = "") -> str:
+    pairs = (
+        ("%player_name%", player),
+        ("%player%", player),
+        ("%player_uuid%", player_uuid),
+        ("%server_name%", server_name),
+        ("%server%", server_name),
+    )
+    out = str(text or "")
+    for key, value in pairs:
+        if value:
+            out = out.replace(key, str(value))
     return out
 
 

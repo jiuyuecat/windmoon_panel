@@ -18,12 +18,16 @@ ICON = lambda name: ('<svg class="ic ic-13"><use href="/static/icons.svg#i-%s"><
 ICON_LG = lambda name, size=18: ('<svg class="ic ic-%d" style="color:var(--primary)"><use href="/static/icons.svg#i-%s"></use></svg>' % (size, name))
 
 
-def head(title: str, desc: str, actions: str = "") -> str:
-    """页面顶部：标题 + 一句话说明 + 右侧动作按钮。描述为空时不输出空段落。"""
+def head(title: str, desc: str, actions: str = "", title_extra: str = "") -> str:
+    """页面顶部：标题 + 一句话说明 + 右侧动作按钮。描述为空时不输出空段落。
+
+    `title_extra` 会插在 `<h1>` 里、标题文字后面 —— 页面想在大标题旁边挂
+    一个状态徽章时用，不用为此另起一行。
+    """
     desc_html = ('<p>%s</p>' % desc) if desc else ""
     return (
-        '<div class="page-head"><div><h1>%s</h1>%s</div>'
-        '<div class="actions">%s</div></div>' % (title, desc_html, actions)
+        '<div class="page-head"><div><h1>%s%s</h1>%s</div>'
+        '<div class="actions">%s</div></div>' % (title, title_extra, desc_html, actions)
     )
 
 

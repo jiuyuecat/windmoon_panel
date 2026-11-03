@@ -395,13 +395,23 @@ def delete_package(pid: str) -> dict:
     path = package_dir(pid)
     if not path or not os.path.isdir(path):
         return {"ok": False, "message": "这个模板包不存在"}
+    # 旧 EasyBot id 下的配置也一起清；否则同名包重新装回来会「继承」上一份设置。
+    doomed = [str(pid)] + _legacy_pids(pid)
     shutil.rmtree(path, ignore_errors=True)
 
     kvs = dict((settings.get("template_keywords") or {}).get("kvs") or {})
-    if kvs.pop(str(pid), None) is not None:
+    changed = False
+    for old in doomed:
+        if kvs.pop(old, None) is not None:
+            changed = True
+    if changed:
         settings.save("template_keywords", {"kvs": kvs})
     data = dict((settings.get("template_settings") or {}).get("data") or {})
-    if data.pop(str(pid), None) is not None:
+    changed = False
+    for old in doomed:
+        if data.pop(old, None) is not None:
+            changed = True
+    if changed:
         settings.save("template_settings", {"data": data})
     return {"ok": True, "message": "模板包已删除（它的关键词与设置也一并清掉了）"}
 
@@ -487,15 +497,87 @@ def mime_of(path: str) -> str:
 # 模板设置（kvs）与关键词
 # ======================================================================
 
+def _canonical_server_token(token: str) -> str:
+    """把 EasyBot 时代的关键词服务器 token 换成面板的服务器 id。
+
+    `template_keywords` 是从 EasyBot 原样搬过来的，里面的 `token` 是 EasyBot
+    的服务器标识；面板迁移服务器时把原 token 记在 `easybot_token` 字段里。
+    这里读到旧值时换一下，页面下拉框和运行时匹配才对得上。已经是面板 id 的
+    原样返回；对不上的保留原值（页面保存时会被 `clean_keywords` 丢掉）。
+    """
+    token = str(token or "")
+    if not token:
+        return ""
+    for server in ctx.servers():
+        sid = str(server.get("id") or "")
+        if token == sid or token == str(server.get("easybot_token") or ""):
+            return sid
+    return token
+
+
+def _normalize_keyword_item(item: dict) -> dict:
+    """复制一份关键词配置，顺手把服务器 token 归一化、补上权限档。"""
+    out = dict(item)
+    words = []
+    for word in (item.get("keywords") or []):
+        if not isinstance(word, dict):
+            continue
+        w = dict(word)
+        w["token"] = _canonical_server_token(w.get("token"))
+        words.append(w)
+    out["keywords"] = words
+    out["permission"] = _permission_of(item.get("permission"))
+    # 老配置没这个字段时按 EasyBot 的默认值（开）处理，别因为缺字段就静默关掉。
+    out["multipleAccountTips"] = item.get("multipleAccountTips", True) is not False
+    return out
+
+
+def _legacy_pids(pid: str) -> list:
+    """找这个包在 EasyBot 时代的旧包 id（只读兼容用）。
+
+    迁移时 EasyBot 的模板配置是按它自己的「模板运行时 UUID」存的，而面板用
+    `manifest.json` 的包 id。两者没有映射表，只能按**模板 key** 认：旧包里
+    出现过与当前包完全相同的模板 key 组合，就把它当成同一个包的旧配置。
+    EasyBot 的玩家信息模板（旧 id `301b...`，key `info`）和图片模板套装
+    （旧 id `38bb...`，key `info_1`）都是这么对上的。
+
+    只用来**读**旧配置；保存一律写当前包 id。这样既不用改历史数据，也不会让
+    旧 id 在页面上再出现。
+    """
+    pkg = get_package(pid)
+    if not pkg:
+        return []
+    keys = {str(t.get("key") or "") for t in pkg["templates"] if t.get("key")}
+    if not keys:
+        return []
+    kvs = (settings.get("template_keywords") or {}).get("kvs") or {}
+    out = []
+    for old_pid, items in kvs.items():
+        old_pid = str(old_pid)
+        if old_pid == str(pid) or get_package(old_pid):
+            continue
+        old_keys = {str(i.get("key") or "") for i in (items or [])
+                    if isinstance(i, dict) and i.get("key")}
+        if old_keys == keys:
+            out.append(old_pid)
+    return out
+
+
 def options_of(pid: str, key: str = "options") -> Optional[str]:
     """读模板自己存的一段配置。模板的 JS 调 `/template/api/<id>/options?key=`
     拿到的就是这个函数的返回值（**原样字符串** —— 它的约定就是这样，
-    不替它解析成对象）。没存过返回 None。"""
+    不替它解析成对象）。没存过返回 None。
+
+    先读当前包 id；没有再回退到 EasyBot 旧包 id（见 `_legacy_pids`）。
+    """
     data = (settings.get("template_settings") or {}).get("data") or {}
-    item = data.get(str(pid)) or {}
-    kvs = item.get("kvs") or {}
-    value = kvs.get(str(key))
-    return None if value is None else str(value)
+    for candidate in [str(pid)] + _legacy_pids(pid):
+        item = data.get(candidate) or {}
+        kvs = item.get("kvs") or {}
+        if str(key) in kvs:
+            value = kvs.get(str(key))
+            return None if value is None else str(value)
+    return None
 
 
 def save_options(pid: str, key: str, value: str) -> None:
@@ -510,8 +592,12 @@ def save_options(pid: str, key: str, value: str) -> None:
 
 def keywords_of(pid: str) -> list:
     kvs = (settings.get("template_keywords") or {}).get("kvs") or {}
-    items = kvs.get(str(pid)) or []
-    return [i for i in items if isinstance(i, dict)]
+    for candidate in [str(pid)] + _legacy_pids(pid):
+        if candidate not in kvs:
+            continue
+        items = kvs.get(candidate) or []
+        return [_normalize_keyword_item(i) for i in items if isinstance(i, dict)]
+    return []
 
 
 def save_keywords(pid: str, items: list) -> None:
@@ -558,9 +644,22 @@ def clean_keywords(raw, server_ids: set, template_keys: set) -> list:
             "keywords": words,
             "specifyOther": bool(item.get("specifyOther")),
             "multipleAccountTips": bool(item.get("multipleAccountTips", True)),
-            "customRoleId": item.get("customRoleId") or None,
+            # 权限档：跟「自定义命令」用同一套（0 所有人 / 3 已绑定 / 1 群管理 /
+            # 2 仅群主）。EasyBot 那边的 customRoleId 是另一套角色编号，
+            # 面板 3.9.4 起角色体系已废除，所以这里换成档位，旧值一律当
+            # 「所有人」—— 宁可多出图，也不要让玩家的触发词静默失效。
+            "permission": _permission_of(item.get("permission")),
         })
     return out
+
+
+def _permission_of(raw) -> int:
+    """把权限档洗成面板的四档之一。认不出的当「所有人」。"""
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return 0
+    return value if value in (0, 1, 2, 3) else 0
 
 
 # ======================================================================
@@ -608,10 +707,21 @@ def match_on_message(text: str, server_id: str, *, max_hits: int = 5) -> list:
             if tpl is None:
                 continue
             hits.append({"pid": pkg["id"], "key": key, "keyword": found,
-                         "package": pkg, "template": tpl})
+                         "package": pkg, "template": tpl, "config": item})
             if len(hits) >= max_hits:
                 return hits
     return hits
+
+
+def permission_of(pid: str, key: str) -> int:
+    """某个模板的权限档（0 所有人 / 3 已绑定 / 1 群管理 / 2 仅群主）。
+
+    关键词按「模板」配置，所以权限也是模板级的一份，不是每条关键词一份。
+    """
+    for item in keywords_of(pid):
+        if str(item.get("key") or "") == str(key):
+            return _permission_of(item.get("permission"))
+    return 0
 
 
 def keyword_summary() -> dict:
@@ -669,13 +779,24 @@ def render_context_html(context: dict) -> str:
     """拼注入脚本。模板里读的是 `JSON.parse(await __internal_get_context())`，
     所以这里返回的是一段**返回 JSON 字符串的 async 函数**。
 
-    顺手把 `window.__wm_context` 也放一份：我们自己写的内置模板要用，
-    而且排查问题时在控制台里能直接看到这次渲染的上下文是什么。
+    EasyBot 模板里还有一对 `__internal_get_viewport` / `__internal_set_viewport`：
+    模板用它把卡片的实际宽高报给宿主的无头浏览器，宿主再按这个尺寸截图。
+    不注入它们时模板会认为自己在设置页预览，变量只显示原文、不去请求 PAPI
+    （玩家信息模板的 `_l()` 就是这么判断的）。所以这里必须提供完整的三个函数。
+
+    顺手把 `window.__wm_context` 也放一份：排查问题时在控制台里能直接看到
+    这次渲染的上下文是什么。
     """
     payload = json.dumps(context, ensure_ascii=False)
     return (
         "window.__wm_context = %s;\n"
         "window.__internal_get_context = async function () { return %s; };\n"
+        "window.__wm_viewport = {width: 0, height: 0};\n"
+        "window.__internal_get_viewport = async function () { "
+        "return JSON.stringify(window.__wm_viewport || {width: 0, height: 0}); };\n"
+        "window.__internal_set_viewport = async function (value) {\n"
+        "  try { window.__wm_viewport = JSON.parse(value); } catch (e) {}\n"
+        "};\n"
         % (payload, json.dumps(payload, ensure_ascii=False))
     )
 
@@ -733,7 +854,13 @@ def render_template(pid: str, key: str, context: dict, *,
     return service.render(
         url=url,
         width=width,
+        # EasyBot 模板自己报的是 CSS 像素尺寸；默认的 2 倍缩放会让输出翻倍，
+        # 和模板设置页里「900px」的预期不一致。
+        scale=1,
         inject=render_context_html(context),
+        # 单页应用模板（玩家信息模板）会把卡片实际宽高写进
+        # __wm_viewport；渲染器读到后按它截图，才不会带一圈页面空白。
+        fit_viewport=bool((found["package"].get("_raw") or {}).get("single_file_router")),
         timeout_ms=timeout_ms or 0,
     )
 

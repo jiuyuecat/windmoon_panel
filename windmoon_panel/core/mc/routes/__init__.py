@@ -24,7 +24,7 @@ from . import (about, commands, data, servers, settings_pages, template_host,
                templates_api)
 
 # 给 main.py 的全局守卫用：这些前缀不走登录校验。
-PUBLIC_PREFIXES = ("/template/proxy/", "/template/api/")
+PUBLIC_PREFIXES = ("/template/proxy/", "/template/api/", "/template/corsanywhere/")
 
 bp = Blueprint("mc_console", __name__)
 
@@ -47,6 +47,7 @@ def collect_public():
         (template_host.api_placeholder, "/template/api/<pid>/placeholder", ["POST"]),
         (template_host.api_servers, "/template/api/<pid>/servers", ["GET"]),
         (template_host.api_players, "/template/api/<pid>/players", ["POST"]),
+        (template_host.cors_anywhere, "/template/corsanywhere/<pid>/<path:url>", ["GET"]),
     ]
 
 

@@ -53,6 +53,7 @@ import shutil
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from typing import Optional
 
 # ======================================================================
@@ -109,6 +110,61 @@ def _candidates() -> list:
 
 PANEL_BROWSERS_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "browsers")
+
+# Playwright 的驱动进程会在临时目录里建 `playwright-artifacts-*`（浏览器
+# profile、截图中间产物）。默认是系统临时目录，但有些 Windows 机器上那里
+# 不可写（`EPERM: operation not permitted, mkdtemp ...`），所以统一放到
+# 面板自己的 data/tmp 下 —— 面板能写 data/，这里就一定写得进去。
+# 该目录同时由 .gitignore 和 update.py 的 RUNTIME_PATTERNS 保护。
+PANEL_TMP_DIR = os.path.join(
+    os.path.dirname(PANEL_BROWSERS_DIR), "tmp")
+
+_PW_ENV_LOCK = threading.Lock()
+
+
+def panel_tmp_dir() -> str:
+    """面板自己的临时目录；建不出来返回空串（调用方退回系统临时目录）。"""
+    try:
+        os.makedirs(PANEL_TMP_DIR, exist_ok=True)
+        return PANEL_TMP_DIR
+    except OSError:
+        return ""
+
+
+@contextmanager
+def _playwright_with_tmp():
+    """`sync_playwright()` 的上下文，但驱动进程的临时目录指向 `data/tmp`。
+
+    驱动是 `sync_playwright().start()` 时 spawn 的 Node 进程，spawn 那一刻
+    拷贝一份 `os.environ`；之后建 `playwright-artifacts-*` 用的都是这份拷贝。
+    所以只需要在 `start()` 前后临时改 `TEMP` / `TMP` / `TMPDIR`，start 完
+    立刻恢复 —— 面板其它地方的 `tempfile` 行为不受影响。
+    """
+    from playwright.sync_api import sync_playwright
+
+    tmp = panel_tmp_dir()
+    cm = sync_playwright()
+    if not tmp:
+        with cm as pw:
+            yield pw
+        return
+    with _PW_ENV_LOCK:
+        keys = ("TMPDIR", "TEMP", "TMP")
+        old = {k: os.environ.get(k) for k in keys}
+        for k in keys:
+            os.environ[k] = tmp
+        try:
+            pw = cm.__enter__()
+        finally:
+            for k, old_value in old.items():
+                if old_value is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = old_value
+    try:
+        yield pw
+    finally:
+        cm.__exit__(None, None, None)
 
 
 def panel_browser_dir() -> str:
@@ -302,7 +358,8 @@ class RenderService:
     def render(self, html: str = "", *, url: str = "", width: int = 0,
                height: int = 0, scale: int = 0, selector: str = "",
                timeout_ms: int = 0, inject: str = "", wait_ms: int = 0,
-               full_page: bool = True, omit_background: bool = False) -> bytes:
+               full_page: bool = True, omit_background: bool = False,
+               fit_viewport: bool = False) -> bytes:
         """渲染成 PNG 字节。**同步阻塞**。
 
         两种入口，给哪个都行（`url` 优先）：
@@ -318,7 +375,10 @@ class RenderService:
         **在页面脚本之前**执行的 JS（模板靠它拿到宿主上下文）；wait_ms 是
         截图前额外等一会儿（给异步渲染留时间，仅 playwright 支持）；
         omit_background 截图时不画页面默认的白色底 —— 页面本身透明时
-        得到带透明通道的 PNG（卡片圆角四角就是透的）。
+        得到带透明通道的 PNG（卡片圆角四角就是透的）；
+        fit_viewport 会读页面里的 `window.__wm_viewport`（EasyBot 模板通过
+        `__internal_set_viewport` 写进去的卡片实际尺寸），把浏览器视口改成
+        这个尺寸再截图 —— 这样输出就是卡片本身，不带页面四周的留白。
 
         渲染不出来抛 RenderError —— 调用方自己决定降级成文字还是报错。
         """
@@ -361,7 +421,8 @@ class RenderService:
                 png = self._render_playwright(html, url, width, height, scale,
                                               selector, timeout, cfg,
                                               inject, wait_ms, full_page,
-                                              omit_background, browser_path)
+                                              omit_background, browser_path,
+                                              fit_viewport)
             except Exception as exc:
                 self._set_error(f"{type(exc).__name__}: {exc}")
                 with self._lock:
@@ -376,15 +437,13 @@ class RenderService:
 
     def _render_playwright(self, html, url, width, height, scale, selector,
                            timeout, cfg, inject, wait_ms, full_page,
-                           omit_background, browser_path):
-        from playwright.sync_api import sync_playwright
-
+                           omit_background, browser_path, fit_viewport=False):
         if not browser_path:
             raise RenderUnavailable("找不到浏览器（Chrome / Edge / Chromium）")
 
         viewport = {"width": int(width) if width else 900,
                     "height": int(height) if height else 600}
-        with sync_playwright() as pw:
+        with _playwright_with_tmp() as pw:
             launch_kwargs = {"headless": bool(cfg.get("headless", True))}
             if _under_panel_dir(browser_path):
                 # 面板自己下载的内核 —— 直接指可执行文件，不能走 channel：
@@ -416,14 +475,44 @@ class RenderService:
                     page.set_content(html, wait_until="networkidle")
                 if wait_ms:
                     page.wait_for_timeout(int(wait_ms))
+                fitted = False
+                if fit_viewport:
+                    # EasyBot 的模板会在卡片渲染完后调
+                    # `__internal_set_viewport({width, height})`。等它写进
+                    # `window.__wm_viewport`，再把 Playwright 的视口改成同样大小。
+                    # 等待上限压到 5 秒：模板不报尺寸（普通模板）时不能在这里
+                    # 白等到整个渲染超时。
+                    try:
+                        page.wait_for_function(
+                            "() => window.__wm_viewport && "
+                            "Number(window.__wm_viewport.width) >= 100 && "
+                            "Number(window.__wm_viewport.height) >= 100",
+                            timeout=min(5000, max(1000, int(timeout))))
+                        vp = page.evaluate("window.__wm_viewport") or {}
+                        vw, vh = int(vp.get("width") or 0), int(vp.get("height") or 0)
+                        if vw > 0 and vh > 0:
+                            page.set_viewport_size({
+                                "width": max(100, min(vw, 4096)),
+                                "height": max(100, min(vh, 4096)),
+                            })
+                            fitted = True
+                            # 视口变了，模板里基于 100vw/vh 的布局可能再算一次
+                            page.wait_for_timeout(120)
+                    except Exception:
+                        # 模板没实现 viewport 协议：保持原视口，退化为整页截图。
+                        pass
                 if selector:
                     el = page.query_selector(selector)
                     if el is None:
                         raise RenderFailed(f"页面上找不到选择器 {selector!r}")
                     return el.screenshot(type="png",
                                          omit_background=bool(omit_background))
-                return page.screenshot(type="png", full_page=bool(full_page),
-                                       omit_background=bool(omit_background))
+                # 真按卡片尺寸改过视口时才禁用 full_page —— 否则页面里任何一点
+                # 溢出都会把图重新撑大；没改成功就照旧整页截，别把内容裁掉。
+                return page.screenshot(
+                    type="png",
+                    full_page=bool(full_page and not fitted),
+                    omit_background=bool(omit_background))
             finally:
                 try:
                     browser.close()

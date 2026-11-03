@@ -11,22 +11,89 @@
     /template/api/<包id>/placeholder   模板问 PAPI 变量
     /api/mc/admin/templates/...        这一页用的管理接口
 
-页面上四块：
+页面照 EasyBot 的三段式做：
 
-  1. **模板包列表**：装了哪些包、版本、模板数、已配关键词；上传 / 详情 / 关键词 /
-     设置 / 预览 / 删除。
-  2. **关键词**：哪个词触发哪个模板、在哪个服务器上生效。这是「图片模板」真正
-     被用起来的入口 —— 配了词，玩家在群里发这个词就会收到图。
-  3. **模板设置**：模板自带的设置页（`settings.path`）嵌在 iframe 里，那是模板
-     自己的前端，面板只负责把文件吐给它。
-  4. **试渲染**：选模板 + 填个玩家名，真渲染一张出来看效果。渲染器没配好时这里
-     会说清楚该去哪配。
+  1. **列表**：每个包一张卡（图标、名称、版本、说明、标签、作者），右上角是
+     上传模板包。
+  2. **详情**：一个包的头部（图标/名称/版本/说明/作者/模板数/标签）+ 每个子模板
+     一段（关键词规则、行为配置、权限配置）。
+  3. **设置**：模板自带的设置页（`settings.path`）**整页**嵌进来 —— 它是模板
+     自己的前端（面板只负责把文件吐给它），所以走的是 `/template/proxy/`，
+     不是面板自己的静态文件。
+
+## 设置页为什么必须走 /template/proxy/
+
+模板包里的 JS 是**从 URL 里正则提取自己的包 id**的（`/template/proxy/([^/]+)/`），
+拿不到 id 就找不到自己的 `/template/api/<id>/options`，读不到已保存的配置 ——
+表现是设置页一片空白、或者每次保存都存到别的地方去。所以 iframe 的 src 必须是
+`/template/proxy/<包id>/<设置页路径>`，一个字符都不能换。
 
 命令开了「图片模式」但没配到模板时会用**兜底卡片**出图（render.py 代码拼的
 简单卡片，不是模板包），那部分没有页面入口，页面上就不再展示它了。
 """
 
-from ..kit import ICON, JS_KIT, card, head, search_box
+from ..kit import ICON, JS_KIT, head, search_box
+
+_CSS = """
+/* ---------- 列表 ---------- */
+.mctpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px; }
+/* 全局的 .card + .card 会顺手给网格里第二张起的卡片加 margin-top —— 网格自己
+   有 gap，再叠一个上边距就会让后几张整体下沉、顶边和第一张对不齐。 */
+.mctpl-grid > .card + .card { margin-top: 0; }
+/* 标题右侧的渲染状态：徽章和「去配置」排在一行，不另占一行 */
+.mctpl-render-badge { display: inline-flex; align-items: center; gap: 8px;
+  vertical-align: middle; margin-left: 8px; }
+.mctpl-card { display: flex; flex-direction: column; overflow: hidden; cursor: pointer; }
+.mctpl-card .card-body { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.mctpl-ico { width: 56px; height: 56px; border-radius: 10px; object-fit: contain;
+  flex: none; background: var(--surface-2); }
+.mctpl-ico-ph { width: 56px; height: 56px; border-radius: 10px; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--surface-2); color: var(--muted); }
+.mctpl-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mctpl-title b { font-size: 14.5px; }
+.mctpl-desc { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.mctpl-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px;
+  border-top: 1px solid var(--border); color: var(--muted); font-size: 12.5px; }
+.mctpl-foot .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+
+/* ---------- 详情 ---------- */
+.mctpl-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.mctpl-bar .btn { margin-left: 0; }
+.mctpl-hero { display: flex; gap: 16px; align-items: flex-start; }
+.mctpl-hero .grow { min-width: 0; }
+.mctpl-badges { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.mctpl-sub { border-top: 1px solid var(--border); padding: 16px 0 0; margin-top: 16px; }
+.mctpl-sub-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 10px; }
+.mctpl-sub-h h3 { font-size: 14.5px; }
+.mctpl-rule { border: 1px solid var(--border); border-radius: var(--r-sm);
+  padding: 10px 12px; margin-bottom: 10px; background: var(--surface-2); }
+.mctpl-rule-h { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.mctpl-rule-h b { font-size: 13px; }
+.mctpl-kwrow { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.mctpl-kwrow .input { flex: 1; min-width: 0; }
+.mctpl-kwrow select.input { flex: none; width: 110px; }
+.mctpl-kwrow select.input.wide { width: 180px; }
+.mctpl-kwrow .btn { flex: none; }
+.mctpl-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px;
+  margin: 10px 0; }
+.mctpl-sw { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.mctpl-ops { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+
+/* ---------- 设置页 ---------- */
+.mctpl-crumb { display: flex; align-items: center; gap: 8px; font-size: 13px;
+  color: var(--muted); margin-bottom: 12px; flex-wrap: wrap; }
+.mctpl-frame { width: 100%; height: calc(100vh - 190px); min-height: 520px;
+  border: 1px solid var(--border); border-radius: var(--r-sm); background: #fff;
+  display: block; }
+@media (max-width: 720px) {
+  .mctpl-grid2 { grid-template-columns: 1fr; }
+  .mctpl-frame { height: 70vh; }
+}
+"""
 
 _JS = r'''
 (function () {
@@ -39,23 +106,78 @@ _JS = r'''
     list:     '/api/mc/admin/templates',
     install:  '/api/mc/admin/templates/install',
     del:      '/api/mc/admin/templates/delete',
-    detail:   '/api/mc/admin/templates/detail',
     keywords: '/api/mc/admin/templates/keywords',
     kwSave:   '/api/mc/admin/templates/keywords/save',
-    preview:  '/api/mc/admin/templates/preview',
-    file:     '/api/mc/admin/templates/file'
+    preview:  '/api/mc/admin/templates/preview'
   };
 
   /* 上传上限跟后端对齐（80MB）：本地先拦一道，省得传完才被拒 */
   var MAX_UPLOAD = 80 * 1024 * 1024;
 
-  var S = { items: [], broken: [], renderer: {}, root: '', kw: '', servers: [] };
+  /* 权限档跟「自定义命令」同一套 */
+  var PERM_OPTS = [
+    { v: '0', label: '所有人' },
+    { v: '3', label: '已绑定的用户' },
+    { v: '1', label: '群主及群管理员' },
+    { v: '2', label: '仅群主' }
+  ];
 
-  /* 关键词弹窗里「每个模板一份」的那条配置（EasyBot 的结构），保存时要原样带回 */
-  var KWC = {};
+  var S = {
+    items: [], broken: [], renderer: {}, root: '', kw: '',
+    view: 'list',           /* list | detail | settings */
+    cur: null,              /* 当前包对象 */
+    kvs: {},                /* 模板 key → {keywords, specifyOther, multipleAccountTips, permission} */
+    servers: [], dirty: false
+  };
 
-  function confOf(key) {
-    return KWC[String(key)] || {};
+  /* ---------------- 工具 ---------------- */
+
+  function find(id) {
+    for (var i = 0; i < S.items.length; i++) {
+      if (String(S.items[i].id) === String(id)) return S.items[i];
+    }
+    return null;
+  }
+
+  function fmtSize(n) {
+    if (n == null) return '–';
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1024 / 1024).toFixed(1) + ' MB';
+  }
+
+  function iconUrl(p, size) {
+    if (!p.icon) return '';
+    return '<img class="mctpl-ico" style="width:' + size + 'px;height:' + size + 'px" src="/template/proxy/' +
+      K.esc(p.id) + '/' + K.esc(String(p.icon).replace(/^\//, '')) +
+      '" alt="" onerror="this.remove()">';
+  }
+
+  function iconPh(size) {
+    return '<div class="mctpl-ico-ph" style="width:' + size + 'px;height:' + size + 'px">' +
+      K.icon('cubes', 'ic-20') + '</div>';
+  }
+
+  /* 这个包能不能进设置页、进哪一页。
+
+     包级 `settings.path` 有三种写法：真路径（`index.html`）、`/`（表示
+     「本包没有独立设置页」）、空。有些包的设置页挂在**子模板**上
+     （`/player_options`），那种情况包级是 `/`、子模板里才有真路径。
+
+     返回空字符串 = 没有设置页。 */
+  function settingsPathOf(p) {
+    if (!p) return '';
+    if (p.settings_allow && p.settings_path && p.settings_path !== '/') {
+      return String(p.settings_path);
+    }
+    var tpls = p.templates || [];
+    for (var i = 0; i < tpls.length; i++) {
+      var t = tpls[i];
+      if (t.settings_allow && t.settings_path && t.settings_path !== '/') {
+        return String(t.settings_path);
+      }
+    }
+    return '';
   }
 
   function visible() {
@@ -66,18 +188,11 @@ _JS = r'''
     });
   }
 
-  function find(id) {
-    for (var i = 0; i < S.items.length; i++) {
-      if (String(S.items[i].id) === String(id)) return S.items[i];
-    }
-    return null;
-  }
-
   /* ---------------- 加载 ---------------- */
 
   function load() {
     return K.get(API.list).then(function (res) {
-      if (!res.ok) { WM.errorInto(document.getElementById('mc-tpl-list'), res.message); return; }
+      if (!res.ok) { WM.errorInto(document.getElementById('mc-tpl-body'), res.message); return; }
       var d = res.data || {};
       S.items = d.items || [];
       S.broken = d.broken || [];
@@ -89,25 +204,45 @@ _JS = r'''
   }
 
   function paintRenderer() {
-    var box = document.getElementById('mc-tpl-render');
+    var box = document.getElementById('mc-tpl-render-badge');
+    if (!box) return;
     var ok = !!(S.renderer && S.renderer.engine_effective);
-    var engine = ok ? S.renderer.engine_effective : '不可用';
     var detail = ok
-      ? (S.renderer.browser ? ('浏览器：' + K.esc(S.renderer.browser)) : '浏览器未指定') +
+      ? (S.renderer.browser ? ('浏览器：' + S.renderer.browser) : '浏览器未指定') +
         ' · 并发 ' + (S.renderer.concurrency || 1)
       : '没有可用的渲染引擎，模板出不了图。多半是没装 Playwright（pip install playwright），' +
         '或没找到本机浏览器 —— 到「系统设置 → 图片渲染」看具体原因。';
-    box.innerHTML =
-      '<div class="row gap-2 items-center">' +
-        K.dot(ok, '渲染就绪', '渲染不可用') +
-        '<span class="badge">' + K.esc(engine) + '</span>' +
-        '<span class="hint grow">' + detail + '</span>' +
-        '<a class="btn btn--sm" href="#settings_system">去配置</a>' +
-      '</div>';
+    box.innerHTML = K.dot(ok, '渲染就绪', '渲染不可用') +
+      (ok ? '' : '<a class="btn btn--sm" href="#settings_system">去配置</a>');
+    /* 引擎和浏览器路径放进 title，页面不再单独占一行。 */
+    box.title = detail;
   }
 
+  /* ---------------- 视图 ---------------- */
+
   function paint() {
-    var box = document.getElementById('mc-tpl-list');
+    var body = document.getElementById('mc-tpl-body');
+    if (!body) return;
+    /* 详情/设置视图里没有列表，搜索框、页面大标题和上传按钮都用不上 —— 藏掉。
+       标题里挂着渲染状态徽章，一起藏；这样「模板详情」那条 bar 就顶到最上面。 */
+    var toolbar = document.getElementById('mc-tpl-toolbar');
+    if (toolbar) toolbar.hidden = (S.view !== 'list');
+    var pageHead = root.querySelector('.page-head');
+    if (pageHead) pageHead.hidden = (S.view !== 'list');
+    var upload = document.getElementById('mc-tpl-upload');
+    if (upload) upload.hidden = (S.view !== 'list');
+    if (S.view !== 'list') {
+      var broken = document.getElementById('mc-tpl-broken-card');
+      if (broken) broken.hidden = true;
+    }
+    if (S.view === 'detail') { paintDetail(); return; }
+    if (S.view === 'settings') { paintSettings(); return; }
+    paintList(body);
+  }
+
+  /* ---------- 列表 ---------- */
+
+  function paintList(body) {
     var hint = document.getElementById('mc-tpl-hint');
     var items = visible();
     if (hint) {
@@ -117,14 +252,49 @@ _JS = r'''
         : '';
     }
     if (!items.length) {
-      K.empty(box, S.kw
+      body.innerHTML = '';
+      K.empty(body, S.kw
         ? { icon: 'search', title: '没有匹配的模板包', body: '换个关键词试试' }
         : { icon: 'cubes', title: '还没有模板包',
             body: '点右上角「上传模板包」把 EasyBot 那几套模板导进来（zip 压缩包）' });
     } else {
-      box.innerHTML = items.map(row).join('');
+      body.innerHTML = '<div class="mctpl-grid">' + items.map(pkgCard).join('') + '</div>';
     }
     paintBroken();
+  }
+
+  function pkgCard(p) {
+    var tags = (p.tags || []).map(function (t) {
+      return '<span class="badge badge--primary">' + K.esc(t) + '</span>';
+    }).join('');
+    var nTpl = (p.templates || []).length;
+    var hasSettings = !!settingsPathOf(p);
+    return '<div class="card mctpl-card" data-pid="' + K.esc(p.id) + '">' +
+      '<div class="card-body">' +
+        '<div class="row gap-3 items-start">' +
+          (p.icon ? iconUrl(p, 56) : iconPh(56)) +
+          '<div class="grow" style="min-width:0">' +
+            '<div class="mctpl-title"><b>' + K.esc(p.name) + '</b>' +
+              (p.version ? '<span class="badge">v' + K.esc(p.version) + '</span>' : '') +
+              '<span class="badge">' + nTpl + ' 个模板</span>' +
+            '</div>' +
+            (p.description ? '<div class="mctpl-desc" style="margin-top:4px">' +
+              K.esc(p.description) + '</div>' : '') +
+            (tags ? '<div class="mctpl-badges">' + tags + '</div>' : '') +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="mctpl-foot">' +
+        '<span class="grow">' + K.esc((p.authors || []).join('、') || p.id) + '</span>' +
+        '<button class="btn btn--sm btn--ghost btn--icon" data-act="keywords" data-pid="' + K.esc(p.id) +
+          '" type="button" title="关键词与权限">' + K.icon('magic') + '</button>' +
+        (hasSettings
+          ? '<button class="btn btn--sm btn--ghost btn--icon" data-act="settings" data-pid="' + K.esc(p.id) +
+            '" type="button" title="模板设置">' + K.icon('sliders') + '</button>' : '') +
+        '<button class="btn btn--sm btn--ghost btn--icon" data-act="detail" data-pid="' + K.esc(p.id) +
+          '" type="button" title="模板详情">' + K.icon('chevron-right') + '</button>' +
+      '</div>' +
+    '</div>';
   }
 
   function paintBroken() {
@@ -144,66 +314,241 @@ _JS = r'''
       K.esc(S.root) + '</code></p>';
   }
 
-  function row(p) {
-    var kwBadge = '';
-    var kw = p.keywords || {};
-    var n = 0;
-    for (var k in kw) n += (kw[k] || []).length;
-    kwBadge = n
-      ? '<span class="badge badge--ok" title="已配关键词">' + n + ' 个触发词</span>'
-      : '<span class="badge">未配触发词</span>';
+  /* ---------- 详情 ---------- */
 
-    var tpls = (p.templates || []).map(function (t) {
-      return '<span class="badge" title="' + K.esc(t.path) + '">' + K.esc(t.name) + '</span>';
-    }).join(' ') || '<span class="hint">包里没有模板项</span>';
+  function openDetail(pid) {
+    var p = find(pid);
+    if (!p) return;
+    S.cur = p;
+    S.view = 'detail';
+    S.dirty = false;
+    location.hash = '#/mc_page_ext_template';
+    K.get(API.keywords, { id: pid }).then(function (res) {
+      if (!res.ok) { WM.toast(res.message, 'danger'); return; }
+      var d = res.data || {};
+      S.servers = d.servers || [];
+      S.kvs = {};
+      (d.item || {}).kvs || [];
+      ((d.item || {}).kvs || []).forEach(function (x) {
+        S.kvs[String(x.key)] = {
+          keywords: (x.keywords || []).map(function (w) {
+            return { token: String(w.token || ''), key: String(w.key || ''), is_regex: !!w.is_regex };
+          }),
+          specifyOther: !!x.specifyOther,
+          multipleAccountTips: x.multipleAccountTips !== false,
+          permission: Number(x.permission || 0)
+        };
+      });
+      (d.templates || []).forEach(function (t) {
+        if (!S.kvs[String(t.key)]) {
+          S.kvs[String(t.key)] = { keywords: [], specifyOther: false,
+            multipleAccountTips: true, permission: 0 };
+        }
+      });
+      paint();
+    });
+  }
 
-    var iconUrl = p.icon
-      ? '<img src="/template/proxy/' + K.esc(p.id) + '/' + K.esc(p.icon.replace(/^\//, '')) +
-        '" alt="" style="width:38px;height:38px;border-radius:8px;object-fit:contain;flex-shrink:0" onerror="this.remove()">'
-      : '';
+  function paintDetail() {
+    var body = document.getElementById('mc-tpl-body');
+    var p = S.cur;
+    if (!body || !p) return;
 
-    return '<div class="card" style="box-shadow:none;margin-bottom:10px" data-pid="' + K.esc(p.id) + '">' +
-      '<div class="card-body">' +
-        '<div class="row gap-2 items-start">' +
-          iconUrl +
-          '<div class="grow" style="min-width:0">' +
-            '<div class="row gap-2 items-center wrap">' +
-              '<b>' + K.esc(p.name) + '</b>' +
+    var tags = (p.tags || []).map(function (t) {
+      return '<span class="badge badge--primary">' + K.esc(t) + '</span>';
+    }).join('');
+    var tpls = p.templates || [];
+
+    body.innerHTML =
+      '<div class="mctpl-bar">' +
+        '<button class="btn btn--sm" data-act="back" type="button">' +
+          K.icon('arrow-left') + '模板详情</button>' +
+        '<div class="grow"></div>' +
+        '<button class="btn btn--sm" data-act="savekw" type="button"' +
+          (S.dirty ? '' : ' disabled') + '>保存</button>' +
+        (settingsPathOf(p)
+          ? '<button class="btn btn--sm" data-act="settings" data-pid="' + K.esc(p.id) +
+            '" type="button">' + K.icon('sliders') + '配置</button>' : '') +
+        '<button class="btn btn--sm btn--danger" data-act="del" data-pid="' + K.esc(p.id) +
+          '" type="button">' + K.icon('trash') + '删除</button>' +
+      '</div>' +
+      '<div class="card"><div class="card-body">' +
+        '<div class="mctpl-hero">' +
+          (p.icon ? iconUrl(p, 72) : iconPh(72)) +
+          '<div class="grow">' +
+            '<div class="mctpl-title"><b style="font-size:17px">' + K.esc(p.name) + '</b>' +
               (p.version ? '<span class="badge">v' + K.esc(p.version) + '</span>' : '') +
-              kwBadge +
             '</div>' +
-            '<div class="hint" style="margin-top:2px">' +
-              '<code class="mono">' + K.esc(p.id) + '</code>' +
-              ((p.authors || []).length ? ' · ' + K.esc((p.authors || []).join('、')) : '') +
-              ' · ' + fmtSize(p.size) + ' · 更新于 ' + K.esc(K.ts(p.mtime, false)) +
+            (p.description ? '<div class="mctpl-desc" style="margin-top:4px">' +
+              K.esc(p.description) + '</div>' : '') +
+            '<div class="mctpl-badges">' +
+              '<span class="badge">模板: ' + tpls.length + '</span>' +
+              '<span class="badge">依赖: ' + ((p.dependencies || []).length || '无') + '</span>' +
+              (tags || '') +
             '</div>' +
-            (p.description ? '<p class="hint" style="margin-top:4px">' + K.esc(p.description) + '</p>' : '') +
-            '<div class="row gap-1 wrap" style="margin-top:6px">' + tpls + '</div>' +
+            '<div class="hint" style="margin-top:8px">作者: ' +
+              K.esc((p.authors || []).join('、') || '–') + ' · ' + fmtSize(p.size) +
+              ' · 更新于 ' + K.esc(K.ts(p.mtime, false)) + '</div>' +
           '</div>' +
         '</div>' +
-        '<div class="row gap-2 wrap" style="margin-top:10px">' +
-          '<button class="btn btn--sm btn--primary" data-act="keywords" data-pid="' + K.esc(p.id) +
-            '" type="button">关键词</button>' +
-          '<button class="btn btn--sm" data-act="preview" data-pid="' + K.esc(p.id) +
-            '" type="button">试渲染</button>' +
-          '<button class="btn btn--sm" data-act="detail" data-pid="' + K.esc(p.id) +
-            '" type="button">详情</button>' +
-          (p.settings_path
-            ? '<button class="btn btn--sm" data-act="settings" data-pid="' + K.esc(p.id) +
-              '" type="button">模板设置</button>'
-            : '') +
-          '<button class="btn btn--sm btn--danger" data-act="del" data-pid="' + K.esc(p.id) +
-            '" type="button" style="margin-left:auto">删除</button>' +
+      '</div></div>' +
+      tpls.map(function (t, i) { return subBlock(p, t, i); }).join('');
+  }
+
+  function subBlock(p, t, idx) {
+    var conf = S.kvs[String(t.key)] || { keywords: [], specifyOther: false,
+      multipleAccountTips: true, permission: 0 };
+    var permOpts = PERM_OPTS.map(function (o) {
+      return '<option value="' + o.v + '"' +
+        (String(o.v) === String(conf.permission) ? ' selected' : '') + '>' + o.label + '</option>';
+    }).join('');
+
+    return '<div class="mctpl-sub">' +
+      '<div class="mctpl-sub-h">' +
+        '<span class="badge">子模板 #' + (idx + 1) + '</span>' +
+        '<h3>' + K.esc(t.name) + '</h3>' +
+        '<code class="mono hint">' + K.esc(t.key) + '</code>' +
+        '<div class="grow"></div>' +
+        '<span class="badge">查询模式</span>' +
+        '<span class="badge">' + (t.width ? t.width + 'px' : '自动宽度') + '</span>' +
+        (t.settings_allow && t.settings_path ? '<span class="badge badge--ok">支持设置</span>' : '') +
+      '</div>' +
+      '<div class="mctpl-rule" data-tpl="' + K.esc(t.key) + '">' +
+        '<div class="mctpl-rule-h"><b>关键词规则</b>' +
+          '<span class="hint grow">玩家在群里发这些词就会收到对应的图</span>' +
+          '<button class="btn btn--sm" data-addkw="' + K.esc(t.key) + '" type="button">' +
+            K.icon('plus') + '添加关键词</button>' +
         '</div>' +
+        '<div data-kwlist="' + K.esc(t.key) + '">' +
+          (conf.keywords.length
+            ? conf.keywords.map(function (w) { return kwRow(t.key, w); }).join('')
+            : '<p class="hint">还没有触发词，这个模板暂时不会被触发。</p>') +
+        '</div>' +
+        '<div class="mctpl-grid2">' +
+          '<label class="mctpl-sw"><span class="switch"><input type="checkbox" data-opt="other" data-tpl="' +
+            K.esc(t.key) + '"' + (conf.specifyOther ? ' checked' : '') + '><i></i></span>' +
+            '允许指定他人</label>' +
+          '<label class="mctpl-sw"><span class="switch"><input type="checkbox" data-opt="mtips" data-tpl="' +
+            K.esc(t.key) + '"' + (conf.multipleAccountTips ? ' checked' : '') + '><i></i></span>' +
+            '多账号提示</label>' +
+        '</div>' +
+        '<div class="row gap-2 items-center">' +
+          '<span class="text-sm muted" style="flex:none">权限配置</span>' +
+          '<select class="input" data-opt="perm" data-tpl="' + K.esc(t.key) + '" ' +
+            'style="max-width:220px">' + permOpts + '</select>' +
+        '</div>' +
+      '</div>' +
+      '<div class="mctpl-ops">' +
+        '<button class="btn btn--sm" data-act="preview" data-pid="' + K.esc(p.id) +
+          '" data-key="' + K.esc(t.key) + '" type="button">' + K.icon('eye') + '渲染预览</button>' +
+        (t.settings_allow && t.settings_path
+          ? '<button class="btn btn--sm" data-act="tsettings" data-pid="' + K.esc(p.id) +
+            '" data-path="' + K.esc(t.settings_path) + '" type="button">' +
+            K.icon('sliders') + '配置</button>' : '') +
+        '<button class="btn btn--sm" data-act="timing" data-pid="' + K.esc(p.id) +
+          '" data-key="' + K.esc(t.key) + '" type="button">' + K.icon('clock') + '渲染时机</button>' +
       '</div>' +
     '</div>';
   }
 
-  function fmtSize(n) {
-    if (n == null) return '–';
-    if (n < 1024) return n + ' B';
-    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
-    return (n / 1024 / 1024).toFixed(1) + ' MB';
+  function kwRow(tplKey, w) {
+    var srvOpts = ['<option value="">不指定服务器</option>'].concat(
+      (S.servers || []).map(function (s) {
+        return '<option value="' + K.esc(s.id) + '"' +
+          (String(s.id) === String(w.token) ? ' selected' : '') + '>' + K.esc(s.name) + '</option>';
+      })).join('');
+    var typeOpts = '<option value="plain"' + (w.is_regex ? '' : ' selected') + '>普通</option>' +
+                   '<option value="regex"' + (w.is_regex ? ' selected' : '') + '>正则</option>';
+    return '<div class="mctpl-kwrow" data-kwrow>' +
+      '<input class="input" data-kw="text" value="' + K.esc(w.key || '') +
+        '" placeholder="触发词，例如 我的信息">' +
+      '<select class="input" data-kw="type">' + typeOpts + '</select>' +
+      '<select class="input wide" data-kw="server">' + srvOpts + '</select>' +
+      '<button class="btn btn--sm btn--ghost btn--icon" data-delkw type="button" title="删掉这一条">' +
+        K.icon('times') + '</button>' +
+    '</div>';
+  }
+
+  function markDirty() {
+    S.dirty = true;
+    var btn = document.querySelector('[data-act="savekw"]');
+    if (btn) btn.disabled = false;
+  }
+
+  function collectKvs() {
+    var out = [];
+    Object.keys(S.kvs).forEach(function (key) {
+      var conf = S.kvs[key];
+      var words = [];
+      Array.prototype.forEach.call(
+        document.querySelectorAll('[data-kwlist="' + key + '"] [data-kwrow]'), function (row) {
+          var text = (row.querySelector('[data-kw="text"]').value || '').trim();
+          if (!text) return;
+          words.push({
+            token: row.querySelector('[data-kw="server"]').value,
+            key: text,
+            is_regex: row.querySelector('[data-kw="type"]').value === 'regex'
+          });
+        });
+      out.push({
+        key: key,
+        keywords: words,
+        specifyOther: !!conf.specifyOther,
+        multipleAccountTips: !!conf.multipleAccountTips,
+        permission: Number(conf.permission || 0)
+      });
+    });
+    return out;
+  }
+
+  function saveKeywords(btn) {
+    var p = S.cur;
+    if (!p) return;
+    K.run(btn, function () {
+      return K.post(API.kwSave, { pid: p.id, kvs: collectKvs() }).then(function (res) {
+        WM.toast(res.message, res.ok ? 'ok' : 'danger');
+        if (!res.ok) return;
+        S.dirty = false;
+        if (btn) btn.disabled = true;
+        /* 保存后重新拉一遍：服务端会丢掉认不出的服务器/模板 key，
+           重画一次才能把真实结果反映到页面上。 */
+        return load().then(function () { openDetail(p.id); });
+      });
+    });
+  }
+
+  /* ---------- 设置页 ---------- */
+
+  function openSettings(pid, path) {
+    var p = find(pid);
+    if (!p) return;
+    S.settingsFrom = S.view;      // 从详情点进来的，返回时回详情
+    S.cur = p;
+    S.view = 'settings';
+    S.setPath = path || settingsPathOf(p);
+    if (!S.setPath) { WM.toast('这个包没有设置页', 'danger'); return; }
+    paint();
+  }
+
+  function paintSettings() {
+    var body = document.getElementById('mc-tpl-body');
+    var p = S.cur;
+    if (!body || !p) return;
+    /* iframe 的 src 必须是 /template/proxy/<包id>/<路径>：模板自己的 JS 是从
+       URL 里正则提取包 id 的，换成面板自己的文件接口就找不到自己的
+       /template/api/<id>/options，读不到已保存的配置。 */
+    var path = String(S.setPath || settingsPathOf(p) || '').replace(/^\//, '');
+    var url = '/template/proxy/' + encodeURIComponent(p.id) + '/' + path;
+    body.innerHTML =
+      '<div class="mctpl-crumb">' +
+        '<span>图片模板列表</span>' +
+        '<span>/</span><span>' + K.esc(p.name) + '</span>' +
+        '<span>/</span><span>设置页面</span>' +
+        '<div class="grow"></div>' +
+        '<button class="btn btn--sm" data-act="back" type="button">' +
+          K.icon('arrow-left') + '返回</button>' +
+      '</div>' +
+      '<iframe class="mctpl-frame" src="' + K.esc(url) + '"></iframe>';
   }
 
   /* ---------------- 上传 ---------------- */
@@ -280,194 +625,26 @@ _JS = r'''
     });
   }
 
-  /* ---------------- 详情 ---------------- */
-
-  function detail(pid) {
-    K.get(API.detail, { id: pid }).then(function (res) {
-      if (!res.ok) { WM.toast(res.message, 'danger'); return; }
-      var p = (res.data || {}).item || {};
-      var rows = (p.templates || []).map(function (t) {
-        return '<div class="row gap-2" style="padding:6px 0">' +
-          '<div class="grow" style="min-width:0">' +
-            '<b class="text-sm">' + K.esc(t.name) + '</b>' +
-            '<div class="hint"><code class="mono">' + K.esc(t.key) + '</code> · ' +
-              K.esc(t.path) + (t.width ? ' · 宽 ' + t.width + 'px' : '') + '</div>' +
-          '</div>' +
-          (t.settings_allow && t.settings_path
-            ? '<span class="badge">有设置页</span>' : '') +
-        '</div>';
-      }).join('') || '<p class="text-sm muted">包里没有模板项。</p>';
-
-      var html =
-        '<div class="grid cols-2" style="gap:10px 20px">' +
-          K.field('包 id', p.id) + K.field('版本', p.version) +
-          K.field('作者', (p.authors || []).join('、')) +
-          K.field('标签', (p.tags || []).join('、')) +
-          K.field('目录大小', fmtSize(p.size)) +
-          K.field('依赖', (p.dependencies || []).join('、') || '无') +
-        '</div>' +
-        (p.description ? '<p class="hint" style="margin-top:10px">' + K.esc(p.description) + '</p>' : '') +
-        '<h4 class="text-sm" style="margin:14px 0 4px">模板</h4>' + rows +
-        '<p class="hint" style="margin-top:10px">目录：<code class="mono">' +
-        K.esc(S.root) + '\\' + K.esc(p.folder) + '</code></p>';
-
-      WM.modal({ title: '模板包 · ' + (p.name || pid), icon: 'cubes', size: 'lg', body: html });
-    });
-  }
-
-  /* ---------------- 关键词 ---------------- */
-
-  function kwModal(pid) {
-    K.get(API.keywords, { id: pid }).then(function (res) {
-      if (!res.ok) { WM.toast(res.message, 'danger'); return; }
-      var d = res.data || {};
-      var item = d.item || {};
-      var tpls = d.templates || [];
-      var servers = d.servers || [];
-      if (!tpls.length) { WM.toast('这个包里没有模板项，配不了关键词', 'danger'); return; }
-
-      /* 服务器清单是关键词行下拉框要用的，存下来给 kwRow 用（预览弹窗也用它） */
-      S.servers = servers;
-      KWC = {};
-      (item.kvs || []).forEach(function (x) { KWC[String(x.key)] = x; });
-
-      /* EasyBot 的结构是「每个模板一项，项里挂一串关键词，每个词带自己的服务器」。
-         这里照这个结构画：模板一个区块，区块里每行一个词。 */
-      var body = '<p class="text-sm muted" style="margin-bottom:12px">' +
-        '玩家在群里发这些词就会收到对应的图。同一个词在不同服务器上可以各配一条 —— ' +
-        '玩家在哪台服务器，就触发哪一台的那条。</p>' +
-        tpls.map(function (t) {
-          var conf = confOf(t.key);
-          var words = conf.keywords || [];
-          return '<div class="card" style="box-shadow:none;margin-bottom:12px" data-tpl="' + K.esc(t.key) + '">' +
-            '<div class="card-body tight">' +
-              '<div class="row gap-2 items-center" style="margin-bottom:8px">' +
-                '<b class="text-sm">' + K.esc(t.name) + '</b>' +
-                '<code class="mono hint">' + K.esc(t.key) + '</code>' +
-                '<span class="hint grow" style="text-align:right">' +
-                  (t.width ? '宽 ' + t.width + 'px' : '') + '</span>' +
-                '<button class="btn btn--sm" data-add="' + K.esc(t.key) + '" type="button">加一个词</button>' +
-              '</div>' +
-              '<div data-words="' + K.esc(t.key) + '">' +
-                (words.length ? words.map(function (w) {
-                  return kwRow(t.key, w.token, w.key, w.is_regex);
-                }).join('') : '<p class="hint">还没有触发词，这个模板暂时不会被触发。</p>') +
-              '</div>' +
-              '<p class="hint" style="margin-top:6px;border-top:1px solid var(--border);padding-top:6px">' +
-                'EasyBot 的「指定他人 / 自定义角色」两个字段会原样保留，' +
-                '面板目前不按它们做限制。</p>' +
-            '</div>' +
-          '</div>';
-        }).join('');
-
-      var foot = WM.el('div', 'flex gap-2');
-      var cancel = WM.el('button', 'btn', '取消');
-      cancel.type = 'button';
-      var ok = WM.el('button', 'btn btn--primary', '保存关键词');
-      ok.type = 'button';
-      foot.appendChild(cancel); foot.appendChild(ok);
-
-      var m = WM.modal({
-        title: '关键词 · ' + (item.pid || pid), icon: 'magic', size: 'lg',
-        body: body, footer: foot
-      });
-      cancel.addEventListener('click', m.close);
-
-      /* 服务器下拉的选项直接写在行里（行是动态加的，用模板函数生成） */
-      m.el.addEventListener('click', function (e) {
-        var add = e.target.closest('[data-add]');
-        if (add) {
-          var key = add.dataset.add;
-          var box = m.el.querySelector('[data-words="' + key + '"]');
-          if (box.querySelector('.hint')) box.innerHTML = '';     // 去掉「还没有触发词」
-          var div = document.createElement('div');
-          div.innerHTML = kwRow(key, '', '', false);
-          box.appendChild(div.firstChild);
-          return;
-        }
-        var del = e.target.closest('[data-delword]');
-        if (del) { del.closest('[data-word]').remove(); return; }
-      });
-
-      ok.addEventListener('click', function () {
-        var kvs = [];
-        Array.prototype.forEach.call(m.el.querySelectorAll('[data-tpl]'), function (block) {
-          var key = block.dataset.tpl;
-          var words = [];
-          Array.prototype.forEach.call(block.querySelectorAll('[data-word]'), function (row) {
-            var token = row.querySelector('[data-w="server"]').value;
-            var text = row.querySelector('[data-w="kw"]').value.trim();
-            var re = row.querySelector('[data-w="regex"]').checked;
-            if (text) words.push({ token: token, key: text, is_regex: re });
-          });
-          var mtips = block.querySelector('[data-opt="mtips"]');
-          var conf = confOf(key);
-          kvs.push({
-            key: key, keywords: words,
-            specifyOther: !!conf.specifyOther,
-            multipleAccountTips: mtips ? mtips.checked : !!conf.multipleAccountTips,
-            customRoleId: conf.customRoleId || null
-          });
-        });
-        K.run(ok, function () {
-          return K.post(API.kwSave, { pid: pid, kvs: kvs }).then(function (res) {
-            WM.toast(res.message, res.ok ? 'ok' : 'danger');
-            if (res.ok) { m.close(); load(); }
-          });
-        });
-      });
-    });
-  }
-
-  function kwRow(key, token, text, isRegex) {
-    var opts = ['<option value="">任何服务器</option>'].concat(
-      (S.servers || []).map(function (s) {
-        return '<option value="' + K.esc(s.id) + '"' +
-          (String(s.id) === String(token) ? ' selected' : '') + '>' + K.esc(s.name) + '</option>';
-      })).join('');
-    return '<div class="row gap-2 items-center" data-word="1" style="margin-bottom:6px">' +
-      '<select class="input" data-w="server" style="width:150px">' + opts + '</select>' +
-      '<input class="input grow" data-w="kw" value="' + K.esc(text || '') +
-        '" placeholder="触发词，例如 我的信息">' +
-      '<label class="row gap-1 items-center shrink-0 text-sm">' +
-        '<span class="switch"><input type="checkbox" data-w="regex"' +
-          (isRegex ? ' checked' : '') + '><i></i></span>正则</label>' +
-      '<button class="btn btn--sm btn--ghost btn--icon" data-delword="1" type="button" ' +
-        'title="删掉这一条">' + K.icon('times') + '</button>' +
-    '</div>';
-  }
-
-  /* ---------------- 模板设置（iframe） ---------------- */
-
-  function settings(pid) {
-    var p = find(pid);
-    if (!p) return;
-    var path = p.settings_path;
-    if (!path) { WM.toast('这个包没有设置页', 'danger'); return; }
-    var url = API.file + '?id=' + encodeURIComponent(pid) +
-              '&path=' + encodeURIComponent(path.replace(/^\//, ''));
-    var html =
-      '<p class="text-sm muted" style="margin-bottom:8px">下面是模板自带的设置页，改完它自己会保存。' +
-      '加载不出来说明这个模板的设置页依赖 EasyBot 的私有接口 —— 那就只能改模板源码。</p>' +
-      '<iframe src="' + K.esc(url) + '" style="width:100%;height:60vh;border:1px solid var(--border);' +
-      'border-radius:8px;background:#fff"></iframe>';
-    WM.modal({ title: '模板设置 · ' + p.name, icon: 'sliders', size: 'lg', body: html });
-  }
-
   /* ---------------- 试渲染 ---------------- */
 
-  function preview(pid) {
+  function preview(pid, key) {
     var p = find(pid);
     if (!p) return;
     var tpls = p.templates || [];
     if (!tpls.length) { WM.toast('这个包里没有模板项', 'danger'); return; }
+    if (key) {
+      var hit = tpls.filter(function (t) { return String(t.key) === String(key); })[0];
+      if (!hit) key = '';
+    }
 
     var body =
       '<div class="grid cols-2" style="gap:12px 16px">' +
         '<div><label class="text-sm">模板</label>' +
           '<select class="input mt-1" id="mc-pv-tpl">' +
             tpls.map(function (t) {
-              return '<option value="' + K.esc(t.key) + '">' + K.esc(t.name) + '（' + K.esc(t.key) + '）</option>';
+              return '<option value="' + K.esc(t.key) + '"' +
+                (String(t.key) === String(key) ? ' selected' : '') + '>' +
+                K.esc(t.name) + '（' + K.esc(t.key) + '）</option>';
             }).join('') +
           '</select></div>' +
         '<div><label class="text-sm">服务器</label>' +
@@ -492,7 +669,7 @@ _JS = r'''
     foot.appendChild(close); foot.appendChild(go);
 
     var m = WM.modal({
-      title: '试渲染 · ' + (p.name || pid), icon: 'eye', size: 'lg',
+      title: '渲染预览 · ' + (p.name || pid), icon: 'eye', size: 'lg',
       body: body, footer: foot
     });
     close.addEventListener('click', m.close);
@@ -519,7 +696,7 @@ _JS = r'''
             '<div class="row gap-2 items-center" style="margin-bottom:8px">' +
               '<span class="badge badge--ok">渲染成功</span>' +
               '<span class="hint">' + K.esc(d.engine || '') + ' · ' +
-              fmtSize(d.bytes) + ' · ' + K.esc(d.url || '') + '</span></div>' +
+              fmtSize(d.bytes) + '</span></div>' +
             '<div style="text-align:center;background:var(--surface-2);border-radius:8px;padding:12px">' +
               '<img src="data:image/png;base64,' + d.png + '" ' +
                 'style="max-width:100%;border-radius:6px"></div>';
@@ -530,17 +707,71 @@ _JS = r'''
     run();
   }
 
+  /* ---------------- 渲染时机 ---------------- */
+
+  function timing(pid, key) {
+    var p = find(pid);
+    if (!p) return;
+    WM.modal({
+      title: '渲染时机 · ' + (p.name || pid), icon: 'clock', size: '',
+      body: '<p class="text-sm muted">模板的出图时机由「关键词」决定：玩家在群里' +
+        '发出命中关键词的消息时，模板立刻渲染并把图发回群里。</p>' +
+        '<p class="text-sm muted" style="margin-top:10px">渲染在面板的无头浏览器里进行，' +
+        '通常 1~3 秒出图；模板自带的变量（如 %player_name%）会在出图时向对应服务器' +
+        '的 PlaceholderAPI 查询。</p>'
+    });
+  }
+
   /* ---------------- 事件 ---------------- */
 
   root.addEventListener('click', function (e) {
+    /* 列表里点卡片正文 = 进详情（只有列表视图有卡片） */
+    if (S.view === 'list') {
+      var card = e.target.closest('.mctpl-card');
+      if (card && !e.target.closest('button')) { openDetail(card.dataset.pid); return; }
+    }
+
+    var add = e.target.closest('[data-addkw]');
+    if (add) {
+      var key = add.dataset.addkw;
+      var box = document.querySelector('[data-kwlist="' + key + '"]');
+      if (!box) return;
+      var hint = box.querySelector('.hint');
+      if (hint) hint.remove();
+      box.insertAdjacentHTML('beforeend', kwRow(key, { token: '', key: '', is_regex: false }));
+      markDirty();
+      return;
+    }
+
+    var del = e.target.closest('[data-delkw]');
+    if (del) {
+      del.closest('[data-kwrow]').remove();
+      markDirty();
+      return;
+    }
+
     var btn = e.target.closest('[data-act]');
     if (btn) {
       var pid = btn.dataset.pid;
       var act = btn.dataset.act;
-      if (act === 'keywords') { kwModal(pid); return; }
-      if (act === 'preview') { preview(pid); return; }
-      if (act === 'detail') { detail(pid); return; }
-      if (act === 'settings') { settings(pid); return; }
+      if (act === 'detail') { openDetail(pid); return; }
+      if (act === 'keywords') { openDetail(pid); return; }
+      if (act === 'settings') { openSettings(pid); return; }
+      if (act === 'tsettings') { openSettings(pid, btn.dataset.path); return; }
+      if (act === 'preview') { preview(pid, btn.dataset.key); return; }
+      if (act === 'timing') { timing(pid, btn.dataset.key); return; }
+      if (act === 'savekw') { saveKeywords(btn); return; }
+      if (act === 'back') {
+        if (S.view === 'settings' && S.settingsFrom === 'detail') {
+          S.view = 'detail';
+          paint();
+          return;
+        }
+        S.view = 'list';
+        S.cur = null;
+        paint();
+        return;
+      }
       if (act === 'del') {
         var p = find(pid);
         K.confirm({
@@ -553,7 +784,7 @@ _JS = r'''
           K.run(btn, function () {
             return K.post(API.del, { id: pid }).then(function (res) {
               WM.toast(res.message, res.ok ? 'ok' : 'danger');
-              if (res.ok) load();
+              if (res.ok) { S.view = 'list'; S.cur = null; load(); }
             });
           });
         });
@@ -561,6 +792,23 @@ _JS = r'''
       }
       return;
     }
+  });
+
+  root.addEventListener('input', function (e) {
+    if (e.target.closest('[data-kwrow]')) markDirty();
+  });
+
+  root.addEventListener('change', function (e) {
+    var el = e.target;
+    var opt = el.getAttribute && el.getAttribute('data-opt');
+    if (!opt) return;
+    var key = el.getAttribute('data-tpl');
+    var conf = S.kvs[key];
+    if (!conf) return;
+    if (opt === 'other') conf.specifyOther = !!el.checked;
+    else if (opt === 'mtips') conf.multipleAccountTips = !!el.checked;
+    else if (opt === 'perm') conf.permission = Number(el.value || 0);
+    markDirty();
   });
 
   document.getElementById('mc-tpl-upload').addEventListener('click', upload);
@@ -575,25 +823,23 @@ def get_html() -> str:
     body = head(
         "图片模板", "",
         actions='<button class="btn btn--primary" id="mc-tpl-upload" type="button">'
-                + ICON("upload") + ' 上传模板包</button>')
+                + ICON("upload") + ' 上传模板包</button>',
+        title_extra='<span class="mctpl-render-badge" id="mc-tpl-render-badge"></span>')
 
-    body += card(
-        "渲染器", "",
-        icon="eye",
-        body='<div id="mc-tpl-render" class="card-body tight">检查中…</div>',
-    )
+    body += '<div id="mc-tpl-body"></div>'
 
-    body += '<div style="margin-top:16px">' + card(
-        "模板包", "",
-        icon="cubes",
-        actions=search_box("mc-tpl-search", "搜索包名 / 作者") +
-                '<span class="hint" id="mc-tpl-hint"></span>',
-        body='<div id="mc-tpl-list" class="card-body tight">加载中…</div>',
-    ) + '</div>'
+    body += '<div style="margin-top:16px" hidden id="mc-tpl-broken-card"><div class="card">' \
+            '<div class="card-head"><div class="grow"><h3>认不出的目录</h3></div></div>' \
+            '<div id="mc-tpl-broken" class="card-body tight"></div></div></div>'
 
-    body += '<div style="margin-top:16px" hidden id="mc-tpl-broken-card">' + card(
-        "认不出的目录", "", icon="exclamation-triangle",
-        body='<div id="mc-tpl-broken" class="card-body tight"></div>',
-    ) + '</div>'
+    # 搜索框挂在列表视图里（详情/设置视图不需要），所以放在 body 容器外面、
+    # 由 JS 控制显示与否。
+    body = body.replace(
+        '<div id="mc-tpl-body"></div>',
+        '<div class="row gap-2 items-center wrap" id="mc-tpl-toolbar" '
+        'style="margin-bottom:14px">' + search_box("mc-tpl-search", "搜索包名 / 作者") +
+        '<span class="hint" id="mc-tpl-hint"></span></div>'
+        '<div id="mc-tpl-body"></div>')
 
-    return '<div id="mc-root">%s</div>\n<script>%s</script>' % (body, _JS)
+    return ('<style>%s</style>\n<div id="mc-root">%s</div>\n<script>%s</script>'
+            % (_CSS, body, _JS))

@@ -23,11 +23,17 @@
 用户看得见「为什么没全出」，而不是以为功能坏了。
 """
 
-from . import ctx, db, render, templates
+import re
+
+from . import ctx, db, render, settings, templates
 from .ctx import plain_text
 
 #: 一条群消息最多出几张图（每个模板一张）
 MAX_IMAGES = 3
+
+#: 消息后面的账号序号：「我的资历 2」。只认开头的整数，后面必须跟空格或直接
+#: 结束 —— 免得把 `2abc` 这种普通参数当成账号 2。
+_ACCOUNT_ARG_RE = re.compile(r"^(\d+)(?:\s+(.*))?$", re.S)
 
 
 # ======================================================================
@@ -39,12 +45,16 @@ async def _accounts_of(uid: str) -> tuple:
 
     返回 `(players, server_ids)`。没绑账号就是 `([], [])` —— 这时候还能命中的
     只有不挑服务器的关键词（比如在线的群榜单）。
+
+    玩家**按绑定先后排**（最早的账号是 1 号），跟「自定义命令」那边一致：
+    账号序号就是绑定顺序，按游戏名排的话改个名就会把 1/2 号对调。
     """
     social = await ctx.ablocking(db.find_social_account, "qq", uid)
     if not social:
         return [], []
     players = await ctx.ablocking(db.find_players_of_social, "qq", str(social["uuid"])) or []
-    players = sorted(players, key=lambda p: str(p.get("name") or ""))
+    players = sorted(players, key=lambda p: (int(p.get("created_at") or 0),
+                                             int(p.get("id") or 0)))
     servers = []
     for player in players:
         for sid in await ctx.ablocking(db.list_player_servers, player["id"]) or []:
@@ -116,26 +126,110 @@ async def on_group_message(ev) -> None:
                  "再到「系统设置 → 图片渲染」看状态。")
         return
 
+    # 权限档：跟「自定义命令」共用一套（0 所有人 / 3 已绑定 / 1 群管理 / 2 仅群主）。
+    sender = ev.data.get("sender") or {}
+    role = str(sender.get("role") or "member")
+    is_admin = await _is_panel_admin(uid)
+    allowed = []
+    for hit in hits:
+        perm = int((hit.get("config") or {}).get("permission") or 0)
+        if settings.check_permission(perm, is_panel_admin=is_admin,
+                                    group_role=role, has_bound=bool(players)):
+            allowed.append(hit)
+    if not allowed:
+        await ctx.asend_group(gid, "你没有权限使用这个模板")
+        return
+    hits = allowed
+
     if len(hits) > MAX_IMAGES:
         ctx.info(f"[模板] 一条消息命中 {len(hits)} 个模板，只出前 {MAX_IMAGES} 张")
         hits = hits[:MAX_IMAGES]
 
     names = [str(p.get("name") or "") for p in players]
+    # 多账号：消息后面可以带账号序号（「我的资历 2」）。没带就出第 1 个账号的图，
+    # 并按配置提示玩家还有别的账号。
+    index, rest = _pick_account(text, hits, names)
+
+    sent_any = False
+    other_used = False
     for hit in hits:
         sid = hit["server_id"]
+        target = _other_player(hit, rest)
+        if target:
+            other_used = True
         try:
-            image = await _render_hit(hit, uid, names, sid, gid)
+            image = await _render_hit(hit, uid, names, index, sid, gid, target)
         except Exception as e:
             ctx.warn(f"[模板] 渲染「{hit['package'].get('name')} / "
                      f"{hit['template'].get('name')}」失败: {type(e).__name__}: {e}")
             continue
         if image:
             await ctx.asend_group(gid, f"[CQ:image,file={image}]")
+            sent_any = True
+
+    if sent_any and not other_used:
+        await _maybe_tip_accounts(hits, text, names, index, gid)
 
 
-async def _render_hit(hit: dict, uid: str, names: list, server_id: str, gid: str) -> str:
+def _other_player(hit: dict, rest: str) -> str:
+    """「允许指定他人」开着时，把关键词后面那段当成玩家名。
+
+    EasyBot 的语义是「我的信息 Steve」看 Steve 的卡片。名字取第一个词 —— MC
+    游戏名里不会有空格，免得把一句闲聊当成玩家名。没开这个开关就一律忽略。
+    """
+    if not rest or not (hit.get("config") or {}).get("specifyOther"):
+        return ""
+    name = str(rest).split()[0].strip()
+    return name if 0 < len(name) <= 32 else ""
+
+
+def _pick_account(text: str, hits: list, names: list):
+    """这条消息要看第几个账号。
+
+    返回 `(index, rest_text)`；index 是账号下标（0 基）。识别不出就当第 1 个。
+    """
+    word = str(hits[0].get("keyword") or "")
+    rest = text[len(word):].strip() if word and text.startswith(word) else ""
+    m = _ACCOUNT_ARG_RE.match(rest or "")
+    if m and len(names) > 1:
+        n = int(m.group(1))
+        if 1 <= n <= len(names):
+            return n - 1, (m.group(2) or "").strip()
+    return 0, rest
+
+
+async def _maybe_tip_accounts(hits: list, text: str, names: list,
+                              index: int, gid: str) -> None:
+    """绑了多个账号时提示一下「还有别的账号」。
+
+    只在「多账号提示」开着、且玩家没带序号时提示一次 —— 带序号就说明他知道
+    有多个账号，不用再啰嗦。
+    """
+    if len(names) < 2:
+        return
+    if index > 0:
+        return
+    tip = False
+    for hit in hits:
+        if (hit.get("config") or {}).get("multipleAccountTips"):
+            tip = True
+            break
+    if not tip:
+        return
+    word = str(hits[0].get("keyword") or "")
+    rest = text[len(word):].strip() if word and text.startswith(word) else ""
+    if _ACCOUNT_ARG_RE.match(rest or ""):
+        return
+    await ctx.asend_group(
+        gid, f"检测到你绑定了 {len(names)} 个账号。"
+             f"试试输入「{word} 2」来查看其他账号。")
+
+
+async def _render_hit(hit: dict, uid: str, names: list, index: int,
+                       server_id: str, gid: str, target: str = "") -> str:
+    player = target or (names[index] if 0 <= index < len(names) else "")
     context = templates.build_context(
-        user_id=uid, player_name=(names[0] if names else ""), player_names=names,
+        user_id=uid, player_name=player, player_names=names,
         server_id=server_id, is_bind=bool(names),
         extra={"type": "message", "group_id": gid, "keyword": hit.get("keyword")})
     # 我们已经在异步侧，渲染是阻塞的 —— 走 arender_template（内部丢线程池），
@@ -150,3 +244,12 @@ def _has_keywords() -> bool:
         if items:
             return True
     return False
+
+
+async def _is_panel_admin(uid: str) -> bool:
+    """群里这个人是不是面板管理员（判定规则与「自定义命令」一致）。"""
+    if not uid:
+        return False
+    mapping = await ctx.acfg("command_admin_map")
+    qqs = (mapping or {}).get("qq") or []
+    return str(uid) in [str(q) for q in qqs]

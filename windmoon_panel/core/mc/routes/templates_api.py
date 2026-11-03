@@ -7,11 +7,9 @@
     GET    /api/mc/admin/templates                包列表 + 关键词摘要 + 渲染器状态
     POST   /api/mc/admin/templates/install        zip 上传安装（base64 传，见下）
     POST   /api/mc/admin/templates/delete         删包（连关键词与设置一起清）
-    GET    /api/mc/admin/templates/detail         一个包的详情（模板清单、设置页路径）
     GET    /api/mc/admin/templates/keywords       某包的关键词配置
     POST   /api/mc/admin/templates/keywords/save  存关键词
     POST   /api/mc/admin/templates/preview        试渲染一张图 → 返回 base64 预览
-    GET    /api/mc/admin/templates/file           读包里的一个文件（给设置页用）
 
 **上传为什么用 base64 而不是 multipart**：面板没有装 multipart 解析的前置配置
 （Flask 的 `MAX_CONTENT_LENGTH` 也没为此调过），而 zip 包通常几 MB；
@@ -22,7 +20,7 @@ base64 塞进 JSON 请求体是这里最省事、最不容易在部署环境上�
 import base64
 import binascii
 
-from flask import Response, request
+from flask import request
 
 from .. import ctx, templates
 from .common import body, fail, ok
@@ -104,16 +102,6 @@ def templates_delete():
     if not result.get("ok"):
         return fail(result.get("message") or "删除失败")
     return ok(message=result["message"])
-
-
-def templates_detail():
-    pid = str(request.args.get("id") or "").strip()
-    pkg = templates.get_package(pid)
-    if pkg is None:
-        return fail("模板包不存在", 404)
-    # 只回列表行要的那一份摘要，不带 manifest 原文 —— 详情弹窗用不到它，
-    # 而里面有大段的模板设置 schema，整个塞进响应白白撑大好几倍。
-    return ok(item=_package_row(pkg, templates.keyword_summary()))
 
 
 def keywords_get():
@@ -203,32 +191,11 @@ def templates_preview():
     )
 
 
-def templates_file():
-    """读包里的一个文件。**给「模板设置页」用**。
-
-    模板的设置页（`settings.path`）本质上是一个网页，面板直接把它嵌进 iframe 让
-    用户配 —— 那是模板自带的前端，我们只负责把文件吐给它。这条走面板登录态
-    （它是页面请求，不是无头浏览器），和公开的 `/template/proxy/` 是两条路。
-
-    只允许读**这个包里**的文件；路径穿越由 `templates.resolve_asset` 兜住。
-    """
-    pid = str(request.args.get("id") or "").strip()
-    rel = str(request.args.get("path") or "").strip()
-    target = templates.resolve_asset(pid, rel)
-    if not target:
-        return Response("文件不存在", status=404, mimetype="text/plain")
-    with open(target, "rb") as f:
-        data = f.read()
-    return Response(data, mimetype=templates.mime_of(target))
-
-
 ROUTES = [
     (templates_get, "/api/mc/admin/templates", ["GET"]),
     (templates_install, "/api/mc/admin/templates/install", ["POST"]),
     (templates_delete, "/api/mc/admin/templates/delete", ["POST"]),
-    (templates_detail, "/api/mc/admin/templates/detail", ["GET"]),
     (keywords_get, "/api/mc/admin/templates/keywords", ["GET"]),
     (keywords_save, "/api/mc/admin/templates/keywords/save", ["POST"]),
     (templates_preview, "/api/mc/admin/templates/preview", ["POST"]),
-    (templates_file, "/api/mc/admin/templates/file", ["GET"]),
 ]
