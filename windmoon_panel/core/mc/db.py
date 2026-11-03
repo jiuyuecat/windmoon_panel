@@ -261,6 +261,13 @@ _ADDED_COLUMNS = [
     # group_info.welcome_enabled 是「这个群要不要发入群欢迎语」的开关，
     # 老库补列时默认 1（开），与新库 CREATE TABLE 的默认值保持一致。
     ("group_info", "welcome_enabled", "welcome_enabled INTEGER NOT NULL DEFAULT 1"),
+    # 服务器数据用的玩家概况。统计库（mc_stats.db）存时间序列，这几列是跨服
+    # 汇总的「一辈子」数字：玩家管理页和玩家列表都要用，放业务库省一次跨库查询。
+    ("player", "first_played", "first_played INTEGER NOT NULL DEFAULT 0"),
+    ("player", "last_seen", "last_seen INTEGER NOT NULL DEFAULT 0"),
+    ("player", "playtime_total", "playtime_total INTEGER NOT NULL DEFAULT 0"),
+    ("player", "session_count", "session_count INTEGER NOT NULL DEFAULT 0"),
+    ("player", "afk_total", "afk_total INTEGER NOT NULL DEFAULT 0"),
 ]
 
 
@@ -555,6 +562,11 @@ def _player_row(row) -> dict:
         "social_uuid": (row["social_uuid"] or "") if "social_uuid" in keys else "",
         "social_name": (row["social_name"] or "") if "social_name" in keys else "",
         "server_count": row["server_count"] if "server_count" in keys else None,
+        "first_played": int(row["first_played"] or 0) if "first_played" in keys else 0,
+        "last_seen": int(row["last_seen"] or 0) if "last_seen" in keys else 0,
+        "playtime_total": int(row["playtime_total"] or 0) if "playtime_total" in keys else 0,
+        "session_count": int(row["session_count"] or 0) if "session_count" in keys else 0,
+        "afk_total": int(row["afk_total"] or 0) if "afk_total" in keys else 0,
     }
 
 
@@ -1223,3 +1235,64 @@ def stats() -> dict:
             "db_size": os.path.getsize(_DB_PATH) if _DB_PATH and os.path.exists(_DB_PATH) else 0,
             "db_path": _DB_PATH or "",
         }
+
+
+# ======================================================================
+# 服务器数据：玩家概况（跨服汇总）
+# ======================================================================
+
+def touch_player_activity(name: str, uuid: str = "", ip: str = "",
+                          first_played: int = 0, ts: Optional[int] = None) -> Optional[dict]:
+    """进服时更新「最后见到」与首次游戏时间。
+
+    `first_played` 由桥插件从 `OfflinePlayer.getFirstPlayed()` 取；老版本插件
+    不上报（0）时不覆盖已有值。返回更新后的玩家行（没有就返回 None）。
+    """
+    ts = int(ts or now())
+    uuid = (uuid or "").strip()
+    name = (name or "").strip()
+    if not name and not uuid:
+        return None
+
+    def _run(conn):
+        row = conn.execute(
+            "SELECT id FROM player WHERE uuid=?" if uuid else "SELECT id FROM player WHERE name=?",
+            (uuid if uuid else name,)).fetchone()
+        if row is None:
+            return None
+        sets = ["last_seen=?", "last_updated_at=?"]
+        args = [ts, ts]
+        if ip:
+            sets.append("ip=?")
+            args.append(ip)
+        if int(first_played or 0) > 0:
+            # 取更早的那个：迁移过来的 created_at 可能比 first_played 还早
+            sets.append("first_played=CASE WHEN first_played>0 AND first_played<?"
+                        " THEN first_played ELSE ? END")
+            args += [int(first_played), int(first_played)]
+        args.append(row["id"])
+        conn.execute(f"UPDATE player SET {', '.join(sets)} WHERE id=?", args)
+        return conn.execute(f"{_PLAYER_SELECT} WHERE p.id=?", (row["id"],)).fetchone()
+
+    row = _exec_write(_run)
+    return _player_row(row) if row else None
+
+
+def add_player_playtime(name: str, uuid: str = "", seconds: int = 0,
+                        afk: int = 0, ts: Optional[int] = None) -> None:
+    """会话结束时累加游戏时长与会话数（跨服汇总）。"""
+    uuid = (uuid or "").strip()
+    name = (name or "").strip()
+    if not (uuid or name):
+        return
+    ts = int(ts or now())
+    secs = max(0, int(seconds or 0))
+
+    def _run(conn):
+        where = "uuid=?" if uuid else "name=?"
+        conn.execute(
+            f"UPDATE player SET playtime_total=playtime_total+?, session_count=session_count+1,"
+            f" afk_total=afk_total+?, last_seen=?, last_updated_at=? WHERE {where}",
+            (secs, max(0, int(afk or 0)), ts, ts, uuid if uuid else name))
+
+    _exec_write(_run)

@@ -64,6 +64,9 @@ EXEC_IS_AUTHENTICATED = "IS_AUTHENTICATED"
 #: 玩家在游戏里提交工单（`/wm feedback`）。带 callback_id，面板回
 #: `{success, message}` —— 玩家看得见的那句话由面板给，文案只维护一份。
 EXEC_SUBMIT_TICKET = "SUBMIT_TICKET"
+#: 插件上报当前安装的插件清单（名/版本/是否启用）。启动后一次、之后定期一次，
+#: 面板整份替换该服务器的快照 —— 「插件概览」页只读快照，不做历史版本。
+EXEC_PLUGIN_LIST = "PLUGIN_LIST"
 
 #: 面板回给 MC 插件的错误码。插件用它区分「面板明确拒绝了」和「网络断了」——
 #: 前者不该重试，后者该重连。

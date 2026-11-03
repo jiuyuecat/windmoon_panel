@@ -44,6 +44,7 @@ from flask import request, jsonify
 from . import store
 from . import ctx as core_ctx
 from . import db, settings
+from . import stats, geo
 from . import runtime as event_runtime
 from .bridge import BridgeServer
 from .routes import register as register_routes
@@ -494,6 +495,12 @@ def init(app, runtime, bus, qq, qq_sync, render, log,
     # update/migrations/3.9.0.py 负责，本文件不做迁移。
     db.bind(core_ctx.data_dir(), _log)
 
+    # ---- 统计库 + 地理库（服务器数据栏目用） ----
+    # 统计库 mc_stats.db 与业务库分开的理由见 stats.py 文件头。这里必须接上：
+    # 桥事件里的 add_metric / open_session / add_kill 都依赖 bind()，没接的话
+    # 每次写入都报「数据层未初始化」，页面表现为「永远没数据」。
+    _init_stats()
+
     # 内置模板包：首次运行把随仓库发布的几套复制进 data/mc/templates；
     # 用户上传的包本来就在那儿，不会被覆盖。
     _ensure_templates(package_dir, data_dir)
@@ -579,7 +586,58 @@ def stop():
     if _bridge is not None:
         _bridge.stop()
         _bridge = None
+    # 面板要关了，把还挂在「在线」的会话按当前时间收尾。不做的话，这些会话的
+    # end_ts 会落到「下次启动那一刻」，重启间隔长的时候会凭空多出一段游戏时长。
+    try:
+        closed = stats.close_all_stale()
+        if closed:
+            _info(f"退出前收尾 {closed} 条未结束会话")
+    except Exception as e:
+        _warn(f"收尾会话失败: {type(e).__name__}: {e}")
     _info(f"{NAME} 已停止")
+
+
+def _init_stats():
+    """接上统计库与地理库，并挂上三个周期任务。
+
+    单独抽出来是为了让 `init()` 的主干保持「一行一件事」——统计这块失败也
+    **不能**拖垮面板启动：统计只是图表，业务库、桥、命令都不该跟着挂。
+    所以这里每一段各自 try，最后把出问题的部分写进日志。
+    """
+    try:
+        stats.bind(core_ctx.data_dir(), _log)
+    except Exception as e:
+        _warn(f"统计库初始化失败，服务器数据栏目将没有数据: {type(e).__name__}: {e}")
+        return
+
+    # 上次退出时没走完退服流程的会话会一直挂在「在线」，先收尾。
+    try:
+        closed = stats.close_all_stale()
+        if closed:
+            _info(f"已收尾 {closed} 条上次遗留的未结束会话")
+    except Exception as e:
+        _warn(f"收尾历史会话失败: {type(e).__name__}: {e}")
+
+    # 地理库：没装就后台下一份，不阻塞启动。
+    try:
+        geo.bind(core_ctx.data_dir(), _log)
+        if not geo.available():
+            geo.ensure_download()
+    except Exception as e:
+        _warn(f"地理库初始化失败: {type(e).__name__}: {e}")
+
+    # 小时/天聚合与清理。清理不 run_immediately —— 它要删 30 天前的分钟数据，
+    # 放在启动瞬间跑会和「刚开机的一堆初始化」抢同一把 SQLite 写锁。
+    try:
+        _runtime.schedule_every(600, stats.aggregate_hours, name="统计小时聚合",
+                                run_immediately=True)
+        _runtime.schedule_every(3600, stats.aggregate_days, name="统计天聚合",
+                                run_immediately=True)
+        _runtime.schedule_every(86400, stats.cleanup, name="统计清理",
+                                run_immediately=False)
+        _info("统计任务已启动（小时聚合 10 分钟 / 天聚合 1 小时 / 清理 1 天）")
+    except Exception as e:
+        _warn(f"统计定时任务启动失败: {type(e).__name__}: {e}")
 
 
 def _ensure_templates(package_dir, data_dir):

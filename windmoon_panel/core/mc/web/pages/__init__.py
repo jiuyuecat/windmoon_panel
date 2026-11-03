@@ -16,13 +16,20 @@ mc_console 的页面与侧边栏
 """
 
 from . import (bind_settings, commands, console, feedback,
-               groups, nickname, players, social, sync,
-               template)  # noqa: F401
+               groups, nickname, players, social, stats_activity,
+               stats_overview, stats_perf, stats_players, stats_plugins,
+               sync, template)  # noqa: F401
 from ..page import get_html as servers_html
 
 # page key → 取 HTML 的函数
 _LOADERS = {
     "mc_home": servers_html,
+
+    "mc_page_stats_overview": stats_overview.get_html,
+    "mc_page_stats_activity": stats_activity.get_html,
+    "mc_page_stats_players": stats_players.get_html,
+    "mc_page_stats_perf": stats_perf.get_html,
+    "mc_page_stats_plugins": stats_plugins.get_html,
 
     "mc_page_ext_template": template.get_html,
     "mc_page_ext_feedback": feedback.get_html,
@@ -45,6 +52,16 @@ _LOADERS = {
 TREE = [
     {
         "name": "MC 服务器", "icon": "fa-server", "page": "mc_home",
+    },
+    {
+        "name": "服务器数据", "icon": "fa-chart-line", "page": "mc_page_stats",
+        "children": [
+            {"name": "服务器概览", "icon": "fa-dashboard", "page": "mc_page_stats_overview"},
+            {"name": "在线活动", "icon": "fa-line-chart", "page": "mc_page_stats_activity"},
+            {"name": "玩家数据", "icon": "fa-users", "page": "mc_page_stats_players"},
+            {"name": "性能", "icon": "fa-tachometer", "page": "mc_page_stats_perf"},
+            {"name": "插件概览", "icon": "fa-puzzle-piece", "page": "mc_page_stats_plugins"},
+        ],
     },
     {
         "name": "扩展管理", "icon": "fa-puzzle-piece", "page": "mc_page_ext",

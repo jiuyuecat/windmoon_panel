@@ -20,8 +20,8 @@ cookie。`main.py` 的全局守卫按 `PUBLIC_PREFIXES` 放行，安全边界由
 
 from flask import Blueprint
 
-from . import (about, commands, data, servers, settings_pages, template_host,
-               templates_api)
+from . import (about, commands, data, servers, settings_pages, stats,
+               template_host, templates_api)
 
 # 给 main.py 的全局守卫用：这些前缀不走登录校验。
 PUBLIC_PREFIXES = ("/template/proxy/", "/template/api/", "/template/corsanywhere/")
@@ -31,7 +31,7 @@ bp = Blueprint("mc_console", __name__)
 
 def collect():
     out = []
-    for mod in (servers, data, settings_pages, commands, about, templates_api):
+    for mod in (servers, data, settings_pages, commands, about, templates_api, stats):
         items = getattr(mod, "ROUTES", None)
         if items is None:
             fn = getattr(mod, "routes", None)

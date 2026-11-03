@@ -395,6 +395,14 @@ class BridgeServer:
             await self.runtime.run_blocking(self._mark_offline, session.server_id)
         except Exception:
             pass
+        # 这台服的连接断了，在线玩家的会话不可能再收到退服帧 —— 用断开时间收尾，
+        # 否则「最近会话」里会永远挂着几条 end_ts=0 的记录。
+        try:
+            from . import stats
+            await self.runtime.run_blocking(
+                stats.close_stale, session.server_id, int(time.time()))
+        except Exception as exc:
+            self._warn(f"收尾未结束会话失败: {exc}")
         self._info(f"服务器「{session.server_name}」已断开（{reason}）")
         try:
             await self.bus.emit("mc.disconnected", server_id=session.server_id,
@@ -475,6 +483,7 @@ class BridgeServer:
             P.EXEC_START_BIND: self._ev_start_bind,
             P.EXEC_IS_AUTHENTICATED: self._ev_is_authenticated,
             P.EXEC_SUBMIT_TICKET: self._ev_submit_ticket,
+            P.EXEC_PLUGIN_LIST: self._ev_plugin_list,
         }
         handler = handlers.get(exec_op)
         if handler is None:
@@ -511,6 +520,7 @@ class BridgeServer:
         """服务器状态上报（原来是 HTTP /api/mc/report，现在走 WS）。"""
         from . import store
         from . import db
+        from . import stats
 
         players = frame.get("players") or ""
         if isinstance(players, list):
@@ -537,6 +547,27 @@ class BridgeServer:
         profile = frame.get("profile")
         if isinstance(profile, dict) and profile:
             await self.runtime.run_blocking(db.save_server_profile, session.server_id, profile)
+
+        # 统计库：每分钟合并一行。插件 3.0 起这些字段才有；老插件缺字段时
+        # 对应的列留空，图表上表现为断点，不会把它当成 0。
+        await self.runtime.run_blocking(stats.add_metric, session.server_id, {
+            "online": payload["online"],
+            "max": payload["max"],
+            "tps": payload["tps"],
+            "mspt_avg": frame.get("mspt_avg"),
+            "mspt_95": frame.get("mspt_95"),
+            "mspt_jitter": frame.get("mspt_jitter"),
+            "cpu": frame.get("cpu"),
+            "ram_used": frame.get("ram_used") or (
+                profile.get("memory_used") if isinstance(profile, dict) else None),
+            "ram_max": frame.get("ram_max") or (
+                profile.get("max_memory") if isinstance(profile, dict) else None),
+            "disk_free": frame.get("disk_free"),
+            "uptime": frame.get("uptime"),
+            "ping_min": frame.get("ping_min"),
+            "ping_avg": frame.get("ping_avg"),
+            "ping_max": frame.get("ping_max"),
+        })
 
         if was_online is False:
             await self.bus.emit("mc.server_online", server_id=session.server_id,
@@ -610,24 +641,72 @@ class BridgeServer:
         return None
 
     async def _ev_sync_death(self, session: Session, frame: dict) -> Optional[dict]:
+        from . import stats
         info = frame.get("player") if isinstance(frame.get("player"), dict) else {}
+        victim = str(info.get("player_name") or "")
+        killer = str(frame.get("killer") or "")
+        # 只记 PvP 击杀；生物/环境死亡没有击杀者，不写 kill 表（概览的死亡数
+        # 来自会话计数，不依赖这里）。
+        if killer and victim and killer != victim:
+            await self.runtime.run_blocking(
+                stats.add_kill, session.server_id, killer, victim,
+                "", str(info.get("player_uuid") or ""))
         await self.bus.emit(
             "mc.death", server_id=session.server_id, server_name=session.server_name,
-            name=str(info.get("player_name") or ""),
+            name=victim,
             raw_text=str(frame.get("raw") or ""),
-            killer=str(frame.get("killer") or ""),
+            killer=killer,
             raw=frame)
         return None
 
     async def _ev_sync_enter_exit(self, session: Session, frame: dict) -> Optional[dict]:
+        from . import db, geo, stats
         info = frame.get("player") if isinstance(frame.get("player"), dict) else {}
         is_enter = bool(frame.get("is_enter"))
+        name = str(info.get("player_name") or "")
+        uuid = str(info.get("player_uuid") or "")
+        ip = str(info.get("ip") or "")
+        ts = int(frame.get("time") or 0) or stats.now()
+
+        if is_enter:
+            # 玩家概况（首次游戏时间/最后见到/IP）与地理归属。IP 解析失败不影响
+            # 会话；地理页那边显示「未知」。
+            await self.runtime.run_blocking(
+                db.touch_player_activity, name, uuid, ip,
+                int(info.get("first_played") or 0), ts)
+            if ip and uuid:
+                where = await self.runtime.run_blocking(geo.lookup, ip)
+                if where.get("country") or where.get("province"):
+                    await self.runtime.run_blocking(
+                        stats.upsert_geo, uuid, where.get("country", ""),
+                        where.get("province", ""), where.get("city", ""),
+                        where.get("isp", ""), where.get("code", ""))
+            await self.runtime.run_blocking(
+                stats.open_session, session.server_id, uuid, name,
+                str(info.get("join_address") or ""), ts)
+        else:
+            closed = await self.runtime.run_blocking(
+                stats.close_session, session.server_id, uuid, name,
+                int(frame.get("afk") or 0),
+                frame.get("ping_min"), frame.get("ping_avg"), frame.get("ping_max"), ts)
+            if closed:
+                await self.runtime.run_blocking(
+                    db.add_player_playtime, name, uuid,
+                    int(closed.get("playtime") or 0), int(closed.get("afk") or 0), ts)
+
         await self.bus.emit(
             "mc.enter" if is_enter else "mc.exit",
             server_id=session.server_id, server_name=session.server_name,
-            name=str(info.get("player_name") or ""),
-            uuid=str(info.get("player_uuid") or ""),
-            raw=frame)
+            name=name, uuid=uuid, raw=frame)
+        return None
+
+    async def _ev_plugin_list(self, session: Session, frame: dict) -> Optional[dict]:
+        """插件清单快照（插件概览页）。整份替换该服务器的记录。"""
+        from . import stats
+        items = frame.get("plugins")
+        if not isinstance(items, list):
+            return None
+        await self.runtime.run_blocking(stats.save_plugins, session.server_id, items)
         return None
 
     async def _ev_query_bind_status(self, session: Session, frame: dict) -> Optional[dict]:
