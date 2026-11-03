@@ -619,10 +619,13 @@ def _series_from_metric(conn, table: str, ts_col: str, server_id: str,
         cols = {"tps": "tps_avg", "cpu": "cpu_avg", "ram": "ram_avg",
                 "disk": "disk_free_avg", "ping": "ping_avg", "pingmax": "ping_max",
                 "uptime": "uptime_max"}
+    # mspt_avg 在分钟/小时/天三张表里同名，直接带出来给性能页用；
+    # 以前这里没给，页面只能拿 TPS 反算，那个数不是服务端上报的原生指标。
     sql = (f"SELECT {ts_col} AS ts, {players_col} AS players,"
-           f" {cols['tps']} AS tps, {cols['cpu']} AS cpu, {cols['ram']} AS ram_used,"
-           f" {cols['disk']} AS disk_free, {cols['ping']} AS ping_avg,"
-           f" {cols['pingmax']} AS ping_max, {cols['uptime']} AS uptime"
+           f" {cols['tps']} AS tps, mspt_avg AS mspt, {cols['cpu']} AS cpu,"
+           f" {cols['ram']} AS ram_used, {cols['disk']} AS disk_free,"
+           f" {cols['ping']} AS ping_avg, {cols['pingmax']} AS ping_max,"
+           f" {cols['uptime']} AS uptime"
            f" FROM {table} WHERE server_id=? AND {ts_col}>=? AND {ts_col}<=?"
            f" ORDER BY {ts_col}")
     return [dict(r) for r in conn.execute(sql, (server_id, since, until)).fetchall()]

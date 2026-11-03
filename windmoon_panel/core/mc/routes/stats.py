@@ -40,7 +40,7 @@ RANGE_SECONDS = {
 }
 
 # 序列里要在各服之间做平均的字段（players 单独求和）
-SERIES_AVG_KEYS = ("tps", "cpu", "ram_used", "disk_free", "ping_avg", "uptime")
+SERIES_AVG_KEYS = ("tps", "mspt", "cpu", "ram_used", "disk_free", "ping_avg", "uptime")
 
 # 性能档位：hours -> 展示名
 PERF_BLOCKS = ((24, "24h"), (24 * 7, "7d"), (24 * 30, "30d"))

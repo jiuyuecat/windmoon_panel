@@ -2,20 +2,20 @@
 性能页（服务器数据栏目）
 =========================
 
-把 `server_metric` 里「一分钟一条」的记录摊成六张独立小图，再加一张三档区间的
+把 `server_metric` 里「一分钟一条」的记录摊成七张独立小图，再加一张三档区间的
 汇总表，最上面一排是此刻的实时状态。
 
 三件事值得写下来：
 
-1. **只画契约里真有的字段**。契约第 2 节 `series` 的一个点只有
-   `{ts, players, tps, cpu, ram_used, disk_free, ping_avg}` —— 没有 mspt。
-   所以这页老实画六个字段、六张图：不去请求不存在的字段（请求了也只能拿到
-   null），也不拿 TPS 反算出一个「MSPT」充数 —— 那不是服务端上报的原生值，
-   画在图上迟早被当成官方指标。
+1. **只画服务端真正上报的字段**。契约第 2 节 `series` 的一个点包含
+   `{ts, players, tps, mspt, cpu, ram_used, disk_free, ping_avg}` —— MSPT 是
+   桥 3.0 直接上报的 tick 耗时，不是拿 TPS 反算的。早期版本因为接口没带
+   mspt，这里曾用 `1000/tps` 充数；现在 `stats.metric_series` 已经带出
+   `mspt_avg`，不要再改回去。
 
-2. **六个单位不合轴**。TPS 是 0–20 的计数、CPU 是百分比、内存/磁盘是 MB、
-   延迟是 ms —— 混在一张图里，量纲大的那条会把别的压成一条贴着底的直线，
-   比不看还糟。所以每张图一个字段、一个单位，2 列网格排开，窄屏自动落成 1 列。
+2. **七个单位不合轴**。TPS 是 0–20 的计数、CPU 是百分比、内存/磁盘是 MB、
+   延迟/MSPT 是 ms —— 混在一张图里，量纲大的那条会把别的压成一条贴着底的
+   直线，比不看还糟。所以每张图一个字段、一个单位，2 列网格排开，窄屏自动落成 1 列。
 
 3. **「全部服务器」的数是各服平均**（契约第 3 节）。这跟单服的数不是一回事
    儿，所以 `server=all` 时在图上方挂一句小字说明，切到具体服务器就藏起来。
@@ -154,11 +154,8 @@ _JS = r'''
       pick: function (p) { return p.players; } },
     { id: 'tps', title: 'TPS', unit: 'TPS', digits: 2, color: 'var(--ok)', max: 20,
       pick: function (p) { return p.tps; } },
-    { id: 'mspt', title: 'MSPT（由 TPS 换算）', unit: 'ms', digits: 1, color: 'var(--warn)',
-      pick: function (p) {
-        var t = p.tps;
-        return (isNum(t) && Number(t) > 0) ? 1000 / Number(t) : null;
-      } },
+    { id: 'mspt', title: 'MSPT', unit: 'ms', digits: 1, color: 'var(--warn)',
+      pick: function (p) { return p.mspt; } },
     { id: 'cpu', title: 'CPU', unit: '%', digits: 1, color: 'var(--danger)', max: 100,
       pick: function (p) { return p.cpu; } },
     { id: 'ram', title: '内存占用', unit: 'MB', digits: 0, color: 'var(--primary)',
@@ -369,7 +366,7 @@ def get_html() -> str:
     charts = (
         _chart_box("players", "在线玩家", "人")
         + _chart_box("tps", "TPS", "TPS")
-        + _chart_box("mspt", "MSPT（由 TPS 换算）", "ms")
+        + _chart_box("mspt", "MSPT", "ms")
         + _chart_box("cpu", "CPU", "%")
         + _chart_box("ram", "内存占用", "MB")
         + _chart_box("disk", "磁盘剩余", "MB")
