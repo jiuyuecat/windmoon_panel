@@ -1202,7 +1202,8 @@ var SC = (function () {
     var max = axis.top;
     var n = vals.length;
     var bw = 1000 / n;
-    var barW = bw * 0.62;
+    /* 单根 / 两根柱子时按比例算会宽得离谱，固定上限避免变成一大块色块 */
+    var barW = Math.min(bw * 0.62, 90);
     var color = opt.color || 'var(--primary)';
 
     for (var t = 0; t < axis.ticks.length; t++) {
@@ -1274,7 +1275,8 @@ var SC = (function () {
     var axis = SC.axis(want, opt.yTicks);
     var max = axis.top;
     var bw = 1000 / n;
-    var barW = bw * 0.62;
+    /* 同上：柱子再少也不让它撑成一块大色块 */
+    var barW = Math.min(bw * 0.62, 90);
 
     for (t = 0; t < axis.ticks.length; t++) {
       var frac = axis.ticks[t] / max;
@@ -1362,12 +1364,11 @@ var SC = (function () {
       var a1 = a0 + value / total * Math.PI * 2;
       var elSlice;
       if (items.length === 1) {
-        /* 只有一个分类：整圆环 */
-        elSlice = SC.attr(SC.svgEl('path'), {
-          d: 'M ' + cx + ' ' + (cy - R) + ' A ' + R + ' ' + R + ' 0 1 1 ' + (cx - 0.01) + ' ' +
-             (cy - R) + ' Z M ' + cx + ' ' + (cy - r) + ' A ' + r + ' ' + r + ' 0 1 0 ' +
-             (cx - 0.01) + ' ' + (cy - r) + ' Z',
-          fill: color, 'fill-rule': 'evenodd'
+        /* 只有一个分类：整圆环。用「粗描边圆」而不是两个圆弧拼的 path ——
+           圆弧起点和终点只差 0.01 时浏览器会画出一条缺口（顶部像被咬掉一块）。 */
+        elSlice = SC.attr(SC.svgEl('circle'), {
+          cx: cx, cy: cy, r: (R + r) / 2,
+          fill: 'none', stroke: color, 'stroke-width': R - r
         });
       } else {
         var big = (a1 - a0) > Math.PI ? 1 : 0;

@@ -160,8 +160,8 @@ _JS = r'''
       pick: function (p) { return p.cpu; } },
     { id: 'ram', title: '内存占用', unit: 'MB', digits: 0, color: 'var(--primary)',
       pick: function (p) { return p.ram_used; } },
-    { id: 'disk', title: '磁盘剩余', unit: 'MB', digits: 0, color: 'var(--muted)',
-      pick: function (p) { return p.disk_free; } },
+    { id: 'disk', title: '磁盘剩余', unit: 'GB', digits: 1, color: 'var(--muted)',
+      pick: function (p) { return isNum(p.disk_free) ? Number(p.disk_free) / 1024 : null; } },
     { id: 'ping', title: '平均延迟', unit: 'ms', digits: 0, color: 'var(--warn)',
       pick: function (p) { return p.ping_avg; } }
   ];
