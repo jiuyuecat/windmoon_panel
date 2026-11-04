@@ -5,7 +5,7 @@
 和 `mc_core.db` 分开放的理由：
 
 * **写入频率不同**。业务库是「有事才写」（进服、绑定、工单），统计库是
-  「每台服每分钟一行」，还有会话、ping、击杀。两者共用一把 SQLite 写锁时，
+  「每台服每分钟一行」，还有会话、ping。两者共用一把 SQLite 写锁时，
   统计写入会拖慢绑定、服务器清单这些关键路径。
 * **清理策略不同**。统计库按保留期删旧数据（分钟 30 天、小时 400 天），
   业务库的数据是永久的。分开后清理任务不会碰到玩家/密钥/绑定关系。
@@ -130,19 +130,6 @@ CREATE INDEX IF NOT EXISTS idx_session_server_start ON player_session(server_id,
 CREATE INDEX IF NOT EXISTS idx_session_open ON player_session(server_id, end_ts);
 CREATE INDEX IF NOT EXISTS idx_session_name ON player_session(player_name);
 
--- PvP 击杀。生物击杀没有数据源（桥不采集），所以这里只有玩家杀玩家。
-CREATE TABLE IF NOT EXISTS kill (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    server_id   TEXT    NOT NULL,
-    time        INTEGER NOT NULL,
-    killer_uuid TEXT    DEFAULT '',
-    killer_name TEXT    NOT NULL,
-    victim_uuid TEXT    DEFAULT '',
-    victim_name TEXT    NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_kill_server_time ON kill(server_id, time);
-CREATE INDEX IF NOT EXISTS idx_kill_killer ON kill(killer_name, time);
-
 -- 玩家最新地理位置。只存解析结果，不存 IP —— IP 在业务库的 player 表里。
 CREATE TABLE IF NOT EXISTS player_geo (
     player_uuid TEXT PRIMARY KEY,
@@ -221,17 +208,27 @@ def now() -> int:
     return int(time.time())
 
 
+def _ts_arg(ts: Optional[int]) -> int:
+    """0 是合法时间戳（1970），不能和「没传」混为一谈 —— `ts or now()` 会把 0
+    悄悄换成当前时间，「全部」区间（since=0）因此被截成今天零点，序列全空。"""
+    return now() if ts is None else int(ts)
+
+
 def minute_of(ts: Optional[int] = None) -> int:
-    return int(ts or now()) // 60 * 60
+    return _ts_arg(ts) // 60 * 60
 
 
 def hour_of(ts: Optional[int] = None) -> int:
-    return int(ts or now()) // 3600 * 3600
+    return _ts_arg(ts) // 3600 * 3600
 
 
 def day_of(ts: Optional[int] = None) -> int:
-    """本地时区的当天 00:00。"""
-    d = datetime.fromtimestamp(int(ts or now()))
+    """本地时区的当天 00:00。0 当「从最早算起」用 —— Windows 上本地时区
+    1970-01-01 00:00 是负时间戳，datetime.timestamp() 会直接抛 OSError。"""
+    t = _ts_arg(ts)
+    if t <= 0:
+        return 0
+    d = datetime.fromtimestamp(t)
     return int(d.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
 
 
@@ -421,33 +418,8 @@ def close_all_stale(end_ts: Optional[int] = None) -> int:
 
 
 # ======================================================================
-# 写入：击杀 / 地理 / 插件
+# 写入：地理 / 插件
 # ======================================================================
-
-def add_kill(server_id: str, killer_name: str, victim_name: str,
-             killer_uuid: str = "", victim_uuid: str = "",
-             ts: Optional[int] = None) -> None:
-    sid = str(server_id or "")
-    killer = str(killer_name or "").strip()
-    victim = str(victim_name or "").strip()
-    if not sid or not killer or not victim or killer == victim:
-        return
-    t = int(ts or now())
-
-    def _run(conn):
-        # 同一条死亡事件可能被重发（插件重连补发），按 (服务器, 时间, 双方) 去重
-        dup = conn.execute(
-            "SELECT 1 FROM kill WHERE server_id=? AND time=? AND killer_name=? AND victim_name=?"
-            " LIMIT 1", (sid, t, killer, victim)).fetchone()
-        if dup:
-            return
-        conn.execute(
-            "INSERT INTO kill(server_id, time, killer_uuid, killer_name, victim_uuid, victim_name)"
-            " VALUES(?,?,?,?,?,?)",
-            (sid, t, str(killer_uuid or ""), killer, str(victim_uuid or ""), victim))
-
-    _exec_write(_run)
-
 
 def upsert_geo(player_uuid: str, country: str = "", province: str = "",
                city: str = "", isp: str = "", code: str = "") -> None:
@@ -586,7 +558,7 @@ def aggregate_days(days: int = 3) -> int:
 
 
 def cleanup() -> Dict[str, int]:
-    """删过期的时间序列。会话/击杀不受保留期影响。"""
+    """删过期的时间序列。会话不受保留期影响。"""
     now_ts = now()
 
     def _run(conn):
@@ -813,18 +785,6 @@ def session_stats(server_id: str, since: int, until: Optional[int] = None) -> Di
         return dict(r) if r else {"sessions": 0, "avg_len": 0, "playtime": 0, "afk": 0}
 
     return _exec_read(_run) or {}
-
-
-def kill_counts(server_id: str, since: int, until: Optional[int] = None) -> Dict[str, int]:
-    until = int(until or now())
-
-    def _run(conn):
-        r = conn.execute(
-            "SELECT COUNT(*) AS kills FROM kill WHERE server_id=? AND time>=? AND time<=?",
-            (server_id, since, until)).fetchone()
-        return {"kills": int(r["kills"] if r else 0)}
-
-    return _exec_read(_run) or {"kills": 0}
 
 
 def daily_activity(server_id: str, since: int, until: Optional[int] = None) -> List[Dict[str, Any]]:

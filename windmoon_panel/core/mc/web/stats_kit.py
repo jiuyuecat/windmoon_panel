@@ -824,6 +824,25 @@ var SC = (function () {
     return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * exp;
   };
 
+  /* 坐标轴：最大值 → { top, ticks }。刻度取整（步长 1/2/2.5/5/10 × 10^n），
+     避免出现 6.67 / 13.3 / 33.3 这种读不出来的刻度。target 是想要的档数，
+     实际落在 3~7 档之间。 */
+  SC.axis = function (maxValue, target) {
+    var v = Number(maxValue);
+    if (!(v > 0)) v = 1;
+    target = Math.max(4, Math.min(7, Number(target) || 5));
+    var raw = v / (target - 1);
+    var exp = Math.pow(10, Math.floor(Math.log10(raw)));
+    var n = raw / exp;
+    var step = (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * exp;
+    var top = Math.ceil(v / step - 1e-9) * step;
+    if (top / step < 3) { step /= 2; top = Math.ceil(v / step - 1e-9) * step; }
+    if (top / step > 7) { step *= 2; top = Math.ceil(v / step - 1e-9) * step; }
+    var ticks = [];
+    for (var i = 0; i * step <= top + step * 1e-6; i++) ticks.push(i * step);
+    return { top: top, ticks: ticks };
+  };
+
   /* x 值显示：unix 秒 → 跨度小给 HH:mm，跨度大给 M-D；其它原样 */
   SC.xText = function (v, span) {
     if (typeof v === 'number' && v > 1e9) {
@@ -841,6 +860,15 @@ var SC = (function () {
     if (n <= max) { for (i = 0; i < n; i++) out.push(i); return out; }
     for (i = 0; i < max; i++) out.push(Math.round(i * (n - 1) / (max - 1)));
     return out.filter(function (v, k, a) { return k === 0 || v !== a[k - 1]; });
+  };
+
+  /* x 轴标签最多画几个：按容器宽度算，每个标签至少留 ~62px。
+     窄屏（两列变一列 / 弹窗里）不再把 8 个日期叠在一起。 */
+  SC.labelCount = function (plot, cap) {
+    var w = plot && plot.clientWidth ? plot.clientWidth : 0;
+    if (!w) return cap || 8;                       /* 还没布局（隐藏 tab）就别乱猜 */
+    var n = Math.floor(w / 62);
+    return Math.max(2, Math.min(cap || 8, n));
   };
 
   /* 分档：0 = 无数据 / 无效值，1..5 由小到大 */
@@ -920,15 +948,20 @@ var SC = (function () {
     return box;
   };
 
-  /* 坐标轴图的 SVG：填满 plot 区（preserveAspectRatio=none），文字另铺 HTML 层 */
+  /* 坐标轴图的 SVG：填满 plot 区（preserveAspectRatio=none），文字另铺 HTML 层
+
+     宽高必须显式给。SVG 带 viewBox 就有固有宽高比，绝对定位 + height:auto 时
+     CSS 会把高度解析成固有高度（viewBox 是 1:1 → 高=宽），结果比绘图区高一大截，
+     折线和面积填充直接溢出到下面的卡片上。所以这里用 calc 写死宽高。 */
   SC.plotArea = function (plot) {
     var svg = SC.svgEl('svg');
     SC.attr(svg, {
       'class': 'sc-svg',
       'viewBox': '0 0 1000 1000',
       'preserveAspectRatio': 'none',
-      'style': 'position:absolute;left:' + PAD.l + 'px;right:' + PAD.r + 'px;top:' +
-               PAD.t + 'px;bottom:' + PAD.b + 'px',
+      'style': 'position:absolute;left:' + PAD.l + 'px;top:' + PAD.t + 'px;' +
+               'width:calc(100% - ' + (PAD.l + PAD.r) + 'px);' +
+               'height:calc(100% - ' + (PAD.t + PAD.b) + 'px);overflow:visible',
       'aria-hidden': 'true'
     });
     var layer = SC.el('div', 'sc-layer');
@@ -1038,37 +1071,58 @@ var SC = (function () {
       }));
     }
     var A = SC.plotArea(f.plot);
-    var max = Number(opt.yMax) > 0 ? Number(opt.yMax) : SC.niceMax(SC.maxOf(all));
-    var ticks = Math.max(2, opt.yTicks || 5);
+    var want = Number(opt.yMax) > 0 ? Number(opt.yMax) : SC.maxOf(all);
+    var axis = SC.axis(want, opt.yTicks);
+    var max = axis.top;
     var n = series[0].points.length;
     var span = null;
     if (typeof series[0].points[0].x === 'number' && typeof series[0].points[n - 1].x === 'number') {
       span = Math.abs(series[0].points[n - 1].x - series[0].points[0].x);
     }
-    var xs = function (i) { return n === 1 ? 500 : i * 1000 / (n - 1); };
+
+    /* x 轴：有数值 x 就按真实值铺（留存曲线这种各系列长度不同的图，
+       短的系列必须在自己的周数处收住，不能拉满整宽；时间序列的缺口也能如实反映）。
+       没有数值 x 才退回按序号均分。 */
+    var xMin = Infinity, xMax = -Infinity, xNumeric = true;
+    series.forEach(function (s) {
+      s.points.forEach(function (p) {
+        var x = Number(p.x);
+        if (!isFinite(x)) { xNumeric = false; return; }
+        if (x < xMin) xMin = x;
+        if (x > xMax) xMax = x;
+      });
+    });
+    if (isFinite(Number(opt.xMin))) xMin = Number(opt.xMin);
+    if (isFinite(Number(opt.xMax))) xMax = Number(opt.xMax);
+    if (!xNumeric || !(xMax > xMin)) xNumeric = false;
+    var xs = function (x, i, len) {
+      if (xNumeric) return (Number(x) - xMin) / (xMax - xMin) * 1000;
+      return len === 1 ? 500 : i * 1000 / (len - 1);
+    };
     var yv = function (v) { return 1000 - Math.min(1, Math.max(0, (Number(v) || 0) / max)) * 1000; };
 
-    /* y 轴：5 档刻度线 + 左侧刻度值 */
-    for (var t = 0; t < ticks; t++) {
-      var frac = t / (ticks - 1);
+    /* y 轴：整齐的刻度线 + 左侧刻度值 */
+    for (var t = 0; t < axis.ticks.length; t++) {
+      var frac = axis.ticks[t] / max;
       A.svg.appendChild(SC.attr(SC.svgEl('line'), {
         'class': 'sc-gl', x1: 0, x2: 1000, y1: 1000 - frac * 1000, y2: 1000 - frac * 1000,
         'vector-effect': 'non-scaling-stroke'
       }));
-      SC.yLabel(A.layer, height, frac, SC.fmt(max * frac, opt.unit));
+      SC.yLabel(A.layer, height, frac, SC.fmt(axis.ticks[t], opt.unit));
     }
 
     /* 每条线：面积 + 折线；单点系列画一个 HTML 圆点（SVG 里会被拉成椭圆） */
     series.forEach(function (s, si) {
       var color = SC.colorOf(s, si);
-      var d = '', i;
-      for (i = 0; i < s.points.length; i++) {
-        d += (i ? ' L ' : 'M ') + xs(i).toFixed(2) + ' ' + yv(s.points[i].y).toFixed(2);
+      var d = '', i, len = s.points.length;
+      for (i = 0; i < len; i++) {
+        d += (i ? ' L ' : 'M ') + xs(s.points[i].x, i, len).toFixed(2) + ' ' +
+             yv(s.points[i].y).toFixed(2);
       }
-      if (s.points.length > 1) {
+      if (len > 1) {
         A.svg.appendChild(SC.attr(SC.svgEl('path'), {
-          d: d + ' L ' + xs(s.points.length - 1).toFixed(2) + ' 1000 L ' +
-             xs(0).toFixed(2) + ' 1000 Z',
+          d: d + ' L ' + xs(s.points[len - 1].x, len - 1, len).toFixed(2) + ' 1000 L ' +
+             xs(s.points[0].x, 0, len).toFixed(2) + ' 1000 Z',
           fill: color, 'fill-opacity': 0.1, stroke: 'none', 'pointer-events': 'none'
         }));
         A.svg.appendChild(SC.attr(SC.svgEl('path'), {
@@ -1079,27 +1133,31 @@ var SC = (function () {
       } else {
         var dot = SC.el('i', 'sc-dot');
         dot.style.background = color;
-        dot.style.left = 'calc(' + ((PAD.l + PAD.r) / 2).toFixed(2) + 'px + 50%)';
+        var fracX = xs(s.points[0].x, 0, 1) / 1000;
+        dot.style.left = 'calc(' + (PAD.l - fracX * (PAD.l + PAD.r)).toFixed(2) + 'px + ' +
+                         (fracX * 100).toFixed(4) + '%)';
         dot.style.bottom = (PAD.b + (height - PAD.t - PAD.b) * (1 - yv(s.points[0].y) / 1000)).toFixed(2) + 'px';
         A.layer.appendChild(dot);
       }
     });
 
-    /* x 轴刻度：最多 8 个，避免挤成一团 */
+    /* x 轴刻度：个数跟着图宽走，避免挤成一团。按首条线每个点的真实 x 定位。 */
     var labels = opt.xLabels || [];
-    SC.pickIdx(n, 8).forEach(function (i) {
-      var frac = n === 1 ? 0.5 : i / (n - 1);
-      var text = labels[i] != null ? labels[i] : SC.xText(series[0].points[i].x, span);
+    SC.pickIdx(n, SC.labelCount(f.plot)).forEach(function (i) {
+      var frac = n === 1 ? 0.5 : xs(series[0].points[i].x, i, n) / 1000;
+      var text = labels[i] != null ? labels[i] : SC.xText(series[0].points[i].x, xNumeric ? (xMax - xMin) : span);
       if (text !== '') SC.xLabel(A.layer, frac, text);
     });
 
-    /* 悬浮热区：每个 x 一条通高透明矩形，盖在线上（最后 append，所以在最上层） */
-    var step = n > 1 ? 1000 / (n - 1) : 1000;
+    /* 悬浮热区：每个 x 一条通高透明矩形，边界取相邻两点的中点 */
+    var centers = [];
+    for (var c = 0; c < n; c++) centers.push(xs(series[0].points[c].x, c, n));
     for (var k = 0; k < n; k++) {
-      var x0 = n === 1 ? 0 : Math.max(0, xs(k) - step / 2);
-      var w = n === 1 ? 1000 : Math.min(1000, step);
+      var x0 = k === 0 ? 0 : (centers[k - 1] + centers[k]) / 2;
+      var x1 = k === n - 1 ? 1000 : (centers[k] + centers[k + 1]) / 2;
       var hot = SC.attr(SC.svgEl('rect'), {
-        'class': 'sc-hit', x: x0, y: 0, width: Math.max(1, w), height: 1000,
+        'class': 'sc-hit', x: Math.max(0, x0), y: 0,
+        width: Math.max(1, Math.min(1000, x1) - Math.max(0, x0)), height: 1000,
         'pointer-events': 'all'
       });
       A.svg.appendChild(hot);
@@ -1115,7 +1173,7 @@ var SC = (function () {
               text: SC.fmt(p.y, opt.unit)
             });
           });
-          return SC.tipHtml(SC.xText(series[0].points[idx].x, span), rows);
+          return SC.tipHtml(SC.xText(series[0].points[idx].x, xNumeric ? (xMax - xMin) : span), rows);
         };
       })(k));
     }
@@ -1139,20 +1197,21 @@ var SC = (function () {
     SC.clear(el);
     var f = SC.frame(el, height);
     var A = SC.plotArea(f.plot);
-    var max = Number(opt.yMax) > 0 ? Number(opt.yMax) : SC.niceMax(SC.maxOf(vals));
-    var ticks = Math.max(2, opt.yTicks || 5);
+    var want = Number(opt.yMax) > 0 ? Number(opt.yMax) : SC.maxOf(vals);
+    var axis = SC.axis(want, opt.yTicks);
+    var max = axis.top;
     var n = vals.length;
     var bw = 1000 / n;
     var barW = bw * 0.62;
     var color = opt.color || 'var(--primary)';
 
-    for (var t = 0; t < ticks; t++) {
-      var frac = t / (ticks - 1);
+    for (var t = 0; t < axis.ticks.length; t++) {
+      var frac = axis.ticks[t] / max;
       A.svg.appendChild(SC.attr(SC.svgEl('line'), {
         'class': 'sc-gl', x1: 0, x2: 1000, y1: 1000 - frac * 1000, y2: 1000 - frac * 1000,
         'vector-effect': 'non-scaling-stroke'
       }));
-      SC.yLabel(A.layer, height, frac, SC.fmt(max * frac, opt.unit));
+      SC.yLabel(A.layer, height, frac, SC.fmt(axis.ticks[t], opt.unit));
     }
     /* 基线 */
     A.svg.appendChild(SC.attr(SC.svgEl('line'), {
@@ -1175,7 +1234,7 @@ var SC = (function () {
       })(i));
     }
 
-    SC.pickIdx(n, 8).forEach(function (i) {
+    SC.pickIdx(n, SC.labelCount(f.plot)).forEach(function (i) {
       var text = labels[i] != null ? String(labels[i]) : '';
       if (text !== '') SC.xLabel(A.layer, (i + 0.5) / n, text);
     });
@@ -1211,18 +1270,19 @@ var SC = (function () {
       return { name: s.name || ('系列' + (si + 1)), color: SC.colorOf(s, si) };
     }));
     var A = SC.plotArea(f.plot);
-    var max = Number(opt.yMax) > 0 ? Number(opt.yMax) : SC.niceMax(SC.maxOf(totals));
-    var ticks = Math.max(2, opt.yTicks || 5);
+    var want = Number(opt.yMax) > 0 ? Number(opt.yMax) : SC.maxOf(totals);
+    var axis = SC.axis(want, opt.yTicks);
+    var max = axis.top;
     var bw = 1000 / n;
     var barW = bw * 0.62;
 
-    for (t = 0; t < ticks; t++) {
-      var frac = t / (ticks - 1);
+    for (t = 0; t < axis.ticks.length; t++) {
+      var frac = axis.ticks[t] / max;
       A.svg.appendChild(SC.attr(SC.svgEl('line'), {
         'class': 'sc-gl', x1: 0, x2: 1000, y1: 1000 - frac * 1000, y2: 1000 - frac * 1000,
         'vector-effect': 'non-scaling-stroke'
       }));
-      SC.yLabel(A.layer, height, frac, SC.fmt(max * frac, opt.unit));
+      SC.yLabel(A.layer, height, frac, SC.fmt(axis.ticks[t], opt.unit));
     }
 
     for (i = 0; i < n; i++) {
@@ -1250,7 +1310,7 @@ var SC = (function () {
       });
     }
 
-    SC.pickIdx(n, 8).forEach(function (idx) {
+    SC.pickIdx(n, SC.labelCount(f.plot)).forEach(function (idx) {
       var text = labels[idx] != null ? String(labels[idx]) : '';
       if (text !== '') SC.xLabel(A.layer, (idx + 0.5) / n, text);
     });

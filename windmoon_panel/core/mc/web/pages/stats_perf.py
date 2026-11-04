@@ -15,7 +15,7 @@
 
 2. **七个单位不合轴**。TPS 是 0–20 的计数、CPU 是百分比、内存/磁盘是 MB、
    延迟/MSPT 是 ms —— 混在一张图里，量纲大的那条会把别的压成一条贴着底的
-   直线，比不看还糟。所以每张图一个字段、一个单位，2 列网格排开，窄屏自动落成 1 列。
+   直线，比不看还糟。所以每张图一个指标、一个单位，2 列网格排开，窄屏自动落成 1 列。
 
 3. **「全部服务器」的数是各服平均**（契约第 3 节）。这跟单服的数不是一回事
    儿，所以 `server=all` 时在图上方挂一句小字说明，切到具体服务器就藏起来。
@@ -133,12 +133,12 @@ _JS = r'''
       '</div>';
 
     box.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
-      tile('连续在线时长', K.esc(fmtSec(n.uptime))) +
+      tile('已运行时长', K.esc(fmtSec(n.uptime))) +
       tile('当前在线', K.esc(f(n.online, 0, '人'))) +
       tile('历史最高在线', K.esc(f(n.max_players, 0, '人'))) +
       tile('TPS', K.esc(f(n.tps, 2))) +
       tile('CPU', K.esc(f(n.cpu, 1, '%'))) +
-      tile('内存 已用 / 上限', K.esc(fmtMB(n.ram_used) + ' / ' + fmtMB(n.ram_max)),
+      tile('内存（已用 / 上限）', K.esc(fmtMB(n.ram_used) + ' / ' + fmtMB(n.ram_max)),
            pct == null ? '' : '占用 ' + pct.toFixed(1) + '%', memBar) +
       tile('磁盘剩余', K.esc(fmtMB(n.disk_free))) +
       tile('平均延迟', K.esc(f(n.ping_avg, 0, 'ms'))) +
@@ -160,7 +160,7 @@ _JS = r'''
       pick: function (p) { return p.cpu; } },
     { id: 'ram', title: '内存占用', unit: 'MB', digits: 0, color: 'var(--primary)',
       pick: function (p) { return p.ram_used; } },
-    { id: 'disk', title: '磁盘剩余', unit: 'MB', digits: 0, color: 'var(--text-2)',
+    { id: 'disk', title: '磁盘剩余', unit: 'MB', digits: 0, color: 'var(--muted)',
       pick: function (p) { return p.disk_free; } },
     { id: 'ping', title: '平均延迟', unit: 'ms', digits: 0, color: 'var(--warn)',
       pick: function (p) { return p.ping_avg; } }
@@ -234,7 +234,7 @@ _JS = r'''
     { label: '最高延迟',     key: 'ping_max',      fmt: function (v) { return f(v, 0, 'ms'); } },
     { label: '采样数',       key: 'samples',       fmt: function (v) { return f(v, 0); } },
     { label: '停机时长',     key: 'downtime',      fmt: fmtSec },
-    { label: '低 TPS 分钟',  key: 'low_tps',       fmt: function (v) { return f(v, 0); } }
+    { label: '低 TPS 时长（分钟）',  key: 'low_tps',       fmt: function (v) { return f(v, 0); } }
   ];
 
   var TABLE_COLS = [['30d', '30 天'], ['7d', '7 天'], ['24h', '24 小时']];
@@ -358,7 +358,7 @@ def get_html() -> str:
 
     # 1) 此刻的状态
     body += card(
-        "当前状态", "这一分钟的样子，来自最近一次上报。",
+        "当前状态", "最近一分钟的状态，来自最新一次上报。",
         icon="server", body_id="mc-perf-now",
     )
 
@@ -378,7 +378,7 @@ def get_html() -> str:
         '<div class="grid cols-2" style="gap:12px">%s</div>' % charts
     )
     body += card(
-        "指标趋势", "每张图一个字段、一个单位；区间由右上角按钮决定。",
+        "指标趋势", "每张图一个指标、一个单位；区间由右上角按钮决定。",
         icon="bar-chart", body=charts_body,
     )
 

@@ -6,16 +6,16 @@
 
 四个视图共用一个 `#mc-av-*` 区域，一次只画一种：
 
-* **按天** —— 独立玩家柱状 + 游戏时长柱状（两个单位，两张图）；
+* **按天** —— 上线玩家数柱状 + 游戏时长柱状（两个单位，两张图）；
 * **按小时** —— 一天 24 格的分布，看玩家活跃在哪个时段；
 * **日历** —— 最近一个月每天的热力块，缺哪天一眼能看出来；
-* **打卡** —— 星期 × 小时，看「周末晚八点」这类规律。
+* **热力图** —— 星期 × 小时，看「周末晚八点」这类规律。
 
 三个写下来能省事儿的点：
 
 1. **按小时视图必须把 24 个小时补全**。后端只返回「有会话的小时」，缺的小时是
    「真没人上线」而不是「没采到」—— 这里补 0，图才是完整的 24 格。
-2. **日历 / 打卡不画坐标轴**。后端已经用本地时区把 `start_ts` 切成「哪一天」
+2. **日历 / 热力图不画坐标轴**。后端已经用本地时区把 `start_ts` 切成「哪一天」
    和「星期几 + 几点」，前端只负责上色，不再做一次时区换算。
 3. **「首次进服」单独一张卡**。它统计的是新玩家第一次进服那一刻服务器上有几个
    人 —— 跟上面按区间的活跃度不是一回事，混在一起会被误读成区间指标。
@@ -105,8 +105,8 @@ _JS = r'''
   /* ---------------- 视图切换：识字 ---------------- */
 
   var VIEWS = {
-    day:      { t1: '每日独立玩家', u1: '人', t2: '每日游戏时长', u2: '小时' },
-    hour:     { t1: '时段分布（独立玩家）', u1: '人' },
+    day:      { t1: '每日上线玩家数', u1: '人', t2: '每日游戏时长', u2: '小时' },
+    hour:     { t1: '时段分布（上线玩家数）', u1: '人' },
     calendar: { t1: '每日活跃日历', u1: '人' },
     punch:    { t1: '上线时间分布（星期 × 小时）', u1: '次' }
   };
@@ -195,15 +195,15 @@ _JS = r'''
   /* ---------------- 区间概况表 ---------------- */
 
   var BLOCK_ROWS = [
-    { label: '独立玩家',      key: 'unique_players',  fmt: function (v) { return f(v, 0); } },
-    { label: '日均独立玩家',  key: 'unique_per_day',  fmt: function (v) { return f(v, 1); } },
+    { label: '上线玩家数',      key: 'unique_players',  fmt: function (v) { return f(v, 0); } },
+    { label: '日均上线玩家数',  key: 'unique_per_day',  fmt: function (v) { return f(v, 1); } },
     { label: '新增玩家',      key: 'new_players',     fmt: function (v) { return f(v, 0); } },
     { label: '日均新增',      key: 'new_per_day',     fmt: function (v) { return f(v, 1); } },
     { label: '留存率',        key: 'retention',       fmt: function (v) { return f(v, 1, '%'); } },
     { label: '游戏时长',      key: 'playtime',        fmt: fmtSec },
     { label: '日均时长',      key: 'playtime_per_day', fmt: fmtSec },
-    { label: '平均会话',      key: 'avg_session',     fmt: fmtSec },
-    { label: '会话数',        key: 'sessions',        fmt: function (v) { return f(v, 0); } }
+    { label: '平均每次在线',      key: 'avg_session',     fmt: fmtSec },
+    { label: '上线次数',        key: 'sessions',        fmt: function (v) { return f(v, 0); } }
   ];
 
   var BLOCK_COLS = [['30d', '30 天'], ['7d', '7 天'], ['24h', '24 小时']];
@@ -230,11 +230,11 @@ _JS = r'''
   function renderInsights(d) {
     d = d || {};
     tiles('mc-av-insights', [
-      ['首次进服时的平均在线', K.esc(f(d.first_join_online_avg, 1, '人')),
+      ['首次进服时服务器人数', K.esc(f(d.first_join_online_avg, 1, '人')),
        '进服那一小时的平均在线'],
-      ['首次会话平均时长', K.esc(fmtSec(d.first_session_avg))],
-      ['首次会话中位数', K.esc(fmtSec(d.first_session_median))],
-      ['独自进服次数', K.esc(f(d.lone_joins, 0)),
+      ['首次进服平均时长', K.esc(fmtSec(d.first_session_avg))],
+      ['首次进服时长中位数', K.esc(fmtSec(d.first_session_median))],
+      ['单人上线次数', K.esc(f(d.lone_joins, 0)),
        '进服时服务器上只有他一个'],
       ['其中新玩家', K.esc(f(d.lone_new_joins, 0))]
     ]);
@@ -344,17 +344,17 @@ def get_html() -> str:
     body = head("在线活动", "人什么时候来、来多久、新来的第一眼看到多少人", actions=actions)
 
     body += ('<div id="mc-av-note" class="hint" style="margin:-4px 0 12px">'
-             '全部服务器：会话按玩家去重合并，同一人在两台服上线只算一次。</div>')
+             '全部服务器：上线记录按玩家去重合并，同一人在两台服上线只算一次。</div>')
 
     # 1) 分布图：视图切换放在卡片头上
     view_seg = seg([("day", "按天"), ("hour", "按小时"), ("calendar", "日历"),
-                    ("punch", "打卡")],
+                    ("punch", "热力图")],
                    "视图", on="day", box_id="mc-av-view")
     body += card(
-        "分布", "四个视图共用一块画布；区间由右上角按钮决定。",
+        "分布", "四种图共用一块画布；区间由右上角按钮决定。",
         icon="bar-chart", actions=view_seg,
         body='<div class="grid cols-2" style="gap:12px">%s%s</div>' % (
-            _chart_box("mc-av-chart1", "每日独立玩家", "人",
+            _chart_box("mc-av-chart1", "每日上线玩家数", "人",
                        title_id="mc-av-t1", unit_id="mc-av-u1"),
             _chart_box("mc-av-chart2", "每日游戏时长", "小时",
                        wrap_id="mc-av-wrap2", title_id="mc-av-t2", unit_id="mc-av-u2")))
@@ -364,7 +364,7 @@ def get_html() -> str:
                  icon="tachometer", body_id="mc-av-blocks")
 
     # 3) 首次进服
-    body += card("首次进服", "新玩家第一次进来时的处境；跟上面的区间指标不是一回事。",
+    body += card("首次进服", "新玩家第一次进服时的情况；不随上方区间切换。",
                  icon="user-plus", body_id="mc-av-insights")
 
     return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (

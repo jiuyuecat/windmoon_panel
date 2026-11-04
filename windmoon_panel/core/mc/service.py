@@ -497,7 +497,7 @@ def init(app, runtime, bus, qq, qq_sync, render, log,
 
     # ---- 统计库 + 地理库（服务器数据栏目用） ----
     # 统计库 mc_stats.db 与业务库分开的理由见 stats.py 文件头。这里必须接上：
-    # 桥事件里的 add_metric / open_session / add_kill 都依赖 bind()，没接的话
+    # 桥事件里的 add_metric / open_session 都依赖 bind()，没接的话
     # 每次写入都报「数据层未初始化」，页面表现为「永远没数据」。
     _init_stats()
 

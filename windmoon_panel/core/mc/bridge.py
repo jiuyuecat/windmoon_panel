@@ -641,16 +641,9 @@ class BridgeServer:
         return None
 
     async def _ev_sync_death(self, session: Session, frame: dict) -> Optional[dict]:
-        from . import stats
         info = frame.get("player") if isinstance(frame.get("player"), dict) else {}
         victim = str(info.get("player_name") or "")
         killer = str(frame.get("killer") or "")
-        # 只记 PvP 击杀；生物/环境死亡没有击杀者，不写 kill 表（概览的死亡数
-        # 来自会话计数，不依赖这里）。
-        if killer and victim and killer != victim:
-            await self.runtime.run_blocking(
-                stats.add_kill, session.server_id, killer, victim,
-                "", str(info.get("player_uuid") or ""))
         await self.bus.emit(
             "mc.death", server_id=session.server_id, server_name=session.server_name,
             name=victim,

@@ -10,8 +10,8 @@
   players 求和，tps / cpu / ram / disk_free / ping 取各服有值项的平均，
   会话类指标按 `player_uuid` 去重后再合并。
 
-数据源：`core/mc/stats.py`（统计库）、`core/mc/db.py`（玩家记录里的死亡数）、
-`core/mc/geo.py`（地理库状态）、`core/mc/store.py`（服务器清单）。
+数据源：`core/mc/stats.py`（统计库）、`core/mc/geo.py`（地理库状态）、
+`core/mc/store.py`（服务器清单）。
 """
 
 import datetime
@@ -19,7 +19,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from flask import request
 
-from .. import db, geo, stats, store
+from .. import geo, stats, store
 from .common import fail, ok, page_args
 
 # 活跃指数阈值 T（秒）与统计窗口：最近 3 周
@@ -339,26 +339,6 @@ def _distinct_players(sids: Sequence[str], since: int = 0,
     return int((row or {}).get("c") or 0)
 
 
-def _kills(sids: Sequence[str], since: int, until: int) -> int:
-    if not sids:
-        return 0
-    row = _one("SELECT COUNT(*) AS c FROM kill WHERE server_id IN (%s)"
-               " AND time>=? AND time<=?" % _in(sids), tuple(sids) + (since, until))
-    return int((row or {}).get("c") or 0)
-
-
-def _deaths(sids: Sequence[str], since: int, until: int) -> int:
-    """死亡数取主库 player_record 的 type=4，含被怪打死，比 kill 表更全。"""
-    if not sids:
-        return 0
-    with db.connect() as conn:
-        row = conn.execute(
-            "SELECT COUNT(*) AS c FROM player_record WHERE server_id IN (%s)"
-            " AND type=4 AND time>=? AND time<=?" % _in(sids),
-            tuple(sids) + (since, until)).fetchone()
-    return int((row["c"] if row else 0) or 0)
-
-
 def _activity_playtimes(sids: Sequence[str]) -> Dict[str, List[int]]:
     """最近 3 周每段会话时长，跨服合并后算活跃指数。"""
     since = stats.now() - ACTIVITY_WINDOW
@@ -486,8 +466,6 @@ def _overview_numbers(sids: Sequence[str], since: int, until: int,
         "playtime_per_player": round(playtime / facts["unique_players"]) if facts["unique_players"] else None,
         "avg_session": round(playtime / sessions) if sessions else None,
         "sessions": sessions,
-        "player_kills": _kills(sids, since, until),
-        "deaths": _deaths(sids, since, until),
     }
 
 
@@ -511,10 +489,10 @@ def _week_compare(sids: Sequence[str]) -> Dict[str, Any]:
         return {"label": label, "prev": p, "cur": c, "delta": delta, "delta_pct": pct}
 
     rows = [
-        _row("独立玩家", prev["unique_players"], cur["unique_players"]),
+        _row("上线玩家数", prev["unique_players"], cur["unique_players"]),
         _row("新增玩家", prev["new_players"], cur["new_players"]),
         _row("游戏时长", prev["playtime"], cur["playtime"]),
-        _row("会话数", prev["sessions"], cur["sessions"]),
+        _row("上线次数", prev["sessions"], cur["sessions"]),
         _row("平均延迟", _avg_of(prev_points, "ping_avg") or 0,
              _avg_of(cur_points, "ping_avg") or 0, 1),
     ]

@@ -2,7 +2,7 @@
 玩家数据页（服务器数据栏目）
 ============================
 
-五个 tab，共用顶部一个服务器选择器：玩家群体 / 玩家留存 / 玩家列表 / 加入地址 / 地理位置。
+五个 tab，共用顶部一个服务器选择器：玩家概况 / 玩家留存 / 玩家列表 / 进服地址 / 地理位置。
 接口都是 `/api/mc/admin/stats/players`，靠 `tab=` 区分形状（契约第 2 节）。
 
 几件值得写下来的事：
@@ -22,7 +22,7 @@
    注册周的多条曲线 —— 折线既能一条一条叠着比较「不同时期的注册玩家留存变好了还是
    变差了」，又不会被并排柱子挤成一片。柱子更适合横轴是互不相关的分类。
 
-3. **加入地址是稀疏字典**。`series[i].addresses` 只含当天出现过的地址，直接
+3. **进服地址是稀疏字典**。`series[i].addresses` 只含当天出现过的地址，直接
    `map` 出来长度对不齐。必须先按 `addresses`（已降序的地址名数组）补成完整矩阵，
    缺的填 0。
 
@@ -47,7 +47,7 @@ _JS = r'''
   var SERVER_KEY = 'mc-stats-server';
 
   /* 分组颜色：SC.COLORS 可能还没挂上，留一组 CSS 变量兜底 */
-  var GROUP_COLORS = ['var(--text-2)', 'var(--info)', 'var(--warn)', 'var(--ok)', 'var(--primary)'];
+  var GROUP_COLORS = ['var(--muted)', 'var(--info)', 'var(--warn)', 'var(--ok)', 'var(--primary)'];
 
   var state = { server: 'all', tab: 'base', meta: null, list: null };
   var views = {};
@@ -239,7 +239,7 @@ _JS = r'''
     return K.badge(label == null ? '未知' : label, badgeKind(i));
   }
 
-  /* ================= 1. base 玩家群体 ================= */
+  /* ================= 1. base 玩家概况 ================= */
 
   /* 五档分组的显示名。接口的 `groups` 优先，没给就按契约第 2 节写死。 */
   function groupLabels(d) {
@@ -254,23 +254,39 @@ _JS = r'''
     return pal[i % pal.length];
   }
 
-  /* development 可能是 [{week, groups}]，也可能是 {周: {组: 人数}}，两种都吃 */
+  /* development 可能是 [{week, groups}]，也可能是 {周: {组: 人数}}，两种都吃。
+     横轴只留「月-日」：8 个完整日期在窄图里会挤成一排看不清。 */
+  function shortWeek(v) {
+    var s = String(v == null ? '' : v);
+    var m = s.match(/^\d{4}-(\d{2}-\d{2})/);
+    return m ? m[1] : s;
+  }
+
   function splitDevelopment(dev) {
     var labels = [], rows = [];
     if (!dev) return { labels: labels, rows: rows };
     if (Object.prototype.toString.call(dev) === '[object Array]') {
       for (var i = 0; i < dev.length; i++) {
         var it = dev[i] || {};
-        labels.push(String(it.week == null ? '' : it.week));
+        labels.push(shortWeek(it.week));
         rows.push(it.groups || {});
       }
-      return { labels: labels, rows: rows };
+    } else {
+      for (var wk in dev) {
+        labels.push(shortWeek(wk));
+        rows.push(dev[wk] || {});
+      }
     }
-    for (var wk in dev) {
-      labels.push(String(wk));
-      rows.push(dev[wk] || {});
+    /* 数据从新库开始记时，前面几周全是 0：裁掉开头这些空周，
+       否则柱子全挤在右半边。中间的 0 保留（那周真没人）。 */
+    var first = 0;
+    while (first < rows.length - 1) {
+      var total = 0;
+      for (var gi in rows[first]) total += Number(rows[first][gi]) || 0;
+      if (total > 0) break;
+      first++;
     }
-    return { labels: labels, rows: rows };
+    return { labels: labels.slice(first), rows: rows.slice(first) };
   }
 
   function drawBase(d) {
@@ -317,13 +333,13 @@ _JS = r'''
     if (tbox) {
       var t = d.trends || {};
       tbox.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
-        tile('总玩家', f(t.total, 0), '累计建档玩家数') +
-        tile('普通玩家', f(t.regular, 0), '排除「不活跃」档') +
-        tile('人均时长', fmtSec(t.playtime_avg), '全部玩家平均') +
-        tile('AFK 占比', fmtPct(t.afk_pct), '挂机时长占比') +
-        tile('普通玩家人均时长', fmtSec(t.regular_playtime_avg), '只算普通玩家') +
-        tile('普通玩家平均会话', fmtSec(t.regular_avg_session), '单次进场平均时长') +
-        tile('普通玩家 AFK 占比', fmtPct(t.regular_afk_pct), '只算普通玩家') +
+        tile('玩家总数', f(t.total, 0), '去重后的历史玩家数') +
+        tile('活跃玩家', f(t.regular, 0), '活跃指数 ≥ 2') +
+        tile('人均游戏时长', fmtSec(t.playtime_avg), '全部玩家平均') +
+        tile('挂机占比', fmtPct(t.afk_pct), '挂机时长占比') +
+        tile('活跃玩家人均游戏时长', fmtSec(t.regular_playtime_avg), '只算活跃玩家') +
+        tile('活跃玩家平均每次在线', fmtSec(t.regular_avg_session), '单次进服平均时长') +
+        tile('活跃玩家挂机占比', fmtPct(t.regular_afk_pct), '只算活跃玩家') +
       '</div>';
     }
 
@@ -331,8 +347,8 @@ _JS = r'''
     if (ibox) {
       var ins = d.insights || {};
       ibox.innerHTML = '<div class="grid cols-2" style="gap:12px">' +
-        tile('新玩家转为普通玩家', f(ins.new_to_regular, 0), '注册后活跃度达标的人数') +
-        tile('普通玩家转为不活跃', f(ins.regular_to_inactive, 0), '曾经活跃、现在掉出活跃档') +
+        tile('新玩家转为活跃玩家', f(ins.new_to_regular, 0), '注册后活跃度达标的人数') +
+        tile('活跃玩家转为不活跃', f(ins.regular_to_inactive, 0), '曾经活跃、现在掉出活跃档') +
       '</div>';
     }
   }
@@ -388,8 +404,8 @@ _JS = r'''
     }
     order.sort(function (a, b) { return a - b; });
 
-    /* 人数太少的注册周不画：3 个人的桶，走一个就是 33 个百分点的跳变，纯噪声。
-       全都不达标（新服/新库）时退回「最近 12 个桶」，至少让人看见点什么。 */
+    /* 人数太少的注册周不画：3 个人里走一个就是 33 个百分点的跳变，纯噪声。
+       全都不达标（新服/新库）时退回「最近 12 周」，至少让人看见点什么。 */
     var MIN_COHORT = 6, MAX_SERIES = 8;
     var solid = order.filter(function (ws) { return buckets[ws].members.length >= MIN_COHORT; });
     var noisy = false;
@@ -406,8 +422,9 @@ _JS = r'''
       if (n < 0) n = 0;
       if (n > maxN) maxN = n;
 
-      /* 本周还没过完的第 0 周不算留存，其它周逐周数 */
-      var lw = b.members.length;
+      /* 本周还没过完的第 0 周不算留存，其它周逐周数。
+         lw = 这个桶里最晚一次 last_seen 落在第几周（0 起步，别拿人数当初始值）。 */
+      var lw = 0;
       for (var m = 0; m < b.members.length; m++) {
         var ls = b.members[m].last_seen;
         var wn = (ls === null) ? -1 : Math.floor((ls - b.start) / WEEK);
@@ -445,10 +462,10 @@ _JS = r'''
     if (sbox) {
       var t = d.trends || {};
       sbox.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
-        tile('玩家总数', f(d.total, 0), '接口返回的明细条数') +
-        tile('注册周数', f(d.order.length, 0), d.tooMany ? '图上只画最近 12 个桶' : '全部画在图上') +
-        tile('最长观察周数', f(d.maxN, 0), '注册后第几周') +
-        tile('普通玩家人均时长', fmtSec(t.regular_playtime_avg), '同期接口给的趋势值') +
+        tile('玩家总数', f(d.total, 0), '记录总数') +
+        tile('注册周数', f(d.order.length, 0), d.tooMany ? '图上只画最近 12 周' : '全部画在图上') +
+        tile('观察周数', f(d.maxN, 0), '注册后第几周') +
+        tile('活跃玩家人均游戏时长', fmtSec(t.regular_playtime_avg), '同期趋势值') +
       '</div>';
     }
 
@@ -578,7 +595,7 @@ _JS = r'''
     '</div>';
   }
 
-  /* ================= 4. joinaddr 加入地址 ================= */
+  /* ================= 4. joinaddr 进服地址 ================= */
 
   /* 稀疏字典 → 完整矩阵：以 addresses（已按次数降序）为列，缺的补 0 */
   function fillMatrix(series, addresses) {
@@ -588,7 +605,7 @@ _JS = r'''
     for (i = 0; i < addresses.length; i++) matrix.push([]);
     for (i = 0; i < series.length; i++) {
       var row = series[i] || {};
-      labels.push(String(row.day == null ? '' : row.day));
+      labels.push(fmtDay(row.day));
       var addrs = row.addresses || {};
       for (j = 0; j < addresses.length; j++) {
         var v = addrs[addresses[j]];
@@ -614,7 +631,7 @@ _JS = r'''
       if (!scReady()) {
         box.innerHTML = emptyBox('图表库没加载');
       } else if (!series.length || !addresses.length) {
-        box.innerHTML = emptyBox('这段时间还没有加入地址记录');
+        box.innerHTML = emptyBox('这段时间还没有进服地址记录');
       } else {
         /* 地址动辄几十上百个，全铺上去图例就是一面墙：取前 8 个，其余并成「其他」 */
         var TOP = 8;
@@ -636,7 +653,7 @@ _JS = r'''
             }
             rest.push(sum);
           }
-          stacks.push({ name: '其他 ' + (addresses.length - TOP) + ' 个地址', values: rest, color: 'var(--text-2)' });
+          stacks.push({ name: '其他 ' + (addresses.length - TOP) + ' 个地址', values: rest, color: 'var(--muted)' });
         }
         SC.stacked(box, { labels: m.labels, series: stacks, height: 260 });
         if (note) {
@@ -754,7 +771,7 @@ _JS = r'''
         return;
       }
       box.innerHTML = tableBox(
-        ['玩家', '游戏时长', '会话', '注册时间', '最后在线', '延迟'],
+        ['玩家', '游戏时长', '上线次数', '注册时间', '最后在线', '延迟'],
         players.map(function (p) {
           return '<tr>' +
             cell('<b>' + K.esc(nameOf(p)) + '</b>' +
@@ -777,11 +794,11 @@ _JS = r'''
     load: function () {
       return K.get(API, { tab: 'base', server: state.server }).then(function (res) {
         if (!K.page()) return;
-        if (!res.ok) { failed('玩家群体数据', res); return; }
+        if (!res.ok) { failed('玩家概况数据', res); return; }
         views.base.done = true;
         drawBase(res.data || {});
       }).catch(function (err) {
-        if (K.page()) WM.toast((err && err.message) || '玩家群体数据读取失败', 'danger');
+        if (K.page()) WM.toast((err && err.message) || '玩家概况数据读取失败', 'danger');
       });
     }
   };
@@ -831,11 +848,11 @@ _JS = r'''
     load: function () {
       return K.get(API, { tab: 'joinaddr', server: state.server }).then(function (res) {
         if (!K.page()) return;
-        if (!res.ok) { failed('加入地址数据', res); return; }
+        if (!res.ok) { failed('进服地址数据', res); return; }
         views.joinaddr.done = true;
         drawJoinAddr(res.data || {});
       }).catch(function (err) {
-        if (K.page()) WM.toast((err && err.message) || '加入地址数据读取失败', 'danger');
+        if (K.page()) WM.toast((err && err.message) || '进服地址数据读取失败', 'danger');
       });
     }
   };
@@ -950,34 +967,34 @@ def get_html() -> str:
     actions = (
         '<select class="input" id="stats-server" style="max-width:200px" '
         'aria-label="服务器"></select>'
-        + seg([("base", "玩家群体"), ("retention", "玩家留存"), ("list", "玩家列表"),
-               ("joinaddr", "加入地址"), ("geo", "地理位置")],
+        + seg([("base", "玩家概况"), ("retention", "玩家留存"), ("list", "玩家列表"),
+               ("joinaddr", "进服地址"), ("geo", "地理位置")],
               "玩家数据分栏", on="base", box_id="mc-stats-tabs")
     )
-    body = head("玩家数据", "玩家群体、留存、列表、加入地址与地理位置", actions=actions)
+    body = head("玩家数据", "玩家概况、留存、列表、进服地址与地理位置", actions=actions)
 
-    # ---- base 玩家群体 ----
+    # ---- base 玩家概况 ----
     base = (
         '<div class="grid cols-2" style="gap:12px">'
-        + card("群体发展", "每一周里五档分组的人数变化。",
+        + card("人数变化", "每周五档分组的人数变化。",
                icon="bar-chart", body_id="mc-base-dev")
         + card("当前分布", "此刻五档分组各有多少人。",
                icon="pie-chart", body_id="mc-base-pie")
         + '</div>'
-        + card("趋势", "总体与普通玩家的时长、会话与挂机占比。",
+        + card("趋势", "总体与活跃玩家的时长、上线次数与挂机占比。",
                icon="trending-up", body_id="mc-base-trends")
-        + card("流动", "分组之间的流动：新人转正、老玩家掉档。",
+        + card("流动", "分组之间的流动：新玩家转为活跃、老玩家掉档。",
                icon="shuffle", body_id="mc-base-insights")
     )
 
     # ---- retention 玩家留存 ----
     retention = (
         card("留存曲线",
-             "按注册周分桶：横轴是「注册后第几周」，纵轴是该周注册的人里当周还有登录的比例。"
-             "只看单桶 ≥ 6 人的注册周，人数太少的桶百分比就是噪声。",
+             "按注册周分组：横轴是注册后第几周，纵轴是那一周注册的人里当周还有登录的比例。"
+             "只画注册人数 ≥ 6 的周，人太少时百分比没有参考价值。",
              icon="trending-up", body_id="mc-retention-chart")
         + card("同期概况", "", icon="bar-chart", body_id="mc-retention-sum")
-        + card("留存明细", "接口返回的玩家逐条列出，搜索与翻页都在本地做。",
+        + card("留存明细", "每个玩家一条记录，搜索和翻页都在本地完成。",
                icon="users",
                actions=search_box("mc-retention-q", "搜玩家名 / UUID…"),
                body_id="mc-retention-table", tight=True,
@@ -986,16 +1003,16 @@ def get_html() -> str:
 
     # ---- list 玩家列表 ----
     list_body = card(
-        "玩家列表", "活跃指数、分组、时长、会话、注册时间、最后在线、国家与延迟。",
+        "玩家列表", "活跃指数、分组、时长、上线次数、注册时间、最后在线、国家与延迟。",
         icon="users",
         actions=search_box("mc-list-q", "搜玩家名 / UUID…"),
         body_id="mc-list-box", tight=True,
         foot='<div id="mc-list-foot" hidden></div>',
     )
 
-    # ---- joinaddr 加入地址 ----
+    # ---- joinaddr 进服地址 ----
     joinaddr = (
-        card("加入地址分布",
+        card("进服地址分布",
              "按天堆叠。每天的地址不一定相同，缺失的天按 0 补齐；地址太多时只画次数最高的几个。",
              icon="map-pin", body_id="mc-joinaddr-chart")
         + card("总计", "整段时间里各地址出现的总次数，按次数降序。",

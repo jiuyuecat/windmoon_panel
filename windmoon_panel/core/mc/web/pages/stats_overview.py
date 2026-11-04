@@ -122,17 +122,15 @@ _JS = r'''
     var lp = n.last_peak || {}, bp = n.best_peak || {};
     var items = [
       ['当前在线', K.esc(f(n.online, 0, '人'))],
-      ['连续在线时长', K.esc(fmtSec(n.uptime))],
-      ['峰值（最近 48 小时）', K.esc(f(lp.value, 0, '人')), fmtTime(lp.ts)],
+      ['已运行时长', K.esc(fmtSec(n.uptime))],
+      ['48 小时峰值', K.esc(f(lp.value, 0, '人')), fmtTime(lp.ts)],
       ['历史最高在线', K.esc(f(bp.value, 0, '人')), fmtTime(bp.ts)],
-      ['累计玩家', K.esc(f(n.total_players, 0, '人')), '去重后的历史玩家数'],
-      ['普通玩家', K.esc(f(n.regular_players, 0, '人')), '活跃指数 ≥ 2'],
-      ['会话数', K.esc(f(n.sessions, 0))],
-      ['平均会话', K.esc(fmtSec(n.avg_session))],
+      ['累计玩家数', K.esc(f(n.total_players, 0, '人')), '去重后的历史玩家数'],
+      ['活跃玩家', K.esc(f(n.regular_players, 0, '人')), '活跃指数 ≥ 2'],
+      ['上线次数', K.esc(f(n.sessions, 0))],
+      ['平均每次在线', K.esc(fmtSec(n.avg_session))],
       ['人均游戏时长', K.esc(fmtSec(n.playtime_per_player))],
-      ['总游戏时长', K.esc(fmtSec(n.playtime))],
-      ['玩家击杀', K.esc(f(n.player_kills, 0))],
-      ['死亡次数', K.esc(f(n.deaths, 0))]
+      ['总游戏时长', K.esc(fmtSec(n.playtime))]
     ];
     tiles('mc-ov-now', items);
 
@@ -198,13 +196,13 @@ _JS = r'''
   function renderLast7(d) {
     d = d || {};
     tiles('mc-ov-last7', [
-      ['独立玩家', K.esc(f(d.unique_players, 0, '人'))],
-      ['日均独立玩家', K.esc(f(d.unique_per_day, 1))],
+      ['上线玩家数', K.esc(f(d.unique_players, 0, '人'))],
+      ['日均上线玩家数', K.esc(f(d.unique_per_day, 1))],
       ['新增玩家', K.esc(f(d.new_players, 0, '人'))],
-      ['留存率', K.esc(f(d.retention, 1, '%')), '注册后一周内又上过线'],
+      ['留存率', K.esc(f(d.retention, 1, '%')), '新玩家后来又上线'],
       ['平均 TPS', K.esc(f(d.avg_tps, 2))],
-      ['低 TPS 分钟', K.esc(f(d.low_tps, 0)), '1–15 TPS 的分钟数'],
-      ['停机时长', K.esc(fmtSec(d.downtime)), '按分钟指标断档估算']
+      ['低 TPS 时长', K.esc(f(d.low_tps, 0)), '低于 15 TPS 的分钟数'],
+      ['停机时长', K.esc(fmtSec(d.downtime)), '按分钟数据中断的时间估算']
     ]);
   }
 
@@ -357,7 +355,7 @@ def get_html() -> str:
              '<div id="mc-ov-stale" class="hint" style="margin:-4px 0 12px" hidden></div>')
 
     # 1) 此刻
-    body += card("此刻", "来自最近一次上报；峰值分最近 48 小时与历史最高两个口径。",
+    body += card("此刻", "来自最新一次上报。",
                  icon="dashboard", body_id="mc-ov-now")
 
     # 2) 趋势：人数与 TPS 分开，避免混轴
@@ -369,7 +367,7 @@ def get_html() -> str:
             _chart_box("mc-ov-tps", "TPS", "TPS")))
 
     # 3) 近 7 天
-    body += card("近 7 天", "独立玩家、新增、留存与稳定性；不随区间切换变化。",
+    body += card("近 7 天", "上线玩家数、新增、留存与稳定性；不随上方区间切换。",
                  icon="calendar", body_id="mc-ov-last7")
 
     # 4) 本周 vs 上周
