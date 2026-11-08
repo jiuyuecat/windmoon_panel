@@ -22,6 +22,10 @@
 
 汇总表三列固定（30 天 / 7 天 / 24 小时），取接口 `numbers` 里的三档，
 不随上方区间切换变化 —— 分段按钮只管曲线画多长。
+
+4. **「实时」是 15 分钟窗口 + 5 秒轮询**。指标表本身一分钟一行，没有更细的
+   颗粒度；这一档只是让当前这一分钟跟着桥上报告动起来。轮询带 `lite=1`，
+   后端不重算三档汇总表，前端也保留上一次的表，不闪。
 """
 
 from ..kit import JS_KIT, card, head, seg
@@ -46,6 +50,15 @@ _JS = r'''
   var CHART_H = 170;
 
   var state = { server: '', range: '30d' };
+
+  /* 实时档：窗口由后端 range=realtime 决定（最近 15 分钟），前端定时重拉。
+     指标本身一分钟一行，拉太勤不会多出新点；5 秒是让「当前这一分钟」跟着
+     桥的上报走。轮询带 lite=1，三档汇总表不重算。 */
+  var LIVE_MS = 5000;
+  var liveTimer = null;
+  /* 实时轮询连续失败时只弹一次错：5 秒一次的红色提示会盖满屏幕，
+     等哪一轮成功再复位。 */
+  var liveFail = false;
 
   /* ---------------- 格式化 ----------------
      null 与 0 必须分得清：0 是「真的是 0」，null 是「没采到」。
@@ -88,11 +101,13 @@ _JS = r'''
 
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
 
-  /* x 轴刻度文案：24 小时看钟点，长区间看月-日 */
+  /* x 轴刻度文案：一天以内的区间看钟点，长区间看月-日 */
   function axisLabel(ts, range) {
     var d = new Date(Number(ts) * 1000);
     if (isNaN(d.getTime())) return '';
-    if (range === '24h') return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    if (range === '24h' || range === '12h' || range === '1h' || range === 'realtime') {
+      return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    }
     return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
   }
 
@@ -294,23 +309,53 @@ _JS = r'''
 
   /* ---------------- 取数 ---------------- */
 
-  function load() {
+  function stopLive() {
+    if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
+  }
+
+  /* 实时档：上一轮请求结束才排下一轮，慢的时候不会堆请求 */
+  function scheduleLive() {
+    stopLive();
+    if (state.range !== 'realtime' || !K.page()) return;
+    liveTimer = setTimeout(function () {
+      liveTimer = null;
+      if (!K.page()) return;
+      if (document.hidden) { scheduleLive(); return; }
+      load(true);
+    }, LIVE_MS);
+  }
+
+  function load(lite) {
     /* 还没选到具体服务器就先不发请求：性能页不接受「全部」，
        传空后端会按全部汇总，出来的数是各服平均，没有意义。 */
     if (!state.server) return Promise.resolve();
-    return K.get(API.perf, { server: state.server, range: state.range }).then(function (res) {
+    stopLive();
+    return K.get(API.perf, {
+      server: state.server,
+      range: state.range,
+      lite: lite ? 1 : ''
+    }).then(function (res) {
       if (!K.page()) return;
       if (!res.ok) {
-        /* 失败不动画面：上一次的图还留在那儿，比清空有用 */
-        WM.toast(res.message || '性能数据读取失败', 'danger');
+        /* 失败不动画面：上一次的图还留在那儿，比清空有用。
+           实时轮询失败不反复弹同一个错，等下一轮自己恢复。 */
+        if (!lite || !liveFail) WM.toast(res.message || '性能数据读取失败', 'danger');
+        liveFail = true;
         return;
       }
+      liveFail = false;
       var d = res.data || {};
       renderNow(d.now);
       drawCharts(d, state.range);
-      renderTable(d.numbers);
+      /* 实时轮询时后端不回 numbers，保留上次画好的汇总表 */
+      if (d.numbers && d.numbers['24h']) renderTable(d.numbers);
     }).catch(function (err) {
-      if (K.page()) WM.toast((err && err.message) || '性能数据读取失败', 'danger');
+      if (!lite || !liveFail) {
+        WM.toast((err && err.message) || '性能数据读取失败', 'danger');
+      }
+      liveFail = true;
+    }).then(function () {
+      scheduleLive();
     });
   }
 
@@ -323,6 +368,16 @@ _JS = r'''
   K.segs('mc-perf-seg', function (v) {
     state.range = v || '30d';
     load();
+  });
+
+  /* 切回标签页时立刻补一次，别等定时器 */
+  function onVisibility() {
+    if (!document.hidden && state.range === 'realtime') load();
+  }
+  document.addEventListener('visibilitychange', onVisibility);
+  WM.onPageCleanup(function () {
+    stopLive();
+    document.removeEventListener('visibilitychange', onVisibility);
   });
 
   K.get(API.meta).then(function (res) {
@@ -358,7 +413,8 @@ def get_html() -> str:
     # 页头：服务器选择器 + 区间分段按钮，两个都放右上角
     actions = (
         '<select class="input" id="stats-server" style="max-width:200px" aria-label="服务器"></select>'
-        + seg([("30d", "30 天"), ("7d", "7 天"), ("24h", "24 小时")],
+        + seg([("30d", "30 天"), ("7d", "7 天"), ("24h", "24 小时"),
+               ("12h", "12 小时"), ("1h", "1 小时"), ("realtime", "实时")],
               "统计区间", on="30d", box_id="mc-perf-seg")
     )
     body = head("性能", "", actions=actions)

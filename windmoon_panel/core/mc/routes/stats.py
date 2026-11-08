@@ -31,7 +31,11 @@ STALE_GAP = 180
 MAX_POINTS = 720
 
 # range 参数 -> 秒数；0 表示全部历史
+# 「实时」不是真·秒级：指标表本来就是一分钟一行，窗口取最近 15 分钟，
+# 前端在这一档上定时重拉（见 stats_perf.py 的 LIVE_MS）。
 RANGE_SECONDS = {
+    "realtime": 15 * 60,
+    "1h": 3600,
     "12h": 12 * 3600,
     "24h": 24 * 3600,
     "7d": 7 * 86400,
@@ -1068,10 +1072,13 @@ def api_performance():
     sids, _server = _selected()
     since, until, range_name = _range_arg("24h")
     latest = _latest(sids)
+    # 实时档前端每几秒拉一次；30 天 / 7 天 / 24 小时那三档汇总不必跟着重算，
+    # 首屏已经画过，轮询带 lite=1 只取曲线和当前状态。
+    lite = (request.args.get("lite") or "").strip() in ("1", "true", "yes")
     return ok(
         range=range_name,
         series=_thin(_series(sids, since, until)),
-        numbers={name: _perf_block(sids, hours) for hours, name in PERF_BLOCKS},
+        numbers={} if lite else {name: _perf_block(sids, hours) for hours, name in PERF_BLOCKS},
         now={
             "uptime": latest.get("uptime") or 0,
             "online": 0 if latest.get("stale") else latest.get("players") or 0,
