@@ -2,16 +2,25 @@
 在线活动页（服务器数据栏目）
 ==============================
 
-回答「人什么时候来、来多久、新来的第一眼看到多少人」。
+上半页是「概览」，下半页是「活动」，两块共用同一个服务器选择器和区间按钮。
+原来独立的「服务器概览」页已经并进来 —— 这两块看的是同一批上报数据，分两个
+页面反而要来回切。
 
-四个视图共用一个 `#mc-av-*` 区域，一次只画一种：
+上半页（概览）：
+
+* **此刻** —— 最新一次上报的数字；
+* **在线趋势** —— 一行折线，高度与性能页的小图一致；
+* **近 7 天** —— 上线玩家数、新增、留存、停机时长；
+* **本周对比上周** —— 周一起算的五项指标。
+
+下半页（活动），四个视图共用一个 `#mc-av-*` 区域，一次只画一种：
 
 * **按天** —— 上线玩家数柱状 + 游戏时长柱状（两个单位，两张图）；
 * **按小时** —— 一天 24 格的分布，看玩家活跃在哪个时段；
 * **日历** —— 最近一个月每天的热力块，缺哪天一眼能看出来；
 * **热力图** —— 星期 × 小时，看「周末晚八点」这类规律。
 
-三个写下来能省事儿的点：
+四个写下来能省事儿的点：
 
 1. **按小时视图必须把 24 个小时补全**。后端只返回「有会话的小时」，缺的小时是
    「真没人上线」而不是「没采到」—— 这里补 0，图才是完整的 24 格。
@@ -19,6 +28,9 @@
    和「星期几 + 几点」，前端只负责上色，不再做一次时区换算。
 3. **「首次进服」单独一张卡**。它统计的是新玩家第一次进服那一刻服务器上有几个
    人 —— 跟上面按区间的活跃度不是一回事，混在一起会被误读成区间指标。
+4. **区间切换只重取需要重取的那半页**。切视图时区间没变，活动数据变了但概览没
+   变（概览的「此刻」「近 7 天」「本周对比」本来就不随区间走），所以只重拉
+   activity 接口。
 """
 
 from ..kit import JS_KIT, card, head, seg
@@ -33,14 +45,19 @@ _JS = r'''
 
   var API = {
     meta: '/api/mc/admin/stats/meta',
+    overview: '/api/mc/admin/stats/overview',
     activity: '/api/mc/admin/stats/activity'
   };
 
+  /* 五个统计页共用同一个 key：在性能页选了某台服，回这页还是那台 */
   var SERVER_KEY = 'mc-stats-server';
+  /* 小图高度跟性能页一样，两页的图看起来才是一套 */
+  var CHART_H = 170;
 
-  var state = { server: 'all', range: '30d', view: 'day' };
+  var state = { server: 'all', range: '7d', view: 'day' };
 
-  /* ---------------- 格式化 ---------------- */
+  /* ---------------- 格式化 ----------------
+     null / undefined / 空串一律算「没数」，不要写 if (!v)：0 是有效值。 */
 
   function isNum(v) {
     return v !== null && v !== undefined && v !== '' && isFinite(Number(v));
@@ -53,6 +70,7 @@ _JS = r'''
     return unit ? s + unit : s;
   }
 
+  /* 秒数 → 「3天4小时」。0 显示「0秒」，null 显示「–」 */
   function fmtSec(v) {
     if (!isNum(v)) return '–';
     var n = Math.max(0, Math.floor(Number(v)));
@@ -67,21 +85,39 @@ _JS = r'''
 
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
 
+  function fmtTime(ts) {
+    if (!isNum(ts) || Number(ts) <= 0) return '';
+    var d = new Date(Number(ts) * 1000);
+    if (isNaN(d.getTime())) return '';
+    return (d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' +
+           pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
   function dayLabel(ts) {
     var d = new Date(Number(ts) * 1000);
     if (isNaN(d.getTime())) return '';
     return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
   }
 
+  /* x 轴刻度：短区间看钟点，长区间看月-日 */
+  function axisLabel(ts, range) {
+    var d = new Date(Number(ts) * 1000);
+    if (isNaN(d.getTime())) return '';
+    if (range === '12h' || range === '24h') {
+      return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    }
+    return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+
+  /* ---------------- 图表库可用性 ---------------- */
   function scReady() {
-    return typeof SC !== 'undefined' && SC && typeof SC.bars === 'function';
+    return typeof SC !== 'undefined' && SC && typeof SC.line === 'function';
   }
 
   function noChart(box) {
-    if (box) {
-      box.innerHTML = '<p class="text-sm muted" style="padding:18px 0;text-align:center">' +
-        '图表库没加载，数据在下面的表格里</p>';
-    }
+    if (!box) return;
+    box.innerHTML = '<p class="text-sm muted" style="padding:18px 0;text-align:center">' +
+      '图表库没加载，数据在下面的表格里</p>';
   }
 
   /* ---------------- 数字卡 ---------------- */
@@ -102,7 +138,133 @@ _JS = r'''
       items.map(function (it) { return tile(it[0], it[1], it[2]); }).join('') + '</div>';
   }
 
-  /* ---------------- 视图切换：识字 ---------------- */
+  /* ================================================================
+     概览（原来的「服务器概览」页）
+     ================================================================ */
+
+  /* ---------------- 此刻 ---------------- */
+
+  function renderNow(n) {
+    n = n || {};
+    var lp = n.last_peak || {}, bp = n.best_peak || {};
+    tiles('mc-ov-now', [
+      ['当前在线', K.esc(f(n.online, 0, '人'))],
+      ['已运行时长', K.esc(fmtSec(n.uptime))],
+      ['48 小时峰值', K.esc(f(lp.value, 0, '人')), fmtTime(lp.ts)],
+      ['历史最高在线', K.esc(f(bp.value, 0, '人')), fmtTime(bp.ts)],
+      ['累计玩家数', K.esc(f(n.total_players, 0, '人')), '去重后的历史玩家数'],
+      ['活跃玩家', K.esc(f(n.regular_players, 0, '人')), '活跃指数 ≥ 2'],
+      ['上线次数', K.esc(f(n.sessions, 0))],
+      ['平均每次在线', K.esc(fmtSec(n.avg_session))],
+      ['人均游戏时长', K.esc(fmtSec(n.playtime_per_player))],
+      ['总游戏时长', K.esc(fmtSec(n.playtime))]
+    ]);
+
+    /* 数据过期时给一句提示：面板还活着但桥上不来的时候，数字会一直是旧的 */
+    var note = document.getElementById('mc-ov-stale');
+    if (note) {
+      if (n.stale) {
+        note.hidden = false;
+        note.textContent = '最近一次上报是 ' + (fmtTime(n.last_ts) || '很久以前') +
+          '，桥插件可能没连上，上面的数字是那一刻的。';
+      } else {
+        note.hidden = true;
+      }
+    }
+  }
+
+  /* ---------------- 在线趋势 ---------------- */
+
+  function pointsOf(series, key) {
+    var out = [];
+    for (var i = 0; i < series.length; i++) {
+      var y = (series[i] || {})[key];
+      if (!isNum(y)) continue;
+      out.push({ x: Number(series[i].ts), y: Number(y) });
+    }
+    return out;
+  }
+
+  /* 单张折线，画法跟性能页的小图一致：一条线、一个单位、4 条横向刻度 */
+  function drawTrend(d, range) {
+    var box = document.getElementById('mc-ov-players');
+    if (!box) return;
+    if (!scReady()) { noChart(box); return; }
+    var pts = pointsOf((d && d.series) || [], 'players');
+    SC.line(box, {
+      series: [{ name: '在线玩家', points: pts, color: 'var(--primary)' }],
+      unit: '人',
+      height: CHART_H,
+      yTicks: 4,
+      xLabels: pts.map(function (p) { return axisLabel(p.x, range); })
+    });
+  }
+
+  /* ---------------- 近 7 天 ---------------- */
+
+  function renderLast7(d) {
+    d = d || {};
+    tiles('mc-ov-last7', [
+      ['上线玩家数', K.esc(f(d.unique_players, 0, '人'))],
+      ['日均上线玩家数', K.esc(f(d.unique_per_day, 1))],
+      ['新增玩家', K.esc(f(d.new_players, 0, '人'))],
+      ['留存率', K.esc(f(d.retention, 1, '%')), '新玩家后来又上线'],
+      ['平均 TPS', K.esc(f(d.avg_tps, 2))],
+      ['停机时长', K.esc(fmtSec(d.downtime)), '按分钟数据中断的时间估算']
+    ]);
+  }
+
+  /* ---------------- 本周 vs 上周 ---------------- */
+
+  function deltaHtml(row) {
+    if (!isNum(row.delta)) return '<span class="muted">–</span>';
+    var d = Number(row.delta);
+    if (d === 0) return '<span class="muted">持平</span>';
+    var up = d > 0;
+    /* 平均延迟涨了不是好事，但这里只表达「涨/跌」，好坏交给读者判断 */
+    var color = up ? 'var(--ok)' : 'var(--danger)';
+    var text = (up ? '+' : '') + (isNum(row.delta_pct)
+      ? f(row.delta, Math.abs(d) < 10 ? 1 : 0) : f(row.delta, 0));
+    var pct = isNum(row.delta_pct) ? '（' + (up ? '+' : '') + f(row.delta_pct, 1) + '%）' : '';
+    return '<span style="color:' + color + '">' + K.esc(text) + K.esc(pct) + '</span>';
+  }
+
+  function fmtCell(label, v) {
+    if (!isNum(v)) return '–';
+    if (label === '游戏时长') return fmtSec(v);
+    if (label === '平均延迟') return f(v, 1, 'ms');
+    return f(v, 0);
+  }
+
+  function renderWeeks(w) {
+    var box = document.getElementById('mc-ov-weeks');
+    if (!box) return;
+    w = w || {};
+    var rows = w.rows || [];
+    if (!rows.length) {
+      box.innerHTML = '<p class="text-sm muted" style="padding:14px 0">暂无数据</p>';
+      return;
+    }
+    var headHtml = '<tr><th>指标</th><th class="right">上周</th>' +
+                   '<th class="right">本周</th><th class="right">变化</th></tr>';
+    var bodyHtml = rows.map(function (r) {
+      return '<tr><td>' + K.esc(r.label) + '</td>' +
+        '<td class="right">' + K.esc(fmtCell(r.label, r.prev)) + '</td>' +
+        '<td class="right">' + K.esc(fmtCell(r.label, r.cur)) + '</td>' +
+        '<td class="right">' + deltaHtml(r) + '</td></tr>';
+    }).join('');
+    var range = '';
+    if (w.current && w.current.start) {
+      range = '本周从 ' + fmtTime(w.current.start) + ' 起算';
+    }
+    box.innerHTML = (range ? '<p class="hint" style="margin-bottom:8px">' + K.esc(range) + '</p>' : '') +
+      '<div class="table-wrap"><table class="table"><thead>' + headHtml +
+      '</thead><tbody>' + bodyHtml + '</tbody></table></div>';
+  }
+
+  /* ================================================================
+     活动
+     ================================================================ */
 
   var VIEWS = {
     day:      { t1: '每日上线玩家数', u1: '人', t2: '每日游戏时长', u2: '小时' },
@@ -126,8 +288,6 @@ _JS = r'''
       if (u2) u2.textContent = cfg.u2;
     }
   }
-
-  /* ---------------- 画图 ---------------- */
 
   function drawActivity(view, series) {
     series = series || [];
@@ -265,13 +425,15 @@ _JS = r'''
       state.server = sel.value || 'all';
       try { localStorage.setItem(SERVER_KEY, state.server); } catch (e) {}
       paintNote();
-      load();
+      loadAll();
     });
   }
 
-  /* ---------------- 取数 ---------------- */
+  /* ---------------- 取数 ----------------
+     两个接口对区间都认同一套名字（12h/24h/7d/30d/all）。
+     概览的「此刻」「近 7 天」「本周对比」本身不随区间变，所以切视图时不用重拉。 */
 
-  function load() {
+  function loadActivity() {
     return K.get(API.activity, {
       server: state.server, range: state.range, view: state.view
     }).then(function (res) {
@@ -286,6 +448,38 @@ _JS = r'''
     });
   }
 
+  function loadAll() {
+    var q = { server: state.server, range: state.range };
+    return Promise.all([
+      K.get(API.overview, q),
+      K.get(API.activity, { server: state.server, range: state.range, view: state.view })
+    ]).then(function (res) {
+      if (!K.page()) return;
+      var ov = res[0] || {}, av = res[1] || {};
+
+      if (ov.ok) {
+        var o = ov.data || {};
+        renderNow(o.numbers);
+        drawTrend(o, state.range);
+        renderLast7(o.last7);
+        renderWeeks(o.weeks);
+      } else {
+        WM.toast(ov.message || '概览数据读取失败', 'danger');
+      }
+
+      if (av.ok) {
+        var a = av.data || {};
+        drawActivity(a.view || state.view, a.series);
+        renderBlocks(a.numbers);
+        renderInsights(a.insights);
+      } else {
+        WM.toast(av.message || '活动数据读取失败', 'danger');
+      }
+    }).catch(function (err) {
+      if (K.page()) WM.toast((err && err.message) || '数据读取失败', 'danger');
+    });
+  }
+
   /* ---------------- 启动 ---------------- */
 
   try {
@@ -296,21 +490,21 @@ _JS = r'''
 
   K.segs('mc-av-view', function (v) {
     state.view = v || 'day';
-    load();
+    loadActivity();
   });
   K.segs('mc-av-seg', function (v) {
-    state.range = v || '30d';
-    load();
+    state.range = v || '7d';
+    loadAll();
   });
 
   K.get(API.meta).then(function (res) {
     if (!K.page()) return;
     if (!res.ok) WM.toast(res.message || '服务器列表读取失败', 'danger');
     else fillServers((res.data || {}).servers);
-    return load();
+    return loadAll();
   }).catch(function (err) {
     if (K.page()) WM.toast((err && err.message) || '服务器列表读取失败', 'danger');
-    load();
+    loadAll();
   });
 })();
 '''
@@ -338,15 +532,38 @@ def _chart_box(cid: str, title: str, unit: str, *, wrap_id: str = "",
 def get_html() -> str:
     actions = (
         '<select class="input" id="stats-server" style="max-width:200px" aria-label="服务器"></select>'
-        + seg([("24h", "24 小时"), ("7d", "7 天"), ("30d", "30 天"), ("all", "全部")],
-              "统计区间", on="30d", box_id="mc-av-seg")
+        + seg([("12h", "12 小时"), ("24h", "24 小时"), ("7d", "7 天"),
+               ("30d", "30 天"), ("all", "全部")],
+              "统计区间", on="7d", box_id="mc-av-seg")
     )
-    body = head("在线活动", "人什么时候来、来多久、新来的第一眼看到多少人", actions=actions)
+    body = head("在线活动", "此刻状态、在线趋势、近七天与本周对比，以及人什么时候来、来多久",
+                actions=actions)
 
+    # 0) 「全部服务器」的说明 + 数据过期提示
     body += ('<div id="mc-av-note" class="hint" style="margin:-4px 0 12px">'
-             '全部服务器：上线记录按玩家去重合并，同一人在两台服上线只算一次。</div>')
+             '全部服务器：在线人数为各服相加，上线记录按玩家去重合并。'
+             '同一人在两台服上线只算一次。</div>'
+             '<div id="mc-ov-stale" class="hint" style="margin:-4px 0 12px" hidden></div>')
 
-    # 1) 分布图：视图切换放在卡片头上
+    # 1) 概览：此刻
+    body += card("此刻", "来自最新一次上报。",
+                 icon="dashboard", body_id="mc-ov-now")
+
+    # 2) 概览：在线趋势 + 近 7 天（左边折线，右边数字格）
+    body += (
+        '<div class="grid split-r" style="gap:12px">'
+        + card("在线趋势", "区间由右上角按钮决定。",
+               icon="line-chart", body=_chart_box("mc-ov-players", "在线玩家", "人"))
+        + card("近 7 天", "上线玩家数、新增、留存与稳定性；不随上方区间切换。",
+               icon="calendar", body_id="mc-ov-last7")
+        + '</div>'
+    )
+
+    # 3) 概览：本周 vs 上周
+    body += card("本周对比上周", "周一起算；延迟涨跌不代表好坏，自己判断。",
+                 icon="bar-chart", body_id="mc-ov-weeks")
+
+    # 4) 活动：分布图，视图切换放在卡片头上
     view_seg = seg([("day", "按天"), ("hour", "按小时"), ("calendar", "日历"),
                     ("punch", "热力图")],
                    "视图", on="day", box_id="mc-av-view")
@@ -359,11 +576,11 @@ def get_html() -> str:
             _chart_box("mc-av-chart2", "每日游戏时长", "小时",
                        wrap_id="mc-av-wrap2", title_id="mc-av-t2", unit_id="mc-av-u2")))
 
-    # 2) 区间概况
+    # 5) 活动：区间概况
     body += card("活跃概况", "30 天 / 7 天 / 24 小时三档，不随上方区间切换变化。",
                  icon="tachometer", body_id="mc-av-blocks")
 
-    # 3) 首次进服
+    # 6) 活动：首次进服
     body += card("首次进服", "新玩家第一次进服时的情况；不随上方区间切换。",
                  icon="user-plus", body_id="mc-av-insights")
 

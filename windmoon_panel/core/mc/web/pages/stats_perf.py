@@ -2,7 +2,7 @@
 性能页（服务器数据栏目）
 =========================
 
-把 `server_metric` 里「一分钟一条」的记录摊成七张独立小图，再加一张三档区间的
+把 `server_metric` 里「一分钟一条」的记录摊成八张独立小图，再加一张三档区间的
 汇总表，最上面一排是此刻的实时状态。
 
 三件事值得写下来：
@@ -13,7 +13,7 @@
    mspt，这里曾用 `1000/tps` 充数；现在 `stats.metric_series` 已经带出
    `mspt_avg`，不要再改回去。
 
-2. **七个单位不合轴**。TPS 是 0–20 的计数、CPU 是百分比、内存/磁盘是 MB、
+2. **八个单位不合轴**。TPS 是 0–20 的计数、CPU 是百分比、内存/磁盘是 MB、
    延迟/MSPT 是 ms —— 混在一张图里，量纲大的那条会把别的压成一条贴着底的
    直线，比不看还糟。所以每张图一个指标、一个单位，2 列网格排开，窄屏自动落成 1 列。
 
@@ -146,29 +146,30 @@ _JS = r'''
     '</div>';
   }
 
-  /* ---------------- 七张指标图 ----------------
+  /* ---------------- 八张指标图 ----------------
      每张图：一个字段、一个单位、一种颜色。pick 返回 null 的点直接跳过，
-     不补 0 —— 补 0 会把断线画成「掉到底」，那是两回事。 */
+     不补 0 —— 补 0 会把断线画成「掉到底」，那是两回事。
+     数组顺序跟页面上摆的顺序一致（两列布局，一对一对看）。 */
 
   var CHARTS = [
     { id: 'players', title: '在线玩家', unit: '人', digits: 0, color: 'var(--primary)',
       pick: function (p) { return p.players; } },
+    { id: 'ping', title: '平均延迟', unit: 'ms', digits: 0, color: 'var(--warn)',
+      pick: function (p) { return p.ping_avg; } },
     { id: 'tps', title: 'TPS', unit: 'TPS', digits: 2, color: 'var(--ok)', max: 20,
       pick: function (p) { return p.tps; } },
     { id: 'mspt', title: 'MSPT', unit: 'ms', digits: 1, color: 'var(--warn)',
       pick: function (p) { return p.mspt; } },
     { id: 'cpu', title: 'CPU', unit: '%', digits: 1, color: 'var(--danger)', max: 100,
       pick: function (p) { return p.cpu; } },
-    { id: 'ram', title: '内存占用', unit: 'MB', digits: 0, color: 'var(--primary)',
-      pick: function (p) { return p.ram_used; } },
-    { id: 'disk', title: '磁盘剩余', unit: 'GB', digits: 1, color: 'var(--muted)',
-      pick: function (p) { return isNum(p.disk_free) ? Number(p.disk_free) / 1024 : null; } },
-    { id: 'ping', title: '平均延迟', unit: 'ms', digits: 0, color: 'var(--warn)',
-      pick: function (p) { return p.ping_avg; } },
     /* 温度不是所有平台都读得到：插件拿不到就不上报，这里 pick 返回 null，
        曲线断在那儿（不是画成 0 度）。 */
     { id: 'temp', title: 'CPU 温度', unit: '°C', digits: 1, color: 'var(--danger)',
-      pick: function (p) { return p.cpu_temp; } }
+      pick: function (p) { return p.cpu_temp; } },
+    { id: 'ram', title: '内存占用', unit: 'MB', digits: 0, color: 'var(--primary)',
+      pick: function (p) { return p.ram_used; } },
+    { id: 'disk', title: '磁盘剩余', unit: 'GB', digits: 1, color: 'var(--muted)',
+      pick: function (p) { return isNum(p.disk_free) ? Number(p.disk_free) / 1024 : null; } }
   ];
 
   function pointsOf(series, pick, digits) {
@@ -366,16 +367,18 @@ def get_html() -> str:
         icon="server", body_id="mc-perf-now",
     )
 
-    # 2) 七张独立小图：一张图一个单位，别混轴
+    # 2) 八张独立小图：一张图一个单位，别混轴；顺序按「对儿」排，见 CHARTS 上方的注释
+    # 两列布局，按对儿排：人数和延迟（体验）、MSPT 和 TPS（tick）、
+    # CPU 和温度（同一个东西的负载和热度）、内存和磁盘（容量）压在最底下
     charts = (
         _chart_box("players", "在线玩家", "人")
+        + _chart_box("ping", "平均延迟", "ms")
         + _chart_box("tps", "TPS", "TPS")
         + _chart_box("mspt", "MSPT", "ms")
         + _chart_box("cpu", "CPU", "%")
-        + _chart_box("ram", "内存占用", "MB")
-        + _chart_box("disk", "磁盘剩余", "MB")
-        + _chart_box("ping", "平均延迟", "ms")
         + _chart_box("temp", "CPU 温度", "°C")
+        + _chart_box("ram", "内存占用", "MB")
+        + _chart_box("disk", "磁盘剩余", "GB")
     )
     charts_body = '<div class="grid cols-2" style="gap:12px">%s</div>' % charts
     body += card(
