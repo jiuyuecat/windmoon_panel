@@ -446,7 +446,6 @@ def _last7(sids: Sequence[str]) -> Dict[str, Any]:
         "new_players": facts["new_players"],
         "retention": _retention_rate(facts["rows"], since, now),
         "avg_tps": _avg_of(points, "tps"),
-        "low_tps": _low_tps(sids, since, now),
         "downtime": _downtime(sids, since, now),
     }
 
@@ -1081,6 +1080,11 @@ def api_performance():
 # ======================================================================
 
 def api_plugins():
+    """插件清单。`server` 只影响 items（列表和概况数字），
+
+    各服插件数（`servers`）永远按全部服务器算 —— 那张饼图的作用就是横向比
+    「哪台服装得多」，跟着选择器走就没有比较对象了。
+    """
     sids, server = _selected()
     names = _server_names()
     rows = stats.plugins("" if server == "all" else server) or []
@@ -1096,10 +1100,14 @@ def api_plugins():
             "updated_at": int(row.get("updated_at") or 0),
         })
     items.sort(key=lambda x: (x["server_name"], x["name"]))
+    # 各服插件数：固定按全部服务器统计，与 items 的筛选无关
+    all_rows = stats.plugins("") or []
     servers = []
-    for sid in sids:
+    for s in _servers():
+        sid = str(s.get("id"))
         servers.append({"id": sid, "name": names.get(sid, sid),
-                        "count": sum(1 for i in items if i["server_id"] == sid)})
+                        "count": sum(1 for r in all_rows
+                                     if str(r.get("server_id") or "") == sid)})
     return ok(items=items, total=len(items), servers=servers,
               enabled=sum(1 for i in items if i["enabled"]))
 

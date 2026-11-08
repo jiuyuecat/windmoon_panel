@@ -376,7 +376,6 @@ _JS = r'''
         tile('人均游戏时长', fmtSec(t.playtime_avg), '全部玩家平均') +
         tile('挂机占比', fmtPct(t.afk_pct), '挂机时长占比') +
         tile('活跃玩家人均游戏时长', fmtSec(t.regular_playtime_avg), '只算活跃玩家') +
-        tile('活跃玩家平均每次在线', fmtSec(t.regular_avg_session), '单次进服平均时长') +
         tile('活跃玩家挂机占比', fmtPct(t.regular_afk_pct), '只算活跃玩家') +
       '</div>';
     }
@@ -384,7 +383,7 @@ _JS = r'''
     var ibox = document.getElementById('mc-base-insights');
     if (ibox) {
       var ins = d.insights || {};
-      ibox.innerHTML = '<div class="grid cols-2" style="gap:12px">' +
+      ibox.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
         tile('新玩家转为活跃玩家', f(ins.new_to_regular, 0), '注册后活跃度达标的人数') +
         tile('活跃玩家转为不活跃', f(ins.regular_to_inactive, 0), '曾经活跃、现在掉出活跃档') +
       '</div>';
@@ -1275,10 +1274,13 @@ def get_html() -> str:
         + card("当前玩家数", "此刻五档分组各有多少人。",
                icon="pie-chart", body_id="mc-base-pie")
         + '</div>'
+        # 趋势格子多、流动只有两格：3:2 分栏，流动挨在趋势右边，不单独占一行
+        + '<div class="grid split-r" style="gap:12px">'
         + card("趋势", "总体与活跃玩家的时长、上线次数与挂机占比。",
                icon="trending-up", body_id="mc-base-trends")
         + card("流动", "分组之间的流动：新玩家转为活跃、老玩家掉档。",
                icon="shuffle", body_id="mc-base-insights")
+        + '</div>'
     )
 
     # ---- retention 玩家留存 ----

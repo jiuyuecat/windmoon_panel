@@ -6,9 +6,9 @@
 
 写这个页面时的四个决定：
 
-1. **在线人数和 TPS 分两张图画**。TPS 上限 20、在线人数几十上百，塞一张图里
-   要么 TPS 贴着底看不见，要么把人数压成一根线。契约里 `series` 同时给了
-   `players` 和 `tps`，但一张图只能有一个刻度。
+1. **趋势图只画在线人数**。TPS 上限 20、在线人数几十上百，塞一张图里要么 TPS
+   贴着底看不见，要么把人数压成一根线；拆两张图又占地方，所以 TPS 趋势交给
+   性能页看（那边一张图一个指标，刻度天然是对的）。
 2. **峰值分「上次」和「历史」两个数**。契约规定 `last_peak` 取最近 48 小时、
    `best_peak` 取全历史 —— 前者回答「这两天最多几个人」，后者回答「这台服最高
    光过多少人」，混成一个数就都答不准。
@@ -159,12 +159,6 @@ _JS = r'''
     return out;
   }
 
-  function maxY(pts, floor) {
-    var m = null;
-    for (var i = 0; i < pts.length; i++) if (m === null || pts[i].y > m) m = pts[i].y;
-    return m === null ? floor : Math.max(floor, m);
-  }
-
   function drawOne(id, title, pts, range, opt) {
     var box = document.getElementById(id);
     if (!box) return;
@@ -183,12 +177,8 @@ _JS = r'''
 
   function drawCharts(d, range) {
     var series = (d && d.series) || [];
-    var players = pointsOf(series, 'players');
-    var tps = pointsOf(series, 'tps');
-    drawOne('mc-ov-players', '在线玩家', players, range,
+    drawOne('mc-ov-players', '在线玩家', pointsOf(series, 'players'), range,
             { color: 'var(--primary)', unit: '人', height: 210 });
-    drawOne('mc-ov-tps', 'TPS', tps, range,
-            { color: 'var(--ok)', unit: 'TPS', height: 210, yMax: maxY(tps, 20) });
   }
 
   /* ---------------- 近 7 天 ---------------- */
@@ -201,7 +191,6 @@ _JS = r'''
       ['新增玩家', K.esc(f(d.new_players, 0, '人'))],
       ['留存率', K.esc(f(d.retention, 1, '%')), '新玩家后来又上线'],
       ['平均 TPS', K.esc(f(d.avg_tps, 2))],
-      ['低 TPS 时长', K.esc(f(d.low_tps, 0)), '低于 15 TPS 的分钟数'],
       ['停机时长', K.esc(fmtSec(d.downtime)), '按分钟数据中断的时间估算']
     ]);
   }
@@ -351,24 +340,22 @@ def get_html() -> str:
 
     # 0) 「全部服务器」的说明 + 数据过期提示
     body += ('<div id="mc-ov-note" class="hint" style="margin:-4px 0 12px">'
-             '全部服务器：在线人数为各服相加，TPS / 延迟等指标取平均。</div>'
+             '全部服务器：在线人数为各服相加。</div>'
              '<div id="mc-ov-stale" class="hint" style="margin:-4px 0 12px" hidden></div>')
 
     # 1) 此刻
     body += card("此刻", "来自最新一次上报。",
                  icon="dashboard", body_id="mc-ov-now")
 
-    # 2) 趋势：人数与 TPS 分开，避免混轴
-    body += card(
-        "在线趋势", "区间由右上角按钮决定；人数与 TPS 刻度不同，分两张图。",
-        icon="line-chart",
-        body='<div class="grid cols-2" style="gap:12px">%s%s</div>' % (
-            _chart_box("mc-ov-players", "在线玩家", "人"),
-            _chart_box("mc-ov-tps", "TPS", "TPS")))
-
-    # 3) 近 7 天
-    body += card("近 7 天", "上线玩家数、新增、留存与稳定性；不随上方区间切换。",
-                 icon="calendar", body_id="mc-ov-last7")
+    # 2) 趋势 + 近 7 天：左边在线玩家折线，右边近 7 天数字格
+    body += (
+        '<div class="grid split-r" style="gap:12px">'
+        + card("在线趋势", "区间由右上角按钮决定。",
+               icon="line-chart", body=_chart_box("mc-ov-players", "在线玩家", "人"))
+        + card("近 7 天", "上线玩家数、新增、留存与稳定性；不随上方区间切换。",
+               icon="calendar", body_id="mc-ov-last7")
+        + '</div>'
+    )
 
     # 4) 本周 vs 上周
     body += card("本周对比上周", "周一起算；延迟涨跌不代表好坏，自己判断。",

@@ -14,7 +14,8 @@
    不存在「删掉的插件还留着」。
 3. **没有版本号就显示「–」**。老插件、自己写的插件未必报 version，空字符串不
    等于「版本是空」，所以统一转成「–」。
-4. **只有一台服的时候不画饼**。一个扇区的饼没有信息量，隐藏掉。
+4. **各服插件数固定按全部服务器统计**。那张饼的作用是横向比「哪台服装得多」，
+   跟着右上角的选择器走就没有比较对象了，所以它不随选择变化、也一直显示。
 """
 
 from ..kit import JS_KIT, card, head, search_box, seg
@@ -34,7 +35,7 @@ _JS = r'''
 
   var SERVER_KEY = 'mc-stats-server';
 
-  var state = { server: 'all', filter: 'all', keyword: '' };
+  var state = { server: '', filter: 'all', keyword: '' };
   var rows = [];      /* 服务端给的整份插件表，搜索 / 筛选都在这上面做 */
   var servers = [];   /* [{id, name, count}]，用于饼图和「服务器」列 */
 
@@ -71,12 +72,10 @@ _JS = r'''
     if (!box) return;
     var total = Number(data.total || 0);
     var enabled = Number(data.enabled || 0);
-    var list = data.servers || [];
     box.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
       tile('插件总数', K.esc(String(total)), '跨服按 服务器 + 插件名 去重') +
       tile('已启用', K.esc(String(enabled))) +
       tile('已禁用', K.esc(String(Math.max(0, total - enabled)))) +
-      tile('有数据的服务器', K.esc(String(list.length)) + ' 台') +
     '</div>';
   }
 
@@ -86,9 +85,14 @@ _JS = r'''
     var box = document.getElementById('mc-pl-chart');
     var wrap = document.getElementById('mc-pl-pie-wrap');
     if (!box) return;
+    /* 这张卡一直显示：切换服务器时饼图内容不变（后端固定按全部服务器统计），
+       只有一台服时它就是一个整圆，也不是没信息量 —— 至少能看出各服占比。 */
     var list = (data.servers || []).filter(function (s) { return Number(s.count) > 0; });
-    if (wrap) wrap.hidden = (list.length < 2);
-    if (list.length < 2) { box.innerHTML = ''; return; }
+    if (wrap) wrap.hidden = false;
+    if (!list.length) {
+      box.innerHTML = '<p class="text-sm muted" style="padding:14px 0">还没有插件数据</p>';
+      return;
+    }
     if (!scReady()) {
       box.innerHTML = '<p class="text-sm muted" style="padding:14px 0">图表库没加载</p>';
       return;
@@ -144,29 +148,28 @@ _JS = r'''
 
   /* ---------------- 服务器选择器 ---------------- */
 
-  function paintNote() {
-    var el = document.getElementById('mc-pl-note');
-    if (el) el.hidden = (state.server !== 'all');
-  }
-
+  /* 选择器只列具体服务器：插件清单是按服上报的，「全部」只是把几份清单拼在一起，
+     看不出哪台服装了什么。 */
   function fillServers(list) {
     var sel = document.getElementById('stats-server');
     if (!sel) return;
     list = list || [];
-    sel.innerHTML = '<option value="all">全部服务器</option>' + list.map(function (s) {
+    if (!list.length) {
+      sel.innerHTML = '<option value="">暂无服务器</option>';
+      return;
+    }
+    sel.innerHTML = list.map(function (s) {
       return '<option value="' + K.esc(s.id) + '">' + K.esc(s.name || s.id) + '</option>';
     }).join('');
     var exists = false;
     for (var i = 0; i < list.length; i++) {
       if (String(list[i].id) === String(state.server)) { exists = true; break; }
     }
-    if (state.server !== 'all' && !exists) state.server = 'all';
+    if (!exists) state.server = String(list[0].id);
     sel.value = state.server;
-    paintNote();
     sel.addEventListener('change', function () {
-      state.server = sel.value || 'all';
+      state.server = sel.value || String(list[0].id);
       try { localStorage.setItem(SERVER_KEY, state.server); } catch (e) {}
-      paintNote();
       load();
     });
   }
@@ -174,6 +177,7 @@ _JS = r'''
   /* ---------------- 取数 ---------------- */
 
   function load() {
+    if (!state.server) return Promise.resolve();
     return K.get(API.plugins, { server: state.server }).then(function (res) {
       if (!K.page()) return;
       if (!res.ok) { WM.toast(res.message || '插件数据读取失败', 'danger'); return; }
@@ -192,9 +196,8 @@ _JS = r'''
 
   try {
     var saved = localStorage.getItem(SERVER_KEY);
-    if (saved) state.server = saved;
+    if (saved && saved !== 'all') state.server = saved;
   } catch (e) {}
-  paintNote();
 
   K.segs('mc-pl-filter', function (v) {
     state.filter = v || 'all';
@@ -223,26 +226,20 @@ def get_html() -> str:
     actions = (
         '<select class="input" id="stats-server" style="max-width:200px" aria-label="服务器"></select>'
     )
-    body = head("插件概览", "每台服务器装了哪些插件、版本多少、开着还是关着", actions=actions)
-
-    body += ('<div id="mc-pl-note" class="hint" style="margin:-4px 0 12px">'
-             '全部服务器：同一插件在多台服上各算一条。</div>')
+    body = head("插件概览", "", actions=actions)
 
     # 1) 数字
-    body += card("概况", "来自桥插件最近一次上报；重载后整份覆盖。",
-                 icon="puzzle-piece", body_id="mc-pl-now")
+    body += card("概况", "", icon="puzzle-piece", body_id="mc-pl-now")
 
     # 2) 各服分布
-    body += card("各服插件数", "只有一台服时这张图没有信息量，会自动隐藏。",
-                 icon="server",
+    body += card("各服插件数", "", icon="server",
                  body='<div id="mc-pl-pie-wrap"><div id="mc-pl-chart"></div></div>')
 
     # 3) 列表
     tools = search_box("mc-list-q", "搜索插件 / 版本 / 服务器…")
     tools += seg([("all", "全部"), ("on", "已启用"), ("off", "已禁用")],
                  "状态", on="all", box_id="mc-pl-filter")
-    body += card("插件列表", "筛选在浏览器里做，切状态不发请求。",
-                 icon="list", actions=tools, body_id="mc-pl-table")
+    body += card("插件列表", "", icon="list", actions=tools, body_id="mc-pl-table")
 
     return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
         STATS_CSS, body, STATS_JS, _JS)
