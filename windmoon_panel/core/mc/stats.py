@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS server_metric (
     ping_min    REAL,
     ping_avg    REAL,
     ping_max    REAL,
+    cpu_temp    REAL,
     samples     INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY (server_id, minute)
 );
@@ -84,6 +85,7 @@ CREATE TABLE IF NOT EXISTS server_metric_hour (
     uptime_max    INTEGER,
     ping_avg      REAL,
     ping_max      REAL,
+    cpu_temp_avg  REAL,
     online        INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (server_id, hour)
 );
@@ -103,6 +105,7 @@ CREATE TABLE IF NOT EXISTS server_metric_day (
     uptime_max    INTEGER,
     ping_avg      REAL,
     ping_max      REAL,
+    cpu_temp_avg  REAL,
     online        INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (server_id, day)
 );
@@ -119,6 +122,7 @@ CREATE TABLE IF NOT EXISTS player_session (
     playtime      INTEGER NOT NULL DEFAULT 0,
     afk           INTEGER NOT NULL DEFAULT 0,
     join_address  TEXT    NOT NULL DEFAULT '',
+    world         TEXT    NOT NULL DEFAULT '',
     ping_min      REAL,
     ping_avg      REAL,
     ping_max      REAL,
@@ -196,12 +200,38 @@ def _exec_read(fn):
 def init_schema() -> None:
     def _run(conn):
         conn.executescript(SCHEMA)
+        _add_missing_columns(conn)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
 
     _exec_write(_run)
     if _log:
         _log.info(f"mc_stats 数据库就绪: {_DB_PATH}")
+
+
+# 老库补列：`CREATE TABLE IF NOT EXISTS` 不会给已存在的表加列，3.12.1 之前建的
+# 统计库里没有温度字段，靠这张表在启动时 ALTER 补齐。新增列一律写在这里。
+_ADDED_COLUMNS = (
+    ("server_metric", "cpu_temp", "cpu_temp REAL"),
+    ("server_metric_hour", "cpu_temp_avg", "cpu_temp_avg REAL"),
+    ("server_metric_day", "cpu_temp_avg", "cpu_temp_avg REAL"),
+    # 会话页「玩得最多的世界」用；桥 3.0.1 起进服帧才带 world，老数据是空串
+    ("player_session", "world", "world TEXT NOT NULL DEFAULT ''"),
+)
+
+
+def _add_missing_columns(conn) -> None:
+    for table, column, ddl in _ADDED_COLUMNS:
+        try:
+            have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        except sqlite3.Error:
+            continue                      # 表还没建出来（理论上不会）
+        if column not in have:
+            try:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {ddl}")
+            except sqlite3.Error:
+                # 并发加载时可能已经补上了，不阻断启动
+                pass
 
 
 def now() -> int:
@@ -274,6 +304,7 @@ def add_metric(server_id: str, payload: Dict[str, Any], ts: Optional[int] = None
     pmin = _f(payload.get("ping_min"))
     pavg = _f(payload.get("ping_avg"))
     pmax = _f(payload.get("ping_max"))
+    cpu_temp = _f(payload.get("cpu_temp"))
 
     def _run(conn):
         row = conn.execute(
@@ -283,10 +314,10 @@ def add_metric(server_id: str, payload: Dict[str, Any], ts: Optional[int] = None
             conn.execute(
                 "INSERT INTO server_metric(server_id, minute, players, max_players, tps,"
                 " mspt_avg, mspt_95, mspt_jitter, cpu, ram_used, ram_max, disk_free,"
-                " uptime, ping_min, ping_avg, ping_max, samples)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
+                " uptime, ping_min, ping_avg, ping_max, cpu_temp, samples)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)",
                 (sid, m, players, max_players, tps, mspt, mspt95, jitter, cpu,
-                 ram_used, ram_max, disk_free, uptime, pmin, pavg, pmax))
+                 ram_used, ram_max, disk_free, uptime, pmin, pavg, pmax, cpu_temp))
             return
         samples = int(row["samples"] or 0) + 1
         # 分钟内的 ping 用「最小值最小、最大值最大、平均值滚动」合并
@@ -305,13 +336,14 @@ def add_metric(server_id: str, payload: Dict[str, Any], ts: Optional[int] = None
             " mspt_jitter=COALESCE(?, mspt_jitter), cpu=COALESCE(?, cpu),"
             " ram_used=COALESCE(?, ram_used), ram_max=COALESCE(?, ram_max),"
             " disk_free=COALESCE(?, disk_free), uptime=COALESCE(?, uptime),"
-            " ping_min=?, ping_avg=?, ping_max=?, samples=?"
+            " ping_min=?, ping_avg=?, ping_max=?, cpu_temp=COALESCE(?, cpu_temp),"
+            " samples=?"
             " WHERE server_id=? AND minute=?",
             (max(int(row["players"] or 0), players),
              max(int(row["max_players"] or 0), max_players),
              tps if tps is not None else None,
              mspt, mspt95, jitter, cpu, ram_used, ram_max, disk_free, uptime,
-             merged_min, merged_avg, merged_max, samples, sid, m))
+             merged_min, merged_avg, merged_max, cpu_temp, samples, sid, m))
 
     _exec_write(_run)
 
@@ -337,7 +369,8 @@ def _max_opt(a, b):
 # ======================================================================
 
 def open_session(server_id: str, player_uuid: str, player_name: str,
-                 join_address: str = "", ts: Optional[int] = None) -> Optional[int]:
+                 join_address: str = "", world: str = "",
+                 ts: Optional[int] = None) -> Optional[int]:
     """开始一次会话。同一玩家在该服还有未结束的会话时先关掉它（异常补登）。"""
     sid = str(server_id or "")
     uuid = str(player_uuid or "")
@@ -358,8 +391,10 @@ def open_session(server_id: str, player_uuid: str, player_name: str,
             (sid, uuid)).fetchone() is None else 0
         cur = conn.execute(
             "INSERT INTO player_session(server_id, player_uuid, player_name, start_ts,"
-            " join_address, first_session, created_at) VALUES(?,?,?,?,?,?,?)",
-            (sid, uuid, name, start, str(join_address or ""), first, now()))
+            " join_address, world, first_session, created_at)"
+            " VALUES(?,?,?,?,?,?,?,?)",
+            (sid, uuid, name, start, str(join_address or ""), str(world or ""),
+             first, now()))
         return int(cur.lastrowid)
 
     return _exec_write(_run)
@@ -472,7 +507,7 @@ def _bucket_add(bucket: Dict[str, Any], row) -> None:
     bucket["players_max"] = max(bucket["players_max"], int(row["players"] or 0))
     for src, key in (("tps", "tps"), ("mspt_avg", "mspt"), ("cpu", "cpu"),
                      ("ram_used", "ram"), ("disk_free", "disk"),
-                     ("ping_avg", "ping")):
+                     ("ping_avg", "ping"), ("cpu_temp", "temp")):
         value = row[src]
         if value is not None:
             bucket[key + "_sum"] += float(value)
@@ -489,7 +524,8 @@ def _bucket_new() -> Dict[str, Any]:
             "tps_sum": 0.0, "tps_n": 0, "mspt_sum": 0.0, "mspt_n": 0,
             "cpu_sum": 0.0, "cpu_n": 0, "ram_sum": 0.0, "ram_n": 0,
             "disk_sum": 0.0, "disk_n": 0, "uptime_max": 0,
-            "ping_sum": 0.0, "ping_n": 0, "ping_max": None}
+            "ping_sum": 0.0, "ping_n": 0, "ping_max": None,
+            "temp_sum": 0.0, "temp_n": 0}
 
 
 def _bucket_avg(total: float, count: int):
@@ -501,26 +537,28 @@ def _bucket_flush(conn, table: str, ts_col: str, buckets: Dict[Any, Dict[str, An
         conn.execute(
             f"INSERT INTO {table}(server_id, {ts_col}, samples, players_avg,"
             " players_max, tps_avg, mspt_avg, cpu_avg, ram_avg, disk_free_avg,"
-            " uptime_max, ping_avg, ping_max, online)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            " uptime_max, ping_avg, ping_max, cpu_temp_avg, online)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
             f" ON CONFLICT(server_id, {ts_col}) DO UPDATE SET samples=excluded.samples,"
             " players_avg=excluded.players_avg, players_max=excluded.players_max,"
             " tps_avg=excluded.tps_avg, mspt_avg=excluded.mspt_avg,"
             " cpu_avg=excluded.cpu_avg, ram_avg=excluded.ram_avg,"
             " disk_free_avg=excluded.disk_free_avg, uptime_max=excluded.uptime_max,"
-            " ping_avg=excluded.ping_avg, ping_max=excluded.ping_max, online=excluded.online",
+            " ping_avg=excluded.ping_avg, ping_max=excluded.ping_max,"
+            " cpu_temp_avg=excluded.cpu_temp_avg, online=excluded.online",
             (server_id, int(ts), b["samples"],
              _bucket_avg(b["players_sum"], b["samples"]), b["players_max"],
              _bucket_avg(b["tps_sum"], b["tps_n"]), _bucket_avg(b["mspt_sum"], b["mspt_n"]),
              _bucket_avg(b["cpu_sum"], b["cpu_n"]), _bucket_avg(b["ram_sum"], b["ram_n"]),
              _bucket_avg(b["disk_sum"], b["disk_n"]), b["uptime_max"],
              _bucket_avg(b["ping_sum"], b["ping_n"]), b["ping_max"],
+             _bucket_avg(b["temp_sum"], b["temp_n"]),
              1 if b["samples"] else 0))
     return len(buckets)
 
 
 _METRIC_COLS = ("server_id, minute, players, tps, mspt_avg, cpu, ram_used,"
-                " disk_free, uptime, ping_avg, ping_max")
+                " disk_free, uptime, ping_avg, ping_max, cpu_temp")
 
 
 def aggregate_hours(hours: int = 6) -> int:
@@ -586,18 +624,18 @@ def _series_from_metric(conn, table: str, ts_col: str, server_id: str,
     if table == "server_metric":
         cols = {"tps": "tps", "cpu": "cpu", "ram": "ram_used",
                 "disk": "disk_free", "ping": "ping_avg", "pingmax": "ping_max",
-                "uptime": "uptime"}
+                "uptime": "uptime", "temp": "cpu_temp"}
     else:
         cols = {"tps": "tps_avg", "cpu": "cpu_avg", "ram": "ram_avg",
                 "disk": "disk_free_avg", "ping": "ping_avg", "pingmax": "ping_max",
-                "uptime": "uptime_max"}
+                "uptime": "uptime_max", "temp": "cpu_temp_avg"}
     # mspt_avg 在分钟/小时/天三张表里同名，直接带出来给性能页用；
     # 以前这里没给，页面只能拿 TPS 反算，那个数不是服务端上报的原生指标。
     sql = (f"SELECT {ts_col} AS ts, {players_col} AS players,"
            f" {cols['tps']} AS tps, mspt_avg AS mspt, {cols['cpu']} AS cpu,"
            f" {cols['ram']} AS ram_used, {cols['disk']} AS disk_free,"
            f" {cols['ping']} AS ping_avg, {cols['pingmax']} AS ping_max,"
-           f" {cols['uptime']} AS uptime"
+           f" {cols['uptime']} AS uptime, {cols['temp']} AS cpu_temp"
            f" FROM {table} WHERE server_id=? AND {ts_col}>=? AND {ts_col}<=?"
            f" ORDER BY {ts_col}")
     return [dict(r) for r in conn.execute(sql, (server_id, since, until)).fetchall()]

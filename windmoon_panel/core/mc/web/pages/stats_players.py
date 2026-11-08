@@ -163,7 +163,7 @@ _JS = r'''
 
   /* ================= tab 记忆与切换 ================= */
 
-  var TABS = ['base', 'retention', 'list', 'joinaddr', 'geo'];
+  var TABS = ['base', 'retention', 'sessions', 'list', 'joinaddr', 'geo'];
 
   /* tab 记在 localStorage，不占 location.hash —— 面板外壳用 hash 记「打开的是哪一页」，
      这里再写 hash 会被外壳的 hashchange 当成页面名，跳到一个不存在的页面去。 */
@@ -289,8 +289,19 @@ _JS = r'''
     return { labels: labels.slice(first), rows: rows.slice(first) };
   }
 
+  /* 图上按「非常活跃 → 不活跃」排：越活跃越靠前，和图例顺序一致 */
+  function reversedIdx(n) {
+    var out = [];
+    for (var i = n - 1; i >= 0; i--) out.push(i);
+    return out;
+  }
+
   function drawBase(d) {
     var labels = groupLabels(d);
+    var order = reversedIdx(labels.length);
+
+    /* 玩家发展：每条线一个分组，横轴是周。折线能直接比「不同分组的人数
+       各自怎么走」，堆叠柱只能看出总量。 */
     var box = document.getElementById('mc-base-dev');
     if (box) {
       if (!scReady()) {
@@ -298,35 +309,62 @@ _JS = r'''
       } else {
         var sp = splitDevelopment(d.development);
         var series = [];
-        for (var gi = 0; gi < labels.length; gi++) {
-          var vals = [];
+        for (var oi = 0; oi < order.length; oi++) {
+          var gi = order[oi];
+          var pts = [];
           for (var ri = 0; ri < sp.rows.length; ri++) {
             var g = sp.rows[ri][String(gi)];
-            vals.push(isNum(g) ? Number(g) : 0);
+            pts.push({ x: ri, y: isNum(g) ? Number(g) : 0 });
           }
-          series.push({ name: String(labels[gi]), values: vals, color: groupColor(gi) });
+          series.push({ name: String(labels[gi]), points: pts, color: groupColor(gi) });
         }
-        SC.stacked(box, { labels: sp.labels, series: series, height: 240 });
+        SC.line(box, {
+          series: series,
+          unit: '人',
+          height: 260,
+          yTicks: 4,
+          xLabels: sp.labels
+        });
       }
     }
 
+    /* 当前玩家数：各分组此刻多少人。横条列表比饼图好读 —— 五档的数值
+       直接写在条尾，不用在扇形上估角度；分组名也不会被挤成竖排。 */
     var pbox = document.getElementById('mc-base-pie');
     if (pbox) {
-      if (!scReady()) {
-        pbox.innerHTML = emptyBox('图表库没加载');
-      } else {
-        var cur = d.current || {};
-        var items = [];
-        for (var pi = 0; pi < labels.length; pi++) {
-          var cv = cur[String(pi)];
-          items.push({
-            label: String(labels[pi]),
-            value: isNum(cv) ? Number(cv) : 0,
-            color: groupColor(pi)
-          });
-        }
-        SC.pie(pbox, { items: items, height: 240 });
+      var cur = d.current || {};
+      var total = 0, ci;
+      for (ci = 0; ci < labels.length; ci++) {
+        var tv = cur[String(ci)];
+        if (isNum(tv)) total += Number(tv);
       }
+      var maxv = 0;
+      for (ci = 0; ci < labels.length; ci++) {
+        var mv = cur[String(ci)];
+        if (isNum(mv) && Number(mv) > maxv) maxv = Number(mv);
+      }
+      var rowsHtml = '';
+      for (ci = 0; ci < order.length; ci++) {
+        var gi2 = order[ci];
+        var v2 = cur[String(gi2)];
+        var n2 = isNum(v2) ? Number(v2) : 0;
+        var pct = total ? (n2 / total * 100) : 0;
+        var w = maxv ? (n2 / maxv * 100) : 0;
+        rowsHtml +=
+          '<div class="row items-center gap-2" style="padding:7px 0;border-top:1px solid var(--border)">' +
+            '<span class="text-sm" style="width:74px;flex:none">' + K.esc(String(labels[gi2])) + '</span>' +
+            '<span style="flex:1 1 auto;height:8px;border-radius:4px;background:var(--border);overflow:hidden">' +
+              '<i style="display:block;height:100%;width:' + w.toFixed(1) + '%;background:' +
+                groupColor(gi2) + '"></i>' +
+            '</span>' +
+            '<b class="text-sm" style="width:38px;flex:none;text-align:right">' + K.esc(f(n2, 0)) + '</b>' +
+            '<span class="hint" style="width:48px;flex:none;text-align:right">' +
+              K.esc(pct.toFixed(1) + '%') + '</span>' +
+          '</div>';
+      }
+      pbox.innerHTML = rowsHtml
+        ? ('<div style="padding:2px 0 4px">' + rowsHtml + '</div>')
+        : emptyBox('还没有玩家');
     }
 
     var tbox = document.getElementById('mc-base-trends');
@@ -821,6 +859,232 @@ _JS = r'''
     }
   };
 
+  /* ================= 2.5 sessions 玩家会话 =================
+     左边日历（整月，看哪天人多）+ 区间洞察，右边会话列表 + 世界时长。
+
+     日历和列表用两个不同区间：日历固定整月，列表精确到选中的那一天
+     （点日历格子就切过去）。都点「今天」时两者一致。 */
+
+  var SES = { month: null, day: null, data: null, rows: [], page: 1 };
+
+  /* 本地时区当月 1 号 00:00 */
+  function monthStart(ts) {
+    var d = new Date(Number(ts) * 1000);
+    d.setHours(0, 0, 0, 0);
+    d.setDate(1);
+    return Math.floor(d.getTime() / 1000);
+  }
+
+  function fmtMonth(ts) {
+    var d = new Date(Number(ts) * 1000);
+    if (isNaN(d.getTime())) return '';
+    return d.getFullYear() + '年' + (d.getMonth() + 1) + '月';
+  }
+
+  function fmtDayNum(ts) {
+    var d = new Date(Number(ts) * 1000);
+    return isNaN(d.getTime()) ? '' : (d.getDate() + '日');
+  }
+
+  /* 会话日历：7 列，周一起始；格子按当天会话数上色 */
+  function drawSessionCalendar(d) {
+    var box = document.getElementById('mc-ses-cal');
+    if (!box) return;
+    var month = Number(d.month) || monthStart(Date.now() / 1000);
+    SES.month = month;
+    var byDay = {};
+    var cal = d.calendar || [];
+    var maxN = 0, i;
+    for (i = 0; i < cal.length; i++) {
+      byDay[String(Number(cal[i].day))] = cal[i];
+      if (Number(cal[i].sessions) > maxN) maxN = Number(cal[i].sessions);
+    }
+
+    var head = document.getElementById('mc-ses-month');
+    if (head) head.textContent = fmtMonth(month);
+
+    if (!scReady()) { box.innerHTML = emptyBox('图表库没加载'); return; }
+
+    /* 当月网格：从 1 号所在周的周一开始，铺到月末所在周的周日。
+       下个月 1 号用 Date 自己算 —— 直接 month + 40 天再 setDate(1) 更省事，
+       但 Date 构造器吃的是毫秒，秒值必须乘 1000，否则会得到 1970 年。 */
+    var first = new Date(month * 1000);
+    var offset = (first.getDay() + 6) % 7;
+    var startTs = month - offset * 86400;
+    var nextMonth = new Date(month * 1000);
+    nextMonth.setDate(1);
+    nextMonth.setMonth(nextMonth.getMonth() + 1);
+    nextMonth.setHours(0, 0, 0, 0);
+    var endTs = Math.floor(nextMonth.getTime() / 1000);
+    var total = Math.round((endTs - startTs) / 86400);
+    var weeks = Math.ceil(total / 7);
+    var todayTs = Math.floor(new Date().setHours(0, 0, 0, 0) / 1000);
+
+    var sel = SES.day ? Number(SES.day) : null;
+    var cells = [];
+    for (i = 0; i < weeks * 7; i++) {
+      var ts = startTs + i * 86400;
+      var rec = byDay[String(ts)] || null;
+      cells.push({
+        ts: ts,
+        inMonth: ts >= month && ts < endTs,
+        value: rec ? Number(rec.sessions) : 0,
+        players: rec ? Number(rec.players) : 0,
+        selected: sel !== null && ts === sel,
+        today: ts === todayTs
+      });
+    }
+    SC.calMonth(box, {
+      cells: cells, weeks: weeks, max: maxN,
+      weekNames: ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+    });
+  }
+
+  function drawSessionInsights(d) {
+    var box = document.getElementById('mc-ses-insight');
+    if (!box) return;
+    var ins = d.insights || {};
+    var sel = d.selected || {};
+    var title = document.getElementById('mc-ses-range');
+    if (title) {
+      title.textContent = fmtTs(sel.since) + ' → ' + fmtTs(sel.until);
+    }
+    /* 多服时「在线时间」是各服相加，分母也要跟着放大，否则会出现 400% */
+    var nSrv = Number(ins.servers) || 1;
+    var cap = fmtSec(Number(ins.span || 0) * nSrv);
+    box.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
+      tile('上线玩家数', f(ins.players, 0, '人')) +
+      tile('会话数', f(ins.sessions, 0)) +
+      tile('游戏时长', fmtSec(ins.playtime)) +
+      tile('挂机时长', fmtSec(ins.afk) + (isNum(ins.afk_pct) ? ' (' + ins.afk_pct.toFixed(2) + '%)' : '')) +
+      tile('服务器在线时间',
+           fmtSec(ins.uptime) + ' / ' + cap +
+           (isNum(ins.uptime_pct) ? ' (' + ins.uptime_pct.toFixed(2) + '%)' : ''),
+           nSrv > 1 ? nSrv + ' 台服合计' : '') +
+    '</div>';
+  }
+
+  /* 会话列表本地分页：一次拿回来几百条，翻页不再发请求 */
+  var SES_PAGE = 25;
+
+  function drawSessionList(d) {
+    var box = document.getElementById('mc-ses-list');
+    if (!box) return;
+    var rows = d.sessions || [];
+    SES.rows = rows;
+    if (!rows.length) {
+      box.innerHTML = emptyBox('这段时间还没有会话记录');
+      var f0 = document.getElementById('mc-ses-count');
+      if (f0) f0.textContent = '';
+      return;
+    }
+    paintSessionPage(1);
+  }
+
+  function paintSessionPage(page) {
+    var box = document.getElementById('mc-ses-list');
+    if (!box) return;
+    var rows = SES.rows || [];
+    var total = rows.length;
+    var pages = Math.max(1, Math.ceil(total / SES_PAGE));
+    SES.page = Math.min(Math.max(1, page), pages);
+    var slice = rows.slice((SES.page - 1) * SES_PAGE, SES.page * SES_PAGE);
+
+    var head = '<tr><th>玩家</th><th>开始时间</th><th class="right">时长</th>' +
+               '<th class="right">挂机</th><th>世界</th><th>服务器</th></tr>';
+    var body = slice.map(function (r) {
+      var open = !Number(r.end);
+      return '<tr>' +
+        '<td><b>' + K.esc(r.name || '–') + '</b></td>' +
+        '<td class="mono text-sm">' + K.esc(fmtTs(r.start)) + (open ? ' <span class="badge badge--ok">在线</span>' : '') + '</td>' +
+        '<td class="right">' + K.esc(fmtSec(r.duration)) + '</td>' +
+        '<td class="right">' + K.esc(fmtSec(r.afk)) + '</td>' +
+        '<td>' + K.esc(r.world || '未知') + '</td>' +
+        '<td class="text-sm muted">' + K.esc(r.server_name || '') + '</td>' +
+      '</tr>';
+    }).join('');
+    box.innerHTML = '<div class="table-wrap"><table class="table">' +
+      '<thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>';
+
+    var foot = document.getElementById('mc-ses-count');
+    if (!foot) return;
+    foot.innerHTML = '';
+    if (total <= SES_PAGE) {
+      foot.textContent = '共 ' + total + ' 条';
+      return;
+    }
+    var label = WM.el('span', 'text-sm muted', '共 ' + total + ' 条');
+    foot.appendChild(label);
+    var pager = WM.pagination({
+      page: SES.page, total: total, perPage: SES_PAGE,
+      onChange: function (p) { paintSessionPage(p); }
+    });
+    pager.style.marginLeft = 'auto';
+    foot.appendChild(pager);
+  }
+
+  function drawSessionWorlds(d) {
+    var box = document.getElementById('mc-ses-worlds');
+    if (!box) return;
+    var worlds = (d.worlds || []).filter(function (w) { return Number(w.playtime) > 0; });
+    if (!worlds.length) {
+      box.innerHTML = emptyBox('这段时间还没有世界时长记录');
+      return;
+    }
+    /* 世界一般只有几个，横条列表比竖柱好读：名字能写全，数值直接标在条尾。
+       世界名要等桥插件 3.0.1 起上报 world 字段，老数据里是空的，统一显示「未知」。 */
+    var maxv = 0, i, total = 0;
+    for (i = 0; i < worlds.length; i++) {
+      var pv = Number(worlds[i].playtime) || 0;
+      total += pv;
+      if (pv > maxv) maxv = pv;
+    }
+    var html = '';
+    for (i = 0; i < worlds.length; i++) {
+      var w = worlds[i];
+      var v = Number(w.playtime) || 0;
+      var pct = total ? (v / total * 100) : 0;
+      var wid = maxv ? (v / maxv * 100) : 0;
+      var wname = String(w.world || '未知');
+      html +=
+        '<div class="row items-center gap-2" style="padding:8px 0;border-top:1px solid var(--border)">' +
+          '<span class="text-sm" style="width:96px;flex:none;overflow:hidden;' +
+            'text-overflow:ellipsis;white-space:nowrap" title="' + K.esc(wname) + '">' +
+            K.esc(wname) + '</span>' +
+          '<span style="flex:1 1 auto;height:8px;border-radius:4px;background:var(--border);overflow:hidden">' +
+            '<i style="display:block;height:100%;width:' + wid.toFixed(1) + '%;background:var(--primary)"></i>' +
+          '</span>' +
+          '<b class="text-sm" style="width:96px;flex:none;text-align:right">' +
+            K.esc(fmtSec(v)) + '</b>' +
+          '<span class="hint" style="width:48px;flex:none;text-align:right">' +
+            K.esc(pct.toFixed(1) + '%') + '</span>' +
+        '</div>';
+    }
+    box.innerHTML = '<div style="padding:2px 0 4px">' + html + '</div>';
+  }
+
+  function loadSessions() {
+    var q = { tab: 'sessions', server: state.server };
+    if (SES.month) q.month = SES.month;
+    if (SES.day) q.day = SES.day;
+    return K.get(API, q).then(function (res) {
+      if (!K.page()) return;
+      if (!res.ok) { failed('会话数据', res); return; }
+      views.sessions.done = true;
+      var d = res.data || {};
+      SES.data = d;
+      SES.month = Number(d.month) || SES.month;
+      drawSessionCalendar(d);
+      drawSessionInsights(d);
+      drawSessionList(d);
+      drawSessionWorlds(d);
+    }).catch(function (err) {
+      if (K.page()) WM.toast((err && err.message) || '会话数据读取失败', 'danger');
+    });
+  }
+
+  views.sessions = { load: loadSessions };
+
   views.list = {
     load: function () {
       if (!state.list) {
@@ -901,6 +1165,35 @@ _JS = r'''
     if (state.list2) state.list2.keyword(kw);
   });
 
+  /* 会话日历：点格子选那一天；三个按钮切月 / 回今天 */
+  root.addEventListener('click', function (e) {
+    var cell = e.target.closest('[data-day]');
+    if (cell) {
+      var ts = Number(cell.dataset.day);
+      if (!isFinite(ts)) return;
+      SES.day = ts;
+      /* 点到别的月份的日子就跟着翻过去 */
+      var ms = monthStart(ts);
+      if (ms !== SES.month) SES.month = ms;
+      loadSessions();
+      return;
+    }
+    var act = e.target.closest('#mc-ses-today, #mc-ses-prev, #mc-ses-next');
+    if (!act) return;
+    var today = Math.floor(new Date().setHours(0, 0, 0, 0) / 1000);
+    if (act.id === 'mc-ses-today') {
+      SES.month = monthStart(today);
+      SES.day = today;
+    } else {
+      var d = new Date((SES.month || monthStart(today)) * 1000);
+      d.setDate(1);
+      d.setMonth(d.getMonth() + (act.id === 'mc-ses-prev' ? -1 : 1));
+      SES.month = Math.floor(d.getTime() / 1000);
+      SES.day = null;            /* 换月时清掉选中的日子，回到「整月」 */
+    }
+    loadSessions();
+  });
+
   /* ================= 启动 ================= */
 
   try {
@@ -967,7 +1260,8 @@ def get_html() -> str:
     actions = (
         '<select class="input" id="stats-server" style="max-width:200px" '
         'aria-label="服务器"></select>'
-        + seg([("base", "玩家概况"), ("retention", "玩家留存"), ("list", "玩家列表"),
+        + seg([("base", "玩家概况"), ("retention", "玩家留存"),
+               ("sessions", "玩家会话"), ("list", "玩家列表"),
                ("joinaddr", "进服地址"), ("geo", "地理位置")],
               "玩家数据分栏", on="base", box_id="mc-stats-tabs")
     )
@@ -976,9 +1270,9 @@ def get_html() -> str:
     # ---- base 玩家概况 ----
     base = (
         '<div class="grid cols-2" style="gap:12px">'
-        + card("人数变化", "每周五档分组的人数变化。",
+        + card("玩家发展", "每周五档分组的人数变化。",
                icon="bar-chart", body_id="mc-base-dev")
-        + card("当前分布", "此刻五档分组各有多少人。",
+        + card("当前玩家数", "此刻五档分组各有多少人。",
                icon="pie-chart", body_id="mc-base-pie")
         + '</div>'
         + card("趋势", "总体与活跃玩家的时长、上线次数与挂机占比。",
@@ -999,6 +1293,30 @@ def get_html() -> str:
                actions=search_box("mc-retention-q", "搜玩家名 / UUID…"),
                body_id="mc-retention-table", tight=True,
                foot='<div id="mc-retention-foot" hidden></div>')
+    )
+
+    # ---- sessions 玩家会话 ----
+    sessions = (
+        '<div class="grid cols-2" style="gap:12px">'
+        + card("会话日历", "点某一天看那天的会话；格子颜色越深会话越多。",
+               icon="calendar",
+               actions=('<div class="row gap-2 items-center">'
+                        '<b class="text-sm" id="mc-ses-month"></b>'
+                        '<button class="btn btn--sm" type="button" id="mc-ses-today">今天</button>'
+                        '<button class="btn btn--sm" type="button" id="mc-ses-prev" aria-label="上个月">‹</button>'
+                        '<button class="btn btn--sm" type="button" id="mc-ses-next" aria-label="下个月">›</button>'
+                        '</div>'),
+               body_id="mc-ses-cal")
+        + card("区间洞察", "", icon="tachometer",
+               actions='<span class="hint" id="mc-ses-range"></span>',
+               body_id="mc-ses-insight")
+        + '</div>'
+        + card("会话列表", "选中那一天的所有会话，按开始时间倒序。",
+               icon="list", body_id="mc-ses-list", tight=True,
+               foot='<div id="mc-ses-count" class="row items-center" '
+         'style="padding:8px 2px;gap:8px"></div>')
+        + card("世界时长", "这段时间里每个世界的游戏时长合计。",
+               icon="globe", body_id="mc-ses-worlds")
     )
 
     # ---- list 玩家列表 ----
@@ -1029,7 +1347,8 @@ def get_html() -> str:
     )
 
     panels = ""
-    for key, content in (("base", base), ("retention", retention), ("list", list_body),
+    for key, content in (("base", base), ("retention", retention),
+                         ("sessions", sessions), ("list", list_body),
                          ("joinaddr", joinaddr), ("geo", geo)):
         panels += ('<div id="mc-stats-panel-%s"%s>%s</div>'
                    % (key, "" if key == "base" else " hidden", content))

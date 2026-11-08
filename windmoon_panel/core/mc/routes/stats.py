@@ -40,10 +40,14 @@ RANGE_SECONDS = {
 }
 
 # 序列里要在各服之间做平均的字段（players 单独求和）
-SERIES_AVG_KEYS = ("tps", "mspt", "cpu", "ram_used", "disk_free", "ping_avg", "uptime")
+SERIES_AVG_KEYS = ("tps", "mspt", "cpu", "ram_used", "disk_free", "ping_avg",
+                    "uptime", "cpu_temp")
 
 # 性能档位：hours -> 展示名
 PERF_BLOCKS = ((24, "24h"), (24 * 7, "7d"), (24 * 30, "30d"))
+
+# 会话列表一次最多返回多少条（洞察仍按全量算）
+SESSION_LIMIT = 300
 
 
 # ======================================================================
@@ -225,7 +229,7 @@ def _latest(sids: Sequence[str]) -> Dict[str, Any]:
     """当前状态：取各服最后一条分钟指标。"""
     avgs: Dict[str, List[float]] = {k: [] for k in
                                     ("tps", "mspt_avg", "cpu", "ram_used", "disk_free",
-                                     "ping_avg", "ping_min", "ping_max")}
+                                     "ping_avg", "ping_min", "ping_max", "cpu_temp")}
     players = max_players = ram_max = 0
     uptime = 0
     last_ts = 0
@@ -811,6 +815,161 @@ def _country_distribution(sids: Sequence[str], since: int) -> List[Dict[str, Any
     return rows
 
 
+
+# ----------------------------------------------------------------------
+# 会话页（玩家数据 → 玩家会话）
+# ----------------------------------------------------------------------
+
+def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
+    """会话日历 + 会话列表 + 区间洞察。
+
+    参数：
+      day      指定某一天（本地日 0 点时间戳），给了就只算这一天，日历高亮它
+      since    自定义区间起点（配合 until）
+      until    自定义区间终点
+    都不给时默认「今天」。
+
+    为什么日历和列表分两个区间：日历要一整月（好看清哪天人多），
+    列表要精确到某一天（一屏能看完）。
+    """
+    now = stats.now()
+    today = stats.day_of(now)
+
+    month_arg = str(request.args.get("month") or "").strip()
+    month_start = stats.day_of(int(month_arg)) if month_arg.isdigit() else today
+    # 日历固定展示 month 所在整月（周一起始）
+    d0 = datetime.datetime.fromtimestamp(month_start)
+    first = d0.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    if first.month == 12:
+        nxt = first.replace(year=first.year + 1, month=1)
+    else:
+        nxt = first.replace(month=first.month + 1)
+    cal_since = int(first.timestamp())
+    cal_until = int(nxt.timestamp())
+
+    day_arg = str(request.args.get("day") or "").strip()
+    if day_arg.isdigit():
+        sel_since = stats.day_of(int(day_arg))
+        sel_until = sel_since + 86400
+    else:
+        sel_since, sel_until = cal_since, cal_until
+
+    # ---- 日历：每天几个会话、几个人、多少时长 ----
+    days: Dict[int, Dict[str, Any]] = {}
+    for row in _sessions(sids, cal_since, cal_until):
+        day = stats.day_of(int(row.get("start_ts") or 0))
+        slot = days.setdefault(day, {"day": day, "sessions": 0, "players": set(),
+                                     "playtime": 0, "afk": 0})
+        slot["sessions"] += 1
+        uuid = str(row.get("player_uuid") or "")
+        if uuid:
+            slot["players"].add(uuid)
+        slot["playtime"] += _clip_playtime(row, cal_since, cal_until)
+        slot["afk"] += int(row.get("afk") or 0)
+    calendar = []
+    for day in sorted(days):
+        slot = days[day]
+        calendar.append({
+            "day": day,
+            "sessions": slot["sessions"],
+            "players": len(slot["players"]),
+            "playtime": slot["playtime"],
+            "afk": slot["afk"],
+        })
+
+    # ---- 选中区间的会话列表 ----
+    names = _server_names()
+    rows = _sessions(sids, sel_since, sel_until)
+    seen = set()
+    items = []
+    world_time: Dict[str, int] = {}
+    playtime = afk = 0
+    players = set()
+    for row in rows:
+        uuid = str(row.get("player_uuid") or "")
+        key = (uuid or str(row.get("player_name") or ""), int(row.get("start_ts") or 0))
+        if key in seen:
+            continue
+        seen.add(key)
+        dur = _clip_playtime(row, sel_since, sel_until)
+        world = str(row.get("world") or "").strip() or "未知"
+        world_time[world] = world_time.get(world, 0) + dur
+        playtime += dur
+        afk += int(row.get("afk") or 0)
+        if uuid:
+            players.add(uuid)
+        items.append({
+            "uuid": uuid,
+            "name": str(row.get("player_name") or "") or (uuid[:8] if uuid else "（未知玩家）"),
+            "server_id": str(row.get("_server") or ""),
+            "server_name": names.get(str(row.get("_server") or ""), ""),
+            "start": int(row.get("start_ts") or 0),
+            "end": int(row.get("end_ts") or 0),
+            "duration": dur,
+            "afk": int(row.get("afk") or 0),
+            "world": world,
+        })
+    items.sort(key=lambda x: -x["start"])
+
+    # ---- 洞察：区间总在线时间 vs 会话时长之和 ----
+    span = max(0, sel_until - sel_since)
+    # 多服时各服时长直接相加会超过区间长度（10 台服各在线一整天就是 10 天）。
+    # 分母跟着一起放大：N 台服在区间内最多能有 N × span 秒。
+    uptime_sum = 0
+    for sid in sids:
+        uptime_sum += _uptime_in_span(sid, sel_since, sel_until)
+    uptime_cap = span * max(1, len(sids))
+
+    return ok(
+        calendar=calendar,
+        month=cal_since,
+        # 大服一天能有几千条会话，全塞进响应会把浏览器卡住：截断并告诉前端
+        # 还有多少条没显示。洞察里的数字仍是全量的，不受截断影响。
+        sessions=items[:SESSION_LIMIT],
+        total=len(items),
+        truncated=max(0, len(items) - SESSION_LIMIT),
+        insights={
+            "players": len(players),
+            "sessions": len(items),
+            "playtime": playtime,
+            "afk": afk,
+            "afk_pct": _ratio(afk, playtime),
+            "uptime": uptime_sum,
+            "span": span,
+            "servers": len(sids),
+            "uptime_pct": (round(uptime_sum * 100.0 / uptime_cap, 2)
+                           if uptime_cap else None),
+        },
+        worlds=[{"world": w, "playtime": t}
+                for w, t in sorted(world_time.items(), key=lambda kv: -kv[1])],
+        selected={"since": sel_since, "until": sel_until},
+    )
+
+
+def _uptime_in_span(server_id: str, since: int, until: int) -> int:
+    """区间内服务器有上报的总秒数（按分钟指标断档估算，和停机时长同口径）。"""
+    if until <= since:
+        return 0
+    rows = _rows(
+        "SELECT minute FROM server_metric WHERE server_id=? AND minute>=? AND minute<=?"
+        " ORDER BY minute", (server_id, since, until))
+    if not rows:
+        return 0
+    total = 0
+    prev = None
+    for row in rows:
+        m = int(row.get("minute") or 0)
+        if prev is not None:
+            gap = m - prev
+            # 60 秒一跳是正常；超过 180 秒说明中间断了，扣掉断档
+            if gap <= 180:
+                total += gap
+            else:
+                total += 60
+        prev = m
+    return total + 60 if prev is not None else 0
+
+
 def _players_geo(sids: Sequence[str]) -> Dict[str, Any]:
     country = str(request.args.get("country") or "").strip()
     ready = bool(geo.available())
@@ -858,6 +1017,8 @@ def api_players():
         return _players_joinaddr(sids)
     if tab == "geo":
         return _players_geo(sids)
+    if tab == "sessions":
+        return _sessions_tab(sids)
     return fail("未知的统计标签页：%s" % tab)
 
 
@@ -905,6 +1066,7 @@ def api_performance():
             "ram_used": latest.get("ram_used"),
             "ram_max": latest.get("ram_max"),
             "disk_free": latest.get("disk_free"),
+            "cpu_temp": latest.get("cpu_temp"),
             "ping_avg": latest.get("ping_avg"),
             "ping_min": latest.get("ping_min"),
             "ping_max": latest.get("ping_max"),

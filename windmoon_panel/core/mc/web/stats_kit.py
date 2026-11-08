@@ -670,7 +670,8 @@ STATS_CSS = r"""
 .sc-xlab, .sc-ylab { position: absolute; font-size: 11px; line-height: 1;
                      color: var(--sc-text2); white-space: nowrap; pointer-events: none; }
 .sc-ylab { text-align: right; transform: translateY(50%); }
-.sc-xlab { transform: translateX(-50%); }
+/* x 轴标签比 y 轴再淡一档：它是「参考」，不该跟数据抢视线 */
+.sc-xlab { transform: translateX(-50%); color: var(--sc-text2); opacity: .82; }
 
 /* 图例 */
 .sc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px;
@@ -702,8 +703,11 @@ STATS_CSS = r"""
 .sc-tip .sc-tip-r i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
 .sc-tip .sc-tip-r b { font-weight: 600; margin-left: auto; padding-left: 12px; }
 
-/* 折线 / 柱状 / 堆叠：网格线、坐标轴、悬浮热区 */
-.sc-svg .sc-gl { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 3 3;
+/* 折线 / 柱状 / 堆叠：网格线、坐标轴、悬浮热区
+   网格线是「几乎看不见的实线」（不要虚线，虚线在深色主题下会抢视线）；
+   0.35 的透明度够定位刻度又不会把图切成几块。折线图不画最底下那根 0 线
+   （面积渐变正好淡出到那里，压一根线显脏），基线只留给柱状 / 堆叠。 */
+.sc-svg .sc-gl { stroke: var(--border-strong); stroke-width: 1; stroke-opacity: .35;
                  pointer-events: none; }
 .sc-svg .sc-axis { stroke: var(--border-strong); stroke-width: 1; pointer-events: none; }
 .sc-svg .sc-hit { fill: transparent; }
@@ -716,6 +720,23 @@ STATS_CSS = r"""
 .sc-pie { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 .sc-pie-svg { flex: none; }
 .sc-pie .sc-legend { flex: 1 1 180px; margin: 0; }
+
+/* 月历（会话页）：7 列格子，格子里写日期，可点 */
+.sc-mcal { width: 100%; border-collapse: separate; border-spacing: 3px; table-layout: fixed; }
+.sc-mcal th { font-size: 11px; font-weight: 500; color: var(--sc-text2);
+              padding: 2px 0 5px; text-align: center; }
+.sc-mcal th.sc-mcal-sun { color: var(--ok); }
+.sc-mcal td { padding: 0; vertical-align: top; }
+.sc-mcal-cell { display: flex; align-items: center; justify-content: center;
+                min-height: 38px; border-radius: 6px; cursor: pointer;
+                font-size: 11.5px; color: var(--text);
+                border: 1px solid var(--border-strong); background: transparent;
+                transition: border-color .12s ease, background .12s ease; }
+.sc-mcal-cell:hover { border-color: var(--primary); }
+.sc-mcal-cell.is-out { color: var(--muted); opacity: .45; }
+.sc-mcal-cell.is-today { border-color: var(--primary); border-width: 1.5px; }
+.sc-mcal-cell.is-on { border-color: var(--primary); border-width: 2px;
+                      box-shadow: 0 0 0 2px var(--primary) inset; }
 
 /* 日历 / 打卡网格 */
 .sc-grid-svg { display: block; width: 100%; }
@@ -1043,7 +1064,42 @@ var SC = (function () {
 
   /* ---------------- 4. 折线图 ---------------- */
 
-  /* opt: {series:[{name, points:[{x,y}], color}], yMax, yTicks, xLabels, unit, height} */
+  /* 渐变 id 自增：同一页可能同时有好几张折线图，id 撞了就会串色 */
+  var GRAD_SEQ = 0;
+  function gradId() { return 'scg' + (++GRAD_SEQ); }
+
+  /* 控制点的 y 夹在 0..1000：smooth 时别让曲线冲出绘图区（overflow 是 visible） */
+  function clampY(v) {
+    return (v < 0 ? 0 : v > 1000 ? 1000 : v).toFixed(2);
+  }
+
+  /* 折线 / 面积的 d。pts 已经是 0..1000 的 viewBox 坐标。
+     smooth 时按 Catmull-Rom 转三次贝塞尔，系数 0.2（标准值是 1/6≈0.167，
+     再往上加就会在拐点处过冲，把线甩出刻度外）。 */
+  function linePath(pts, smooth) {
+    var n = pts.length, i, d, a, b, c, e;
+    if (!n) return '';
+    d = 'M ' + pts[0].x.toFixed(2) + ' ' + pts[0].y.toFixed(2);
+    if (!smooth || n < 3) {
+      for (i = 1; i < n; i++) d += ' L ' + pts[i].x.toFixed(2) + ' ' + pts[i].y.toFixed(2);
+      return d;
+    }
+    for (i = 0; i < n - 1; i++) {
+      a = pts[i > 0 ? i - 1 : 0];
+      b = pts[i];
+      c = pts[i + 1];
+      e = pts[i + 2 < n ? i + 2 : n - 1];
+      d += ' C ' + (b.x + (c.x - a.x) * 0.2).toFixed(2) + ' ' + clampY(b.y + (c.y - a.y) * 0.2) +
+           ' ' + (c.x - (e.x - b.x) * 0.2).toFixed(2) + ' ' + clampY(c.y - (e.y - b.y) * 0.2) +
+           ' ' + c.x.toFixed(2) + ' ' + c.y.toFixed(2);
+    }
+    return d;
+  }
+
+  /* opt: {series:[{name, points:[{x,y}], color}], yMax, yTicks, xLabels, unit,
+           height, area, smooth}
+     area   默认 true：画「线色 28% → 全透明」的垂直渐变面积
+     smooth 默认 false：折线变平滑曲线 */
   SC.line = function (box, opt) {
     var el = SC.pick(box);
     if (!el) return;
@@ -1101,30 +1157,53 @@ var SC = (function () {
     };
     var yv = function (v) { return 1000 - Math.min(1, Math.max(0, (Number(v) || 0) / max)) * 1000; };
 
-    /* y 轴：整齐的刻度线 + 左侧刻度值 */
+    /* y 轴：整齐的刻度线 + 左侧刻度值。
+       最底下那根（0 线）跳过：面积渐变正好淡到那里，再压一根线会把
+       「无边框」的观感破坏掉。柱状 / 堆叠才需要基线。 */
     for (var t = 0; t < axis.ticks.length; t++) {
       var frac = axis.ticks[t] / max;
+      SC.yLabel(A.layer, height, frac, SC.fmt(axis.ticks[t], opt.unit));
+      if (frac <= 0) continue;
       A.svg.appendChild(SC.attr(SC.svgEl('line'), {
         'class': 'sc-gl', x1: 0, x2: 1000, y1: 1000 - frac * 1000, y2: 1000 - frac * 1000,
         'vector-effect': 'non-scaling-stroke'
       }));
-      SC.yLabel(A.layer, height, frac, SC.fmt(axis.ticks[t], opt.unit));
     }
 
-    /* 每条线：面积 + 折线；单点系列画一个 HTML 圆点（SVG 里会被拉成椭圆） */
+    /* 每条线：渐变面积 + 折线；单点系列画一个 HTML 圆点（SVG 里会被拉成椭圆） */
+    var useArea = opt.area !== false;
+    var smooth = !!opt.smooth;
     series.forEach(function (s, si) {
       var color = SC.colorOf(s, si);
-      var d = '', i, len = s.points.length;
+      var pts = [], i, len = s.points.length;
       for (i = 0; i < len; i++) {
-        d += (i ? ' L ' : 'M ') + xs(s.points[i].x, i, len).toFixed(2) + ' ' +
-             yv(s.points[i].y).toFixed(2);
+        pts.push({ x: xs(s.points[i].x, i, len), y: yv(s.points[i].y) });
       }
       if (len > 1) {
-        A.svg.appendChild(SC.attr(SC.svgEl('path'), {
-          d: d + ' L ' + xs(s.points[len - 1].x, len - 1, len).toFixed(2) + ' 1000 L ' +
-             xs(s.points[0].x, 0, len).toFixed(2) + ' 1000 Z',
-          fill: color, 'fill-opacity': 0.1, stroke: 'none', 'pointer-events': 'none'
-        }));
+        var d = linePath(pts, smooth);
+        var base = ' L ' + pts[len - 1].x.toFixed(2) + ' 1000 L ' + pts[0].x.toFixed(2) + ' 1000 Z';
+        if (useArea) {
+          /* 每个系列一个独立 <defs><linearGradient>：不同颜色共用 def 会串色。
+             x1/y1 → x2/y2 = 上 → 下，objectBoundingBox 下正好铺满这条线的
+             包围盒，所以面积自然收在自己的 x 范围里（留存曲线各系列长短不一，
+             短的不会拉满整宽）。 */
+          var gid = gradId();
+          var defs = SC.svgEl('defs');
+          var grad = SC.attr(SC.svgEl('linearGradient'), {
+            id: gid, x1: 0, y1: 0, x2: 0, y2: 1
+          });
+          grad.appendChild(SC.attr(SC.svgEl('stop'), {
+            offset: '0%', 'stop-color': color, 'stop-opacity': 0.28
+          }));
+          grad.appendChild(SC.attr(SC.svgEl('stop'), {
+            offset: '100%', 'stop-color': color, 'stop-opacity': 0
+          }));
+          defs.appendChild(grad);
+          A.svg.appendChild(defs);
+          A.svg.appendChild(SC.attr(SC.svgEl('path'), {
+            d: d + base, fill: 'url(#' + gid + ')', stroke: 'none', 'pointer-events': 'none'
+          }));
+        }
         A.svg.appendChild(SC.attr(SC.svgEl('path'), {
           d: d, fill: 'none', stroke: color, 'stroke-width': 2,
           'stroke-linejoin': 'round', 'stroke-linecap': 'round',
@@ -1205,6 +1284,11 @@ var SC = (function () {
     /* 单根 / 两根柱子时按比例算会宽得离谱，固定上限避免变成一大块色块 */
     var barW = Math.min(bw * 0.62, 90);
     var color = opt.color || 'var(--primary)';
+    /* 可选：opt.colors[i] 逐柱指定颜色（分组配色那种「一柱一色」用） */
+    var colorOf = function (i) {
+      var c = opt.colors;
+      return (c && c[i]) || color;
+    };
 
     for (var t = 0; t < axis.ticks.length; t++) {
       var frac = axis.ticks[t] / max;
@@ -1224,13 +1308,13 @@ var SC = (function () {
       var rect = SC.attr(SC.svgEl('rect'), {
         'class': 'sc-bar', x: (i * bw + (bw - barW) / 2).toFixed(2), y: (1000 - h).toFixed(2),
         width: barW.toFixed(2), height: Math.max(0.6, h).toFixed(2),
-        fill: color, rx: 1.5, 'pointer-events': 'all'
+        fill: colorOf(i), rx: 1.5, 'pointer-events': 'all'
       });
       A.svg.appendChild(rect);
       SC.tipBind(rect, (function (idx) {
         return function () {
           return SC.tipHtml(labels[idx] != null ? String(labels[idx]) : '',
-            [{ color: color, name: '', text: SC.fmt(vals[idx], opt.unit) }]);
+            [{ color: colorOf(idx), name: '', text: SC.fmt(vals[idx], opt.unit) }]);
         };
       })(i));
     }
@@ -1519,6 +1603,73 @@ var SC = (function () {
     }
     lg.appendChild(document.createTextNode('多'));
     wrap.appendChild(lg);
+  };
+
+  /* ---------------- 8.5 月历（可点，会话页用） ----------------
+     opt: {cells:[{ts, inMonth, value, players, selected, today}], weeks,
+           weekNames, max, unit}
+     跟 SC.calendar 的区别：这个是「一个月的方格」，7 列 × N 行，格子里写
+     日期数字，能点、能高亮选中日和今天；SC.calendar 是 GitHub 那种一年长条。 */
+  /* 「13日」——只给月历格子用，别跟页面里的日期格式混在一起 */
+  function calDayText(ts) {
+    var d = new Date(Number(ts) * 1000);
+    return isNaN(d.getTime()) ? '' : (d.getDate() + '日');
+  }
+
+  SC.calMonth = function (box, opt) {
+    var el = SC.pick(box);
+    if (!el) return;
+    opt = opt || {};
+    var cells = opt.cells || [];
+    var weeks = Math.max(1, Number(opt.weeks) || Math.ceil(cells.length / 7));
+    var names = opt.weekNames || WEEK_CN.map(function (w) { return '周' + w; });
+    var max = Number(opt.max) > 0 ? Number(opt.max) : 0;
+    var unit = opt.unit || '';
+
+    SC.clear(el);
+    var wrap = SC.el('div', 'sc-wrap');
+    el.appendChild(wrap);
+
+    /* 用 table 而不是 SVG：格子里的日期数字要清晰、能点，HTML 最省事，
+       也不会因为容器缩放把文字拉变形。 */
+    var table = SC.el('table', 'sc-mcal');
+    var thead = SC.el('thead');
+    var hrow = SC.el('tr');
+    names.forEach(function (n) {
+      var th = SC.el('th', null, n);
+      if (n === '周日') th.className = 'sc-mcal-sun';
+      hrow.appendChild(th);
+    });
+    thead.appendChild(hrow);
+    table.appendChild(thead);
+
+    var tbody = SC.el('tbody');
+    for (var w = 0; w < weeks; w++) {
+      var tr = SC.el('tr');
+      for (var d = 0; d < 7; d++) {
+        var c = cells[w * 7 + d];
+        var td = SC.el('td');
+        if (!c) { tr.appendChild(td); continue; }
+        var v = Number(c.value) || 0;
+        var cell = SC.el('div', 'sc-mcal-cell', calDayText(c.ts));
+        if (!c.inMonth) cell.className += ' is-out';
+        if (c.today) cell.className += ' is-today';
+        if (c.selected) cell.className += ' is-on';
+        if (max > 0 && v > 0) {
+          var g = SC.gridColor(v, max, 'var(--ok)');
+          cell.style.background = g.fill;
+          cell.style.opacity = (0.35 + g.alpha * 0.65).toFixed(2);
+        }
+        cell.dataset.day = c.ts;
+        cell.title = calDayText(c.ts) + ' ' + v + ' 个会话' +
+                     (Number(c.players) ? '，' + Number(c.players) + ' 人' : '');
+        td.appendChild(cell);
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    wrap.appendChild(table);
   };
 
   /* ---------------- 9. 打卡热力图（7 行 × 24 列） ---------------- */

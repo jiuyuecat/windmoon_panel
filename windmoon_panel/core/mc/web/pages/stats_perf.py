@@ -45,7 +45,7 @@ _JS = r'''
   /* 每张小图的高度（px），交给 SC.line 的 opt.height */
   var CHART_H = 170;
 
-  var state = { server: 'all', range: '30d' };
+  var state = { server: '', range: '30d' };
 
   /* ---------------- 格式化 ----------------
      null 与 0 必须分得清：0 是「真的是 0」，null 是「没采到」。
@@ -142,6 +142,7 @@ _JS = r'''
            pct == null ? '' : '占用 ' + pct.toFixed(1) + '%', memBar) +
       tile('磁盘剩余', K.esc(fmtMB(n.disk_free))) +
       tile('平均延迟', K.esc(f(n.ping_avg, 0, 'ms'))) +
+      tile('CPU 温度', K.esc(f(n.cpu_temp, 1, '°C'))) +
     '</div>';
   }
 
@@ -163,7 +164,11 @@ _JS = r'''
     { id: 'disk', title: '磁盘剩余', unit: 'GB', digits: 1, color: 'var(--muted)',
       pick: function (p) { return isNum(p.disk_free) ? Number(p.disk_free) / 1024 : null; } },
     { id: 'ping', title: '平均延迟', unit: 'ms', digits: 0, color: 'var(--warn)',
-      pick: function (p) { return p.ping_avg; } }
+      pick: function (p) { return p.ping_avg; } },
+    /* 温度不是所有平台都读得到：插件拿不到就不上报，这里 pick 返回 null，
+       曲线断在那儿（不是画成 0 度）。 */
+    { id: 'temp', title: 'CPU 温度', unit: '°C', digits: 1, color: 'var(--danger)',
+      pick: function (p) { return p.cpu_temp; } }
   ];
 
   function pointsOf(series, pick, digits) {
@@ -211,12 +216,6 @@ _JS = r'''
     }
   }
 
-  /* 「全部服务器」的说明小字：各指标取平均，跟单服不是一回事儿 */
-  function paintNote() {
-    var el = document.getElementById('mc-perf-note');
-    if (el) el.hidden = (state.server !== 'all');
-  }
-
   /* ---------------- 汇总表 ----------------
      三列固定，取 numbers 的 30d / 7d / 24h。缺数据一律 null → 表里显示 –。 */
 
@@ -261,27 +260,31 @@ _JS = r'''
 
   /* ---------------- 服务器选择器 ---------------- */
 
+  /* 性能页只能选单台：每台服的 TPS/CPU/内存本来就不是一个量级，
+     取平均出来的曲线没有意义，所以这里不放「全部服务器」。 */
   function fillServers(servers) {
     var sel = document.getElementById('stats-server');
     if (!sel) return;
     servers = servers || [];
-    sel.innerHTML = '<option value="all">全部服务器</option>' + servers.map(function (s) {
+    if (!servers.length) {
+      sel.innerHTML = '<option value="">暂无服务器</option>';
+      return;
+    }
+    sel.innerHTML = servers.map(function (s) {
       return '<option value="' + K.esc(s.id) + '">' + K.esc(s.name || s.id) + '</option>';
     }).join('');
 
-    /* 上次选的那台可能已经删了，回落到「全部服务器」 */
+    /* 上次选的那台可能已经删了，回落到第一台 */
     var exists = false;
     for (var i = 0; i < servers.length; i++) {
       if (String(servers[i].id) === String(state.server)) { exists = true; break; }
     }
-    if (state.server !== 'all' && !exists) state.server = 'all';
+    if (!exists) state.server = String(servers[0].id);
     sel.value = state.server;
-    paintNote();
 
     sel.addEventListener('change', function () {
-      state.server = sel.value || 'all';
+      state.server = sel.value || String(servers[0].id);
       try { localStorage.setItem(SERVER_KEY, state.server); } catch (e) {}
-      paintNote();
       load();
     });
   }
@@ -289,6 +292,9 @@ _JS = r'''
   /* ---------------- 取数 ---------------- */
 
   function load() {
+    /* 还没选到具体服务器就先不发请求：性能页不接受「全部」，
+       传空后端会按全部汇总，出来的数是各服平均，没有意义。 */
+    if (!state.server) return Promise.resolve();
     return K.get(API.perf, { server: state.server, range: state.range }).then(function (res) {
       if (!K.page()) return;
       if (!res.ok) {
@@ -309,10 +315,8 @@ _JS = r'''
 
   try {
     var saved = localStorage.getItem(SERVER_KEY);
-    if (saved) state.server = saved;
+    if (saved && saved !== 'all') state.server = saved;
   } catch (e) {}
-  paintNote();
-
   K.segs('mc-perf-seg', function (v) {
     state.range = v || '30d';
     load();
@@ -354,7 +358,7 @@ def get_html() -> str:
         + seg([("30d", "30 天"), ("7d", "7 天"), ("24h", "24 小时")],
               "统计区间", on="30d", box_id="mc-perf-seg")
     )
-    body = head("性能", "在线玩家、TPS、CPU、内存、磁盘与延迟", actions=actions)
+    body = head("性能", "在线玩家、TPS、CPU、内存、磁盘、延迟与温度", actions=actions)
 
     # 1) 此刻的状态
     body += card(
@@ -371,12 +375,9 @@ def get_html() -> str:
         + _chart_box("ram", "内存占用", "MB")
         + _chart_box("disk", "磁盘剩余", "MB")
         + _chart_box("ping", "平均延迟", "ms")
+        + _chart_box("temp", "CPU 温度", "°C")
     )
-    charts_body = (
-        '<div id="mc-perf-note" class="hint" style="margin-bottom:10px">'
-        '全部服务器（各指标取平均）</div>'
-        '<div class="grid cols-2" style="gap:12px">%s</div>' % charts
-    )
+    charts_body = '<div class="grid cols-2" style="gap:12px">%s</div>' % charts
     body += card(
         "指标趋势", "每张图一个指标、一个单位；区间由右上角按钮决定。",
         icon="bar-chart", body=charts_body,

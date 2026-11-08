@@ -567,6 +567,9 @@ class BridgeServer:
             "ping_min": frame.get("ping_min"),
             "ping_avg": frame.get("ping_avg"),
             "ping_max": frame.get("ping_max"),
+            # 温度只有部分平台读得到（Windows 走 WMI 要管理员权限、容器里没有
+            # sysfs），拿不到时插件根本不塞这个字段，这里就是 None → 存 NULL。
+            "cpu_temp": frame.get("cpu_temp"),
         })
 
         if was_online is False:
@@ -676,7 +679,8 @@ class BridgeServer:
                         where.get("isp", ""), where.get("code", ""))
             await self.runtime.run_blocking(
                 stats.open_session, session.server_id, uuid, name,
-                str(info.get("join_address") or ""), ts)
+                str(info.get("join_address") or ""),
+                str(info.get("world") or ""), ts)
         else:
             closed = await self.runtime.run_blocking(
                 stats.close_session, session.server_id, uuid, name,
