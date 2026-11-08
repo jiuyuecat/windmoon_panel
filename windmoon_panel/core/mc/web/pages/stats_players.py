@@ -323,6 +323,7 @@ _JS = r'''
           unit: '人',
           height: 260,
           yTicks: 4,
+          yInt: true,
           xLabels: sp.labels
         });
       }
@@ -939,6 +940,38 @@ _JS = r'''
     });
   }
 
+  /* 秒 → 「4天」「1天21小时」：零的尾项不写，省得窄格子折行 */
+  function shortSec(v) {
+    if (!isNum(v)) return '–';
+    var n = Math.max(0, Math.floor(Number(v)));
+    if (!n) return '0秒';
+    var d = Math.floor(n / 86400), h = Math.floor(n % 86400 / 3600);
+    var m = Math.floor(n % 3600 / 60);
+    if (d) return h ? d + '天' + h + '小时' : d + '天';
+    if (h) return m ? h + '小时' + m + '分' : h + '小时';
+    if (m) return m + '分';
+    return (n % 60) + '秒';
+  }
+
+  /* 当天上线的玩家按活跃档分组：非常活跃 → 不活跃。
+     活跃指数看的是最近三周每段会话时长，跟日期无关，所以这里表达的是
+     「今天来的这些人各自在什么档」，不是「今天表现算什么档」。 */
+  function groupRow(groups, names) {
+    if (!groups || !groups.length) return '';
+    var total = 0, i;
+    for (i = 0; i < groups.length; i++) total += Number(groups[i]) || 0;
+    if (!total) return '';
+    var html = '';
+    for (i = groups.length - 1; i >= 0; i--) {
+      html += '<span class="row items-center gap-1" style="border:1px solid var(--border);' +
+        'border-radius:999px;padding:2px 9px;font-size:12px">' +
+        '<span class="muted">' + K.esc((names && names[i]) || '') + '</span>' +
+        '<b>' + K.esc(String(Number(groups[i]) || 0)) + '</b></span>';
+    }
+    return '<div class="row items-center gap-2" style="margin-top:10px;flex-wrap:wrap">' +
+      '<span class="hint">当天上线玩家的活跃档</span>' + html + '</div>';
+  }
+
   function drawSessionInsights(d) {
     var box = document.getElementById('mc-ses-insight');
     if (!box) return;
@@ -950,17 +983,19 @@ _JS = r'''
     }
     /* 多服时「在线时间」是各服相加，分母也要跟着放大，否则会出现 400% */
     var nSrv = Number(ins.servers) || 1;
-    var cap = fmtSec(Number(ins.span || 0) * nSrv);
+    var cap = shortSec(Number(ins.span || 0) * nSrv);
     box.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
       tile('上线玩家数', f(ins.players, 0, '人')) +
+      tile('新增玩家', f(ins.new_players, 0, '人'), '区间内第一次进服') +
       tile('会话数', f(ins.sessions, 0)) +
       tile('游戏时长', fmtSec(ins.playtime)) +
+      tile('人均时长', fmtSec(ins.avg_playtime), '按上线玩家平均') +
       tile('挂机时长', fmtSec(ins.afk) + (isNum(ins.afk_pct) ? ' (' + ins.afk_pct.toFixed(2) + '%)' : '')) +
       tile('服务器在线时间',
-           fmtSec(ins.uptime) + ' / ' + cap +
-           (isNum(ins.uptime_pct) ? ' (' + ins.uptime_pct.toFixed(2) + '%)' : ''),
+           shortSec(ins.uptime) + ' / ' + cap +
+           (isNum(ins.uptime_pct) ? ' (' + ins.uptime_pct.toFixed(1) + '%)' : ''),
            nSrv > 1 ? nSrv + ' 台服合计' : '') +
-    '</div>';
+    '</div>' + groupRow(ins.groups, ins.group_names);
   }
 
   /* 会话列表本地分页：一次拿回来几百条，翻页不再发请求 */
@@ -1300,7 +1335,7 @@ def get_html() -> str:
     # ---- sessions 玩家会话 ----
     sessions = (
         '<div class="grid cols-2" style="gap:12px">'
-        + card("会话日历", "点某一天看那天的会话；格子颜色越深会话越多。",
+        + card("会话日历", "点某一天就看那天的玩家数据与会话；格子颜色越深会话越多。",
                icon="calendar",
                actions=('<div class="row gap-2 items-center">'
                         '<b class="text-sm" id="mc-ses-month"></b>'
@@ -1309,7 +1344,7 @@ def get_html() -> str:
                         '<button class="btn btn--sm" type="button" id="mc-ses-next" aria-label="下个月">›</button>'
                         '</div>'),
                body_id="mc-ses-cal")
-        + card("区间洞察", "", icon="tachometer",
+        + card("区间洞察", "选中那一天的玩家数据与会话合计；没选日子时按月算。", icon="tachometer",
                actions='<span class="hint" id="mc-ses-range"></span>',
                body_id="mc-ses-insight")
         + '</div>'

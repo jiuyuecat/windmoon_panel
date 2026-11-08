@@ -837,6 +837,24 @@ var SC = (function () {
     return s;
   };
 
+  /* 只许整数的 y 轴（人数、次数这类量）：步长从 1/2/5/10… 里挑，
+     不会出现「0.5 人」这种刻度。整数轴的最小段数是 3 段，值太小时抬上界。 */
+  var INT_STEPS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500,
+                   1000, 2000, 2500, 5000, 10000, 20000, 50000, 100000];
+  SC.intAxis = function (maxValue) {
+    var v = Number(maxValue);
+    if (!(v > 0)) v = 1;
+    var step = INT_STEPS[INT_STEPS.length - 1], top = 0, i, k;
+    for (i = 0; i < INT_STEPS.length; i++) {
+      if (v / INT_STEPS[i] <= 6) { step = INT_STEPS[i]; break; }
+    }
+    top = Math.ceil(v / step - 1e-9) * step;
+    if (top / step < 3) top = step * 3;
+    var ticks = [];
+    for (k = 0; k * step <= top + step * 1e-6; k++) ticks.push(k * step);
+    return { top: top, ticks: ticks };
+  };
+
   /* y 轴上界取整：1 / 2 / 2.5 / 5 / 10 × 10^n（照 dashboard.html 的 niceMax） */
   SC.niceMax = function (v) {
     if (!(v > 0)) return 1;
@@ -1128,7 +1146,8 @@ var SC = (function () {
     }
     var A = SC.plotArea(f.plot);
     var want = Number(opt.yMax) > 0 ? Number(opt.yMax) : SC.maxOf(all);
-    var axis = SC.axis(want, opt.yTicks);
+    var axis = (opt.yInt && !(Number(opt.yMax) > 0))
+      ? SC.intAxis(want) : SC.axis(want, opt.yTicks);
     var max = axis.top;
     var n = series[0].points.length;
     var span = null;
@@ -1277,7 +1296,8 @@ var SC = (function () {
     var f = SC.frame(el, height);
     var A = SC.plotArea(f.plot);
     var want = Number(opt.yMax) > 0 ? Number(opt.yMax) : SC.maxOf(vals);
-    var axis = SC.axis(want, opt.yTicks);
+    var axis = (opt.yInt && !(Number(opt.yMax) > 0))
+      ? SC.intAxis(want) : SC.axis(want, opt.yTicks);
     var max = axis.top;
     var n = vals.length;
     var bw = 1000 / n;
@@ -1356,7 +1376,8 @@ var SC = (function () {
     }));
     var A = SC.plotArea(f.plot);
     var want = Number(opt.yMax) > 0 ? Number(opt.yMax) : SC.maxOf(totals);
-    var axis = SC.axis(want, opt.yTicks);
+    var axis = (opt.yInt && !(Number(opt.yMax) > 0))
+      ? SC.intAxis(want) : SC.axis(want, opt.yTicks);
     var max = axis.top;
     var bw = 1000 / n;
     /* 同上：柱子再少也不让它撑成一块大色块 */

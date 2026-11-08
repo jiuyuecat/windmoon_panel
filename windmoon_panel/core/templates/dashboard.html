@@ -74,7 +74,7 @@
 /* 主体两列 */
 .main-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
 
-/* 系统资源：进度条 + 网格折线 */
+/* 系统资源：进度条 + 折线 */
 .res-item { display: flex; flex-direction: column; gap: 10px; margin-bottom: 22px; }
 .res-item:last-child { margin-bottom: 0; }
 .res-header { display: flex; justify-content: space-between; align-items: flex-end; }
@@ -86,13 +86,10 @@
 .res-chart-wrap {
   height: 60px; width: 100%; position: relative;
   background: var(--surface-2); border-radius: 8px; border: 1px solid var(--border);
-  background-image:
-    linear-gradient(to right, var(--border) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--border) 1px, transparent 1px);
-  background-size: 20px 20px; overflow: hidden;
+  overflow: hidden;
 }
 .res-chart-wrap svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.res-chart-wrap path { vector-effect: non-scaling-stroke; }
+.res-chart-wrap path, .res-chart-wrap line { vector-effect: non-scaling-stroke; }
 .res-item[data-chart="cpu"] .res-chart-wrap { --chart-color: var(--chart-cpu); }
 .res-item[data-chart="mem"] .res-chart-wrap { --chart-color: var(--chart-mem); }
 .res-item[data-chart="net"] .res-chart-wrap { --chart-color: var(--chart-net); }
@@ -364,29 +361,51 @@
     return niceMax(Math.max(64 * 1024, Math.max.apply(null, series.net.concat([0]))));
   }
 
+  /* 折线与性能页同一套画法：采样点直线相连，线下方铺「线色 28% → 全透明」的
+     竖向渐变；网格只画横向的极淡实线，且不画最底下那根 0 基线（面积正好淡出
+     到那里，再压一根线显脏）。 */
   function chartPaths(data, max) {
-    const n = HISTORY, k = data.length, step = 100 / n, top = 3;
-    const yOf = v => 100 - top - (100 - top * 2) * Math.min(1, Math.max(0, v / max));
+    const n = HISTORY, k = data.length, top = 3;
+    const step = k > 1 ? 100 / (n - 1) : 0;
+    const yOf = v => 100 - top - (100 - top) * Math.min(1, Math.max(0, (Number(v) || 0) / max));
     let line = '';
-    data.forEach((p, i) => {
-      const xl = (n - k + i) * step;
-      const y = yOf(p);
-      if (i === 0) line = `M ${xl.toFixed(2)} ${y.toFixed(2)}`;
-      line += ` H ${(xl + step).toFixed(2)}`;
-      if (i < k - 1) line += ` V ${yOf(data[i + 1]).toFixed(2)}`;
-    });
-    const area = line ? `${line} V 100 H ${((n - k) * step).toFixed(2)} Z` : '';
-    return { line, area };
+    if (k === 1) {
+      const y = yOf(data[0]).toFixed(2);
+      line = `M 0 ${y} L 100 ${y}`;
+    } else {
+      data.forEach((p, i) => {
+        const x = (n - k + i) * step;
+        line += (i === 0 ? 'M ' : ' L ') + x.toFixed(2) + ' ' + yOf(p).toFixed(2);
+      });
+    }
+    const area = line
+      ? `${line} L 100 100 L ${(k === 1 ? 0 : (n - k) * step).toFixed(2)} 100 Z`
+      : '';
+    let grid = '';
+    for (let g = 1; g <= 4; g++) {
+      const y = (100 - top - (100 - top) * g / 4).toFixed(2);
+      grid += `<line x1="0" y1="${y}" x2="100" y2="${y}"` +
+              ' stroke="var(--border-strong)" stroke-opacity="0.35"></line>';
+    }
+    return { line, area, grid };
   }
 
   function drawChart(id, key) {
     const box = $(id);
     if (!box) return;
-    const { line, area } = chartPaths(series[key], chartMax(key));
+    const { line, area, grid } = chartPaths(series[key], chartMax(key));
+    const gid = 'res-grad-' + id;
     box.innerHTML = line
       ? '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
-        `<path d="${area}" fill="var(--chart-color,var(--primary))" opacity="0.12"></path>` +
-        `<path d="${line}" fill="none" stroke="var(--chart-color,var(--primary))" stroke-width="2" stroke-linejoin="round"></path></svg>`
+        `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">` +
+          '<stop offset="0%" stop-color="var(--chart-color,var(--primary))" stop-opacity="0.28"></stop>' +
+          '<stop offset="100%" stop-color="var(--chart-color,var(--primary))" stop-opacity="0"></stop>' +
+        '</linearGradient></defs>' +
+        grid +
+        `<path d="${area}" fill="url(#${gid})" stroke="none"></path>` +
+        `<path d="${line}" fill="none" stroke="var(--chart-color,var(--primary))" stroke-width="2"` +
+        ' stroke-linejoin="round" stroke-linecap="round"></path>' +
+      '</svg>'
       : '';
   }
 

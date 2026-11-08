@@ -884,6 +884,7 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
     world_time: Dict[str, int] = {}
     playtime = afk = 0
     players = set()
+    new_uuids = set()
     for row in rows:
         uuid = str(row.get("player_uuid") or "")
         key = (uuid or str(row.get("player_name") or ""), int(row.get("start_ts") or 0))
@@ -897,6 +898,10 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
         afk += int(row.get("afk") or 0)
         if uuid:
             players.add(uuid)
+        # first_session = 这段会话是「这个人在这台服的第一段」，也就是「新来的」。
+        # 按 uuid 去重：同一个人在两台服各算一次新，这里只算一个人。
+        if uuid and int(row.get("first_session") or 0) == 1:
+            new_uuids.add(uuid)
         items.append({
             "uuid": uuid,
             "name": str(row.get("player_name") or "") or (uuid[:8] if uuid else "（未知玩家）"),
@@ -919,6 +924,14 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
         uptime_sum += _uptime_in_span(sid, sel_since, sel_until)
     uptime_cap = span * max(1, len(sids))
 
+    # ---- 当天上线的玩家按活跃档分组 ----
+    # 活跃指数是「最近三周每段会话时长」算出来的，跟日期无关；所以这里回答的是
+    # 「今天来的这些人，各自处在什么档」，不是「今天表现算什么档」。
+    plays = _activity_playtimes(sids)
+    groups = [0] * len(stats.ACTIVITY_GROUPS)
+    for uuid in players:
+        groups[stats.activity_group(_index(uuid, plays))] += 1
+
     return ok(
         calendar=calendar,
         month=cal_since,
@@ -930,7 +943,9 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
         insights={
             "players": len(players),
             "sessions": len(items),
+            "new_players": len(new_uuids),
             "playtime": playtime,
+            "avg_playtime": round(playtime / len(players)) if players else None,
             "afk": afk,
             "afk_pct": _ratio(afk, playtime),
             "uptime": uptime_sum,
@@ -938,6 +953,8 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
             "servers": len(sids),
             "uptime_pct": (round(uptime_sum * 100.0 / uptime_cap, 2)
                            if uptime_cap else None),
+            "groups": groups,
+            "group_names": stats.ACTIVITY_GROUPS,
         },
         worlds=[{"world": w, "playtime": t}
                 for w, t in sorted(world_time.items(), key=lambda kv: -kv[1])],

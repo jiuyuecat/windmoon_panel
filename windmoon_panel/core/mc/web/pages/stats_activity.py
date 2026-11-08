@@ -152,8 +152,8 @@ _JS = r'''
       ['已运行时长', K.esc(fmtSec(n.uptime))],
       ['48 小时峰值', K.esc(f(lp.value, 0, '人')), fmtTime(lp.ts)],
       ['历史最高在线', K.esc(f(bp.value, 0, '人')), fmtTime(bp.ts)],
-      ['累计玩家数', K.esc(f(n.total_players, 0, '人')), '去重后的历史玩家数'],
-      ['活跃玩家', K.esc(f(n.regular_players, 0, '人')), '活跃指数 ≥ 2'],
+      ['累计玩家数', K.esc(f(n.total_players, 0, '人'))],
+      ['活跃玩家', K.esc(f(n.regular_players, 0, '人'))],
       ['上线次数', K.esc(f(n.sessions, 0))],
       ['平均每次在线', K.esc(fmtSec(n.avg_session))],
       ['人均游戏时长', K.esc(fmtSec(n.playtime_per_player))],
@@ -196,6 +196,8 @@ _JS = r'''
       unit: '人',
       height: CHART_H,
       yTicks: 4,
+      yInt: true,
+
       xLabels: pts.map(function (p) { return axisLabel(p.x, range); })
     });
   }
@@ -208,9 +210,9 @@ _JS = r'''
       ['上线玩家数', K.esc(f(d.unique_players, 0, '人'))],
       ['日均上线玩家数', K.esc(f(d.unique_per_day, 1))],
       ['新增玩家', K.esc(f(d.new_players, 0, '人'))],
-      ['留存率', K.esc(f(d.retention, 1, '%')), '新玩家后来又上线'],
+      ['留存率', K.esc(f(d.retention, 1, '%'))],
       ['平均 TPS', K.esc(f(d.avg_tps, 2))],
-      ['停机时长', K.esc(fmtSec(d.downtime)), '按分钟数据中断的时间估算']
+      ['停机时长', K.esc(fmtSec(d.downtime))]
     ]);
   }
 
@@ -253,12 +255,7 @@ _JS = r'''
         '<td class="right">' + K.esc(fmtCell(r.label, r.cur)) + '</td>' +
         '<td class="right">' + deltaHtml(r) + '</td></tr>';
     }).join('');
-    var range = '';
-    if (w.current && w.current.start) {
-      range = '本周从 ' + fmtTime(w.current.start) + ' 起算';
-    }
-    box.innerHTML = (range ? '<p class="hint" style="margin-bottom:8px">' + K.esc(range) + '</p>' : '') +
-      '<div class="table-wrap"><table class="table"><thead>' + headHtml +
+    box.innerHTML = '<div class="table-wrap"><table class="table"><thead>' + headHtml +
       '</thead><tbody>' + bodyHtml + '</tbody></table></div>';
   }
 
@@ -332,7 +329,8 @@ _JS = r'''
         hl.push(h + '时');
         hv.push(byHour[h] || 0);
       }
-      SC.bars(box1, { labels: hl, values: hv, unit: '人', height: 200, color: 'var(--primary)' });
+      SC.bars(box1, { labels: hl, values: hv, unit: '人', height: 200, color: 'var(--primary)',
+                      yInt: true });
       if (box2) box2.innerHTML = '';
       return;
     }
@@ -345,7 +343,7 @@ _JS = r'''
       hours.push(Number(series[m].playtime || 0) / 3600);
     }
     SC.bars(box1, { labels: labels, values: players, unit: '人', height: 200,
-                    color: 'var(--primary)' });
+                    color: 'var(--primary)', yInt: true });
     if (box2) {
       SC.bars(box2, { labels: labels, values: hours, unit: ' 小时', height: 200,
                       color: 'var(--ok)' });
@@ -390,22 +388,15 @@ _JS = r'''
   function renderInsights(d) {
     d = d || {};
     tiles('mc-av-insights', [
-      ['首次进服时服务器人数', K.esc(f(d.first_join_online_avg, 1, '人')),
-       '进服那一小时的平均在线'],
+      ['首次进服时服务器人数', K.esc(f(d.first_join_online_avg, 1, '人'))],
       ['首次进服平均时长', K.esc(fmtSec(d.first_session_avg))],
       ['首次进服时长中位数', K.esc(fmtSec(d.first_session_median))],
-      ['单人上线次数', K.esc(f(d.lone_joins, 0)),
-       '进服时服务器上只有他一个'],
+      ['单人上线次数', K.esc(f(d.lone_joins, 0))],
       ['其中新玩家', K.esc(f(d.lone_new_joins, 0))]
     ]);
   }
 
   /* ---------------- 服务器选择器 ---------------- */
-
-  function paintNote() {
-    var el = document.getElementById('mc-av-note');
-    if (el) el.hidden = (state.server !== 'all');
-  }
 
   function fillServers(servers) {
     var sel = document.getElementById('stats-server');
@@ -420,11 +411,9 @@ _JS = r'''
     }
     if (state.server !== 'all' && !exists) state.server = 'all';
     sel.value = state.server;
-    paintNote();
     sel.addEventListener('change', function () {
       state.server = sel.value || 'all';
       try { localStorage.setItem(SERVER_KEY, state.server); } catch (e) {}
-      paintNote();
       loadAll();
     });
   }
@@ -486,7 +475,6 @@ _JS = r'''
     var saved = localStorage.getItem(SERVER_KEY);
     if (saved) state.server = saved;
   } catch (e) {}
-  paintNote();
 
   K.segs('mc-av-view', function (v) {
     state.view = v || 'day';
@@ -536,31 +524,27 @@ def get_html() -> str:
                ("30d", "30 天"), ("all", "全部")],
               "统计区间", on="7d", box_id="mc-av-seg")
     )
-    body = head("在线活动", "此刻状态、在线趋势、近七天与本周对比，以及人什么时候来、来多久",
-                actions=actions)
+    body = head("在线活动", "", actions=actions)
 
-    # 0) 「全部服务器」的说明 + 数据过期提示
-    body += ('<div id="mc-av-note" class="hint" style="margin:-4px 0 12px">'
-             '全部服务器：在线人数为各服相加，上线记录按玩家去重合并。'
-             '同一人在两台服上线只算一次。</div>'
-             '<div id="mc-ov-stale" class="hint" style="margin:-4px 0 12px" hidden></div>')
+    # 0) 只留「数据过期」提示：它是桥掉线时才出现的一句话，不是装饰
+    body += ('<div id="mc-ov-stale" class="hint" style="margin:-4px 0 12px" hidden></div>')
 
     # 1) 概览：此刻
-    body += card("此刻", "来自最新一次上报。",
+    body += card("此刻", "",
                  icon="dashboard", body_id="mc-ov-now")
 
     # 2) 概览：在线趋势 + 近 7 天（左边折线，右边数字格）
     body += (
         '<div class="grid split-r" style="gap:12px">'
-        + card("在线趋势", "区间由右上角按钮决定。",
+        + card("在线趋势", "",
                icon="line-chart", body=_chart_box("mc-ov-players", "在线玩家", "人"))
-        + card("近 7 天", "上线玩家数、新增、留存与稳定性；不随上方区间切换。",
+        + card("近 7 天", "",
                icon="calendar", body_id="mc-ov-last7")
         + '</div>'
     )
 
     # 3) 概览：本周 vs 上周
-    body += card("本周对比上周", "周一起算；延迟涨跌不代表好坏，自己判断。",
+    body += card("本周对比上周", "",
                  icon="bar-chart", body_id="mc-ov-weeks")
 
     # 4) 活动：分布图，视图切换放在卡片头上
@@ -568,7 +552,7 @@ def get_html() -> str:
                     ("punch", "热力图")],
                    "视图", on="day", box_id="mc-av-view")
     body += card(
-        "分布", "四种图共用一块画布；区间由右上角按钮决定。",
+        "分布", "",
         icon="bar-chart", actions=view_seg,
         body='<div class="grid cols-2" style="gap:12px">%s%s</div>' % (
             _chart_box("mc-av-chart1", "每日上线玩家数", "人",
@@ -577,11 +561,11 @@ def get_html() -> str:
                        wrap_id="mc-av-wrap2", title_id="mc-av-t2", unit_id="mc-av-u2")))
 
     # 5) 活动：区间概况
-    body += card("活跃概况", "30 天 / 7 天 / 24 小时三档，不随上方区间切换变化。",
+    body += card("活跃概况", "",
                  icon="tachometer", body_id="mc-av-blocks")
 
     # 6) 活动：首次进服
-    body += card("首次进服", "新玩家第一次进服时的情况；不随上方区间切换。",
+    body += card("首次进服", "",
                  icon="user-plus", body_id="mc-av-insights")
 
     return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (

@@ -207,6 +207,8 @@ _JS = r'''
         unit: c.unit,
         height: CHART_H,
         yTicks: 4,
+        /* 人数只能是整数：y 轴按整数步长走，别的指标（%、ms、MB）照旧 */
+        yInt: c.digits === 0 && c.unit === '人',
         /* 标签跟点一一对应，中间跳过的空值不会把标签错位 */
         xLabels: pts.map(function (p) { return axisLabel(p.x, range); })
       };
@@ -359,13 +361,10 @@ def get_html() -> str:
         + seg([("30d", "30 天"), ("7d", "7 天"), ("24h", "24 小时")],
               "统计区间", on="30d", box_id="mc-perf-seg")
     )
-    body = head("性能", "在线玩家、TPS、CPU、内存、磁盘、延迟与温度", actions=actions)
+    body = head("性能", "", actions=actions)
 
     # 1) 此刻的状态
-    body += card(
-        "当前状态", "最近一分钟的状态，来自最新一次上报。",
-        icon="server", body_id="mc-perf-now",
-    )
+    body += card("当前状态", "", icon="server", body_id="mc-perf-now")
 
     # 2) 八张独立小图：一张图一个单位，别混轴；顺序按「对儿」排，见 CHARTS 上方的注释
     # 两列布局，按对儿排：人数和延迟（体验）、MSPT 和 TPS（tick）、
@@ -381,16 +380,10 @@ def get_html() -> str:
         + _chart_box("disk", "磁盘剩余", "GB")
     )
     charts_body = '<div class="grid cols-2" style="gap:12px">%s</div>' % charts
-    body += card(
-        "指标趋势", "每张图一个指标、一个单位；区间由右上角按钮决定。",
-        icon="bar-chart", body=charts_body,
-    )
+    body += card("指标趋势", "", icon="bar-chart", body=charts_body)
 
     # 3) 三档区间汇总表
-    body += card(
-        "性能表", "30 天 / 7 天 / 24 小时三档汇总，不随上方区间切换变化。",
-        icon="bar-chart", body_id="mc-perf-table",
-    )
+    body += card("性能表", "", icon="bar-chart", body_id="mc-perf-table")
 
     return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
         STATS_CSS, body, STATS_JS, _JS)
