@@ -1292,12 +1292,12 @@ _JS = r'''
 
 def get_html() -> str:
     actions = (
-        '<select class="input" id="stats-server" style="max-width:200px" '
-        'aria-label="服务器"></select>'
-        + seg([("base", "玩家概况"), ("retention", "玩家留存"),
+        seg([("base", "玩家概况"), ("retention", "玩家留存"),
                ("sessions", "玩家会话"), ("list", "玩家列表"),
                ("joinaddr", "进服地址"), ("geo", "地理位置")],
               "玩家数据分栏", on="base", box_id="mc-stats-tabs")
+        + '<select class="input" id="stats-server" style="flex:none;width:170px" '
+          'aria-label="服务器"></select>'
     )
     body = head("玩家数据", "玩家概况、留存、列表、进服地址与地理位置", actions=actions)
 

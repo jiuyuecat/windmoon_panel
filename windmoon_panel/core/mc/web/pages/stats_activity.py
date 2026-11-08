@@ -519,10 +519,11 @@ def _chart_box(cid: str, title: str, unit: str, *, wrap_id: str = "",
 
 def get_html() -> str:
     actions = (
-        '<select class="input" id="stats-server" style="max-width:200px" aria-label="服务器"></select>'
-        + seg([("12h", "12 小时"), ("24h", "24 小时"), ("7d", "7 天"),
+        seg([("12h", "12 小时"), ("24h", "24 小时"), ("7d", "7 天"),
                ("30d", "30 天"), ("all", "全部")],
               "统计区间", on="7d", box_id="mc-av-seg")
+        + '<select class="input" id="stats-server" style="flex:none;width:170px" '
+          'aria-label="服务器"></select>'
     )
     body = head("在线活动", "", actions=actions)
 

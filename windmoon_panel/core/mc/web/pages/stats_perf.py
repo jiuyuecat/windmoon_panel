@@ -412,10 +412,11 @@ def _chart_box(cid: str, title: str, unit: str) -> str:
 def get_html() -> str:
     # 页头：服务器选择器 + 区间分段按钮，两个都放右上角
     actions = (
-        '<select class="input" id="stats-server" style="max-width:200px" aria-label="服务器"></select>'
-        + seg([("30d", "30 天"), ("7d", "7 天"), ("24h", "24 小时"),
+        seg([("30d", "30 天"), ("7d", "7 天"), ("24h", "24 小时"),
                ("12h", "12 小时"), ("1h", "1 小时"), ("realtime", "实时")],
               "统计区间", on="30d", box_id="mc-perf-seg")
+        + '<select class="input" id="stats-server" style="flex:none;width:170px" '
+          'aria-label="服务器"></select>'
     )
     body = head("性能", "", actions=actions)
 
