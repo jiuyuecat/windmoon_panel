@@ -5,21 +5,25 @@
 和 `mc_core.db` 分开放的理由：
 
 * **写入频率不同**。业务库是「有事才写」（进服、绑定、工单），统计库是
-  「每台服每分钟一行」，还有会话、ping。两者共用一把 SQLite 写锁时，
-  统计写入会拖慢绑定、服务器清单这些关键路径。
+  「每台服每分钟一行」。两者共用一把 SQLite 写锁时，统计写入会拖慢绑定、
+  服务器清单这些关键路径。
 * **清理策略不同**。统计库按保留期删旧数据（分钟 30 天、小时 400 天），
   业务库的数据是永久的。分开后清理任务不会碰到玩家/密钥/绑定关系。
 * **备份粒度不同**。业务库丢了是灾难（服务器密钥、绑定关系），统计库丢了
   只是历史图表没了，重新积累即可。导入 EasyBot 时的自动备份只备份业务库。
 
-玩家基础信息（首次进服、最后在线、累计游戏时长、会话数）仍然写在
-`mc_core.db` 的 `player` 表里 —— 玩家管理页也要用；这里只放时间序列。
+**3.12.6 起这里只剩服务器指标**：`server_metric` / `server_metric_hour` /
+`server_metric_day`（性能页、在线活动的在线趋势）和 `plugin_info`（插件概览页）。
+
+玩家的会话明细（`player_session`）和地理位置（`player_geo`）搬去了
+`mc_core.db` —— 它们是**玩家**的数据，玩家管理页要显示活跃指数、连接时长、
+连接次数、省份、延迟，放业务库里玩家管理页才不用跨库关联。搬迁由
+`update/migrations/3.12.6.py` 完成（老库的数据先搬过去再删表）。
 
 时间一律 unix 秒。聚合按**面板本地时区**切天/小时（日图表要和用户看到的
 日期一致，不能用 UTC）。
 """
 
-import math
 import os
 import sqlite3
 import threading
@@ -111,40 +115,6 @@ CREATE TABLE IF NOT EXISTS server_metric_day (
 );
 CREATE INDEX IF NOT EXISTS idx_metric_day_day ON server_metric_day(day);
 
--- 一次登录一行。end_ts=0 表示还在线（面板重启/服务器崩溃后由 close_stale 收尾）。
-CREATE TABLE IF NOT EXISTS player_session (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    server_id     TEXT    NOT NULL,
-    player_uuid   TEXT    NOT NULL DEFAULT '',
-    player_name   TEXT    NOT NULL DEFAULT '',
-    start_ts      INTEGER NOT NULL,
-    end_ts        INTEGER NOT NULL DEFAULT 0,
-    playtime      INTEGER NOT NULL DEFAULT 0,
-    afk           INTEGER NOT NULL DEFAULT 0,
-    join_address  TEXT    NOT NULL DEFAULT '',
-    world         TEXT    NOT NULL DEFAULT '',
-    ping_min      REAL,
-    ping_avg      REAL,
-    ping_max      REAL,
-    first_session INTEGER NOT NULL DEFAULT 0,
-    created_at    INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS idx_session_player ON player_session(player_uuid, start_ts);
-CREATE INDEX IF NOT EXISTS idx_session_server_start ON player_session(server_id, start_ts);
-CREATE INDEX IF NOT EXISTS idx_session_open ON player_session(server_id, end_ts);
-CREATE INDEX IF NOT EXISTS idx_session_name ON player_session(player_name);
-
--- 玩家最新地理位置。只存解析结果，不存 IP —— IP 在业务库的 player 表里。
-CREATE TABLE IF NOT EXISTS player_geo (
-    player_uuid TEXT PRIMARY KEY,
-    country     TEXT DEFAULT '',
-    province    TEXT DEFAULT '',
-    city        TEXT DEFAULT '',
-    isp         TEXT DEFAULT '',
-    code        TEXT DEFAULT '',   -- ISO2 国家代码（3.12.5 起没有消费者，保留）
-    last_used   INTEGER NOT NULL DEFAULT 0
-);
-
 -- 每台服当前安装的插件（每次上报整份替换该服的快照）。
 CREATE TABLE IF NOT EXISTS plugin_info (
     server_id  TEXT    NOT NULL,
@@ -216,6 +186,10 @@ def init_schema() -> None:
 #: - `kill`：3.12.1 概览页去掉「玩家击杀 / 死亡次数」后就没地方写了。
 #:   3.12.1 之前这张表一直在写，老库里可能有历史数据 —— 一并清除，数据早已
 #:   没有读取方，删了不影响功能。
+#:
+#: `player_session` / `player_geo` 3.12.6 搬去了 mc_core.db，但它们**不在**
+#: 这个列表里：那两张表有历史数据，要先由迁移脚本搬过去才能删。只在启动时
+#: DROP 的话，没跑迁移脚本就重启面板会把老数据直接丢掉。
 _DEAD_TABLES = ("kill",)
 
 
@@ -233,8 +207,8 @@ _ADDED_COLUMNS = (
     ("server_metric", "cpu_temp", "cpu_temp REAL"),
     ("server_metric_hour", "cpu_temp_avg", "cpu_temp_avg REAL"),
     ("server_metric_day", "cpu_temp_avg", "cpu_temp_avg REAL"),
-    # 会话页「玩得最多的世界」用；桥 3.0.1 起进服帧才带 world，老数据是空串
-    ("player_session", "world", "world TEXT NOT NULL DEFAULT ''"),
+    # 3.12.6：`player_session` / `player_geo` 搬去了 mc_core.db，
+    # 这两张表的补列也跟着过去（见 db.py 的 _ADDED_COLUMNS）。
 )
 
 
@@ -386,110 +360,10 @@ def _max_opt(a, b):
 # 写入：会话
 # ======================================================================
 
-def open_session(server_id: str, player_uuid: str, player_name: str,
-                 join_address: str = "", world: str = "",
-                 ts: Optional[int] = None) -> Optional[int]:
-    """开始一次会话。同一玩家在该服还有未结束的会话时先关掉它（异常补登）。"""
-    sid = str(server_id or "")
-    uuid = str(player_uuid or "")
-    name = str(player_name or "")
-    if not sid or not (uuid or name):
-        return None
-    start = int(ts or now())
-
-    def _run(conn):
-        # 同一玩家在同一服不应该有两条未结束会话；有就是上一次没收到退服帧
-        # （崩溃/面板重启），用这一条的 start 作为上一段的结束时间。
-        conn.execute(
-            "UPDATE player_session SET end_ts=?, playtime=MAX(0, ?-start_ts)"
-            " WHERE server_id=? AND player_uuid=? AND end_ts=0",
-            (start, start, sid, uuid))
-        first = 1 if conn.execute(
-            "SELECT 1 FROM player_session WHERE server_id=? AND player_uuid=? LIMIT 1",
-            (sid, uuid)).fetchone() is None else 0
-        cur = conn.execute(
-            "INSERT INTO player_session(server_id, player_uuid, player_name, start_ts,"
-            " join_address, world, first_session, created_at)"
-            " VALUES(?,?,?,?,?,?,?,?)",
-            (sid, uuid, name, start, str(join_address or ""), str(world or ""),
-             first, now()))
-        return int(cur.lastrowid)
-
-    return _exec_write(_run)
-
-
-def close_session(server_id: str, player_uuid: str, player_name: str = "",
-                  afk: int = 0, ping_min=None, ping_avg=None, ping_max=None,
-                  ts: Optional[int] = None) -> Optional[Dict[str, int]]:
-    """结束一次会话。返回 {playtime, afk}；没有未结束会话时返回 None。"""
-    sid = str(server_id or "")
-    uuid = str(player_uuid or "")
-    end = int(ts or now())
-
-    def _run(conn):
-        row = conn.execute(
-            "SELECT id, start_ts FROM player_session WHERE server_id=? AND player_uuid=?"
-            " AND end_ts=0 ORDER BY id DESC LIMIT 1", (sid, uuid)).fetchone()
-        if row is None:
-            return None
-        playtime = max(0, end - int(row["start_ts"]))
-        conn.execute(
-            "UPDATE player_session SET end_ts=?, playtime=?, afk=?,"
-            " ping_min=?, ping_avg=?, ping_max=?, player_name=COALESCE(NULLIF(?, ''), player_name)"
-            " WHERE id=?",
-            (end, playtime, max(0, _i(afk)), _f(ping_min), _f(ping_avg), _f(ping_max),
-             str(player_name or ""), row["id"]))
-        return {"playtime": playtime, "afk": max(0, _i(afk))}
-
-    return _exec_write(_run)
-
-
-def close_stale(server_id: str, end_ts: Optional[int] = None) -> int:
-    """关闭某服所有未结束会话（服务器断开/重启时）。"""
-    sid = str(server_id or "")
-    end = int(end_ts or now())
-
-    def _run(conn):
-        cur = conn.execute(
-            "UPDATE player_session SET end_ts=?, playtime=MAX(0, ?-start_ts)"
-            " WHERE server_id=? AND end_ts=0", (end, end, sid))
-        return cur.rowcount
-
-    return int(_exec_write(_run) or 0)
-
-
-def close_all_stale(end_ts: Optional[int] = None) -> int:
-    end = int(end_ts or now())
-
-    def _run(conn):
-        cur = conn.execute(
-            "UPDATE player_session SET end_ts=?, playtime=MAX(0, ?-start_ts)"
-            " WHERE end_ts=0", (end, end))
-        return cur.rowcount
-
-    return int(_exec_write(_run) or 0)
-
 
 # ======================================================================
 # 写入：地理 / 插件
 # ======================================================================
-
-def upsert_geo(player_uuid: str, country: str = "", province: str = "",
-               city: str = "", isp: str = "", code: str = "") -> None:
-    uuid = str(player_uuid or "")
-    if not uuid:
-        return
-
-    def _run(conn):
-        conn.execute(
-            "INSERT INTO player_geo(player_uuid, country, province, city, isp, code, last_used)"
-            " VALUES(?,?,?,?,?,?,?) ON CONFLICT(player_uuid) DO UPDATE SET"
-            " country=excluded.country, province=excluded.province, city=excluded.city,"
-            " isp=excluded.isp, code=excluded.code, last_used=excluded.last_used",
-            (uuid, str(country or ""), str(province or ""), str(city or ""),
-             str(isp or ""), str(code or "").lower(), now()))
-
-    _exec_write(_run)
 
 
 def save_plugins(server_id: str, plugins: Iterable[Dict[str, Any]]) -> None:
@@ -775,206 +649,12 @@ def averages(server_id: str, since: int, until: Optional[int] = None) -> Dict[st
 # 查询：会话聚合
 # ======================================================================
 
-def sessions_between(server_id: str, since: int, until: Optional[int] = None,
-                     limit: int = 200000) -> List[Dict[str, Any]]:
-    until = int(until or now())
 
-    def _run(conn):
-        rows = conn.execute(
-            "SELECT * FROM player_session WHERE server_id=? AND start_ts>=? AND start_ts<=?"
-            " ORDER BY start_ts LIMIT ?", (server_id, since, until, int(limit))).fetchall()
-        return [dict(r) for r in rows]
-
-    return _exec_read(_run) or []
-
-
-def playtime_between(server_id: str, since: int, until: Optional[int] = None) -> int:
-    """区间内所有会话的在线秒数（只算落在区间内的部分）。"""
-    until = int(until or now())
-
-    def _run(conn):
-        row = conn.execute(
-            "SELECT COALESCE(SUM("
-            "  MAX(0, MIN(COALESCE(NULLIF(end_ts,0), ?), ?) - MAX(start_ts, ?))"
-            "), 0) AS secs FROM player_session WHERE server_id=? AND start_ts<=?"
-            " AND COALESCE(NULLIF(end_ts,0), ?)>=?",
-            (until, until, since, server_id, until, until, since)).fetchone()
-        return int(row["secs"] if row else 0)
-
-    return _exec_read(_run) or 0
-
-
-def unique_players(server_id: str, since: int, until: Optional[int] = None) -> int:
-    until = int(until or now())
-
-    def _run(conn):
-        row = conn.execute(
-            "SELECT COUNT(DISTINCT player_uuid) AS c FROM player_session"
-            " WHERE server_id=? AND start_ts>=? AND start_ts<=?",
-            (server_id, since, until)).fetchone()
-        return int(row["c"] if row else 0)
-
-    return _exec_read(_run) or 0
-
-
-def new_players(server_id: str, since: int, until: Optional[int] = None) -> int:
-    until = int(until or now())
-
-    def _run(conn):
-        row = conn.execute(
-            "SELECT COUNT(*) AS c FROM player_session WHERE server_id=? AND first_session=1"
-            " AND start_ts>=? AND start_ts<=?", (server_id, since, until)).fetchone()
-        return int(row["c"] if row else 0)
-
-    return _exec_read(_run) or 0
-
-
-def session_stats(server_id: str, since: int, until: Optional[int] = None) -> Dict[str, Any]:
-    until = int(until or now())
-
-    def _run(conn):
-        r = conn.execute(
-            "SELECT COUNT(*) AS sessions, AVG(playtime) AS avg_len,"
-            " COALESCE(SUM(playtime),0) AS playtime, COALESCE(SUM(afk),0) AS afk"
-            " FROM player_session WHERE server_id=? AND start_ts>=? AND start_ts<=?"
-            " AND end_ts>0", (server_id, since, until)).fetchone()
-        return dict(r) if r else {"sessions": 0, "avg_len": 0, "playtime": 0, "afk": 0}
-
-    return _exec_read(_run) or {}
-
-
-def daily_activity(server_id: str, since: int, until: Optional[int] = None) -> List[Dict[str, Any]]:
-    """按本地日聚合：独立玩家、新玩家、会话数、游戏时长、峰值在线。"""
-    until = int(until or now())
-
-    def _run(conn):
-        rows = conn.execute(
-            "SELECT (start_ts - ?) / 86400 AS day_idx,"
-            " COUNT(DISTINCT player_uuid) AS unique_players,"
-            " SUM(CASE WHEN first_session=1 THEN 1 ELSE 0 END) AS new_players,"
-            " COUNT(*) AS sessions, COALESCE(SUM(playtime),0) AS playtime"
-            " FROM player_session WHERE server_id=? AND start_ts>=? AND start_ts<=?"
-            " GROUP BY (start_ts - ?) / 86400 ORDER BY day_idx",
-            (day_of(since), server_id, since, until, day_of(since))).fetchall()
-        return [dict(r) for r in rows]
-
-    return _exec_read(_run) or []
-
-
-def hourly_activity(server_id: str, since: int, until: Optional[int] = None) -> List[Dict[str, Any]]:
-    until = int(until or now())
-
-    def _run(conn):
-        rows = conn.execute(
-            "SELECT start_ts/3600*3600 AS hour, COUNT(DISTINCT player_uuid) AS unique_players,"
-            " SUM(CASE WHEN first_session=1 THEN 1 ELSE 0 END) AS new_players"
-            " FROM player_session WHERE server_id=? AND start_ts>=? AND start_ts<=?"
-            " GROUP BY start_ts/3600*3600 ORDER BY hour", (server_id, since, until)).fetchall()
-        return [dict(r) for r in rows]
-
-    return _exec_read(_run) or []
-
-
-def punchcard(server_id: str, since: int, until: Optional[int] = None) -> List[Dict[str, int]]:
-    """登录时间散点：星期 × 小时（本地时区）。SQLite 不认时区，所以在 Python 里分桶。"""
-    until = int(until or now())
-    rows = sessions_between(server_id, since, until, limit=200000)
-    out: Dict[Tuple[int, int], int] = {}
-    for s in rows:
-        d = datetime.fromtimestamp(int(s["start_ts"]))
-        key = (d.weekday(), d.hour)     # 0=周一
-        out[key] = out.get(key, 0) + 1
-    return [{"weekday": k[0], "hour": k[1], "count": v} for k, v in sorted(out.items())]
-
-
-def join_address_daily(server_id: str, since: int, until: Optional[int] = None) -> Dict[str, Any]:
-    until = int(until or now())
-    rows = sessions_between(server_id, since, until, limit=200000)
-    by_day: Dict[int, Dict[str, int]] = {}
-    addresses: Dict[str, int] = {}
-    for s in rows:
-        addr = str(s.get("join_address") or "").strip().lower() or "未知"
-        day = day_of(int(s["start_ts"]))
-        by_day.setdefault(day, {})
-        by_day[day][addr] = by_day[day].get(addr, 0) + 1
-        addresses[addr] = addresses.get(addr, 0) + 1
-    series = [{"day": d, "addresses": by_day[d]} for d in sorted(by_day)]
-    ordered = sorted(addresses.items(), key=lambda kv: (-kv[1], kv[0]))
-    return {"series": series, "addresses": [a for a, _ in ordered],
-            "totals": dict(ordered)}
 
 
 # ======================================================================
 # 查询：玩家列表 / 活跃指数
 # ======================================================================
-
-def activity_index(playtimes: Iterable[int], threshold: int = 1800) -> float:
-    """Plan 的活跃指数公式：最近 3 周每段会话的游戏时长越接近阈值，指数越高。
-
-    `A = 5 - 5 * avg(1 / (π/2 * (t/T) + 1))`
-    t=0 时约 0，t=T 时约 2.5，t 很大时趋近 5。
-    """
-    values = [max(0, int(t)) for t in playtimes]
-    if not values:
-        return 0.0
-    s = 0.0
-    for t in values:
-        s += 1.0 / (math.pi / 2.0 * (t / float(threshold)) + 1.0)
-    return round(5.0 - 5.0 * (s / len(values)), 3)
-
-
-def activity_group(index: float) -> int:
-    """0 不活跃 / 1 偶尔上线 / 2 经常上线 / 3 活跃 / 4 非常活跃。"""
-    if index < 1:
-        return 0
-    if index < 2:
-        return 1
-    if index < 3:
-        return 2
-    if index < 3.75:
-        return 3
-    return 4
-
-
-def player_rows(server_id: str, since_activity: int,
-                since_ping: int = 0) -> List[Dict[str, Any]]:
-    """玩家列表的原始聚合：每玩家一行（供 Python 计算活跃指数/分页）。"""
-    def _run(conn):
-        rows = conn.execute(
-            "SELECT player_uuid, MAX(player_name) AS player_name,"
-            " COUNT(*) AS sessions, COALESCE(SUM(playtime),0) AS playtime,"
-            " COALESCE(SUM(afk),0) AS afk, MIN(start_ts) AS first_seen,"
-            " MAX(COALESCE(NULLIF(end_ts,0), start_ts)) AS last_seen,"
-            " AVG(CASE WHEN start_ts>=? THEN ping_avg END) AS ping_avg,"
-            " MIN(CASE WHEN start_ts>=? THEN ping_min END) AS ping_min,"
-            " MAX(CASE WHEN start_ts>=? THEN ping_max END) AS ping_max"
-            " FROM player_session WHERE server_id=? AND player_uuid<>''"
-            " GROUP BY player_uuid", (since_ping, since_ping, since_ping, server_id)).fetchall()
-        return [dict(r) for r in rows]
-
-    return _exec_read(_run) or []
-
-
-def recent_playtimes(server_id: str, since: int) -> Dict[str, List[int]]:
-    """最近 3 周每个玩家的每段会话时长，用来算活跃指数。"""
-    def _run(conn):
-        rows = conn.execute(
-            "SELECT player_uuid, playtime FROM player_session WHERE server_id=?"
-            " AND start_ts>=? AND end_ts>0", (server_id, since)).fetchall()
-        out: Dict[str, List[int]] = {}
-        for r in rows:
-            out.setdefault(str(r["player_uuid"]), []).append(int(r["playtime"] or 0))
-        return out
-
-    return _exec_read(_run) or {}
-
-
-def player_geo_map() -> Dict[str, Dict[str, str]]:
-    def _run(conn):
-        rows = conn.execute("SELECT * FROM player_geo").fetchall()
-        return {str(r["player_uuid"]): dict(r) for r in rows}
-
-    return _exec_read(_run) or {}
 
 
 def plugins(server_id: str = "") -> List[Dict[str, Any]]:

@@ -398,9 +398,9 @@ class BridgeServer:
         # 这台服的连接断了，在线玩家的会话不可能再收到退服帧 —— 用断开时间收尾，
         # 否则「最近会话」里会永远挂着几条 end_ts=0 的记录。
         try:
-            from . import stats
+            from . import db
             await self.runtime.run_blocking(
-                stats.close_stale, session.server_id, int(time.time()))
+                db.close_stale, session.server_id, int(time.time()))
         except Exception as exc:
             self._warn(f"收尾未结束会话失败: {exc}")
         self._info(f"服务器「{session.server_name}」已断开（{reason}）")
@@ -656,13 +656,13 @@ class BridgeServer:
         return None
 
     async def _ev_sync_enter_exit(self, session: Session, frame: dict) -> Optional[dict]:
-        from . import db, geo, stats
+        from . import db, geo
         info = frame.get("player") if isinstance(frame.get("player"), dict) else {}
         is_enter = bool(frame.get("is_enter"))
         name = str(info.get("player_name") or "")
         uuid = str(info.get("player_uuid") or "")
         ip = str(info.get("ip") or "")
-        ts = int(frame.get("time") or 0) or stats.now()
+        ts = int(frame.get("time") or 0) or db.now()
 
         if is_enter:
             # 玩家概况（首次游戏时间/最后见到/IP）与地理归属。IP 解析失败不影响
@@ -674,16 +674,16 @@ class BridgeServer:
                 where = await self.runtime.run_blocking(geo.lookup, ip)
                 if where.get("country") or where.get("province"):
                     await self.runtime.run_blocking(
-                        stats.upsert_geo, uuid, where.get("country", ""),
+                        db.upsert_geo, uuid, where.get("country", ""),
                         where.get("province", ""), where.get("city", ""),
                         where.get("isp", ""), where.get("code", ""))
             await self.runtime.run_blocking(
-                stats.open_session, session.server_id, uuid, name,
+                db.open_session, session.server_id, uuid, name,
                 str(info.get("join_address") or ""),
                 str(info.get("world") or ""), ts)
         else:
             closed = await self.runtime.run_blocking(
-                stats.close_session, session.server_id, uuid, name,
+                db.close_session, session.server_id, uuid, name,
                 int(frame.get("afk") or 0),
                 frame.get("ping_min"), frame.get("ping_avg"), frame.get("ping_max"), ts)
             if closed:

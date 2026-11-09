@@ -10,7 +10,8 @@
   players 求和，tps / cpu / ram / disk_free / ping 取各服有值项的平均，
   会话类指标按 `player_uuid` 去重后再合并。
 
-数据源：`core/mc/stats.py`（统计库）、`core/mc/geo.py`（地理库状态）、
+数据源：`core/mc/stats.py`（统计库：服务器指标）、`core/mc/db.py`（业务库：
+玩家会话与地理位置，3.12.6 起从统计库搬过来的）、`core/mc/geo.py`（地理库状态）、
 `core/mc/store.py`（服务器清单）。
 """
 
@@ -19,8 +20,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from flask import request
 
-from .. import geo, stats, store
-from .common import fail, ok, page_args
+from .. import db, geo, stats, store
+from .common import fail, ok
 
 # 活跃指数阈值 T（秒）与统计窗口：最近 3 周
 ACTIVITY_THRESHOLD = 1800
@@ -272,7 +273,7 @@ def _latest(sids: Sequence[str]) -> Dict[str, Any]:
 def _sessions(sids: Sequence[str], since: int, until: int) -> List[Dict[str, Any]]:
     rows: List[Dict[str, Any]] = []
     for sid in sids:
-        for row in stats.sessions_between(sid, since, until) or []:
+        for row in db.sessions_between(sid, since, until) or []:
             item = dict(row)
             item["_server"] = sid
             rows.append(item)
@@ -338,13 +339,8 @@ def _retention_rate(rows: Sequence[Dict[str, Any]], since: int, until: int) -> O
 
 def _distinct_players(sids: Sequence[str], since: int = 0,
                       until: Optional[int] = None) -> int:
-    if not sids:
-        return 0
-    until = int(until or stats.now())
-    row = _one("SELECT COUNT(DISTINCT player_uuid) AS c FROM player_session"
-               " WHERE server_id IN (%s) AND player_uuid<>'' AND start_ts>=? AND start_ts<=?"
-               % _in(sids), tuple(sids) + (int(since), until))
-    return int((row or {}).get("c") or 0)
+    # 会话表在业务库 mc_core.db（3.12.6 搬过来的），不能用 stats 的连接查。
+    return db.distinct_players(sids, int(since), until)
 
 
 def _activity_playtimes(sids: Sequence[str]) -> Dict[str, List[int]]:
@@ -352,7 +348,7 @@ def _activity_playtimes(sids: Sequence[str]) -> Dict[str, List[int]]:
     since = stats.now() - ACTIVITY_WINDOW
     out: Dict[str, List[int]] = {}
     for sid in sids:
-        for uuid, pts in (stats.recent_playtimes(sid, since) or {}).items():
+        for uuid, pts in (db.recent_playtimes(sid, since) or {}).items():
             out.setdefault(str(uuid), []).extend([int(x or 0) for x in (pts or [])])
     return out
 
@@ -362,7 +358,7 @@ def _player_rows_merged(sids: Sequence[str]) -> Dict[str, Dict[str, Any]]:
     since_ping = stats.now() - 30 * 86400
     out: Dict[str, Dict[str, Any]] = {}
     for sid in sids:
-        for row in stats.player_rows(sid, 0, since_ping) or []:
+        for row in db.session_player_rows(sid, 0, since_ping) or []:
             uuid = str(row.get("player_uuid") or "")
             if not uuid:
                 continue
@@ -395,7 +391,7 @@ def _player_rows_merged(sids: Sequence[str]) -> Dict[str, Dict[str, Any]]:
 
 
 def _index(uuid: str, plays: Dict[str, List[int]]) -> float:
-    return float(stats.activity_index(plays.get(uuid) or [], ACTIVITY_THRESHOLD))
+    return float(db.activity_index(plays.get(uuid) or [], ACTIVITY_THRESHOLD))
 
 
 # ======================================================================
@@ -645,12 +641,12 @@ def api_activity():
 # ======================================================================
 
 def _players_base(sids: Sequence[str]) -> Dict[str, Any]:
-    groups = list(stats.ACTIVITY_GROUPS)
+    groups = list(db.ACTIVITY_GROUPS)
     plays = _activity_playtimes(sids)
     rows_map = _player_rows_merged(sids)
     current = {str(i): 0 for i in range(len(groups))}
     for uuid in plays:
-        current[str(stats.activity_group(_index(uuid, plays)))] += 1
+        current[str(db.activity_group(_index(uuid, plays)))] += 1
 
     # 最近 8 周：每周按「当周会话时长」重算一次活跃指数
     now = stats.now()
@@ -663,13 +659,13 @@ def _players_base(sids: Sequence[str]) -> Dict[str, Any]:
         end = start + 7 * 86400
         per: Dict[str, List[int]] = {}
         for sid in sids:
-            for row in stats.sessions_between(sid, start, end) or []:
+            for row in db.sessions_between(sid, start, end) or []:
                 uuid = str(row.get("player_uuid") or "")
                 if uuid:
                     per.setdefault(uuid, []).append(_clip_playtime(row, start, end))
         bucket = {str(i): 0 for i in range(len(groups))}
         for uuid, pts in per.items():
-            bucket[str(stats.activity_group(stats.activity_index(pts, ACTIVITY_THRESHOLD)))] += 1
+            bucket[str(db.activity_group(db.activity_index(pts, ACTIVITY_THRESHOLD)))] += 1
         development.append({"week": _week_label(start), "groups": bucket})
 
     total = len(rows_map)
@@ -697,9 +693,9 @@ def _players_base(sids: Sequence[str]) -> Dict[str, Any]:
     new_regular = sum(1 for u in new_uuids if _index(u, plays) >= 2.0)
     prev_act, cur_act = set(), set()
     for sid in sids:
-        for row in stats.sessions_between(sid, now - ACTIVITY_WINDOW, now - 7 * 86400) or []:
+        for row in db.sessions_between(sid, now - ACTIVITY_WINDOW, now - 7 * 86400) or []:
             prev_act.add(str(row.get("player_uuid") or ""))
-        for row in stats.sessions_between(sid, now - 7 * 86400, now) or []:
+        for row in db.sessions_between(sid, now - 7 * 86400, now) or []:
             cur_act.add(str(row.get("player_uuid") or ""))
     prev_regular = {u for u in prev_act if u and _index(u, plays) >= 2.0}
     lost = len(prev_regular - cur_act)
@@ -713,39 +709,6 @@ def _players_base(sids: Sequence[str]) -> Dict[str, Any]:
     )
 
 
-def _players_list(sids: Sequence[str]) -> Dict[str, Any]:
-    args = page_args(default_limit=50, max_limit=200)
-    keyword = str(args["keyword"] or "").strip().lower()
-    rows_map = _player_rows_merged(sids)
-    plays = _activity_playtimes(sids)
-    geo_map = stats.player_geo_map() or {}
-    items = []
-    for uuid, row in rows_map.items():
-        name = row["name"] or ""
-        if keyword and keyword not in name.lower() and keyword not in uuid.lower():
-            continue
-        idx = round(_index(uuid, plays), 3)
-        items.append({
-            "uuid": uuid,
-            "name": name or uuid[:8],
-            "activity_index": idx,
-            "activity_group": stats.activity_group(idx),
-            "playtime": row["playtime"],
-            "sessions": row["sessions"],
-            "registered": row["first_seen"],
-            "last_seen": row["last_seen"],
-            "province": _player_province(geo_map, uuid),
-            "ping_avg": row["ping_avg"],
-            "ping_min": row["ping_min"],
-            "ping_max": row["ping_max"],
-        })
-    items.sort(key=lambda x: (-x["activity_index"], -x["playtime"]))
-    total = len(items)
-    limit = int(args["limit"])
-    offset = max(0, (int(args["page"]) - 1) * limit)
-    return ok(items=items[offset:offset + limit], total=total,
-              page=int(args["page"]), limit=limit,
-              groups=list(stats.ACTIVITY_GROUPS))
 
 
 def _players_joinaddr(sids: Sequence[str]) -> Dict[str, Any]:
@@ -818,7 +781,7 @@ def _province_buckets(sids: Sequence[str]):
     返回 (buckets, rows_map)：明细模式也要用同一套「该玩家算哪个省」的判定。
     """
     rows_map = _player_rows_merged(sids)
-    geo_map = stats.player_geo_map() or {}
+    geo_map = db.player_geo_map() or {}
     buckets: Dict[str, Dict[str, Any]] = {}
     for uuid, row in rows_map.items():
         province = _player_province(geo_map, uuid)
@@ -961,9 +924,9 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
     # 活跃指数是「最近三周每段会话时长」算出来的，跟日期无关；所以这里回答的是
     # 「今天来的这些人，各自处在什么档」，不是「今天表现算什么档」。
     plays = _activity_playtimes(sids)
-    groups = [0] * len(stats.ACTIVITY_GROUPS)
+    groups = [0] * len(db.ACTIVITY_GROUPS)
     for uuid in players:
-        groups[stats.activity_group(_index(uuid, plays))] += 1
+        groups[db.activity_group(_index(uuid, plays))] += 1
 
     return ok(
         calendar=calendar,
@@ -987,7 +950,7 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
             "uptime_pct": (round(uptime_sum * 100.0 / uptime_cap, 2)
                            if uptime_cap else None),
             "groups": groups,
-            "group_names": stats.ACTIVITY_GROUPS,
+            "group_names": db.ACTIVITY_GROUPS,
         },
         worlds=[{"world": w, "playtime": t}
                 for w, t in sorted(world_time.items(), key=lambda kv: -kv[1])],
@@ -1028,7 +991,7 @@ def _players_geo(sids: Sequence[str]) -> Dict[str, Any]:
     ready = bool(geo.available())
     if province:
         rows_map = _player_rows_merged(sids)
-        geo_map = stats.player_geo_map() or {}
+        geo_map = db.player_geo_map() or {}
         plays = _activity_playtimes(sids)
         players = []
         for uuid, row in rows_map.items():
@@ -1043,7 +1006,7 @@ def _players_geo(sids: Sequence[str]) -> Dict[str, Any]:
                 "registered": row["first_seen"],
                 "last_seen": row["last_seen"],
                 "activity_index": idx,
-                "activity_group": stats.activity_group(idx),
+                "activity_group": db.activity_group(idx),
                 "ping_avg": row["ping_avg"],
                 "ping_min": row["ping_min"],
                 "ping_max": row["ping_max"],
@@ -1062,8 +1025,6 @@ def api_players():
     tab = (request.args.get("tab") or "base").strip()
     if tab == "base":
         return _players_base(sids)
-    if tab == "list":
-        return _players_list(sids)
     if tab == "joinaddr":
         return _players_joinaddr(sids)
     if tab == "geo":

@@ -45,7 +45,7 @@ _JS = r'''
   /* 分组颜色：SC.COLORS 可能还没挂上，留一组 CSS 变量兜底 */
   var GROUP_COLORS = ['var(--muted)', 'var(--info)', 'var(--warn)', 'var(--ok)', 'var(--primary)'];
 
-  var state = { server: 'all', tab: 'base', meta: null, list: null,
+  var state = { server: 'all', tab: 'base', meta: null, 
                 range: '7d', view: 'day' };
   var views = {};
 
@@ -167,7 +167,7 @@ _JS = r'''
 
   /* ================= tab 记忆与切换 ================= */
 
-  var TABS = ['activity', 'base', 'sessions', 'list', 'joinaddr', 'geo'];
+  var TABS = ['activity', 'base', 'sessions', 'joinaddr', 'geo'];
 
   /* tab 记在 localStorage，不占 location.hash —— 面板外壳用 hash 记「打开的是哪一页」，
      这里再写 hash 会被外壳的 hashchange 当成页面名，跳到一个不存在的页面去。 */
@@ -725,38 +725,7 @@ _JS = r'''
     }
   }
 
-  /* ================= 3. list 玩家列表 ================= */
-
-  function listRow(p) {
-    var idx = isNum(p.activity_index) ? Number(p.activity_index) : null;
-    var grp = p.activity_group;
-    var grpLabel = (grp === null || grp === undefined || grp === '') ? '未知'
-      : (isNum(grp) ? (groupLabels({})[Number(grp)] || '未知') : String(grp));
-
-    return '<div class="list-item" style="align-items:flex-start">' +
-      '<div class="grow" style="min-width:0">' +
-        '<div class="row gap-2 items-center wrap">' +
-          '<b class="text-sm">' + K.esc(nameOf(p)) + '</b>' +
-          groupBadge(grpLabel, isNum(grp) ? Number(grp) : -1) +
-        '</div>' +
-        (p.uuid ? '<div class="hint mono" style="word-break:break-all">' + K.esc(p.uuid) + '</div>' : '') +
-        '<div class="hint mt-1">注册 ' + K.esc(fmtTs(p.registered)) +
-          ' · 最后在线 ' + K.esc(fmtTs(p.last_seen)) + '</div>' +
-      '</div>' +
-      '<div class="shrink-0" style="text-align:right;min-width:74px">' +
-        '<div class="text-sm"><b>' + K.esc(idx === null ? '–' : idx.toFixed(2)) + '</b>' +
-          '<span class="hint"> 活跃指数</span></div>' +
-        '<div class="hint">' + K.esc(fmtSec(p.playtime)) + ' · ' + K.esc(f(p.sessions, 0, ' 次')) + '</div>' +
-      '</div>' +
-      '<div class="shrink-0" style="text-align:right;min-width:92px">' +
-        '<div class="text-sm">' + K.esc(p.province || '未知') + '</div>' +
-        '<div class="hint">延迟 ' + K.esc(f(p.ping_avg, 0)) + ' / ' +
-          K.esc(f(p.ping_min, 0)) + ' / ' + K.esc(f(p.ping_max, 0)) + ' ms</div>' +
-      '</div>' +
-    '</div>';
-  }
-
-  /* ================= 4. joinaddr 进服地址 ================= */
+  /* ================= 2. joinaddr 进服地址 ================= */
 
   /* 稀疏字典 → 完整矩阵：以 addresses（已按次数降序）为列，缺的补 0 */
   function fillMatrix(series, addresses) {
@@ -836,7 +805,7 @@ _JS = r'''
     }
   }
 
-  /* ================= 5. geo 地理位置 =================
+  /* ================= 3. geo 地理位置 =================
      地图是中国地图（SC.china），一个省一条 path。省份名由后端归一化好
      （「广西」与「广西壮族自治区」是同一条），这里只把中文名映射成地图 key。 */
 
@@ -967,7 +936,7 @@ _JS = r'''
     }
   };
 
-  /* ================= 2. sessions 玩家会话 =================
+  /* ================= 4. sessions 玩家会话 =================
      左边日历（整月，看哪天人多）+ 区间洞察，右边会话列表 + 世界时长。
 
      日历和列表用两个不同区间：日历固定整月，列表精确到选中的那一天
@@ -1227,28 +1196,6 @@ _JS = r'''
 
   views.sessions = { load: loadSessions };
 
-  views.list = {
-    load: function () {
-      if (!state.list) {
-        state.list = K.list({
-          el: 'mc-list-box', foot: 'mc-list-foot', url: API, perPage: 30,
-          loadingText: '正在读玩家列表…',
-          empty: { title: '还没有玩家', icon: 'users', body: '玩家进服上报后就会出现在这里' },
-          row: listRow
-        });
-        state.list.state.extra.tab = 'list';
-        state.list.state.extra.server = state.server;
-      }
-      state.list.state.extra.server = state.server;
-      return state.list.load(true).then(function () { views.list.done = true; });
-    },
-    /** 服务器换了以后，列表要按新服重取 */
-    refresh: function () {
-      if (!state.list) return Promise.resolve();
-      state.list.state.extra.server = state.server;
-      return state.list.load(false);
-    }
-  };
 
   views.joinaddr = {
     load: function () {
@@ -1281,7 +1228,6 @@ _JS = r'''
   /* 换服务器：把各 tab 的「已画过」标记清掉，列表要连同状态一起刷 */
   function onServerChanged() {
     for (var i = 0; i < TABS.length; i++) views[TABS[i]].done = false;
-    if (state.list) state.list.state.page = 1;
     loadTab(state.tab, true);
   }
 
@@ -1299,10 +1245,6 @@ _JS = r'''
     if (row) openProvince(row.dataset.province);
   });
 
-  /* 列表搜索：输入传 q */
-  K.search('mc-list-q', function (kw) {
-    if (state.list) state.list.keyword(kw);
-  });
 
   /* 在线活动的区间 / 视图：只在活动 tab 打开时取数，别的 tab 上点不到它们 */
   K.segs('mc-av-seg', function (v) {
@@ -1427,7 +1369,7 @@ def _chart_box(cid: str, title: str, unit: str, *, wrap_id: str = "",
 def get_html() -> str:
     actions = (
         seg([("activity", "在线活动"), ("base", "玩家概况"),
-               ("sessions", "玩家会话"), ("list", "玩家列表"),
+               ("sessions", "玩家会话"),
                ("joinaddr", "进服地址"), ("geo", "地理位置")],
               "玩家数据分栏", on="base", box_id="mc-stats-tabs")
         + '<select class="input" id="stats-server" style="flex:none;width:170px" '
@@ -1506,14 +1448,6 @@ def get_html() -> str:
                icon="globe", body_id="mc-ses-worlds")
     )
 
-    # ---- list 玩家列表 ----
-    list_body = card(
-        "玩家列表", "活跃指数、分组、时长、上线次数、注册时间、最后在线、省份与延迟。",
-        icon="users",
-        actions=search_box("mc-list-q", "搜玩家名 / UUID…"),
-        body_id="mc-list-box", tight=True,
-        foot='<div id="mc-list-foot" hidden></div>',
-    )
 
     # ---- joinaddr 进服地址 ----
     joinaddr = (
@@ -1535,7 +1469,7 @@ def get_html() -> str:
 
     panels = ""
     for key, content in (("activity", activity), ("base", base),
-                         ("sessions", sessions), ("list", list_body),
+                         ("sessions", sessions),
                          ("joinaddr", joinaddr), ("geo", geo)):
         panels += ('<div id="mc-stats-panel-%s"%s>%s</div>'
                    % (key, "" if key == "base" else " hidden", content))

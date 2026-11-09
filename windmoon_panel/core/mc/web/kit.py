@@ -203,8 +203,11 @@ JS_KIT = r"""
           S.total = d.total == null ? S.rows.length : d.total;
           if (d.page) S.page = d.page;
           S.loaded = true;
-          paint();
+          /* onData 在 paint() **之前**跑：回调常常是「把接口返回的字典存起来，
+             让 row() 用得上」（比如活跃分组的名字）。晚一步的话首页那一帧
+             就渲染不出来。 */
           if (cfg.onData) cfg.onData(d, S);
+          paint();
         });
       }
 

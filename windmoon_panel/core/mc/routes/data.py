@@ -221,7 +221,21 @@ def player_list():
     for p in items:
         p["servers"] = [{"id": s, "name": server_name(s)}
                         for s in db.list_player_servers(p["id"])]
-    return ok(items=items, total=total, page=args["page"], limit=args["limit"])
+    # 活动摘要：活跃指数/分组、连接时长与次数、延迟、省份。
+    # 批量查一次，别在循环里逐个查会话表。
+    summary = db.player_activity_summary([p.get("uuid") or "" for p in items])
+    for p in items:
+        s = summary.get(p.get("uuid") or "") or {}
+        p["activity_index"] = s.get("activity_index")
+        p["activity_group"] = s.get("activity_group")
+        p["sessions"] = s.get("sessions", 0)
+        p["playtime"] = s.get("playtime", 0)
+        p["ping_avg"] = s.get("ping_avg")
+        p["ping_min"] = s.get("ping_min")
+        p["ping_max"] = s.get("ping_max")
+        p["province"] = s.get("province") or ""
+    return ok(items=items, total=total, page=args["page"], limit=args["limit"],
+              groups=list(db.ACTIVITY_GROUPS))
 
 
 def player_detail():

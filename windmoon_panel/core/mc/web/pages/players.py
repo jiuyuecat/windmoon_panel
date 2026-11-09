@@ -37,6 +37,33 @@ _JS = r'''
 
   var OPTIONS = { servers: [] };
 
+  /* 活跃分组的名字由接口一起返回（db.ACTIVITY_GROUPS）。
+     K.list 的 onData 回调在 paint() **之后**才跑，首页那一帧会没有分组名 ——
+     所以自己留一份，在 render 之前先取。 */
+  var GROUPS = [];
+
+  /* 活跃分组徽章。顺序跟 db.ACTIVITY_GROUPS 一致，
+     变体只用 windmoon.css 里真实存在的 badge--ok/warn/danger/info/primary。 */
+  var GROUP_KIND = ['', 'info', 'warn', 'ok', 'primary'];
+
+  function groupBadge(label, idx) {
+    var i = (typeof idx === 'number' && !isNaN(idx)) ? idx : -1;
+    return K.badge(label == null ? '未知' : label,
+                   GROUP_KIND[i] === undefined ? '' : GROUP_KIND[i]);
+  }
+
+  /* 秒 → 「2小时42分钟」。只写玩家列表用得到的那种粒度。 */
+  function fmtDur(secs) {
+    var s = Math.max(0, Math.floor(Number(secs) || 0));
+    if (!s) return '0 分钟';
+    var d = Math.floor(s / 86400);
+    var h = Math.floor((s % 86400) / 3600);
+    var m = Math.floor((s % 3600) / 60);
+    if (d) return d + ' 天 ' + h + ' 小时';
+    if (h) return h + ' 小时' + (m ? m + ' 分钟' : '');
+    return m + ' 分钟';
+  }
+
   /* ---------------- 列表 ---------------- */
 
   var L = K.list({
@@ -44,13 +71,21 @@ _JS = r'''
     loadingText: '正在读玩家…',
     empty: { title: '还没有玩家', icon: 'users',
              body: '玩家进服上报后会自动出现在这里；也可以点右上角手动新建。' },
+    /* 分组名在 paint() 之前拿到（见上面 GROUPS 的说明） */
+    onData: function (d) { GROUPS = d.groups || []; },
     row: function (p) {
       var servers = p.servers || [];
+      var grp = p.activity_group;
+      var grpLabel = (typeof grp === 'number' && grp >= 0) ? GROUPS[grp] : null;
+      var idx = (typeof p.activity_index === 'number') ? p.activity_index : null;
+      var ping = (p.ping_avg === null || p.ping_avg === undefined)
+        ? '–' : (Math.round(p.ping_avg) + ' ms');
       return '<div class="list-item" data-id="' + K.esc(p.id) + '" data-act="open" style="cursor:pointer">' +
         K.avatar(p.name, '', 34) +
         '<div class="grow" style="min-width:0">' +
           '<div class="row gap-2 items-center wrap">' +
             '<b class="text-sm">' + K.esc(p.name) + '</b>' +
+            (grpLabel ? groupBadge(grpLabel, grp) : '') +
             (p.social_uuid
               ? '<code class="mono text-xs">' + K.esc(p.social_uuid) + '</code>'
               : K.badge('未绑定')) +
@@ -62,6 +97,13 @@ _JS = r'''
           '</div>' +
           '<div class="hint mt-1">UUID ' + (p.uuid ? K.esc(p.uuid) : '–') +
             ' · 最近活跃 ' + K.esc(K.ago(p.last_updated_at)) + '</div>' +
+          '<div class="hint mt-1">' +
+            (idx === null ? '–' : idx.toFixed(2)) + ' 活跃指数 · ' +
+            K.esc(fmtDur(p.playtime)) + ' · ' + K.esc(Number(p.sessions || 0)) + ' 次' +
+          '</div>' +
+          '<div class="hint mt-1">' +
+            K.esc(p.province || '未知') + ' · 延迟 ' + K.esc(ping) +
+          '</div>' +
         '</div>' +
         K.icon('chevron-right', 'ic-13') +
       '</div>';

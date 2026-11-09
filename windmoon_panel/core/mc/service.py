@@ -589,7 +589,7 @@ def stop():
     # 面板要关了，把还挂在「在线」的会话按当前时间收尾。不做的话，这些会话的
     # end_ts 会落到「下次启动那一刻」，重启间隔长的时候会凭空多出一段游戏时长。
     try:
-        closed = stats.close_all_stale()
+        closed = db.close_all_stale()
         if closed:
             _info(f"退出前收尾 {closed} 条未结束会话")
     except Exception as e:
@@ -611,8 +611,9 @@ def _init_stats():
         return
 
     # 上次退出时没走完退服流程的会话会一直挂在「在线」，先收尾。
+    # 会话表 3.12.6 起在 mc_core.db（业务库）里，不在统计库。
     try:
-        closed = stats.close_all_stale()
+        closed = db.close_all_stale()
         if closed:
             _info(f"已收尾 {closed} 条上次遗留的未结束会话")
     except Exception as e:
