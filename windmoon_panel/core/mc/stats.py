@@ -141,7 +141,7 @@ CREATE TABLE IF NOT EXISTS player_geo (
     province    TEXT DEFAULT '',
     city        TEXT DEFAULT '',
     isp         TEXT DEFAULT '',
-    code        TEXT DEFAULT '',   -- ISO2 国家代码（世界地图着色用）
+    code        TEXT DEFAULT '',   -- ISO2 国家代码（3.12.5 起没有消费者，保留）
     last_used   INTEGER NOT NULL DEFAULT 0
 );
 
@@ -214,6 +214,8 @@ def init_schema() -> None:
 #: EXISTS` 不会删表）。启动时直接 DROP，省得统计库越攒越大。
 #:
 #: - `kill`：3.12.1 概览页去掉「玩家击杀 / 死亡次数」后就没地方写了。
+#:   3.12.1 之前这张表一直在写，老库里可能有历史数据 —— 一并清除，数据早已
+#:   没有读取方，删了不影响功能。
 _DEAD_TABLES = ("kill",)
 
 

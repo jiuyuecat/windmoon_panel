@@ -1020,7 +1020,11 @@ def _uptime_in_span(server_id: str, since: int, until: int) -> int:
 
 
 def _players_geo(sids: Sequence[str]) -> Dict[str, Any]:
-    province = str(request.args.get("province") or "").strip()
+    # 明细模式：前端传的是归一化后的省名全称，但也让它对简称幂等
+    # （「广西」和「广西壮族自治区」命中同一条），省得接口对拼法敏感。
+    # 空参数是「看汇总」，不能直接过 _province_name —— 它会把空串归成「未知」。
+    raw = str(request.args.get("province") or "").strip()
+    province = _province_name(raw) if raw else ""
     ready = bool(geo.available())
     if province:
         rows_map = _player_rows_merged(sids)

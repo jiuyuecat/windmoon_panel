@@ -1302,11 +1302,9 @@ var SC = (function () {
       var paths = svg.getElementsByTagName('path');
       for (var i = 0; i < paths.length; i++) {
         var p = paths[i], id = p.getAttribute('id');
-        if (!id || id === 'nanhai') {          /* 南海诸岛是装饰，不着色 */
-          p.setAttribute('fill', SC.BASE);
-          p.removeAttribute('fill-opacity');
-          continue;
-        }
+        /* 没有 id 的 path 直接跳过（南海诸岛那个装饰组里只有 rect/polyline，
+           根本没进这个循环，这里留着是给以后加图的兜底）。 */
+        if (!id) continue;
         var v = byId[id];
         if (v == null || v <= 0) {
           p.setAttribute('fill', SC.BASE);
