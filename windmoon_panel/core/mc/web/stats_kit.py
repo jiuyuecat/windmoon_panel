@@ -18,7 +18,7 @@ JS 侧在全局（或页面 IIFE 内）定义一个 `SC` 对象，提供七种�
     SC.pie(box, {items:[{label, value, color}], height})
     SC.calendar(box, {days:[{ts, value}], weeks, height})
     SC.punch(box, {cells:[{weekday, hour, count}], height})
-    SC.world(box, {values:{iso2小写: count}, height})
+    SC.china(box, {values:{省份key: count}, height})
 
 设计要点（为什么这么写）：
 
@@ -30,623 +30,59 @@ JS 侧在全局（或页面 IIFE 内）定义一个 `SC` 对象，提供七种�
    也是清晰的。
 2. **颜色只用 CSS 变量**（`--primary / --ok / --warn / --danger / --muted /
    --surface-2 / --border-strong / --chart-*`）。全文件唯一写死的颜色是地图
-   无数据时的底色 `#D4E6F8`，因为要和 `world.svg` 里 `<g fill="#D4E6F8">` 对上。
+   无数据时的底色 `#D4E6F8`，因为要和 `china.svg` 里 `<g fill="#D4E6F8">` 对上。
    注：契约里提到的 `--text-2` 在 `core/static/css/windmoon.css` 里并不存在，
    所以这里用 `--sc-text2: var(--text-2, var(--muted))` 兜一层，将来主题真加了
    `--text-2` 也能自动跟上。
 3. **空数据不抛错、不留白框**：没有点 / 全 0 / 空数组一律居中显示「暂无数据」。
-   地图是例外 —— 地图本身就是内容，没数据时照常画全球底图，再叠一个「暂无数据」小胶囊。
+   地图是例外 —— 地图本身就是内容，没数据时照常画中国底图，再叠一个「暂无数据」小胶囊。
 4. **每个函数先清空 box 再画**：页面切服务器 / 切区间会反复调同一个 box。
 """
 
 import json
 
 # --------------------------------------------------------------------------
-# 中文/英文国家地区名 → world.svg 的 `<path id>`
+# 中文省份名 → china.svg 的 `<path id>`
 # --------------------------------------------------------------------------
-# 这份表的 value 是 **Highcharts 地图 2.3.3 的 hc-key**（也就是 world.svg 里
-# `<path id="xx">` 的 id、小写），不是标准 ISO2 —— 拿它去给地图上色才对得上。
-#
-# 核对过 world.svg 的 212 条 path 之后，有 9 条 hc-key 跟真 ISO2 不一样，
-# 照标准 ISO 表硬套会全错：
-#
-#   sp  = Spratly Islands（南沙群岛）  ← 不是西班牙，西班牙是 es
-#   bu  = Bajo Nuevo Bank              ← 不是缅甸，缅甸是 mm
-#   sh  = Scarborough Reef             ← 不是圣赫勒拿，本图里没有圣赫勒拿
-#   sw  = Serranilla Bank
-#   jk  = Siachen Glacier（锡亚琴冰川）
-#   nc  = Northern Cyprus（北塞浦路斯） ← 不是新喀里多尼亚
-#   cnm = Cyprus No Mans Area（塞浦路斯无人区）
-#   kv  = Kosovo（科索沃）
-#   sx  = Somaliland（索马里兰）        ← 不是荷属圣马丁
-#
-# 另外本图**没有** hk / mo / tw 几何，香港、澳门、台湾按惯例并入 cn；因为
-# `SC.world` 对同一个 id 的数值是**求和**的，三者不会互相覆盖。
-#
-# 还有一批小属地（法属圭亚那、开曼、泽西……）world.svg 里根本没有面，value
-# 给的是真 ISO2 小写，`SC.world` 找不到对应 path 就自然跳过，不会报错；
-# 圣赫勒拿 / 新喀里多尼亚 / 荷属圣马丁这三个因为 sh / nc / sx 在本图里被别的
-# 政权占用了，硬塞会张冠李戴，所以直接不收。
-COUNTRY_ISO = {
-    # ---------------- 中国及港澳台（本图统一并入 cn） ----------------
-    "中国": "cn",
-    "中国大陆": "cn",
-    "中华人民共和国": "cn",
-    "中国香港": "cn",
-    "中国台湾": "cn",
-    "中国澳门": "cn",
-    "香港": "cn",
-    "香港特别行政区": "cn",
-    "香港岛": "cn",
-    "台湾": "cn",
-    "台湾省": "cn",
-    "澳门": "cn",
-    "澳门特别行政区": "cn",
-
-    # ---------------- 亚洲 ----------------
-    "日本": "jp",
-    "韩国": "kr",
-    "大韩民国": "kr",
-    "朝鲜": "kp",
-    "蒙古": "mn",
-    "新加坡": "sg",
-    "马来西亚": "my",
-    "印度尼西亚": "id",
-    "印度尼西亚共和国": "id",
-    "菲律宾": "ph",
-    "泰国": "th",
-    "越南": "vn",
-    "缅甸": "mm",
-    "柬埔寨": "kh",
-    "老挝": "la",
-    "文莱": "bn",
-    "文莱达鲁萨兰国": "bn",
-    "东帝汶": "tl",
-    "印度": "in",
-    "巴基斯坦": "pk",
-    "孟加拉国": "bd",
-    "尼泊尔": "np",
-    "斯里兰卡": "lk",
-    "不丹": "bt",
-    "马尔代夫": "mv",
-    "阿富汗": "af",
-    "哈萨克斯坦": "kz",
-    "吉尔吉斯斯坦": "kg",
-    "塔吉克斯坦": "tj",
-    "土库曼斯坦": "tm",
-    "乌兹别克斯坦": "uz",
-    "伊朗": "ir",
-    "伊朗伊斯兰共和国": "ir",
-    "伊拉克": "iq",
-    "叙利亚": "sy",
-    "约旦": "jo",
-    "黎巴嫩": "lb",
-    "以色列": "il",
-    "巴勒斯坦": "ps",          # world.svg 无 ps 面，不会着色
-    "沙特阿拉伯": "sa",
-    "阿联酋": "ae",
-    "阿拉伯联合酋长国": "ae",
-    "卡塔尔": "qa",
-    "科威特": "kw",
-    "巴林": "bh",
-    "阿曼": "om",
-    "也门": "ye",
-    "土耳其": "tr",
-    "塞浦路斯": "cy",
-    "北塞浦路斯": "nc",
-    "塞浦路斯无人区": "cnm",
-    "格鲁吉亚": "ge",
-    "亚美尼亚": "am",
-    "阿塞拜疆": "az",
-
-    # ---------------- 欧洲 ----------------
-    "俄罗斯": "ru",
-    "俄罗斯联邦": "ru",
-    "乌克兰": "ua",
-    "白俄罗斯": "by",
-    "波兰": "pl",
-    "捷克": "cz",
-    "捷克共和国": "cz",
-    "斯洛伐克": "sk",
-    "匈牙利": "hu",
-    "罗马尼亚": "ro",
-    "保加利亚": "bg",
-    "摩尔多瓦": "md",
-    "立陶宛": "lt",
-    "拉脱维亚": "lv",
-    "爱沙尼亚": "ee",
-    "芬兰": "fi",
-    "瑞典": "se",
-    "挪威": "no",
-    "丹麦": "dk",
-    "冰岛": "is",
-    "爱尔兰": "ie",
-    "英国": "gb",
-    "大不列颠及北爱尔兰联合王国": "gb",
-    "法国": "fr",
-    "德国": "de",
-    "荷兰": "nl",
-    "尼德兰": "nl",
-    "比利时": "be",
-    "卢森堡": "lu",
-    "瑞士": "ch",
-    "奥地利": "at",
-    "意大利": "it",
-    "西班牙": "es",
-    "葡萄牙": "pt",
-    "希腊": "gr",
-    "斯洛文尼亚": "si",
-    "克罗地亚": "hr",
-    "波黑": "ba",
-    "波斯尼亚和黑塞哥维那": "ba",
-    "塞尔维亚": "rs",
-    "黑山": "me",
-    "北马其顿": "mk",
-    "阿尔巴尼亚": "al",
-    "马耳他": "mt",
-    "摩纳哥": "mc",
-    "安道尔": "ad",
-    "圣马力诺": "sm",
-    "梵蒂冈": "va",
-    "列支敦士登": "li",
-    "科索沃": "kv",
-    "法罗群岛": "fo",
-    "格陵兰": "gl",
-    "直布罗陀": "gi",          # 无面
-    "泽西岛": "je",            # 无面
-    "根西岛": "gg",            # 无面
-    "马恩岛": "im",            # 无面
-    "奥兰群岛": "ax",          # 无面
-
-    # ---------------- 非洲 ----------------
-    "埃及": "eg",
-    "利比亚": "ly",
-    "突尼斯": "tn",
-    "阿尔及利亚": "dz",
-    "摩洛哥": "ma",
-    "西撒哈拉": "eh",
-    "毛里塔尼亚": "mr",
-    "马里": "ml",
-    "尼日尔": "ne",
-    "乍得": "td",
-    "苏丹": "sd",
-    "南苏丹": "ss",
-    "埃塞俄比亚": "et",
-    "厄立特里亚": "er",
-    "吉布提": "dj",
-    "索马里": "so",
-    "索马里兰": "sx",
-    "肯尼亚": "ke",
-    "乌干达": "ug",
-    "坦桑尼亚": "tz",
-    "卢旺达": "rw",
-    "布隆迪": "bi",
-    "刚果（金）": "cd",
-    "刚果民主共和国": "cd",
-    "刚果（布）": "cg",
-    "刚果共和国": "cg",
-    "中非": "cf",
-    "中非共和国": "cf",
-    "喀麦隆": "cm",
-    "尼日利亚": "ng",
-    "贝宁": "bj",
-    "多哥": "tg",
-    "加纳": "gh",
-    "科特迪瓦": "ci",
-    "利比里亚": "lr",
-    "塞拉利昂": "sl",
-    "几内亚": "gn",
-    "几内亚比绍": "gw",
-    "塞内加尔": "sn",
-    "冈比亚": "gm",
-    "佛得角": "cv",
-    "圣多美和普林西比": "st",
-    "加蓬": "ga",
-    "赤道几内亚": "gq",
-    "安哥拉": "ao",
-    "赞比亚": "zm",
-    "马拉维": "mw",
-    "莫桑比克": "mz",
-    "津巴布韦": "zw",
-    "纳米比亚": "na",
-    "博茨瓦纳": "bw",
-    "南非": "za",
-    "莱索托": "ls",
-    "斯威士兰": "sz",
-    "马达加斯加": "mg",
-    "毛里求斯": "mu",
-    "塞舌尔": "sc",
-    "科摩罗": "km",
-    "留尼汪": "re",            # 无面
-    "马约特": "yt",            # 无面
-
-    # ---------------- 北美洲 / 中美洲 / 加勒比 ----------------
-    "美国": "us",
-    "美利坚合众国": "us",
-    "加拿大": "ca",
-    "墨西哥": "mx",
-    "古巴": "cu",
-    "海地": "ht",
-    "多米尼加": "do",
-    "多米尼加共和国": "do",
-    "牙买加": "jm",
-    "巴哈马": "bs",
-    "特立尼达和多巴哥": "tt",
-    "巴巴多斯": "bb",
-    "圣卢西亚": "lc",
-    "格林纳达": "gd",
-    "圣文森特和格林纳丁斯": "vc",
-    "安提瓜和巴布达": "ag",
-    "多米尼克": "dm",
-    "圣基茨和尼维斯": "kn",
-    "伯利兹": "bz",
-    "危地马拉": "gt",
-    "洪都拉斯": "hn",
-    "萨尔瓦多": "sv",
-    "尼加拉瓜": "ni",
-    "哥斯达黎加": "cr",
-    "巴拿马": "pa",
-    "波多黎各": "pr",
-    "关岛": "gu",
-    "美属维尔京群岛": "vi",
-    "美属萨摩亚": "as",
-    "北马里亚纳群岛": "mp",
-    "百慕大": "bm",            # 无面
-    "开曼群岛": "ky",          # 无面
-    "特克斯和凯科斯群岛": "tc",  # 无面
-    "英属维尔京群岛": "vg",     # 无面
-    "安圭拉": "ai",            # 无面
-    "蒙特塞拉特": "ms",        # 无面
-    "马提尼克": "mq",          # 无面
-    "瓜德罗普": "gp",          # 无面
-    "圣巴泰勒米": "bl",        # 无面
-    "圣马丁": "mf",            # 无面
-    "圣皮埃尔和密克隆": "pm",   # 无面
-    "阿鲁巴": "aw",            # 无面
-    "库拉索": "cw",            # 无面
-    "加勒比荷兰": "bq",        # 无面
-
-    # ---------------- 南美洲 ----------------
-    "哥伦比亚": "co",
-    "委内瑞拉": "ve",
-    "圭亚那": "gy",
-    "苏里南": "sr",
-    "法属圭亚那": "gf",        # 无面
-    "厄瓜多尔": "ec",
-    "秘鲁": "pe",
-    "巴西": "br",
-    "玻利维亚": "bo",
-    "巴拉圭": "py",
-    "乌拉圭": "uy",
-    "阿根廷": "ar",
-    "智利": "cl",
-    "福克兰群岛": "fk",        # 无面
-
-    # ---------------- 大洋洲 / 极地 ----------------
-    "澳大利亚": "au",
-    "新西兰": "nz",
-    "斐济": "fj",
-    "巴布亚新几内亚": "pg",
-    "所罗门群岛": "sb",
-    "瓦努阿图": "vu",
-    "萨摩亚": "ws",
-    "汤加": "to",
-    "图瓦卢": "tv",
-    "基里巴斯": "ki",
-    "瑙鲁": "nr",
-    "帕劳": "pw",
-    "密克罗尼西亚": "fm",
-    "马绍尔群岛": "mh",
-    "新喀里多尼亚": "nc-nc",   # 无面；本图 nc 被北塞浦路斯占用，值只作占位
-    "法属波利尼西亚": "pf",     # 无面
-    "纽埃": "nu",              # 无面
-    "库克群岛": "ck",          # 无面
-    "托克劳": "tk",            # 无面
-    "瓦利斯和富图纳": "wf",     # 无面
-    "诺福克岛": "nf",          # 无面
-    "皮特凯恩": "pn",          # 无面
-    "南极洲": "aq",            # 无面
-    "英国印度洋领地": "io",     # 无面
-    "斯瓦尔巴和扬马延": "sj",   # 无面
-
-    # ---------------- 争议地 / 特殊区域（world.svg 真有的非标准条目） ----------------
-    "南沙群岛": "sp",
-    "斯普拉特利群岛": "sp",
-    "斯卡伯勒浅滩": "sh",
-    "黄岩岛": "sh",
-    "塞拉尼利亚浅滩": "sw",
-    "巴霍努埃沃浅滩": "bu",
-    "锡亚琴冰川": "jk",
-
-    # ---------------- 英文名（ip2region v4 实测国家字段就是英文） ----------------
-    # 说明：把 xdb 的 55.4 万条段索引全枚举了一遍，242 个不同的国家字段里
-    # 只有「中国 / 印度 / 美国」是中文，其余全是英文（United States、France…）。
-    # 所以只覆盖中文名的话，境外玩家的地图会整片不上色 —— 这些英文名必须收进来。
-    "United States": "us",
-    "United States of America": "us",
-    "France": "fr",
-    "India": "in",
-    "Japan": "jp",
-    "Germany": "de",
-    "Spain": "es",
-    "Russia": "ru",
-    "Canada": "ca",
-    "United Kingdom": "gb",
-    "Italy": "it",
-    "Brazil": "br",
-    "Thailand": "th",
-    "Indonesia": "id",
-    "Australia": "au",
-    "Netherlands": "nl",
-    "Viet Nam": "vn",
-    "Vietnam": "vn",
-    "Philippines": "ph",
-    "Switzerland": "ch",
-    "Türkiye": "tr",
-    "Turkey": "tr",
-    "Hungary": "hu",
-    "Malaysia": "my",
-    "Ireland": "ie",
-    "Norway": "no",
-    "Sweden": "se",
-    "Czechia": "cz",
-    "Czech Republic": "cz",
-    "Poland": "pl",
-    "Mexico": "mx",
-    "Finland": "fi",
-    "Argentina": "ar",
-    "Romania": "ro",
-    "Bulgaria": "bg",
-    "Colombia": "co",
-    "New Zealand": "nz",
-    "Singapore": "sg",
-    "South Korea": "kr",
-    "Korea": "kr",
-    "Austria": "at",
-    "Ukraine": "ua",
-    "Belgium": "be",
-    "South Africa": "za",
-    "Portugal": "pt",
-    "Denmark": "dk",
-    "Bangladesh": "bd",
-    "Kazakhstan": "kz",
-    "Pakistan": "pk",
-    "Peru": "pe",
-    "Chile": "cl",
-    "Iraq": "iq",
-    "Venezuela": "ve",
-    "Greece": "gr",
-    "Israel": "il",
-    "Ecuador": "ec",
-    "Slovenia": "si",
-    "Nigeria": "ng",
-    "Iran": "ir",
-    "Puerto Rico": "pr",
-    "United Arab Emirates": "ae",
-    "Saudi Arabia": "sa",
-    "Cambodia": "kh",
-    "Dominican Republic": "do",
-    "Luxembourg": "lu",
-    "Myanmar": "mm",
-    "Croatia": "hr",
-    "Malta": "mt",
-    "Moldova": "md",
-    "Serbia": "rs",
-    "Slovakia": "sk",
-    "Honduras": "hn",
-    "Egypt": "eg",
-    "Lithuania": "lt",
-    "Kenya": "ke",
-    "Panama": "pa",
-    "Estonia": "ee",
-    "Paraguay": "py",
-    "Latvia": "lv",
-    "Albania": "al",
-    "El Salvador": "sv",
-    "Jordan": "jo",
-    "North Macedonia": "mk",
-    "Cyprus": "cy",
-    "Nepal": "np",
-    "Costa Rica": "cr",
-    "Lebanon": "lb",
-    "Morocco": "ma",
-    "Qatar": "qa",
-    "Kuwait": "kw",
-    "Tanzania": "tz",
-    "United Republic of Tanzania": "tz",
-    "Tunisia": "tn",
-    "Afghanistan": "af",
-    "Georgia": "ge",
-    "Ghana": "gh",
-    "Uzbekistan": "uz",
-    "Guatemala": "gt",
-    "Oman": "om",
-    "Syria": "sy",
-    "Armenia": "am",
-    "Bolivia": "bo",
-    "Montenegro": "me",
-    "Trinidad and Tobago": "tt",
-    "DR Congo": "cd",
-    "Democratic Republic of the Congo": "cd",
-    "Iceland": "is",
-    "Mauritius": "mu",
-    "Algeria": "dz",
-    "Belarus": "by",
-    "Guam": "gu",
-    "Papua New Guinea": "pg",
-    "Antigua and Barbuda": "ag",
-    "Azerbaijan": "az",
-    "Laos": "la",
-    "Liechtenstein": "li",
-    "Palestine": "ps",
-    "Sri Lanka": "lk",
-    "Bahrain": "bh",
-    "Côte d'Ivoire": "ci",
-    "Ivory Coast": "ci",
-    "Mongolia": "mn",
-    "Nicaragua": "ni",
-    "Bosnia and Herzegovina": "ba",
-    "Cameroon": "cm",
-    "Kyrgyzstan": "kg",
-    "Seychelles": "sc",
-    "United States Virgin Islands": "vi",
-    "Uruguay": "uy",
-    "Yemen": "ye",
-    "Barbados": "bb",
-    "Belize": "bz",
-    "Tajikistan": "tj",
-    "Uganda": "ug",
-    "Guyana": "gy",
-    "Mozambique": "mz",
-    "Namibia": "na",
-    "Saint Vincent and the Grenadines": "vc",
-    "San Marino": "sm",
-    "Zambia": "zm",
-    "Angola": "ao",
-    "Burkina Faso": "bf",
-    "Burundi": "bi",
-    "Cayman Islands": "ky",
-    "Fiji": "fj",
-    "Grenada": "gd",
-    "Jamaica": "jm",
-    "Kosovo": "kv",
-    "Martinique": "mq",
-    "Saint Lucia": "lc",
-    "Brunei Darussalam": "bn",
-    "Brunei": "bn",
-    "Cuba": "cu",
-    "Dominica": "dm",
-    "Gabon": "ga",
-    "Libya": "ly",
-    "Malawi": "mw",
-    "Réunion": "re",
-    "Sudan": "sd",
-    "Zimbabwe": "zw",
-    "American Samoa": "as",
-    "Andorra": "ad",
-    "Bahamas": "bs",
-    "The Bahamas": "bs",
-    "Bermuda": "bm",
-    "Bhutan": "bt",
-    "Chad": "td",
-    "Gambia": "gm",
-    "Greenland": "gl",
-    "Madagascar": "mg",
-    "Maldives": "mv",
-    "Monaco": "mc",
-    "Nauru": "nr",
-    "Niger": "ne",
-    "Rwanda": "rw",
-    "Saint Kitts and Nevis": "kn",
-    "Samoa": "ws",
-    "Senegal": "sn",
-    "Somalia": "so",
-    "Timor-Leste": "tl",
-    "East Timor": "tl",
-    "Anguilla": "ai",
-    "Benin": "bj",
-    "Botswana": "bw",
-    "Cabo Verde": "cv",
-    "Cape Verde": "cv",
-    "Caribbean Netherlands": "bq",
-    "Comoros": "km",
-    "Congo": "cg",
-    "Republic of Congo": "cg",
-    "Curaçao": "cw",
-    "Djibouti": "dj",
-    "Equatorial Guinea": "gq",
-    "Guinea": "gn",
-    "Haiti": "ht",
-    "Micronesia": "fm",
-    "Federated States of Micronesia": "fm",
-    "Sao Tome and Principe": "st",
-    "South Sudan": "ss",
-    "Central African Republic": "cf",
-    "Eswatini": "sz",
-    "Ethiopia": "et",
-    "Falkland Islands": "fk",
-    "Faroe Islands": "fo",
-    "French Polynesia": "pf",
-    "Gibraltar": "gi",
-    "Guadeloupe": "gp",
-    "Guernsey": "gg",
-    "Guinea-Bissau": "gw",
-    "Isle of Man": "im",
-    "Jersey": "je",
-    "Kiribati": "ki",
-    "Mali": "ml",
-    "Palau": "pw",
-    "Saint Barthélemy": "bl",
-    "Saint Martin": "mf",
-    "Saint Pierre and Miquelon": "pm",
-    "Sierra Leone": "sl",
-    "Solomon Islands": "sb",
-    "Suriname": "sr",
-    "Tonga": "to",
-    "Tuvalu": "tv",
-    "Vanuatu": "vu",
-    "Åland": "ax",
-    "Aruba": "aw",
-    "Eritrea": "er",
-    "French Guiana": "gf",
-    "Lesotho": "ls",
-    "Liberia": "lr",
-    "Marshall Islands": "mh",
-    "New Caledonia": "nc-nc",
-    "Niue": "nu",
-    "Northern Mariana Islands": "mp",
-    "Togo": "tg",
-    "Tokelau": "tk",
-    "Turkmenistan": "tm",
-    "Wallis and Futuna": "wf",
-    "Antarctica": "aq",
-    "British Indian Ocean Territory": "io",
-    "British Virgin Islands": "vg",
-    "Cook Islands": "ck",
-    "Holy See": "va",
-    "Vatican": "va",
-    "Montserrat": "ms",
-    "Turks and Caicos Islands": "tc",
-    "Mauritania": "mr",
-    "Mayotte": "yt",
-    "Norfolk Island": "nf",
-    "North Korea": "kp",
-    "Pitcairn": "pn",
-    "Somaliland": "sx",
-    "Northern Cyprus": "nc",
-    "Cyprus No Mans Area": "cnm",
-    "Siachen Glacier": "jk",
-    "Spratly Islands": "sp",
-    "Scarborough Reef": "sh",
-    "Serranilla Bank": "sw",
-    "Bajo Nuevo Bank (Petrel Is.)": "bu",
-    "Western Sahara": "eh",
-    "United States Minor Outlying Islands": "um",
-    "Svalbard and Jan Mayen": "sj",
-    "Reserved": "",            # xdb 占位值，不上色
+# 34 个省级行政区，key 是拼音（北京 beijing、浙江 zhejiang……），必须和
+# `core/static/china.svg` 里的 path id 完全一致。全称和常用简称都收：
+# ip2region 两种写法都会出现（「广西」和「广西壮族自治区」）。
+PROVINCE_KEY = {
+    "北京市": "beijing", "北京": "beijing",
+    "天津市": "tianjin", "天津": "tianjin",
+    "河北省": "hebei", "河北": "hebei",
+    "山西省": "shanxi", "山西": "shanxi",
+    "内蒙古自治区": "neimenggu", "内蒙古": "neimenggu",
+    "辽宁省": "liaoning", "辽宁": "liaoning",
+    "吉林省": "jilin", "吉林": "jilin",
+    "黑龙江省": "heilongjiang", "黑龙江": "heilongjiang",
+    "上海市": "shanghai", "上海": "shanghai",
+    "江苏省": "jiangsu", "江苏": "jiangsu",
+    "浙江省": "zhejiang", "浙江": "zhejiang",
+    "安徽省": "anhui", "安徽": "anhui",
+    "福建省": "fujian", "福建": "fujian",
+    "江西省": "jiangxi", "江西": "jiangxi",
+    "山东省": "shandong", "山东": "shandong",
+    "河南省": "henan", "河南": "henan",
+    "湖北省": "hubei", "湖北": "hubei",
+    "湖南省": "hunan", "湖南": "hunan",
+    "广东省": "guangdong", "广东": "guangdong",
+    "广西壮族自治区": "guangxi", "广西": "guangxi",
+    "海南省": "hainan", "海南": "hainan",
+    "重庆市": "chongqing", "重庆": "chongqing",
+    "四川省": "sichuan", "四川": "sichuan",
+    "贵州省": "guizhou", "贵州": "guizhou",
+    "云南省": "yunnan", "云南": "yunnan",
+    "西藏自治区": "xizang", "西藏": "xizang",
+    "陕西省": "shaanxi", "陕西": "shaanxi",
+    "甘肃省": "gansu", "甘肃": "gansu",
+    "青海省": "qinghai", "青海": "qinghai",
+    "宁夏回族自治区": "ningxia", "宁夏": "ningxia",
+    "新疆维吾尔自治区": "xinjiang", "新疆": "xinjiang",
+    "台湾省": "taiwan", "台湾": "taiwan",
+    "香港特别行政区": "xianggang", "香港": "xianggang",
+    "澳门特别行政区": "aomen", "澳门": "aomen",
 }
-
-
-def _has_cjk(text: str) -> bool:
-    """字符串里有没有汉字（用来把中文名挑出来做反查）。"""
-    return any("\u4e00" <= ch <= "\u9fff" for ch in text)
-
-
-def _build_iso_name() -> dict:
-    """反查表：ISO2 → 首选中文名（地图 hover 用）。
-
-    `COUNTRY_ISO` 是按「中国 → 组内第一条优先」的顺序写的，所以直接取第一次
-    出现的那个中文名就是最规范的简称（如 cn → 中国、us → 美国）。
-    """
-    out = {}
-    for name, iso in COUNTRY_ISO.items():
-        if iso and _has_cjk(name) and iso not in out:
-            out[iso] = name
-    return out
-
-
-#: ISO2（= world.svg path id）→ 首选中文名
-ISO_NAME = _build_iso_name()
 
 
 # --------------------------------------------------------------------------
@@ -664,6 +100,11 @@ STATS_CSS = r"""
 /* SVG 本体：坐标轴图让它填满 plot（外面的 HTML 文字层负责挡拉伸）；
    地图 / 饼图 / 网格用 meet，几何不许变形 */
 .sc-svg { display: block; }
+/* 中国地图：省界给一条极细的边（non-scaling，缩放后粗细不变）。
+   没有它，两个都没数据的省之间只剩抗锯齿的白缝，看着像一张纸被切开了。 */
+.sc-svg.sc-china path { stroke: var(--border-strong); stroke-width: .7px;
+                        stroke-opacity: .55; vector-effect: non-scaling-stroke;
+                        stroke-linejoin: round; }
 
 /* 绝对定位的 HTML 文字层：字号是 px，不会被 preserveAspectRatio 拉伸 */
 .sc-layer { position: absolute; inset: 0; pointer-events: none; }
@@ -769,8 +210,8 @@ var SC = (function () {
 
   /* ---------------- 0. 常量 ---------------- */
 
-  /* 地图里「没有数据」的国家底色。全文件唯一写死的颜色：必须和 world.svg
-     里 <g fill="#D4E6F8"> 对上，不然没数据的国家和有数据但最浅的一档会分不清。 */
+  /* 地图里「没有数据」的省份底色。全文件唯一写死的颜色：必须和 china.svg
+     里 <g fill="#D4E6F8"> 对上，不然没数据的省份和有数据但最浅的一档会分不清。 */
   SC.BASE = '#D4E6F8';
 
   /* 多序列回退色（全是面板 style.css 里已定义的变量，顺序即优先级） */
@@ -1780,15 +1221,15 @@ var SC = (function () {
     wrap.appendChild(lg);
   };
 
-  /* ---------------- 10. 世界地图 ---------------- */
+  /* ---------------- 10. 中国地图 ---------------- */
 
-  SC._worldCache = null;     /* 解析好的 world.svg 根节点，只取一次 */
-  SC._worldReq = null;       /* 正在飞的请求，多个图同时画时共用 */
+  SC._chinaCache = null;     /* 解析好的 china.svg 根节点，只取一次 */
+  SC._chinaReq = null;       /* 正在飞的请求，多个图同时画时共用 */
 
-  SC.loadWorld = function () {
-    if (SC._worldCache) return Promise.resolve(SC._worldCache);
-    if (SC._worldReq) return SC._worldReq;
-    SC._worldReq = fetch('/static/world.svg', { credentials: 'same-origin' })
+  SC.loadChina = function () {
+    if (SC._chinaCache) return Promise.resolve(SC._chinaCache);
+    if (SC._chinaReq) return SC._chinaReq;
+    SC._chinaReq = fetch('/static/china.svg', { credentials: 'same-origin' })
       .then(function (res) {
         if (!res.ok) throw new Error('HTTP ' + res.status);
         return res.text();
@@ -1796,46 +1237,47 @@ var SC = (function () {
       .then(function (text) {
         var doc = new DOMParser().parseFromString(text, 'image/svg+xml');
         var root = doc && doc.documentElement;
-        if (!root || root.nodeName.toLowerCase() !== 'svg') throw new Error('world.svg 解析失败');
-        SC._worldCache = root;
+        if (!root || root.nodeName.toLowerCase() !== 'svg') throw new Error('china.svg 解析失败');
+        SC._chinaCache = root;
         return root;
       })
-      .catch(function (err) { SC._worldReq = null; throw err; });
-    return SC._worldReq;
+      .catch(function (err) { SC._chinaReq = null; throw err; });
+    return SC._chinaReq;
   };
 
-  /* 把 values 的键统一成 world.svg 的 path id：
-     字符串键先查 COUNTRY_ISO（中文名 / 英文名 / ISO3 都收），
-     查不到又是两位的就当 ISO2 直接小写；同 id 求和（中国 + 香港 + 台湾 不会互相覆盖） */
-  SC.worldValues = function (values) {
+  /* 把 values 的键统一成 china.svg 的 path id。
+
+     调用方（玩家数据页）已经把省份名解析成 key 了，这里直接认 key；
+     顺手也收中文全称 / 简称（PROVINCE_KEY 里两种都有），省得调用方漏一步。
+     注意别再用「加省/加市后缀」去猜 —— 「广西省」不是省名，硬拼会撞上别的省。 */
+  SC.chinaValues = function (values) {
     var out = {};
     for (var k in (values || {})) {
       var n = Number(values[k]) || 0;
       if (!n) continue;
       var raw = String(k).trim();
-      var id = SC.COUNTRY_ISO[raw];
-      if (!id && raw.length === 2) id = raw.toLowerCase();
-      if (!id) continue;
+      if (!raw) continue;
+      var id = SC.PROVINCE_KEY[raw] || raw;
       out[id] = (out[id] || 0) + n;
     }
     return out;
   };
 
-  /* 从 path 的 <desc> 里读英文名（只读不改，<desc> 原样保留） */
-  SC.worldName = function (p) {
+  /* 从 path 的 <desc> 里读中文名（只读不改，<desc> 原样保留） */
+  SC.chinaName = function (p) {
     var d = p.getElementsByTagName('desc')[0];
     if (!d) return '';
     var n = d.getElementsByTagName('name')[0];
     return n ? n.textContent : '';
   };
 
-  /* opt: {values:{iso2小写: count}, height} */
-  SC.world = function (box, opt) {
+  /* opt: {values:{省份key: count}, height} */
+  SC.china = function (box, opt) {
     var el = SC.pick(box);
     if (!el) return;
     opt = opt || {};
-    var height = opt.height || 320;
-    var byId = SC.worldValues(opt.values);
+    var height = opt.height || 360;
+    var byId = SC.chinaValues(opt.values);
 
     SC.clear(el);
     var wrap = SC.el('div', 'sc-wrap');
@@ -1844,12 +1286,12 @@ var SC = (function () {
     wrap.appendChild(holder);
     el.appendChild(wrap);
 
-    SC.loadWorld().then(function (root) {
+    SC.loadChina().then(function (root) {
       if (!document.body.contains(wrap)) return;      /* 页面已经切走了 */
       var svg = root.cloneNode(true);                  /* 深拷贝，<desc> 原样带过来 */
       SC.attr(svg, {
-        'class': 'sc-svg sc-world',
-        preserveAspectRatio: 'xMidYMid meet',           /* 地图不能拉伸，否则投影会变形 */
+        'class': 'sc-svg sc-china',
+        preserveAspectRatio: 'xMidYMid meet',          /* 地图不能拉伸，否则投影会变形 */
         style: 'display:block;width:100%;height:' + height + 'px'
       });
       var max = 0, any = false, k;
@@ -1860,7 +1302,11 @@ var SC = (function () {
       var paths = svg.getElementsByTagName('path');
       for (var i = 0; i < paths.length; i++) {
         var p = paths[i], id = p.getAttribute('id');
-        if (!id) continue;
+        if (!id || id === 'nanhai') {          /* 南海诸岛是装饰，不着色 */
+          p.setAttribute('fill', SC.BASE);
+          p.removeAttribute('fill-opacity');
+          continue;
+        }
         var v = byId[id];
         if (v == null || v <= 0) {
           p.setAttribute('fill', SC.BASE);
@@ -1870,8 +1316,8 @@ var SC = (function () {
           p.setAttribute('fill', col || 'var(--primary)');
           p.setAttribute('fill-opacity', String(SC.alpha(v, max)));
         }
-        var tip = SC.svgEl('title');                   /* hover 显示：国家名 + 数量 */
-        tip.textContent = (SC.ISO_NAME[id] || SC.worldName(p) || id) + ' ' + SC.num(v || 0) + ' 人';
+        var tip = SC.svgEl('title');                   /* hover：省名 + 人数 */
+        tip.textContent = (SC.chinaName(p) || id) + ' ' + SC.num(v || 0) + ' 人';
         p.appendChild(tip);
       }
       holder.innerHTML = '';
@@ -1886,13 +1332,11 @@ var SC = (function () {
 
   /* ---------------- 11. 数据表：色阶 / 名称反查也一起挂出来 ---------------- */
 
-  SC.COUNTRY_ISO = __COUNTRY_ISO__;
-  SC.ISO_NAME = __ISO_NAME__;
+  SC.PROVINCE_KEY = __PROVINCE_KEY__;
 
   return SC;
 })();
 """
 
-STATS_JS = (_STATS_JS_TMPL
-            .replace("__COUNTRY_ISO__", json.dumps(COUNTRY_ISO, ensure_ascii=False))
-            .replace("__ISO_NAME__", json.dumps(ISO_NAME, ensure_ascii=False)))
+STATS_JS = _STATS_JS_TMPL.replace(
+    "__PROVINCE_KEY__", json.dumps(PROVINCE_KEY, ensure_ascii=False))

@@ -201,12 +201,28 @@ def init_schema() -> None:
     def _run(conn):
         conn.executescript(SCHEMA)
         _add_missing_columns(conn)
+        _drop_dead_tables(conn)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
 
     _exec_write(_run)
     if _log:
         _log.info(f"mc_stats 数据库就绪: {_DB_PATH}")
+
+
+#: 已经不用的表，建表语句里已经没有了，但老库里还留着（`CREATE TABLE IF NOT
+#: EXISTS` 不会删表）。启动时直接 DROP，省得统计库越攒越大。
+#:
+#: - `kill`：3.12.1 概览页去掉「玩家击杀 / 死亡次数」后就没地方写了。
+_DEAD_TABLES = ("kill",)
+
+
+def _drop_dead_tables(conn) -> None:
+    for table in _DEAD_TABLES:
+        try:
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
+        except sqlite3.Error:
+            pass
 
 
 # 老库补列：`CREATE TABLE IF NOT EXISTS` 不会给已存在的表加列，3.12.1 之前建的
@@ -886,38 +902,6 @@ def join_address_daily(server_id: str, since: int, until: Optional[int] = None) 
             "totals": dict(ordered)}
 
 
-def geo_distribution(server_id: str, since: int = 0) -> List[Dict[str, Any]]:
-    """按国家聚合玩家人数和 ping。国家取 player_geo 的最新值。"""
-    def _run(conn):
-        rows = conn.execute(
-            "SELECT COALESCE(NULLIF(g.country,''),'未知') AS country,"
-            " COUNT(DISTINCT s.player_uuid) AS players,"
-            " AVG(s.ping_avg) AS ping_avg, MIN(s.ping_min) AS ping_min,"
-            " MAX(s.ping_max) AS ping_max, MAX(s.start_ts) AS last_seen"
-            " FROM player_session s LEFT JOIN player_geo g ON g.player_uuid=s.player_uuid"
-            " WHERE s.server_id=? AND s.start_ts>=?"
-            " GROUP BY COALESCE(NULLIF(g.country,''),'未知')"
-            " ORDER BY players DESC", (server_id, int(since))).fetchall()
-        return [dict(r) for r in rows]
-
-    return _exec_read(_run) or []
-
-
-def country_players(server_id: str, country: str, limit: int = 2000) -> List[Dict[str, Any]]:
-    def _run(conn):
-        rows = conn.execute(
-            "SELECT s.player_uuid, s.player_name, MAX(s.start_ts) AS last_seen,"
-            " AVG(s.ping_avg) AS ping_avg, MIN(s.ping_min) AS ping_min,"
-            " MAX(s.ping_max) AS ping_max"
-            " FROM player_session s LEFT JOIN player_geo g ON g.player_uuid=s.player_uuid"
-            " WHERE s.server_id=? AND COALESCE(NULLIF(g.country,''),'未知')=?"
-            " GROUP BY s.player_uuid, s.player_name ORDER BY last_seen DESC LIMIT ?",
-            (server_id, country, int(limit))).fetchall()
-        return [dict(r) for r in rows]
-
-    return _exec_read(_run) or []
-
-
 # ======================================================================
 # 查询：玩家列表 / 活跃指数
 # ======================================================================
@@ -1001,38 +985,5 @@ def plugins(server_id: str = "") -> List[Dict[str, Any]]:
             rows = conn.execute(
                 "SELECT * FROM plugin_info ORDER BY server_id, name").fetchall()
         return [dict(r) for r in rows]
-
-    return _exec_read(_run) or []
-
-
-def player_targets(server_id: str, since: int) -> Dict[str, Dict[str, Any]]:
-    """玩家级目标（留存/群体用）：注册、最后在线、总时长、会话数、国家。"""
-    rows = player_rows(server_id, since)
-    geo = player_geo_map()
-    return {
-        str(r["player_uuid"]): {
-            "uuid": r["player_uuid"],
-            "name": r["player_name"],
-            "sessions": int(r["sessions"] or 0),
-            "playtime": int(r["playtime"] or 0),
-            "afk": int(r["afk"] or 0),
-            "first_seen": int(r["first_seen"] or 0),
-            "last_seen": int(r["last_seen"] or 0),
-            "country": (geo.get(str(r["player_uuid"])) or {}).get("country") or "",
-            "province": (geo.get(str(r["player_uuid"])) or {}).get("province") or "",
-            "ping_avg": r["ping_avg"],
-            "ping_min": r["ping_min"],
-            "ping_max": r["ping_max"],
-        }
-        for r in rows
-    }
-
-
-def session_lengths(server_id: str, since: int) -> List[int]:
-    def _run(conn):
-        rows = conn.execute(
-            "SELECT playtime FROM player_session WHERE server_id=? AND start_ts>=?"
-            " AND end_ts>0", (server_id, since)).fetchall()
-        return [int(r["playtime"] or 0) for r in rows]
 
     return _exec_read(_run) or []

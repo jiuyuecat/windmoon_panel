@@ -394,19 +394,6 @@ def _player_rows_merged(sids: Sequence[str]) -> Dict[str, Dict[str, Any]]:
     return out
 
 
-def _last_addresses(sids: Sequence[str]) -> Dict[str, str]:
-    """每个玩家最后一次的加入地址（按 start_ts 升序覆盖，最后写赢）。"""
-    if not sids:
-        return {}
-    out: Dict[str, str] = {}
-    rows = _rows("SELECT player_uuid, join_address FROM player_session"
-                 " WHERE server_id IN (%s) AND player_uuid<>'' ORDER BY start_ts"
-                 % _in(sids), tuple(sids))
-    for row in rows:
-        out[str(row.get("player_uuid"))] = str(row.get("join_address") or "")
-    return out
-
-
 def _index(uuid: str, plays: Dict[str, List[int]]) -> float:
     return float(stats.activity_index(plays.get(uuid) or [], ACTIVITY_THRESHOLD))
 
@@ -726,25 +713,6 @@ def _players_base(sids: Sequence[str]) -> Dict[str, Any]:
     )
 
 
-def _players_retention(sids: Sequence[str]) -> Dict[str, Any]:
-    rows_map = _player_rows_merged(sids)
-    geo_map = stats.player_geo_map() or {}
-    addresses = _last_addresses(sids)
-    players = []
-    for uuid, row in rows_map.items():
-        players.append({
-            "uuid": uuid,
-            "name": row["name"] or uuid[:8],
-            "register": row["first_seen"],
-            "last_seen": row["last_seen"],
-            "playtime": row["playtime"],
-            "join_address": addresses.get(uuid, ""),
-            "country": (geo_map.get(uuid) or {}).get("country") or "",
-        })
-    players.sort(key=lambda p: (p["register"], p["name"]))
-    return ok(players=players, total=len(players))
-
-
 def _players_list(sids: Sequence[str]) -> Dict[str, Any]:
     args = page_args(default_limit=50, max_limit=200)
     keyword = str(args["keyword"] or "").strip().lower()
@@ -766,7 +734,7 @@ def _players_list(sids: Sequence[str]) -> Dict[str, Any]:
             "sessions": row["sessions"],
             "registered": row["first_seen"],
             "last_seen": row["last_seen"],
-            "country": (geo_map.get(uuid) or {}).get("country") or "",
+            "province": _player_province(geo_map, uuid),
             "ping_avg": row["ping_avg"],
             "ping_min": row["ping_min"],
             "ping_max": row["ping_max"],
@@ -799,24 +767,85 @@ def _players_joinaddr(sids: Sequence[str]) -> Dict[str, Any]:
     )
 
 
-def _country_distribution(sids: Sequence[str], since: int) -> List[Dict[str, Any]]:
-    if not sids:
-        return []
-    rows = _rows(
-        "SELECT COALESCE(NULLIF(g.country,''),'未知') AS country,"
-        " COUNT(DISTINCT s.player_uuid) AS players,"
-        " AVG(s.ping_avg) AS ping_avg, MIN(s.ping_min) AS ping_min,"
-        " MAX(s.ping_max) AS ping_max, MAX(s.start_ts) AS last_seen"
-        " FROM player_session s LEFT JOIN player_geo g ON g.player_uuid=s.player_uuid"
-        " WHERE s.server_id IN (%s) AND s.start_ts>=?"
-        " GROUP BY COALESCE(NULLIF(g.country,''),'未知')"
-        " ORDER BY players DESC" % _in(sids), tuple(sids) + (int(since),))
-    for row in rows:
-        for key in ("ping_avg", "ping_min", "ping_max"):
-            if row.get(key) is not None:
-                row[key] = round(float(row[key]), 1)
-    return rows
+# 省级行政区：ip2region 给的是「广西」「广东省」这类写法，先归一成省名全称，
+# 再落进地图 key（前端 SC.PROVINCE_KEY 认全称）。不属于中国的地址一律算
+# 「未知」—— 地图只有中国，硬塞进省份列表会把海外玩家标成一个不存在的省。
+_PROVINCE_ALIASES = {
+    "广西": "广西壮族自治区", "广西壮族": "广西壮族自治区",
+    "内蒙古": "内蒙古自治区",
+    "西藏": "西藏自治区",
+    "宁夏": "宁夏回族自治区", "宁夏回族": "宁夏回族自治区",
+    "新疆": "新疆维吾尔自治区", "新疆维吾尔": "新疆维吾尔自治区",
+    "香港": "香港特别行政区", "香港岛": "香港特别行政区",
+    "澳门": "澳门特别行政区",
+}
 
+_CN_PROVINCES = frozenset((
+    "北京市", "天津市", "河北省", "山西省", "内蒙古自治区", "辽宁省",
+    "吉林省", "黑龙江省", "上海市", "江苏省", "浙江省", "安徽省",
+    "福建省", "江西省", "山东省", "河南省", "湖北省", "湖南省",
+    "广东省", "广西壮族自治区", "海南省", "重庆市", "四川省", "贵州省",
+    "云南省", "西藏自治区", "陕西省", "甘肃省", "青海省", "宁夏回族自治区",
+    "新疆维吾尔自治区", "台湾省", "香港特别行政区", "澳门特别行政区",
+))
+
+
+def _province_name(raw: Any) -> str:
+    """省份名归一化：认不出来的（海外、空、0）统一叫「未知」。"""
+    s = str(raw or "").strip()
+    if not s or s in ("0", "未知"):
+        return "未知"
+    s = _PROVINCE_ALIASES.get(s, s)
+    if s not in _CN_PROVINCES:
+        for suffix in ("省", "市", "自治区"):
+            if s + suffix in _CN_PROVINCES:
+                s = s + suffix
+                break
+    return s if s in _CN_PROVINCES else "未知"
+
+
+def _ping_num(v) -> Optional[float]:
+    return None if v is None else round(float(v), 1)
+
+
+def _player_province(geo_map: Dict[str, Dict[str, str]], uuid: str) -> str:
+    return _province_name((geo_map.get(uuid) or {}).get("province"))
+
+
+def _province_buckets(sids: Sequence[str]):
+    """按归一化省份聚合玩家：人数、平均/最小/最大延迟、最后在线。
+
+    返回 (buckets, rows_map)：明细模式也要用同一套「该玩家算哪个省」的判定。
+    """
+    rows_map = _player_rows_merged(sids)
+    geo_map = stats.player_geo_map() or {}
+    buckets: Dict[str, Dict[str, Any]] = {}
+    for uuid, row in rows_map.items():
+        province = _player_province(geo_map, uuid)
+        b = buckets.setdefault(province, {
+            "province": province, "players": 0,
+            "_pings": [], "ping_min": None, "ping_max": None, "last_seen": 0,
+        })
+        b["players"] += 1
+        if row.get("ping_avg") is not None:
+            b["_pings"].append(float(row["ping_avg"]))
+        if row.get("ping_min") is not None:
+            v = float(row["ping_min"])
+            b["ping_min"] = v if b["ping_min"] is None else min(b["ping_min"], v)
+        if row.get("ping_max") is not None:
+            v = float(row["ping_max"])
+            b["ping_max"] = v if b["ping_max"] is None else max(b["ping_max"], v)
+        b["last_seen"] = max(int(b["last_seen"]), int(row.get("last_seen") or 0))
+    out = []
+    for b in buckets.values():
+        pings = b.pop("_pings")
+        b["ping_avg"] = round(sum(pings) / len(pings), 1) if pings else None
+        b["ping_min"] = _ping_num(b["ping_min"])
+        b["ping_max"] = _ping_num(b["ping_max"])
+        out.append(b)
+    # 人多的省排前面，「未知」永远垫底 —— 它不是省份，不该混在中间
+    out.sort(key=lambda b: (b["province"] == "未知", -b["players"], b["province"]))
+    return out, rows_map
 
 
 # ----------------------------------------------------------------------
@@ -991,15 +1020,15 @@ def _uptime_in_span(server_id: str, since: int, until: int) -> int:
 
 
 def _players_geo(sids: Sequence[str]) -> Dict[str, Any]:
-    country = str(request.args.get("country") or "").strip()
+    province = str(request.args.get("province") or "").strip()
     ready = bool(geo.available())
-    if country:
+    if province:
         rows_map = _player_rows_merged(sids)
-        plays = _activity_playtimes(sids)
         geo_map = stats.player_geo_map() or {}
+        plays = _activity_playtimes(sids)
         players = []
         for uuid, row in rows_map.items():
-            if ((geo_map.get(uuid) or {}).get("country") or "未知") != country:
+            if _player_province(geo_map, uuid) != province:
                 continue
             idx = round(_index(uuid, plays), 3)
             players.append({
@@ -1016,12 +1045,12 @@ def _players_geo(sids: Sequence[str]) -> Dict[str, Any]:
                 "ping_max": row["ping_max"],
             })
         players.sort(key=lambda p: -p["playtime"])
-        return ok(country=country, players=players, total=len(players),
+        return ok(province=province, players=players, total=len(players),
                   geo_ready=ready)
-    countries = _country_distribution(sids, 0)
-    known = sum(c["players"] for c in countries if c["country"] != "未知")
-    return ok(countries=countries, geo_ready=ready,
-              resolved=known, total=sum(c["players"] for c in countries))
+    provinces, _rows = _province_buckets(sids)
+    known = sum(p["players"] for p in provinces if p["province"] != "未知")
+    return ok(provinces=provinces, geo_ready=ready,
+              resolved=known, total=sum(p["players"] for p in provinces))
 
 
 def api_players():
@@ -1029,8 +1058,6 @@ def api_players():
     tab = (request.args.get("tab") or "base").strip()
     if tab == "base":
         return _players_base(sids)
-    if tab == "retention":
-        return _players_retention(sids)
     if tab == "list":
         return _players_list(sids)
     if tab == "joinaddr":

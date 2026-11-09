@@ -16,19 +16,19 @@ mc_console 的页面与侧边栏
 """
 
 from . import (bind_settings, commands, console, feedback,
-               groups, nickname, players, social, stats_activity,
-               stats_perf, stats_players, stats_plugins,
-               sync, template)  # noqa: F401
+               groups, nickname, players, social, stats_perf,
+               stats_players, stats_plugins, sync, template)  # noqa: F401
 from ..page import get_html as servers_html
 
 # page key → 取 HTML 的函数
 _LOADERS = {
     "mc_home": servers_html,
 
-    # 「服务器概览」已经并入「在线活动」，老的书签 / 记住的上次页面还指着这个
-    # key，所以把它指到同一个页面，而不是让 page_html() 返回 None。
-    "mc_page_stats_overview": stats_activity.get_html,
-    "mc_page_stats_activity": stats_activity.get_html,
+    # 「服务器概览」和「在线活动」都已经并进「玩家数据」页（在线活动是它最左边
+    # 的 tab）。老的书签 / 记住的上次页面还指着这两个 key，指到同一个页面，
+    # 而不是让 page_html() 返回 None。
+    "mc_page_stats_overview": stats_players.get_html,
+    "mc_page_stats_activity": stats_players.get_html,
     "mc_page_stats_players": stats_players.get_html,
     "mc_page_stats_perf": stats_perf.get_html,
     "mc_page_stats_plugins": stats_plugins.get_html,
@@ -56,12 +56,11 @@ TREE = [
         "name": "MC 服务器", "icon": "fa-server", "page": "mc_home",
     },
     {
-        # 图标用原来「服务器概览」那个（fa-dashboard）：概览页并进「在线活动」之后
-        # 没自己的项了，图标跟着分类走。原来的 fa-chart-line 在图标 sprite 里没有，
-        # 渲染出来是空白，所以这一栏之前看着像「没图标」。
+        # 图标用原来「服务器概览」那个（fa-dashboard）：概览和在线活动都并进
+        # 玩家数据页之后没自己的项了，图标跟着分类走。原来的 fa-chart-line 在
+        # 图标 sprite 里没有，渲染出来是空白，所以这一栏之前看着像「没图标」。
         "name": "服务器数据", "icon": "fa-dashboard", "page": "mc_page_stats",
         "children": [
-            {"name": "在线活动", "icon": "fa-line-chart", "page": "mc_page_stats_activity"},
             {"name": "玩家数据", "icon": "fa-users", "page": "mc_page_stats_players"},
             {"name": "性能", "icon": "fa-tachometer", "page": "mc_page_stats_perf"},
             {"name": "插件概览", "icon": "fa-puzzle-piece", "page": "mc_page_stats_plugins"},
