@@ -460,12 +460,15 @@ def _overview_numbers(sids: Sequence[str], since: int, until: int,
 
 
 def _week_compare(sids: Sequence[str]) -> Dict[str, Any]:
-    """本周 vs 上周（周一 00:00 起算）。"""
+    """近 7 天 vs 前 7 天（两个都是完整 7 天，从现在往前数）。
+
+    为什么不用「本周 vs 上周」：那种算法从**周一 00:00** 起算，本周最多只有 6 天，
+    上周却是完整 7 天 —— 游戏时长、上线次数这类累计值天生就少一截，比值永远是负的，
+    看不出到底涨没涨。两个窗口一样长才比得了。
+    """
     now = stats.now()
-    today = stats.day_of(now)
-    weekday = datetime.datetime.fromtimestamp(today).weekday()
-    cur_start = today - weekday * 86400
-    prev_start = cur_start - 7 * 86400
+    cur_start = now - 7 * 86400
+    prev_start = now - 14 * 86400
     cur = _session_facts(sids, cur_start, now)
     prev = _session_facts(sids, prev_start, cur_start)
     cur_points = _series(sids, cur_start, now, "hour")
@@ -959,7 +962,14 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
 
 
 def _uptime_in_span(server_id: str, since: int, until: int) -> int:
-    """区间内服务器有上报的总秒数（按分钟指标断档估算，和停机时长同口径）。"""
+    """区间内服务器有上报的总秒数（按分钟指标断档估算，和停机时长同口径）。
+
+    口径：**每条指标代表它那一分钟（60 秒）**，首条补到区间起点、末条补到区间终点；
+    相邻指标间隔超过 180 秒说明中间停过机，断档部分**不计入在线**。
+
+    为什么这么算：老口径末尾无条件 `+60`、断档时也补 60 秒，两处都会让单台在线
+    时间超过区间长度 —— 页面会显示出「4天 / 4天 (100.1%)」这种自相矛盾的数。
+    """
     if until <= since:
         return 0
     rows = _rows(
@@ -967,19 +977,21 @@ def _uptime_in_span(server_id: str, since: int, until: int) -> int:
         " ORDER BY minute", (server_id, since, until))
     if not rows:
         return 0
+    mins = [int(row.get("minute") or 0) for row in rows]
     total = 0
-    prev = None
-    for row in rows:
-        m = int(row.get("minute") or 0)
-        if prev is not None:
-            gap = m - prev
-            # 60 秒一跳是正常；超过 180 秒说明中间断了，扣掉断档
-            if gap <= 180:
-                total += gap
-            else:
-                total += 60
+    # 首条之前：区间起点到首条那一分钟，最多补一跳
+    total += min(60, mins[0] - since + 60)
+    prev = mins[0]
+    for m in mins[1:]:
+        gap = m - prev
+        if gap <= 180:
+            total += gap          # 连续：上一条那一分钟已算过，gap 是新增
+        # 断档：中间停机，不计入在线
         prev = m
-    return total + 60 if prev is not None else 0
+    # 末条之后：末条那一分钟已算过，只补到区间终点
+    total += min(60, until - mins[-1])
+    # 兜底：在线时间不可能超过区间长度
+    return max(0, min(total, until - since))
 
 
 def _players_geo(sids: Sequence[str]) -> Dict[str, Any]:

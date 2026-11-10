@@ -233,7 +233,7 @@ def player_list():
         p["ping_avg"] = s.get("ping_avg")
         p["ping_min"] = s.get("ping_min")
         p["ping_max"] = s.get("ping_max")
-        p["province"] = s.get("province") or ""
+        p["province"] = db.province_short(s.get("province") or "")
     return ok(items=items, total=total, page=args["page"], limit=args["limit"],
               groups=list(db.ACTIVITY_GROUPS))
 

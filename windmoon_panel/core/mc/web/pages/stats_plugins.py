@@ -4,7 +4,7 @@
 
 看每台服务器上装了哪些插件、版本多少、开着还是关着。
 
-页面形状是「三个数字 + 一张分布饼 + 一张可筛选的表」：
+页面形状是「三个数字 + 一张分布柱状图 + 一张可筛选的表」：
 
 1. **表在浏览器里筛，不再回后端**。一个服务器最多几十个插件，跨服合并也就几百
    行 —— 为了切「只看已启用」再发一次请求不值当，还没输入完就过滤完更快。
@@ -14,7 +14,7 @@
    不存在「删掉的插件还留着」。
 3. **没有版本号就显示「–」**。老插件、自己写的插件未必报 version，空字符串不
    等于「版本是空」，所以统一转成「–」。
-4. **各服插件数固定按全部服务器统计**。那张饼的作用是横向比「哪台服装得多」，
+4. **各服插件数固定按全部服务器统计**。那张柱状图的作用是横向比「哪台服装得多」，
    跟着右上角的选择器走就没有比较对象了，所以它不随选择变化、也一直显示。
 """
 
@@ -37,7 +37,7 @@ _JS = r'''
 
   var state = { server: '', filter: 'all', keyword: '' };
   var rows = [];      /* 服务端给的整份插件表，搜索 / 筛选都在这上面做 */
-  var servers = [];   /* [{id, name, count}]，用于饼图和「服务器」列 */
+  var servers = [];   /* [{id, name, count}]，用于柱状图和「服务器」列 */
 
   /* ---------------- 小工具 ---------------- */
 
@@ -53,7 +53,7 @@ _JS = r'''
   }
 
   function scReady() {
-    return typeof SC !== 'undefined' && SC && typeof SC.pie === 'function';
+    return typeof SC !== 'undefined' && SC && typeof SC.bars === 'function';
   }
 
   /* ---------------- 数字卡 ---------------- */
@@ -79,14 +79,16 @@ _JS = r'''
     '</div>';
   }
 
-  /* ---------------- 分布饼 ---------------- */
+  /* ---------------- 分布柱状图 ---------------- */
 
-  function renderPie(data) {
+  /* 环形图改成柱状图：各服插件数是「几个数对几个数」的比较，柱高比角度
+     更容易看出差多少；环形图在服务器多的时候切片还会挤在一起。 */
+  function renderBars(data) {
     var box = document.getElementById('mc-pl-chart');
-    var wrap = document.getElementById('mc-pl-pie-wrap');
+    var wrap = document.getElementById('mc-pl-bar-wrap');
     if (!box) return;
-    /* 这张卡一直显示：切换服务器时饼图内容不变（后端固定按全部服务器统计），
-       只有一台服时它就是一个整圆，也不是没信息量 —— 至少能看出各服占比。 */
+    /* 这张卡一直显示：切换服务器时图内容不变（后端固定按全部服务器统计），
+       只有一台服时它就是一根柱子，也不是没信息量 —— 至少能看出各服多少。 */
     var list = (data.servers || []).filter(function (s) { return Number(s.count) > 0; });
     if (wrap) wrap.hidden = false;
     if (!list.length) {
@@ -97,10 +99,12 @@ _JS = r'''
       box.innerHTML = '<p class="text-sm muted" style="padding:14px 0">图表库没加载</p>';
       return;
     }
-    var items = list.map(function (s) {
-      return { label: s.name || s.id, value: Number(s.count) || 0 };
-    });
-    SC.pie(box, { items: items, height: 200 });
+    var labels = list.map(function (s) { return s.name || s.id; });
+    var values = list.map(function (s) { return Number(s.count) || 0; });
+    /* 一服一色，颜色跟着服务器顺序取调色板；柱子之间靠 x 轴名字区分 */
+    var colors = list.map(function (s, i) { return SC.COLORS[i % SC.COLORS.length]; });
+    SC.bars(box, { labels: labels, values: values, colors: colors,
+                   unit: ' 个', height: 220, yInt: true, showValues: true });
   }
 
   /* ---------------- 表 ---------------- */
@@ -185,7 +189,7 @@ _JS = r'''
       rows = d.items || [];
       servers = d.servers || [];
       renderTiles(d);
-      renderPie(d);
+      renderBars(d);
       renderTable();
     }).catch(function (err) {
       if (K.page()) WM.toast((err && err.message) || '插件数据读取失败', 'danger');
@@ -233,7 +237,7 @@ def get_html() -> str:
 
     # 2) 各服分布
     body += card("各服插件数", "", icon="server",
-                 body='<div id="mc-pl-pie-wrap"><div id="mc-pl-chart"></div></div>')
+                 body='<div id="mc-pl-bar-wrap"><div id="mc-pl-chart"></div></div>')
 
     # 3) 列表
     tools = search_box("mc-list-q", "搜索插件 / 版本 / 服务器…")

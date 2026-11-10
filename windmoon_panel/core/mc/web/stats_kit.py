@@ -13,7 +13,7 @@
 JS 侧在全局（或页面 IIFE 内）定义一个 `SC` 对象，提供七种图：
 
     SC.line(box, {series:[{name, points:[{x,y}], color}], yMax, yTicks, xLabels, unit, height})
-    SC.bars(box, {labels, values, color, height})
+    SC.bars(box, {labels, values, color, colors, unit, height, yInt, showValues})
     SC.stacked(box, {labels, series:[{name, values, color}], height})
     SC.pie(box, {items:[{label, value, color}], height})
     SC.calendar(box, {days:[{ts, value}], weeks, height})
@@ -113,6 +113,11 @@ STATS_CSS = r"""
 .sc-ylab { text-align: right; transform: translateY(50%); }
 /* x 轴标签比 y 轴再淡一档：它是「参考」，不该跟数据抢视线 */
 .sc-xlab { transform: translateX(-50%); color: var(--sc-text2); opacity: .82; }
+
+/* 柱顶数值标签：字号 px，不会被 SVG 拉伸 */
+.sc-vlab { position: absolute; font-size: 11px; line-height: 1; font-weight: 600;
+            color: var(--text); white-space: nowrap; pointer-events: none;
+            transform: translate(-50%, -100%); }
 
 /* 图例 */
 .sc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px;
@@ -432,30 +437,34 @@ var SC = (function () {
 
      宽高必须显式给。SVG 带 viewBox 就有固有宽高比，绝对定位 + height:auto 时
      CSS 会把高度解析成固有高度（viewBox 是 1:1 → 高=宽），结果比绘图区高一大截，
-     折线和面积填充直接溢出到下面的卡片上。所以这里用 calc 写死宽高。 */
-  SC.plotArea = function (plot) {
+     折线和面积填充直接溢出到下面的卡片上。所以这里用 calc 写死宽高。
+
+     padT 是额外留的上边距（画柱顶数值时要多留一条标签的高度）。 */
+  SC.plotArea = function (plot, padT) {
+    var top = padT == null ? PAD.t : padT;
     var svg = SC.svgEl('svg');
     SC.attr(svg, {
       'class': 'sc-svg',
       'viewBox': '0 0 1000 1000',
       'preserveAspectRatio': 'none',
-      'style': 'position:absolute;left:' + PAD.l + 'px;top:' + PAD.t + 'px;' +
+      'style': 'position:absolute;left:' + PAD.l + 'px;top:' + top + 'px;' +
                'width:calc(100% - ' + (PAD.l + PAD.r) + 'px);' +
-               'height:calc(100% - ' + (PAD.t + PAD.b) + 'px);overflow:visible',
+               'height:calc(100% - ' + (top + PAD.b) + 'px);overflow:visible',
       'aria-hidden': 'true'
     });
     var layer = SC.el('div', 'sc-layer');
     plot.appendChild(svg);
     plot.appendChild(layer);
-    return { svg: svg, layer: layer };
+    return { svg: svg, layer: layer, top: top };
   };
 
   /* y 轴刻度文字：bottom 直接按 px 算（容器高度是定值），加 translateY(50%) 居中 */
-  SC.yLabel = function (layer, height, frac, text) {
+  SC.yLabel = function (layer, height, frac, text, top) {
+    var t = top == null ? PAD.t : top;
     var d = SC.el('div', 'sc-ylab', text);
     d.style.left = '0px';
     d.style.width = (PAD.l - 6) + 'px';
-    d.style.bottom = (PAD.b + frac * (height - PAD.t - PAD.b)).toFixed(2) + 'px';
+    d.style.bottom = (PAD.b + frac * (height - t - PAD.b)).toFixed(2) + 'px';
     layer.appendChild(d);
     return d;
   };
@@ -467,6 +476,21 @@ var SC = (function () {
     if (frac <= 0.0001) d.style.transform = 'translateX(0)';
     else if (frac >= 0.9999) d.style.transform = 'translateX(-100%)';
     d.style.top = 'calc(100% - ' + (PAD.b - 5) + 'px)';
+    layer.appendChild(d);
+    return d;
+  };
+
+  /* 柱顶数值标签：横向按 frac 定位，纵向按 fracY（0=底 1=顶）定位。
+     用 top 而不是 bottom：文字高度是固定的，贴着柱顶往上排比从底往上算好控制。
+     和坐标轴文字一样走 HTML 层，字号不会被 SVG 拉伸。 */
+  SC.vLabel = function (layer, height, frac, fracY, text, top) {
+    var t = top == null ? PAD.t : top;
+    var d = SC.el('div', 'sc-vlab', text);
+    d.style.left = 'calc(' + (PAD.l - frac * (PAD.l + PAD.r)).toFixed(2) + 'px + ' +
+                   (frac * 100).toFixed(4) + '%)';
+    /* 柱顶在 plot 里的 y（从上往下算），标签整体贴在它上面 */
+    var barTop = t + (1 - fracY) * (height - t - PAD.b);
+    d.style.top = Math.max(0, barTop - 13).toFixed(2) + 'px';
     layer.appendChild(d);
     return d;
   };
@@ -720,7 +744,7 @@ var SC = (function () {
 
   /* ---------------- 5. 柱状图 ---------------- */
 
-  /* opt: {labels, values, color, unit, height} */
+  /* opt: {labels, values, color, colors, unit, height, yInt, showValues} */
   SC.bars = function (box, opt) {
     var el = SC.pick(box);
     if (!el) return;
@@ -735,7 +759,9 @@ var SC = (function () {
 
     SC.clear(el);
     var f = SC.frame(el, height);
-    var A = SC.plotArea(f.plot);
+    /* 画柱顶数值时多留一条标签的高度，否则最高的柱子顶上会顶出绘图区 */
+    var showValues = !!opt.showValues;
+    var A = SC.plotArea(f.plot, showValues ? PAD.t + 14 : PAD.t);
     var want = Number(opt.yMax) > 0 ? Number(opt.yMax) : SC.maxOf(vals);
     var axis = (opt.yInt && !(Number(opt.yMax) > 0))
       ? SC.intAxis(want) : SC.axis(want, opt.yTicks);
@@ -757,7 +783,7 @@ var SC = (function () {
         'class': 'sc-gl', x1: 0, x2: 1000, y1: 1000 - frac * 1000, y2: 1000 - frac * 1000,
         'vector-effect': 'non-scaling-stroke'
       }));
-      SC.yLabel(A.layer, height, frac, SC.fmt(axis.ticks[t], opt.unit));
+      SC.yLabel(A.layer, height, frac, SC.fmt(axis.ticks[t], opt.unit), A.top);
     }
     /* 基线 */
     A.svg.appendChild(SC.attr(SC.svgEl('line'), {
@@ -784,6 +810,17 @@ var SC = (function () {
       var text = labels[i] != null ? String(labels[i]) : '';
       if (text !== '') SC.xLabel(A.layer, (i + 0.5) / n, text);
     });
+
+    /* 柱顶数值：opt.showValues 为真时每根柱子顶上写数值。
+       柱子太挤的时候隔几根写一个，免得标签叠在一起看不清。 */
+    if (showValues) {
+      var maxLabels = Math.max(2, Math.floor((f.plot.clientWidth || 600) / 46));
+      var step = Math.max(1, Math.ceil(n / maxLabels));
+      for (var vi = 0; vi < n; vi += step) {
+        SC.vLabel(A.layer, height, (vi + 0.5) / n,
+          Math.min(1, vals[vi] / max), SC.fmt(vals[vi], opt.unit), A.top);
+      }
+    }
   };
 
   /* ---------------- 6. 堆叠柱状图 ---------------- */

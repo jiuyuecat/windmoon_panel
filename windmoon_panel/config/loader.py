@@ -41,7 +41,10 @@ def _load_yaml(path: Path) -> dict:
 _DEFAULT_CONFIG = """# Windmoon Panel 配置
 panel:
   name: "windmoon panel"
-  version: "3.7.0"
+  # 版本号**唯一真值源就是仓库里的这个文件**，代码里没有第二份。
+  # 这里写 0.0.0 只是兜底：config.yaml 缺失或被删时自动生成的模板。
+  # 正常部署由 update.py 从仓库同步覆盖成本版真实版本。
+  version: "0.0.0"
   author: "jiuyuecat"
 
 # 调试模式（开发环境开，生产关）

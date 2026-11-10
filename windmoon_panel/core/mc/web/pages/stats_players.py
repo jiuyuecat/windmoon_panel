@@ -5,7 +5,7 @@
 六个 tab，共用顶部一个服务器选择器：在线活动 / 玩家概况 / 玩家会话 / 玩家列表 /
 进服地址 / 地理位置。后五个走 `/api/mc/admin/stats/players`，靠 `tab=` 区分形状；
 「在线活动」原来是自己一页，并进来之后继续用 `/overview` 与 `/activity` 两个接口
-（概览的「此刻」「近 7 天」「本周对比」本来就不随区间变，切视图时只重拉活动那半页）。
+（概览的「此刻」「近 7 天」「近 7 天对比前 7 天」本来就不随区间变，切视图时只重拉活动那半页）。
 
 几件值得写下来的事：
 
@@ -74,6 +74,21 @@ _JS = r'''
     if (h) return h + '小时' + m + '分钟';
     if (m) return m + '分钟';
     return (n % 60) + '秒';
+  }
+
+  /* 带符号的秒 → 「+3天4小时」/「-1小时47分钟」。变化列用，负数不能被吃掉。 */
+  function fmtSecSigned(v) {
+    if (!isNum(v)) return '–';
+    var n = Math.floor(Number(v));
+    if (n === 0) return '0秒';
+    var sign = n > 0 ? '+' : '-';
+    var a = Math.abs(n);
+    var d = Math.floor(a / 86400), h = Math.floor(a % 86400 / 3600);
+    var m = Math.floor(a % 3600 / 60);
+    if (d) return sign + d + '天' + h + '小时';
+    if (h) return sign + h + '小时' + m + '分钟';
+    if (m) return sign + m + '分钟';
+    return sign + (a % 60) + '秒';
   }
 
   /* 比率：接受 0.625 或 62.5 两种写法，一律显示成「62.5%」 */
@@ -167,7 +182,7 @@ _JS = r'''
 
   /* ================= tab 记忆与切换 ================= */
 
-  var TABS = ['activity', 'base', 'sessions', 'joinaddr', 'geo'];
+  var TABS = ['activity', 'base', 'sessions', 'geo'];
 
   /* tab 记在 localStorage，不占 location.hash —— 面板外壳用 hash 记「打开的是哪一页」，
      这里再写 hash 会被外壳的 hashchange 当成页面名，跳到一个不存在的页面去。 */
@@ -245,7 +260,7 @@ _JS = r'''
 
   /* ================= 0. activity 在线活动 =================
      这块原来是自己一页，并进来之后仍用 overview / activity 两个接口：
-     「此刻」「近 7 天」「本周对比」不随区间变，切视图时只重拉活动那半页。 */
+     「此刻」「近 7 天」「近 7 天对比前 7 天」不随区间变，切视图时只重拉活动那半页。 */
 
   var CHART_H = 170;
 
@@ -345,7 +360,15 @@ _JS = r'''
     ]);
   }
 
-  /* ---------------- 概览：本周 vs 上周 ---------------- */
+  /* ---------------- 概览：近 7 天 vs 前 7 天 ---------------- */
+
+  /* 变化列按行的语义格式化：游戏时长是秒，要显示成「-1小时47分钟」而不是 -327531 */
+  function fmtDelta(label, v) {
+    if (!isNum(v)) return '–';
+    if (label === '游戏时长') return fmtSecSigned(v);
+    if (label === '平均延迟') return (v > 0 ? '+' : '') + f(v, 1, 'ms');
+    return (v > 0 ? '+' : '') + f(v, 0);
+  }
 
   function deltaHtml(row) {
     if (!isNum(row.delta)) return '<span class="muted">–</span>';
@@ -354,8 +377,7 @@ _JS = r'''
     var up = d > 0;
     /* 平均延迟涨了不是好事，但这里只表达「涨/跌」，好坏交给读者判断 */
     var color = up ? 'var(--ok)' : 'var(--danger)';
-    var text = (up ? '+' : '') + (isNum(row.delta_pct)
-      ? f(row.delta, Math.abs(d) < 10 ? 1 : 0) : f(row.delta, 0));
+    var text = fmtDelta(row.label, d);
     var pct = isNum(row.delta_pct) ? '（' + (up ? '+' : '') + f(row.delta_pct, 1) + '%）' : '';
     return '<span style="color:' + color + '">' + K.esc(text) + K.esc(pct) + '</span>';
   }
@@ -376,8 +398,8 @@ _JS = r'''
       box.innerHTML = '<p class="text-sm muted" style="padding:14px 0">暂无数据</p>';
       return;
     }
-    var headHtml = '<tr><th>指标</th><th class="right">上周</th>' +
-                   '<th class="right">本周</th><th class="right">变化</th></tr>';
+    var headHtml = '<tr><th>指标</th><th class="right">前 7 天</th>' +
+                   '<th class="right">近 7 天</th><th class="right">变化</th></tr>';
     var bodyHtml = rows.map(function (r) {
       return '<tr><td>' + K.esc(r.label) + '</td>' +
         '<td class="right">' + K.esc(fmtCell(r.label, r.prev)) + '</td>' +
@@ -819,7 +841,6 @@ _JS = r'''
   function drawGeo(provinces) {
     provinces = provinces || [];
     var wbox = document.getElementById('mc-geo-map');
-    var tip = document.getElementById('mc-geo-tip');
     var tbox = document.getElementById('mc-geo-table');
 
     /* 省份列表照旧要显示，别因为地图没库就整块空掉 */
@@ -853,29 +874,19 @@ _JS = r'''
         wbox.innerHTML = emptyBox('图表库没加载');
       } else {
         var values = {};
-        var unresolved = [];
-        var unknown = 0;
         for (var i = 0; i < provinces.length; i++) {
           var c = provinces[i] || {};
           var n = isNum(c.players) ? Number(c.players) : 0;
           /* 「未知」不是省份名，是「查不出省」的人（多半是海外 IP）：
              它在列表里单独一行，既不上图，也不算「省份名没查到位图」。 */
-          if (c.province === '未知') { unknown += n; continue; }
+          if (c.province === '未知') continue;
           var key = provinceKey(c.province);
-          if (!key) { if (c.province) unresolved.push(c.province); continue; }
+          if (!key) continue;
           values[key] = (values[key] || 0) + n;
         }
         SC.china(wbox, { values: values, height: 360 });
-        if (tip) {
-          var msgs = [];
-          if (unresolved.length) {
-            msgs.push('有 ' + unresolved.length + ' 个省份名没查到位图，未上色：' + unresolved.join('、'));
-          }
-          if (unknown) {
-            msgs.push(unknown + ' 人查不出省份（多为境外 IP），只在下面的列表里，不上地图。');
-          }
-          tip.textContent = msgs.join(' ');
-        }
+        /* 提示小字已删：说明性文字一律不留（用户要求）。
+           「未知」那一行仍在下面的省份列表里，自己会说明。 */
       }
     }
   }
@@ -1197,30 +1208,31 @@ _JS = r'''
   views.sessions = { load: loadSessions };
 
 
-  views.joinaddr = {
+  views.activity = { load: loadAll };
+
+  /* 地理位置 tab 里同时画「地理」和「进服地址」两块内容，
+     所以这个 tab 要发两个请求 —— 各自独立，失败也各自提示。 */
+  views.geo = {
     load: function () {
-      return K.get(API, { tab: 'joinaddr', server: state.server }).then(function (res) {
+      var geoReq = K.get(API, { tab: 'geo', server: state.server }).then(function (res) {
+        if (!K.page()) return;
+        if (!res.ok) { failed('地理数据', res); return; }
+        drawGeo((res.data || {}).provinces);
+      }).catch(function (err) {
+        if (K.page()) WM.toast((err && err.message) || '地理数据读取失败', 'danger');
+      });
+
+      var addrReq = K.get(API, { tab: 'joinaddr', server: state.server }).then(function (res) {
         if (!K.page()) return;
         if (!res.ok) { failed('进服地址数据', res); return; }
-        views.joinaddr.done = true;
         drawJoinAddr(res.data || {});
       }).catch(function (err) {
         if (K.page()) WM.toast((err && err.message) || '进服地址数据读取失败', 'danger');
       });
-    }
-  };
 
-  views.activity = { load: loadAll };
-
-  views.geo = {
-    load: function () {
-      return K.get(API, { tab: 'geo', server: state.server }).then(function (res) {
-        if (!K.page()) return;
-        if (!res.ok) { failed('地理数据', res); return; }
+      /* 两块都画完才算这个 tab 画过了 —— 否则切回来只补一半 */
+      return Promise.all([geoReq, addrReq]).then(function () {
         views.geo.done = true;
-        drawGeo((res.data || {}).provinces);
-      }).catch(function (err) {
-        if (K.page()) WM.toast((err && err.message) || '地理数据读取失败', 'danger');
       });
     }
   };
@@ -1369,8 +1381,7 @@ def _chart_box(cid: str, title: str, unit: str, *, wrap_id: str = "",
 def get_html() -> str:
     actions = (
         seg([("activity", "在线活动"), ("base", "玩家概况"),
-               ("sessions", "玩家会话"),
-               ("joinaddr", "进服地址"), ("geo", "地理位置")],
+               ("sessions", "玩家会话"), ("geo", "地理位置")],
               "玩家数据分栏", on="base", box_id="mc-stats-tabs")
         + '<select class="input" id="stats-server" style="flex:none;width:170px" '
           'aria-label="服务器"></select>'
@@ -1394,7 +1405,7 @@ def get_html() -> str:
                icon="line-chart", body=_chart_box("mc-ov-players", "在线玩家", "人"))
         + card("近 7 天", "", icon="calendar", body_id="mc-ov-last7")
         + '</div>'
-        + card("本周对比上周", "", icon="bar-chart", body_id="mc-ov-weeks")
+        + card("近 7 天对比前 7 天", "", icon="bar-chart", body_id="mc-ov-weeks")
         + card(
             "分布", "",
             icon="bar-chart", actions=view_seg,
@@ -1427,7 +1438,7 @@ def get_html() -> str:
     # ---- sessions 玩家会话 ----
     sessions = (
         '<div class="grid cols-2" style="gap:12px">'
-        + card("会话日历", "点某一天就看那天的玩家数据与会话；格子颜色越深会话越多。",
+        + card("会话日历", "",
                icon="calendar",
                actions=('<div class="row gap-2 items-center">'
                         '<b class="text-sm" id="mc-ses-month"></b>'
@@ -1436,41 +1447,41 @@ def get_html() -> str:
                         '<button class="btn btn--sm" type="button" id="mc-ses-next" aria-label="下个月">›</button>'
                         '</div>'),
                body_id="mc-ses-cal")
-        + card("区间洞察", "选中那一天的玩家数据与会话合计；没选日子时按月算。", icon="tachometer",
+        + card("区间洞察", "", icon="tachometer",
                actions='<span class="hint" id="mc-ses-range"></span>',
                body_id="mc-ses-insight")
         + '</div>'
-        + card("会话列表", "选中那一天的所有会话，按开始时间倒序。",
+        + card("会话列表", "",
                icon="list", body_id="mc-ses-list", tight=True,
                foot='<div id="mc-ses-count" class="row items-center" '
          'style="padding:8px 2px;gap:8px"></div>')
-        + card("世界时长", "这段时间里每个世界的游戏时长合计。",
+        + card("世界时长", "",
                icon="globe", body_id="mc-ses-worlds")
     )
 
 
-    # ---- joinaddr 进服地址 ----
-    joinaddr = (
-        card("进服地址分布",
-             "按天堆叠。每天的地址不一定相同，缺失的天按 0 补齐；地址太多时只画次数最高的几个。",
-             icon="map-pin", body_id="mc-joinaddr-chart")
-        + card("总计", "整段时间里各地址出现的总次数，按次数降序。",
-               icon="list", body_id="mc-joinaddr-total")
-    )
-
-    # ---- geo 地理位置 ----
+    # ---- geo 地理位置（含进服地址）----
+    # 左栏窄一点放地图和省份列表，右栏放进服地址的两张卡。
     geo = (
-        card("中国地图", "按玩家所在省份着色，颜色越深人越多。",
-             icon="globe", body_id="mc-geo-map",
-             foot='<div id="mc-geo-tip" class="hint"></div>')
-        + card("省份列表", "点某一行看这个省份的玩家明细。",
-               icon="list", body_id="mc-geo-table")
+        '<div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px">' +
+          '<div>' +
+            card("中国地图", "",
+                 icon="globe", body_id="mc-geo-map") +
+            card("省份列表", "",
+                 icon="list", body_id="mc-geo-table") +
+          '</div>' +
+          '<div>' +
+            card("进服地址分布", "",
+                 icon="map-pin", body_id="mc-joinaddr-chart") +
+            card("总计", "",
+                 icon="list", body_id="mc-joinaddr-total") +
+          '</div>' +
+        '</div>'
     )
 
     panels = ""
     for key, content in (("activity", activity), ("base", base),
-                         ("sessions", sessions),
-                         ("joinaddr", joinaddr), ("geo", geo)):
+                         ("sessions", sessions), ("geo", geo)):
         panels += ('<div id="mc-stats-panel-%s"%s>%s</div>'
                    % (key, "" if key == "base" else " hidden", content))
     body += panels

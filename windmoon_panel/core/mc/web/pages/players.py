@@ -16,6 +16,19 @@ EasyBot 接管过来最实在的一页：1390 多个玩家，查人、看绑定�
 
 from ..kit import JS_KIT, card, head, search_box, seg
 
+_CSS = r"""
+/* 玩家列表行：三行信息，竖线分隔。
+   每行内部用 flex + wrap，长了自动折行，不会把后面的内容顶飞。 */
+.pm-row { align-items: flex-start; }
+.pm-lines { display: flex; flex-direction: column; gap: 3px; }
+.pm-line {
+  display: flex; align-items: center; flex-wrap: wrap;
+  gap: 6px; min-width: 0; font-size: 12.5px; line-height: 1.5;
+}
+.pm-name { font-weight: 600; font-size: 13.5px; }
+.pm-sep { color: var(--border-strong); }
+"""
+
 _JS = r'''
 (function () {
   'use strict';
@@ -52,7 +65,8 @@ _JS = r'''
                    GROUP_KIND[i] === undefined ? '' : GROUP_KIND[i]);
   }
 
-  /* 秒 → 「2小时42分钟」。只写玩家列表用得到的那种粒度。 */
+  /* 秒 → 「1 小时16 分钟」。玩家列表用，按用户手写的样子来：
+     小时和分钟之间不加空格，分钟前面有。 */
   function fmtDur(secs) {
     var s = Math.max(0, Math.floor(Number(secs) || 0));
     if (!s) return '0 分钟';
@@ -80,30 +94,40 @@ _JS = r'''
       var idx = (typeof p.activity_index === 'number') ? p.activity_index : null;
       var ping = (p.ping_avg === null || p.ping_avg === undefined)
         ? '–' : (Math.round(p.ping_avg) + ' ms');
-      return '<div class="list-item" data-id="' + K.esc(p.id) + '" data-act="open" style="cursor:pointer">' +
+
+      /* 第一行：名字 · QQ号 | 活跃分组 | 归属服务器 */
+      var line1 =
+        '<span class="pm-name">' + K.esc(p.name) + '</span>' +
+        (p.social_uuid
+          ? '<span class="pm-sep">|</span><span class="mono">' + K.esc(p.social_uuid) + '</span>'
+          : '<span class="pm-sep">|</span>' + K.badge('未绑定')) +
+        '<span class="pm-sep">|</span>' +
+        (grpLabel ? groupBadge(grpLabel, grp) : '') +
+        '<span class="pm-sep">|</span>' +
+        (servers.length
+          ? servers.map(function (s) { return K.badge(s.name); }).join(' ')
+          : '<span class="hint">没有归属服务器</span>');
+
+      /* 第二行：UID | 省份 · 延迟 */
+      var line2 =
+        '<span class="hint">UID ' + (p.uuid ? K.esc(p.uuid) : '–') + '</span>' +
+        '<span class="pm-sep">|</span>' +
+        '<span class="hint">' + K.esc(p.province || '未知') + ' · 延迟 ' + K.esc(ping) + '</span>';
+
+      /* 第三行：最近活跃（上线时长）| 上线次数（活跃指数） */
+      var line3 =
+        '<span class="hint">最近活跃 ' + K.esc(K.ago(p.last_updated_at)) +
+          ' （上线时长' + K.esc(fmtDur(p.playtime)) + '）</span>' +
+        '<span class="pm-sep">|</span>' +
+        '<span class="hint">上线 ' + K.esc(Number(p.sessions || 0)) + ' 次（活跃指数' +
+          K.esc(idx === null ? '–' : idx.toFixed(2)) + '）</span>';
+
+      return '<div class="list-item pm-row" data-id="' + K.esc(p.id) + '" data-act="open" style="cursor:pointer">' +
         K.avatar(p.name, '', 34) +
-        '<div class="grow" style="min-width:0">' +
-          '<div class="row gap-2 items-center wrap">' +
-            '<b class="text-sm">' + K.esc(p.name) + '</b>' +
-            (grpLabel ? groupBadge(grpLabel, grp) : '') +
-            (p.social_uuid
-              ? '<code class="mono text-xs">' + K.esc(p.social_uuid) + '</code>'
-              : K.badge('未绑定')) +
-          '</div>' +
-          '<div class="row gap-2 wrap" style="margin-top:4px">' +
-            (servers.length
-              ? servers.map(function (s) { return K.badge(s.name); }).join(' ')
-              : '<span class="hint">没有归属服务器</span>') +
-          '</div>' +
-          '<div class="hint mt-1">UUID ' + (p.uuid ? K.esc(p.uuid) : '–') +
-            ' · 最近活跃 ' + K.esc(K.ago(p.last_updated_at)) + '</div>' +
-          '<div class="hint mt-1">' +
-            (idx === null ? '–' : idx.toFixed(2)) + ' 活跃指数 · ' +
-            K.esc(fmtDur(p.playtime)) + ' · ' + K.esc(Number(p.sessions || 0)) + ' 次' +
-          '</div>' +
-          '<div class="hint mt-1">' +
-            K.esc(p.province || '未知') + ' · 延迟 ' + K.esc(ping) +
-          '</div>' +
+        '<div class="grow pm-lines" style="min-width:0">' +
+          '<div class="pm-line">' + line1 + '</div>' +
+          '<div class="pm-line">' + line2 + '</div>' +
+          '<div class="pm-line">' + line3 + '</div>' +
         '</div>' +
         K.icon('chevron-right', 'ic-13') +
       '</div>';
@@ -362,4 +386,4 @@ def get_html() -> str:
         body_id="mc-players", tight=True,
         foot='<div id="mc-players-foot" hidden></div>',
     )
-    return '<div id="mc-root">%s</div>\n<script>%s</script>' % (body, _JS)
+    return '<div id="mc-root"><style>%s</style>%s\n<script>%s</script>' % (_CSS, body, _JS)

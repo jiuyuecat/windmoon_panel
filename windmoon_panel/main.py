@@ -80,9 +80,11 @@ _log_cfg = get_logging_config()
 # 面板根目录（本文件所在目录）。data/、plugins/、update/ 都相对它定位。
 PANEL_ROOT = os.path.dirname(os.path.abspath(__file__))
 
-# 面板信息
+# 面板信息。版本号只有 config/config.yaml 的 panel.version 一处，
+# 这里不再写第二份 —— 以前 main.py 里存了个兜底默认值、loader 的模板里又有一份，
+# 改版本号漏改一处就会显示旧版本。
 PANEL_NAME = _cfg.get("panel", {}).get("name", "windmoon panel")
-PANEL_VERSION = _cfg.get("panel", {}).get("version", "3.12.6")
+PANEL_VERSION = _cfg.get("panel", {}).get("version", "0.0.0")
 PANEL_AUTHOR = _cfg.get("panel", {}).get("author", "xiaoliang")
 
 # 面板自己的启动时刻。这跟「系统运行时长」（开机多久，走 psutil.boot_time）是两码事，
