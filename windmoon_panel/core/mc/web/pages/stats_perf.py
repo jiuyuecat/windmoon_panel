@@ -75,15 +75,13 @@ _JS = r'''
     return unit ? s + unit : s;
   }
 
-  /* MB：超过 1024 换成 GB */
-  function fmtMB(v) {
+  /* 统一按 GB 显示（内存 / 磁盘）。后端给的是 MB，这里换算。
+     一律 GB 是因为面板自己就吃几百 MB~几 GB，MB 单位没有可读性。 */
+  function fmtGB(v) {
     if (!isNum(v)) return '–';
-    var n = Number(v);
-    if (Math.abs(n) >= 1024) {
-      var g = n / 1024;
-      return (Math.abs(g) >= 100 ? g.toFixed(0) : g.toFixed(1)) + 'GB';
-    }
-    return Math.round(n) + 'MB';
+    var g = Number(v) / 1024;
+    if (!isFinite(g)) return '–';
+    return (Math.abs(g) >= 100 ? g.toFixed(1) : g.toFixed(2)) + 'GB';
   }
 
   /* 秒 → 「3天4小时」 */
@@ -120,14 +118,14 @@ _JS = r'''
 
   /* ---------------- 「当前状态」数字网格 ---------------- */
 
-  function tile(label, value, sub, extra) {
+  /* 数字磁贴。只有标题和值 —— 原来还有「小字说明」和「底部进度条」两个
+     可选位（内存卡片用过），现在都没人用了，去掉。 */
+  function tile(label, value) {
     return '<div style="border:1px solid var(--border);border-radius:10px;padding:11px 13px;' +
       'min-width:0">' +
       '<div class="text-xs muted">' + K.esc(label) + '</div>' +
       '<div style="font-size:19px;font-weight:600;line-height:1.35;margin-top:3px;word-break:break-all">' +
         value + '</div>' +
-      (sub ? '<div class="hint">' + sub + '</div>' : '') +
-      (extra || '') +
     '</div>';
   }
 
@@ -136,26 +134,15 @@ _JS = r'''
     if (!box) return;
     n = n || {};
 
-    /* 内存百分比条：上限缺失或为 0 时就只显示数字，不画条 */
-    var pct = (isNum(n.ram_used) && isNum(n.ram_max) && Number(n.ram_max) > 0)
-      ? Math.min(100, Number(n.ram_used) / Number(n.ram_max) * 100) : null;
-    var barColor = pct == null ? 'var(--border)'
-      : (pct >= 90 ? 'var(--danger)' : (pct >= 75 ? 'var(--warn)' : 'var(--primary)'));
-    var memBar =
-      '<div style="height:6px;border-radius:3px;background:var(--border);margin-top:7px;overflow:hidden">' +
-        '<i style="display:block;height:100%;width:' + (pct == null ? 0 : pct.toFixed(1)) + '%;' +
-          'background:' + barColor + '"></i>' +
-      '</div>';
-
     box.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
       tile('已运行时长', K.esc(fmtSec(n.uptime))) +
       tile('当前在线', K.esc(f(n.online, 0, '人'))) +
       tile('历史最高在线', K.esc(f(n.max_players, 0, '人'))) +
       tile('TPS', K.esc(f(n.tps, 2))) +
+      tile('MSPT', K.esc(f(n.mspt, 1, 'ms'))) +
       tile('CPU', K.esc(f(n.cpu, 1, '%'))) +
-      tile('内存（已用 / 上限）', K.esc(fmtMB(n.ram_used) + ' / ' + fmtMB(n.ram_max)),
-           pct == null ? '' : '占用 ' + pct.toFixed(1) + '%', memBar) +
-      tile('磁盘剩余', K.esc(fmtMB(n.disk_free))) +
+      tile('内存（已用 / 上限）', K.esc(fmtGB(n.ram_used) + ' / ' + fmtGB(n.ram_max))) +
+      tile('磁盘剩余', K.esc(fmtGB(n.disk_free))) +
       tile('平均延迟', K.esc(f(n.ping_avg, 0, 'ms'))) +
       tile('CPU 温度', K.esc(f(n.cpu_temp, 1, '°C'))) +
     '</div>';
@@ -181,8 +168,9 @@ _JS = r'''
        曲线断在那儿（不是画成 0 度）。 */
     { id: 'temp', title: 'CPU 温度', unit: '°C', digits: 1, color: 'var(--danger)',
       pick: function (p) { return p.cpu_temp; } },
-    { id: 'ram', title: '内存占用', unit: 'MB', digits: 0, color: 'var(--primary)',
-      pick: function (p) { return p.ram_used; } },
+    /* 内存 / 磁盘一律 GB（后端给的是 MB，这里换算） */
+    { id: 'ram', title: '内存占用', unit: 'GB', digits: 2, color: 'var(--primary)',
+      pick: function (p) { return isNum(p.ram_used) ? Number(p.ram_used) / 1024 : null; } },
     { id: 'disk', title: '磁盘剩余', unit: 'GB', digits: 1, color: 'var(--muted)',
       pick: function (p) { return isNum(p.disk_free) ? Number(p.disk_free) / 1024 : null; } }
   ];
@@ -244,9 +232,9 @@ _JS = r'''
     { label: '最低 TPS',     key: 'tps_min',       fmt: function (v) { return f(v, 2); } },
     { label: '平均 CPU',     key: 'cpu_avg',       fmt: function (v) { return f(v, 1, '%'); } },
     { label: '最高 CPU',     key: 'cpu_max',       fmt: function (v) { return f(v, 1, '%'); } },
-    { label: '平均内存',     key: 'ram_avg',       fmt: fmtMB },
-    { label: '最高内存',     key: 'ram_max',       fmt: fmtMB },
-    { label: '磁盘最低剩余', key: 'disk_free_min', fmt: fmtMB },
+    { label: '平均内存',     key: 'ram_avg',       fmt: fmtGB },
+    { label: '最高内存',     key: 'ram_max',       fmt: fmtGB },
+    { label: '磁盘最低剩余', key: 'disk_free_min', fmt: fmtGB },
     { label: '平均延迟',     key: 'ping_avg',      fmt: function (v) { return f(v, 0, 'ms'); } },
     { label: '最高延迟',     key: 'ping_max',      fmt: function (v) { return f(v, 0, 'ms'); } },
     { label: '采样数',       key: 'samples',       fmt: function (v) { return f(v, 0); } },
@@ -433,7 +421,7 @@ def get_html() -> str:
         + _chart_box("mspt", "MSPT", "ms")
         + _chart_box("cpu", "CPU", "%")
         + _chart_box("temp", "CPU 温度", "°C")
-        + _chart_box("ram", "内存占用", "MB")
+        + _chart_box("ram", "内存占用", "GB")
         + _chart_box("disk", "磁盘剩余", "GB")
     )
     charts_body = '<div class="grid cols-2" style="gap:12px">%s</div>' % charts

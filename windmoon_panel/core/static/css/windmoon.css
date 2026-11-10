@@ -282,6 +282,20 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
   border-radius: var(--r); box-shadow: var(--sh-sm); overflow: hidden;
   backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
 }
+/* 卡片竖向 flex：卡片头固定，body 吃掉剩下的高度。
+   配合 .chart-box--fill + .sc-plot--fill（图表撑满）用在「同一行里卡片高度
+   由另一列决定」的场合 —— 左边那张卡里的图会跟着右边一起长高，不会在下面留空白。 */
+/* 卡片竖向 flex：卡片头固定，body 吃掉剩下的高度。
+   配合 .chart-box--fill + .sc-plot--fill（图表撑满）用在「同一行里卡片高度
+   由另一列决定」的场合 —— 左边那张卡里的图会跟着右边一起长高，不会在下面留空白。
+
+   类名用 card--stretch（不是 card--fill）：后者是仪表盘「系统资源」卡在用的，
+   它的 body 布局规则（gap、.res-item 的 flex）跟这里不一样，同名会互相覆盖。 */
+.card--stretch { display: flex; flex-direction: column; }
+.card--stretch > .card-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* 图表外壳撑满 body，剩下的高度全给图 */
+.card--stretch .chart-box--fill { flex: 1; min-height: 0; }
+.card--stretch .chart-box--fill > div:last-child { flex: 1; min-height: 0; }
 /* --border 是「玻璃的白边」，浮在页面渐变上的外框用它才好看；
    但它压在白色卡片里就等于白线画白底 —— 看不见。所以内容区里把
    --border 重定向到 --border-strong：卡片内部的分隔线（包括别的模板里

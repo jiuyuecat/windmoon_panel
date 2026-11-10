@@ -96,6 +96,18 @@ STATS_CSS = r"""
            font-size: 12px; color: var(--text); }
 .sc-wrap * { box-sizing: border-box; }
 .sc-plot { position: relative; width: 100%; }
+/* 撑满模式：plot 不写死高度，跟着父容器（flex:1）走。
+   用于「卡片高度由同一行另一列决定」的场合 —— 图写死高度就会在卡片下方
+   留一大片空白（在线趋势那张卡就是这样）。
+
+   min-height 是兜底：窄屏（620px 断点）两列变一列时，卡片高度改由内容决定，
+   `height:100%` 就没有参照了，不给下限图会塌成 0 高度（整张图看不见）。 */
+.sc-plot--fill { height: 100%; min-height: 150px; }
+/* 外壳（.chart-box--fill）撑满时，wrap 也要跟着撑满，否则 plot 的 100% 没有参照。
+   min-height 兜底：窄屏两列变一列时卡片高度改由内容决定，100% 没有参照，
+   图会塌成 0 高度（整张图看不见）—— 给个下限保证它还在。 */
+.chart-box--fill > div:last-child { flex: 1; min-height: 0; }
+.chart-box--fill .sc-wrap { height: 100%; min-height: 150px; }
 
 /* SVG 本体：坐标轴图让它填满 plot（外面的 HTML 文字层负责挡拉伸）；
    地图 / 饼图 / 网格用 meet，几何不许变形 */
@@ -132,6 +144,8 @@ STATS_CSS = r"""
 /* 空态 */
 .sc-empty { display: flex; align-items: center; justify-content: center; width: 100%;
             color: var(--muted); font-size: 12.5px; }
+/* 撑满模式（跟图一样，父容器多高就多高） */
+.sc-empty--fill { height: 100%; }
 /* 叠在图上的小胶囊（地图没数据时用） */
 .sc-ovl { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
           padding: 4px 12px; border-radius: var(--r-sm, 8px); background: var(--surface-solid);
@@ -159,8 +173,10 @@ STATS_CSS = r"""
 .sc-svg .sc-hit { fill: transparent; }
 .sc-svg .sc-bar { transition: fill-opacity .12s ease; }
 .sc-svg .sc-bar:hover { fill-opacity: .78; }
-.sc-svg .sc-dot { position: absolute; width: 7px; height: 7px; border-radius: 50%;
-                  transform: translate(-50%, 50%); }
+/* 单点系列的圆点：它在 HTML 文字层里（不在 svg 内），所以不能写成
+   `.sc-svg .sc-dot` —— 那样选择器根本不匹配，left/bottom 也不会生效。 */
+.sc-dot { position: absolute; width: 7px; height: 7px; border-radius: 50%;
+          transform: translate(-50%, 50%); }
 
 /* 饼图：左边圆环，右边竖向图例 */
 .sc-pie { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
@@ -347,6 +363,27 @@ var SC = (function () {
     return out.filter(function (v, k, a) { return k === 0 || v !== a[k - 1]; });
   };
 
+  /* 抽稀 x 轴标签：按下标取样，再**按文字去重**。
+
+     为什么必须按文字去重：时间序列的点常常比标签密得多 —— 「7 天」区间是
+     每小时一个点（168 个），而标签是按天生成的（11-04、11-05…）。按下标
+     抽出的 8 个点里好几个落在同一天，画出来就是一串「11-04 11-04 11-05」。
+     这里把跟前面画过的文字相同的点丢掉，宁可少画几个也不要重复。 */
+  SC.pickLabelIdx = function (n, max, texts) {
+    var idxs = SC.pickIdx(n, max);
+    if (!texts) return idxs;
+    var seen = {}, out = [];
+    for (var i = 0; i < idxs.length; i++) {
+      var t = texts[idxs[i]];
+      if (t == null || t === '') continue;
+      var key = String(t);
+      if (seen[key]) continue;
+      seen[key] = true;
+      out.push(idxs[i]);
+    }
+    return out;
+  };
+
   /* x 轴标签最多画几个：按容器宽度算，每个标签至少留 ~62px。
      窄屏（两列变一列 / 弹窗里）不再把 8 个日期叠在一起。 */
   SC.labelCount = function (plot, cap) {
@@ -395,7 +432,9 @@ var SC = (function () {
   SC.emptyInto = function (el, height, text) {
     SC.clear(el);
     var d = SC.el('div', 'sc-empty', text || '暂无数据');
-    d.style.height = (height || 240) + 'px';
+    /* 'fill'：空态也跟着撑满父容器（跟图一样的填法） */
+    if (height !== 'fill') d.style.height = (height || 240) + 'px';
+    else d.classList.add('sc-empty--fill');
     el.appendChild(d);
   };
   /* 叠在已画内容上的空态小胶囊（地图用） */
@@ -406,7 +445,11 @@ var SC = (function () {
   SC.frame = function (el, height) {
     var wrap = SC.el('div', 'sc-wrap');
     var plot = SC.el('div', 'sc-plot');
-    plot.style.height = (height || 240) + 'px';
+    /* height 传 'fill' 时不写死高度 —— 由 CSS 把 plot 撑满父容器。
+       用在「卡片高度由旁边那列决定」的场合（比如在线趋势那张卡：右边
+       「近 7 天」几个磁贴把整行撑高了，图写死高度就会在下面留一大片空白）。 */
+    if (height !== 'fill') plot.style.height = (height || 240) + 'px';
+    else plot.classList.add('sc-plot--fill');
     wrap.appendChild(plot);
     el.appendChild(wrap);
     return { wrap: wrap, plot: plot };
@@ -458,13 +501,23 @@ var SC = (function () {
     return { svg: svg, layer: layer, top: top };
   };
 
-  /* y 轴刻度文字：bottom 直接按 px 算（容器高度是定值），加 translateY(50%) 居中 */
-  SC.yLabel = function (layer, height, frac, text, top) {
+  /* 从 plot 底边往上 frac（0=底、1=顶）处的位置。
+
+     用 calc(百分比 + 像素) 表达，而不是「算好一个 px 值写死」：容器高度变了
+     （卡片被同一行另一列撑高、窗口缩放）标签会自己跟上，不用重画一遍图。
+     frac*H + PAD.b*(1-frac) - frac*t  ==  PAD.b + frac*(H - t - PAD.b) */
+  SC.yBottom = function (frac, top) {
     var t = top == null ? PAD.t : top;
+    var rest = PAD.b * (1 - frac) - frac * t;
+    return 'calc(' + (frac * 100).toFixed(4) + '% + ' + rest.toFixed(2) + 'px)';
+  };
+
+  /* y 轴刻度文字：bottom 直接按百分比算（容器高度是定值），加 translateY(50%) 居中 */
+  SC.yLabel = function (layer, height, frac, text, top) {
     var d = SC.el('div', 'sc-ylab', text);
     d.style.left = '0px';
     d.style.width = (PAD.l - 6) + 'px';
-    d.style.bottom = (PAD.b + frac * (height - t - PAD.b)).toFixed(2) + 'px';
+    d.style.bottom = SC.yBottom(frac, top);
     layer.appendChild(d);
     return d;
   };
@@ -488,9 +541,11 @@ var SC = (function () {
     var d = SC.el('div', 'sc-vlab', text);
     d.style.left = 'calc(' + (PAD.l - frac * (PAD.l + PAD.r)).toFixed(2) + 'px + ' +
                    (frac * 100).toFixed(4) + '%)';
-    /* 柱顶在 plot 里的 y（从上往下算），标签整体贴在它上面 */
-    var barTop = t + (1 - fracY) * (height - t - PAD.b);
-    d.style.top = Math.max(0, barTop - 13).toFixed(2) + 'px';
+    /* 柱顶在 plot 里的 y（从上往下算），标签整体贴在它上面。
+       纵向同样用百分比 + 像素，容器变高时标签自己跟上。 */
+    var barTop = 'calc(' + ((1 - fracY) * 100).toFixed(4) + '% + ' +
+                 (t - fracY * t).toFixed(2) + 'px)';
+    d.style.top = 'calc(' + barTop + ' - 13px)';
     layer.appendChild(d);
     return d;
   };
@@ -558,35 +613,57 @@ var SC = (function () {
 
   /* 折线 / 面积的 d。pts 已经是 0..1000 的 viewBox 坐标。
      smooth 时按 Catmull-Rom 转三次贝塞尔，系数 0.2（标准值是 1/6≈0.167，
-     再往上加就会在拐点处过冲，把线甩出刻度外）。 */
-  function linePath(pts, smooth) {
-    var n = pts.length, i, d, a, b, c, e;
-    if (!n) return '';
-    d = 'M ' + pts[0].x.toFixed(2) + ' ' + pts[0].y.toFixed(2);
-    if (!smooth || n < 3) {
-      for (i = 1; i < n; i++) d += ' L ' + pts[i].x.toFixed(2) + ' ' + pts[i].y.toFixed(2);
-      return d;
+     再往上加就会在拐点处过冲，把线甩出刻度外）。
+
+     gapAt(i)：第 i 个点之前要不要断开。返回 true 表示「这里没有数据、
+     不该连起来」—— 时间序列中间停机的那段时间如果硬连一条直线，
+     看起来就像在线人数一路暴跌，其实是压根没数据。
+
+     返回 {d, segs}：d 是整条折线的 path，segs 是分段（每段 = 连续的一段点），
+     面积填充按段分别闭合 —— 跨空档拉一条闭合线会填出一大片假的颜色。 */
+  function linePath(pts, smooth, gapAt) {
+    var n = pts.length, i, d = '', a, b, c, e;
+    if (!n) return { d: '', segs: [] };
+    var segs = [], cur = [pts[0]];
+    for (i = 1; i < n; i++) {
+      if (gapAt && gapAt(i)) { segs.push(cur); cur = [pts[i]]; continue; }
+      cur.push(pts[i]);
     }
-    for (i = 0; i < n - 1; i++) {
-      a = pts[i > 0 ? i - 1 : 0];
-      b = pts[i];
-      c = pts[i + 1];
-      e = pts[i + 2 < n ? i + 2 : n - 1];
-      d += ' C ' + (b.x + (c.x - a.x) * 0.2).toFixed(2) + ' ' + clampY(b.y + (c.y - a.y) * 0.2) +
-           ' ' + (c.x - (e.x - b.x) * 0.2).toFixed(2) + ' ' + clampY(c.y - (e.y - b.y) * 0.2) +
-           ' ' + c.x.toFixed(2) + ' ' + c.y.toFixed(2);
+    segs.push(cur);
+
+    for (var s = 0; s < segs.length; s++) {
+      var seg = segs[s], m = seg.length;
+      if (!m) continue;
+      d += (d ? ' ' : '') + 'M ' + seg[0].x.toFixed(2) + ' ' + seg[0].y.toFixed(2);
+      if (!smooth || m < 3) {
+        for (i = 1; i < m; i++) d += ' L ' + seg[i].x.toFixed(2) + ' ' + seg[i].y.toFixed(2);
+        continue;
+      }
+      for (i = 0; i < m - 1; i++) {
+        a = seg[i > 0 ? i - 1 : 0];
+        b = seg[i];
+        c = seg[i + 1];
+        e = seg[i + 2 < m ? i + 2 : m - 1];
+        d += ' C ' + (b.x + (c.x - a.x) * 0.2).toFixed(2) + ' ' + clampY(b.y + (c.y - a.y) * 0.2) +
+             ' ' + (c.x - (e.x - b.x) * 0.2).toFixed(2) + ' ' + clampY(c.y - (b.y - a.y) * 0.2) +
+             ' ' + c.x.toFixed(2) + ' ' + c.y.toFixed(2);
+      }
     }
-    return d;
+    return { d: d, segs: segs };
   }
 
+
   /* opt: {series:[{name, points:[{x,y}], color}], yMax, yTicks, xLabels, unit,
-           height, area, smooth}
+           height, area, smooth, gapFactor}
      area   默认 true：画「线色 28% → 全透明」的垂直渐变面积
-     smooth 默认 false：折线变平滑曲线 */
+     smooth 默认 false：折线变平滑曲线
+     height 传 'fill'：撑满父容器（卡片高度由旁边那列决定时用）
+     gapFactor：相邻点间隔超过「最小间隔 × gapFactor 倍」就断开。0/不传 = 不断 */
   SC.line = function (box, opt) {
     var el = SC.pick(box);
     if (!el) return;
     opt = opt || {};
+    /* height 传 'fill' = 撑满父容器（见 SC.frame）；其余情况是写死的像素高 */
     var height = opt.height || 240;
 
     var series = (opt.series || []).filter(function (s) {
@@ -657,20 +734,44 @@ var SC = (function () {
     /* 每条线：渐变面积 + 折线；单点系列画一个 HTML 圆点（SVG 里会被拉成椭圆） */
     var useArea = opt.area !== false;
     var smooth = !!opt.smooth;
+    /* 断档判定：相邻两点的 x 间隔超过「正常间隔的 gapFactor 倍」就断开，
+       中间那段是没数据的时段，不该连一条直线 —— 连着看起来像在线人数暴跌。
+       gapFactor 传 0 / 不传 = 不断开（原来的行为）。
+       正常间隔取所有间隔里的最小值（时间序列一般是等间隔的）。 */
+    var gapFactor = Number(opt.gapFactor) > 0 ? Number(opt.gapFactor) : 0;
+    var minStep = Infinity;
+    if (gapFactor && xNumeric && series[0].points.length > 1) {
+      for (var g = 1; g < series[0].points.length; g++) {
+        var step = Math.abs(Number(series[0].points[g].x) - Number(series[0].points[g - 1].x));
+        if (step > 0 && step < minStep) minStep = step;
+      }
+    }
+    var gapLimit = (gapFactor && isFinite(minStep)) ? minStep * gapFactor : 0;
+
     series.forEach(function (s, si) {
       var color = SC.colorOf(s, si);
       var pts = [], i, len = s.points.length;
       for (i = 0; i < len; i++) {
         pts.push({ x: xs(s.points[i].x, i, len), y: yv(s.points[i].y) });
       }
+      /* 断点：第 i 个点之前断开（首点不判） */
+      var gapAt = null;
+      if (gapLimit > 0) {
+        gapAt = function (idx) {
+          var prev = Number(s.points[idx - 1].x), cur = Number(s.points[idx].x);
+          return Math.abs(cur - prev) > gapLimit;
+        };
+      }
       if (len > 1) {
-        var d = linePath(pts, smooth);
-        var base = ' L ' + pts[len - 1].x.toFixed(2) + ' 1000 L ' + pts[0].x.toFixed(2) + ' 1000 Z';
+        var path = linePath(pts, smooth, gapAt);
+        var d = path.d;
         if (useArea) {
           /* 每个系列一个独立 <defs><linearGradient>：不同颜色共用 def 会串色。
              x1/y1 → x2/y2 = 上 → 下，objectBoundingBox 下正好铺满这条线的
              包围盒，所以面积自然收在自己的 x 范围里（留存曲线各系列长短不一，
-             短的不会拉满整宽）。 */
+             短的不会拉满整宽）。
+
+             面积按**段**分别闭合：断档处如果还连着，会填出一大片假的颜色。 */
           var gid = gradId();
           var defs = SC.svgEl('defs');
           var grad = SC.attr(SC.svgEl('linearGradient'), {
@@ -684,9 +785,19 @@ var SC = (function () {
           }));
           defs.appendChild(grad);
           A.svg.appendChild(defs);
-          A.svg.appendChild(SC.attr(SC.svgEl('path'), {
-            d: d + base, fill: 'url(#' + gid + ')', stroke: 'none', 'pointer-events': 'none'
-          }));
+          path.segs.forEach(function (seg) {
+            if (seg.length < 2) return;
+            var sd = 'M ' + seg[0].x.toFixed(2) + ' ' + seg[0].y.toFixed(2);
+            for (var si2 = 1; si2 < seg.length; si2++) {
+              sd += ' L ' + seg[si2].x.toFixed(2) + ' ' + seg[si2].y.toFixed(2);
+            }
+            /* 沿底边回到起点闭合 —— 面积是折线与基线之间的那块 */
+            sd += ' L ' + seg[seg.length - 1].x.toFixed(2) + ' 1000 L ' +
+                  seg[0].x.toFixed(2) + ' 1000 Z';
+            A.svg.appendChild(SC.attr(SC.svgEl('path'), {
+              d: sd, fill: 'url(#' + gid + ')', stroke: 'none', 'pointer-events': 'none'
+            }));
+          });
         }
         A.svg.appendChild(SC.attr(SC.svgEl('path'), {
           d: d, fill: 'none', stroke: color, 'stroke-width': 2,
@@ -699,17 +810,23 @@ var SC = (function () {
         var fracX = xs(s.points[0].x, 0, 1) / 1000;
         dot.style.left = 'calc(' + (PAD.l - fracX * (PAD.l + PAD.r)).toFixed(2) + 'px + ' +
                          (fracX * 100).toFixed(4) + '%)';
-        dot.style.bottom = (PAD.b + (height - PAD.t - PAD.b) * (1 - yv(s.points[0].y) / 1000)).toFixed(2) + 'px';
+        dot.style.bottom = SC.yBottom(1 - yv(s.points[0].y) / 1000);
         A.layer.appendChild(dot);
       }
     });
 
-    /* x 轴刻度：个数跟着图宽走，避免挤成一团。按首条线每个点的真实 x 定位。 */
+    /* x 轴刻度：个数跟着图宽走，避免挤成一团。按首条线每个点的真实 x 定位。
+       标签按文字去重 —— 时间序列的点比标签密（「7 天」= 每小时一点、标签按天），
+       不去重就会画出「11-04 11-04 11-05」这种一串重复。 */
     var labels = opt.xLabels || [];
-    SC.pickIdx(n, SC.labelCount(f.plot)).forEach(function (i) {
+    var labelTexts = [];
+    for (var lt = 0; lt < n; lt++) {
+      labelTexts.push(labels[lt] != null ? labels[lt]
+        : SC.xText(series[0].points[lt].x, xNumeric ? (xMax - xMin) : span));
+    }
+    SC.pickLabelIdx(n, SC.labelCount(f.plot), labelTexts).forEach(function (i) {
       var frac = n === 1 ? 0.5 : xs(series[0].points[i].x, i, n) / 1000;
-      var text = labels[i] != null ? labels[i] : SC.xText(series[0].points[i].x, xNumeric ? (xMax - xMin) : span);
-      if (text !== '') SC.xLabel(A.layer, frac, text);
+      if (labelTexts[i] !== '') SC.xLabel(A.layer, frac, labelTexts[i]);
     });
 
     /* 悬浮热区：每个 x 一条通高透明矩形，边界取相邻两点的中点 */
@@ -749,6 +866,7 @@ var SC = (function () {
     var el = SC.pick(box);
     if (!el) return;
     opt = opt || {};
+    /* height 传 'fill' = 撑满父容器 */
     var height = opt.height || 240;
     var labels = opt.labels || [];
     var vals = (opt.values || []).map(function (v) { return Number(v) || 0; });
@@ -806,7 +924,8 @@ var SC = (function () {
       })(i));
     }
 
-    SC.pickIdx(n, SC.labelCount(f.plot)).forEach(function (i) {
+    /* x 轴标签：按文字去重（时间序列的标签会重复，见 pickLabelIdx） */
+    SC.pickLabelIdx(n, SC.labelCount(f.plot), labels).forEach(function (i) {
       var text = labels[i] != null ? String(labels[i]) : '';
       if (text !== '') SC.xLabel(A.layer, (i + 0.5) / n, text);
     });
@@ -830,6 +949,7 @@ var SC = (function () {
     var el = SC.pick(box);
     if (!el) return;
     opt = opt || {};
+    /* height 传 'fill' = 撑满父容器 */
     var height = opt.height || 240;
     var labels = opt.labels || [];
     var series = (opt.series || []).filter(function (s) { return s && s.values; });
@@ -895,7 +1015,8 @@ var SC = (function () {
       });
     }
 
-    SC.pickIdx(n, SC.labelCount(f.plot)).forEach(function (idx) {
+    /* x 轴标签：按文字去重（见 pickLabelIdx） */
+    SC.pickLabelIdx(n, SC.labelCount(f.plot), labels).forEach(function (idx) {
       var text = labels[idx] != null ? String(labels[idx]) : '';
       if (text !== '') SC.xLabel(A.layer, (idx + 0.5) / n, text);
     });

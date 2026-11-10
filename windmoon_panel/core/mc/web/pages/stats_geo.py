@@ -1,0 +1,283 @@
+"""
+地理位置页（服务器数据栏目）
+==========================
+
+原来这是「玩家数据」页的最后一个 tab，现在拆成独立页面。
+
+内容：中国地图（按省份上色）、省份列表（点行看玩家明细）、进服地址分布、
+进服地址总计。
+
+用两个接口（各自独立，失败也各自提示）：
+- `/api/mc/admin/stats/players?tab=geo` —— 省份
+- `/api/mc/admin/stats/players?tab=joinaddr` —— 进服地址
+
+几件值得写下来的事：
+
+1. **进服地址是稀疏字典**。`series[i].addresses` 只含当天出现过的地址，直接
+   `map` 出来长度对不齐。必须先按 `addresses`（已降序的地址名数组）补成完整矩阵，
+   缺的填 0。
+
+2. **地理库没装 ≠ 没有玩家**。`meta.geo_ready === false` 时显示「地理库下载中 /
+   未安装」，绝不能落到空态里说「暂无数据」，那会让人以为服务器没人玩。
+
+3. **地理位置按省份聚合**。地图是中国地图，一个省一条 path（`SC.china`）；
+   省份名由后端归一化（「广西」和「广西壮族自治区」会合并成同一条），前端只负责
+   把中文省份名映射成地图 key 上色，映射不到的落在列表末尾的「未知」里。
+"""
+
+from ..kit import card
+from ..stats_kit import STATS_CSS, STATS_JS
+from .stats_common import SERVER_SELECT_HTML, common_js, page_head
+
+_JS = r"""
+(function () {
+  'use strict';
+""" + common_js() + r"""
+  var root = document.getElementById('mc-root');
+  if (!root) return;
+
+  var state = { server: 'all', meta: null };
+
+  /* ================= 进服地址 ================= */
+
+  /* 稀疏字典 → 完整矩阵：以 addresses（已按次数降序）为列，缺的补 0 */
+  function fillMatrix(series, addresses) {
+    var labels = [];
+    var matrix = [];
+    var i, j;
+    for (i = 0; i < addresses.length; i++) matrix.push([]);
+    for (i = 0; i < series.length; i++) {
+      var row = series[i] || {};
+      labels.push(fmtDay(row.day));
+      var addrs = row.addresses || {};
+      for (j = 0; j < addresses.length; j++) {
+        var v = addrs[addresses[j]];
+        matrix[j].push(isNum(v) ? Number(v) : 0);
+      }
+    }
+    return { labels: labels, matrix: matrix };
+  }
+
+  /* 地址名太长会把图例撑爆，截断到 22 个字符 */
+  function shortAddr(a) {
+    a = String(a == null ? '' : a);
+    return a.length > 22 ? a.slice(0, 21) + '…' : a;
+  }
+
+  function drawJoinAddr(d) {
+    var series = d.series || [];
+    var addresses = d.addresses || [];
+    var box = document.getElementById('mc-joinaddr-chart');
+
+    if (box) {
+      if (!scReady()) {
+        box.innerHTML = emptyBox('图表库没加载');
+      } else if (!series.length || !addresses.length) {
+        box.innerHTML = emptyBox('这段时间还没有进服地址记录');
+      } else {
+        /* 地址动辄几十上百个，全铺上去图例就是一面墙：取前 8 个，其余并成「其他」 */
+        var TOP = 8;
+        var top = addresses.slice(0, TOP);
+        var m = fillMatrix(series, top);
+        var stacks = [];
+        var i;
+        for (i = 0; i < top.length; i++) {
+          stacks.push({ name: shortAddr(top[i]), values: m.matrix[i], color: groupColor(i) });
+        }
+        if (addresses.length > TOP) {
+          var rest = [];
+          for (var di = 0; di < m.labels.length; di++) {
+            var sum = 0;
+            for (var ai = TOP; ai < addresses.length; ai++) {
+              var v = (series[di] || {}).addresses || {};
+              var n = v[addresses[ai]];
+              if (isNum(n)) sum += Number(n);
+            }
+            rest.push(sum);
+          }
+          stacks.push({ name: '其他 ' + (addresses.length - TOP) + ' 个地址', values: rest, color: 'var(--muted)' });
+        }
+        SC.stacked(box, { labels: m.labels, series: stacks, height: 260 });
+      }
+    }
+
+    var tbox = document.getElementById('mc-joinaddr-total');
+    if (tbox) {
+      var totals = d.totals || {};
+      var keys = Object.keys(totals);
+      keys.sort(function (a, b) { return Number(totals[b]) - Number(totals[a]); });
+      tbox.innerHTML = tableBox(['地址', '次数'], keys.map(function (k) {
+        return '<tr>' + cell('<code class="mono">' + K.esc(k) + '</code>') +
+               cell(K.esc(f(totals[k], 0)), 'right') + '</tr>';
+      }), ['', 'right']);
+    }
+  }
+
+  /* ================= 地理位置 =================
+     地图是中国地图（SC.china），一个省一条 path。省份名由后端归一化好
+     （「广西」与「广西壮族自治区」是同一条），这里只把中文名映射成地图 key。 */
+
+  function provinceKey(name) {
+    var s = String(name === null || name === undefined ? '' : name).trim();
+    if (!s) return null;
+    var map = (typeof SC !== 'undefined' && SC && SC.PROVINCE_KEY) ? SC.PROVINCE_KEY : null;
+    return (map && map[s]) || null;
+  }
+
+  function drawGeo(provinces) {
+    provinces = provinces || [];
+    var wbox = document.getElementById('mc-geo-map');
+    var tbox = document.getElementById('mc-geo-table');
+
+    /* 省份列表照旧要显示，别因为地图没库就整块空掉 */
+    if (tbox) {
+      if (!provinces.length) {
+        tbox.innerHTML = emptyBox(
+          (state.meta && state.meta.geo_ready === false)
+            ? '地理库下载中 / 未安装，地理位置暂时为空'
+            : '还没有带地理位置的上报记录');
+      } else {
+        tbox.innerHTML = tableBox(
+          ['省份', '玩家数', '平均延迟', '最小延迟', '最大延迟'],
+          provinces.map(function (c) {
+            return '<tr data-province="' + K.esc(c.province) + '" style="cursor:pointer">' +
+              cell(K.esc(c.province || '未知')) +
+              cell(K.esc(f(c.players, 0)), 'right') +
+              cell(K.esc(f(c.ping_avg, 0, ' ms')), 'right') +
+              cell(K.esc(f(c.ping_min, 0, ' ms')), 'right') +
+              cell(K.esc(f(c.ping_max, 0, ' ms')), 'right') +
+            '</tr>';
+          }), ['', 'right', 'right', 'right', 'right']);
+      }
+    }
+
+    if (wbox) {
+      if (!provinces.length) {
+        wbox.innerHTML = (state.meta && state.meta.geo_ready === false)
+          ? emptyBox('地理库下载中 / 未安装，地理位置暂时为空')
+          : emptyBox('还没有带地理位置的上报记录');
+      } else if (!scReady() || typeof SC.china !== 'function') {
+        wbox.innerHTML = emptyBox('图表库没加载');
+      } else {
+        var values = {};
+        for (var i = 0; i < provinces.length; i++) {
+          var c = provinces[i] || {};
+          var n = isNum(c.players) ? Number(c.players) : 0;
+          /* 「未知」不是省份名，是「查不出省」的人（多半是海外 IP）：
+             它在列表里单独一行，既不上图，也不算「省份名没查到位图」。 */
+          if (c.province === '未知') continue;
+          var key = provinceKey(c.province);
+          if (!key) continue;
+          values[key] = (values[key] || 0) + n;
+        }
+        SC.china(wbox, { values: values, height: 360 });
+      }
+    }
+  }
+
+  function openProvince(province) {
+    var body = '<div class="text-sm muted" style="margin-bottom:10px">正在读「' +
+      K.esc(province) + '」的玩家…</div>';
+    var m = WM.modal({
+      title: province + ' · 玩家明细', icon: 'globe', body: body,
+      footer: '<div class="flex gap-2"><button class="btn btn--primary btn--sm" data-x="close" type="button">关闭</button></div>'
+    });
+    m.el.querySelector('[data-x="close"]').addEventListener('click', m.close);
+
+    K.get(API, { tab: 'geo', server: state.server, province: province }).then(function (res) {
+      if (!K.page()) return;
+      var box = m.el.querySelector('.modal-body') || m.el;
+      if (!res.ok) {
+        /* 打开着的弹窗里给个错提示，比关掉弹窗什么都看不到强 */
+        box.innerHTML = '<p class="text-sm danger">' + K.esc(res.message || '读取失败') + '</p>';
+        WM.toast(res.message || '读取失败', 'danger');
+        return;
+      }
+      var players = (res.data || {}).players || [];
+      if (!players.length) {
+        box.innerHTML = emptyBox('这个省份还没有玩家明细');
+        return;
+      }
+      box.innerHTML = tableBox(
+        ['玩家', '游戏时长', '上线次数', '注册时间', '最后在线', '延迟'],
+        players.map(function (p) {
+          return '<tr>' +
+            cell('<b>' + K.esc(nameOf(p)) + '</b>' +
+                 (p.uuid ? ' <code class="mono text-xs muted">' + K.esc(p.uuid) + '</code>' : '')) +
+            cell(K.esc(fmtSec(p.playtime)), 'right') +
+            cell(K.esc(f(p.sessions, 0)), 'right') +
+            cell(K.esc(fmtTs(p.registered || p.register))) +
+            cell(K.esc(fmtTs(p.last_seen))) +
+            cell(K.esc(f(p.ping_avg, 0, ' ms')), 'right') +
+          '</tr>';
+        }), ['', 'right', 'right', '', '', 'right']);
+    }).catch(function (err) {
+      if (K.page()) WM.toast((err && err.message) || '读取失败', 'danger');
+    });
+  }
+
+  /* ================= 取数 ================= */
+
+  function load() {
+    var geoReq = K.get(API, { tab: 'geo', server: state.server }).then(function (res) {
+      if (!K.page()) return;
+      if (!res.ok) {
+        WM.toast(res.message || '地理数据读取失败', 'danger');
+        return;
+      }
+      drawGeo((res.data || {}).provinces);
+    }).catch(function (err) {
+      if (K.page()) WM.toast((err && err.message) || '地理数据读取失败', 'danger');
+    });
+
+    var addrReq = K.get(API, { tab: 'joinaddr', server: state.server }).then(function (res) {
+      if (!K.page()) return;
+      if (!res.ok) {
+        WM.toast(res.message || '进服地址数据读取失败', 'danger');
+        return;
+      }
+      drawJoinAddr(res.data || {});
+    }).catch(function (err) {
+      if (K.page()) WM.toast((err && err.message) || '进服地址数据读取失败', 'danger');
+    });
+
+    return Promise.all([geoReq, addrReq]);
+  }
+
+  /* ================= 接线 ================= */
+
+  /* 省份列表行：点了看这个省份的玩家明细 */
+  root.addEventListener('click', function (e) {
+    var row = e.target.closest('[data-province]');
+    if (row) openProvince(row.dataset.province);
+  });
+
+  /* ================= 启动 ================= */
+
+  initServerSelect(function (server, meta) {
+    state.server = server;
+    state.meta = meta;
+    load();
+  });
+})();
+"""
+
+
+def get_html() -> str:
+    body = page_head("地理位置", actions=SERVER_SELECT_HTML)
+    # 左栏窄一点放地图和省份列表，右栏放进服地址的两张卡。
+    body += (
+        '<div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px">'
+        + '<div>'
+        + card("中国地图", "", icon="globe", body_id="mc-geo-map")
+        + card("省份列表", "", icon="list", body_id="mc-geo-table")
+        + '</div>'
+        + '<div>'
+        + card("进服地址分布", "", icon="globe", body_id="mc-joinaddr-chart")
+        + card("总计", "", icon="list", body_id="mc-joinaddr-total")
+        + '</div>'
+        + '</div>'
+    )
+
+    return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
+        STATS_CSS, body, STATS_JS, _JS)

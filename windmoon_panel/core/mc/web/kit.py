@@ -32,8 +32,14 @@ def head(title: str, desc: str, actions: str = "", title_extra: str = "") -> str
 
 
 def card(title: str, desc: str = "", body: str = "", *, icon: str = "cube",
-         actions: str = "", foot: str = "", body_id: str = "", tight: bool = False) -> str:
-    """一张标准卡片。body 通常留空，由 JS 往里画。"""
+         actions: str = "", foot: str = "", body_id: str = "", tight: bool = False,
+         cls: str = "") -> str:
+    """一张标准卡片。body 通常留空，由 JS 往里画。
+
+    cls 追加到卡片的 class 上（"card card--stretch"）。`card--stretch` 让卡片
+    变成竖向 flex：卡片头固定，body 吃掉剩下的高度 —— 用于「高度由旁边那列
+    决定、里面的图要跟着撑满」的场合。
+    """
     head_html = (
         '<div class="card-head">%s<div class="grow" style="min-width:0"><h3>%s</h3>%s</div>%s</div>'
         % (ICON_LG(icon), title, ('<p>%s</p>' % desc) if desc else "", actions)
@@ -42,7 +48,8 @@ def card(title: str, desc: str = "", body: str = "", *, icon: str = "cube",
         " tight" if tight else "", (' id="%s"' % body_id) if body_id else "", body)
     foot_html = '<div class="card-foot"%s>%s</div>' % (
         "" if foot else " hidden", foot)
-    return '<div class="card">%s%s%s</div>' % (head_html, body_html, foot_html)
+    return '<div class="card%s">%s%s%s</div>' % (
+        (" " + cls) if cls else "", head_html, body_html, foot_html)
 
 
 def search_box(input_id: str, placeholder: str = "搜索…", extra: str = "") -> str:
