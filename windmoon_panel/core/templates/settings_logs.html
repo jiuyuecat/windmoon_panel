@@ -65,11 +65,25 @@
     return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
   }
 
-  /** 一行日志的 HTML。msg 里可能有换行（traceback）和用户数据，必须 WM.esc。 */
+  /* 业务侧用 {blue}…{/} 给「重要字」标色（玩家名、命令名、插件名那些）。
+     控制台的 formatter 会把它换成 ANSI 蓝、文件日志会剥掉，但内存环形缓冲
+     存的是**原始消息**，标记原样带到了这一页 —— 直接吐出去屏幕上就是一堆
+     {blue}。这里把它渲染成蓝色 span，跟控制台的观感一致（比剥掉好，
+     剥掉那些重要字就没高亮可看了）。
+
+     顺序：先整体转义再替换标记。标记本身只有 {blue} 和 {/} 两种，
+     转义（& < > " '）碰不到它们，正文里的用户数据仍然安全。 */
+  var MARK = /\{blue\}([\s\S]*?)\{\/\}/g;
+
+  function markup(text) {
+    return WM.esc(text).replace(MARK, '<span class="bl">$1</span>');
+  }
+
+  /** 一行日志的 HTML。msg 里可能有换行（traceback）和用户数据，必须转义。 */
   function lineHtml(it) {
     return '<div><span class="t">' + WM.esc(clockOf(it.time)) + '</span> ' +
            '<span class="' + (LEVEL_CLASS[it.level] || 't') + '">' + WM.esc(it.level) + '</span> ' +
-           WM.esc(it.msg) + '</div>';
+           markup(it.msg) + '</div>';
   }
 
   function atBottom(box) {

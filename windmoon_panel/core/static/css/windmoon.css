@@ -598,6 +598,9 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 }
 .modal--lg { max-width: 760px; }
 .modal--sm { max-width: 400px; }
+/* 宽档：明细表列多（玩家 / 时长 / 次数 / 注册 / 最后在线 / 延迟），
+   520px 的默认宽度会把列压扁、字换行。给到 1100px，一屏能横着看完。 */
+.modal--xl { max-width: 1100px; }
 .modal-head { display: flex; align-items: center; gap: 10px; padding: 15px 18px;
               border-bottom: 1px solid var(--border-strong); flex: none; }
 .modal-head h3 { font-size: 15px; flex: 1; }
@@ -656,6 +659,9 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .console .wn { color: #d29922; }
 .console .ok { color: #3fb950; }
 .console .er { color: #f85149; }
+/* 业务侧的 {blue}…{/} 语义标记渲染出来的「重要字」。
+   颜色对齐控制台的 ANSI 蓝（\033[94m），比 .in 的 58a6ff 更浅一点。 */
+.console .bl { color: #79c0ff; }
 /* 实时日志用：日志里有多行 traceback、还有用户昵称之类的长串，必须能折行，
    否则 `.console` 的横向滚动条会把这些内容全推到屏幕外面。做成修饰类而不是
    直接改 `.console` —— QQBot / MC 桥那些页面也在用它，那边的对齐不能被改掉。 */

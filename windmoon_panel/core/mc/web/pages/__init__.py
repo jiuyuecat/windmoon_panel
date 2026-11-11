@@ -17,7 +17,7 @@ mc_console 的页面与侧边栏
 
 from . import (bind_settings, commands, console, feedback,
                groups, nickname, players, social, stats_activity,
-               stats_base, stats_geo, stats_perf, stats_plugins,
+               stats_geo, stats_perf, stats_plugins,
                stats_sessions, sync, template)  # noqa: F401
 from ..page import get_html as servers_html
 
@@ -28,9 +28,12 @@ _LOADERS = {
     # 「服务器数据」下的四块拆成了四个独立页面（原来挤在「玩家数据」页的四个
     # tab 里）。老的书签 / 记住的上次页面还指着这些 key，别让 page_html()
     # 返回 None —— 指到最接近的那个页面去。
+    #
+    # 3.12.10：玩家概况页删了（它的「当前玩家数 / 玩家趋势」两块并进了
+    # 在线活动页），老书签指到在线活动页去。
     "mc_page_stats_overview": stats_activity.get_html,
     "mc_page_stats_activity": stats_activity.get_html,
-    "mc_page_stats_players": stats_base.get_html,
+    "mc_page_stats_players": stats_activity.get_html,
     "mc_page_stats_sessions": stats_sessions.get_html,
     "mc_page_stats_geo": stats_geo.get_html,
     "mc_page_stats_perf": stats_perf.get_html,
@@ -65,7 +68,6 @@ TREE = [
         "name": "服务器数据", "icon": "fa-dashboard", "page": "mc_page_stats",
         "children": [
             {"name": "在线活动", "icon": "fa-line-chart", "page": "mc_page_stats_activity"},
-            {"name": "玩家概况", "icon": "fa-users", "page": "mc_page_stats_players"},
             {"name": "玩家会话", "icon": "fa-clock", "page": "mc_page_stats_sessions"},
             {"name": "地理位置", "icon": "fa-globe", "page": "mc_page_stats_geo"},
             {"name": "性能", "icon": "fa-tachometer", "page": "mc_page_stats_perf"},

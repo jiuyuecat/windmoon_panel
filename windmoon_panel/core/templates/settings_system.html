@@ -13,6 +13,14 @@
 .chart-swatches .chart-swatch--reset {
   width: auto; height: 26px; padding: 0 12px; font-size: 12px;
 }
+/* 「从 EasyBot 导入数据」卡：状态 + 上传按钮一行；预览/结果是统一的统计小卡
+   （原来这套样式在「MC 服务器」页，3.12.10 那张卡搬过来时一起搬过来） */
+.mig-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.mig-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.mig-chip {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 10px 14px;
+}
 </style>
 
 <div class="page-head">
@@ -133,6 +141,58 @@
       </div>
     </div>
   </div>
+</div>
+
+<!-- ===================== 转发设置 ===================== -->
+<!-- 从「MC 服务器」页搬过来的（3.12.10）。这张卡自己带「保存设置」按钮，走
+     mc_console 自己的 /api/mc/admin/settings —— 不并进上面那个全局保存，
+     那边的白名单只认 panel.yaml 的键。 -->
+<div class="card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-sliders"></use></svg>
+    <div><h3>转发设置</h3></div>
+    <span class="badge" id="mc-qq-badge" style="margin-left:auto">–</span>
+  </div>
+  <div class="card-body">
+    <div class="grid cols-2" style="gap:16px 24px">
+      <div class="row between items-center">
+        <div>
+          <div class="text-sm">转发到 QQ 群</div>
+        </div>
+        <span class="switch shrink-0"><input type="checkbox" id="mc-fwd-enabled"><i></i></span>
+      </div>
+      <div>
+        <label class="text-sm" for="mc-group">转发群号</label>
+        <input class="input mt-1" id="mc-group" type="text" inputmode="numeric" placeholder="例如 967257195">
+      </div>
+      <div>
+        <div class="row between items-center">
+          <div class="text-sm">服务器上线通知</div>
+          <span class="switch shrink-0"><input type="checkbox" id="mc-notify-online"><i></i></span>
+        </div>
+        <div class="row between items-center mt-1" style="margin-top:12px">
+          <div class="text-sm">服务器离线通知</div>
+          <span class="switch shrink-0"><input type="checkbox" id="mc-notify-offline"><i></i></span>
+        </div>
+      </div>
+    </div>
+    <div class="row mt-1" style="margin-top:16px">
+      <button class="btn btn--primary" id="mc-save" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存设置
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== 从 EasyBot 导入数据 ===================== -->
+<!-- 从「MC 服务器」页搬过来的（3.12.10）。导入是一次性动作，跟系统设置没关系，
+     但它跟「转发设置」一样是 mc_console 的东西，放一起比散在服务器页好找。 -->
+<div class="card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-download"></use></svg>
+    <div><h3>从 EasyBot 导入数据</h3></div>
+  </div>
+  <div class="card-body" id="mc-mig-body"></div>
 </div>
 
 </div><!-- /stack -->
@@ -650,6 +710,206 @@
     paintLayEdit();
   }
 
+  /* ==================== 转发设置 ==================== */
+  // 从「MC 服务器」页搬过来的（3.12.10）。这张卡自己带保存按钮，走
+  // mc_console 自己的 /api/mc/admin/settings —— 不并进上面的全局保存
+  // （那边只认 panel.yaml 的键，转发设置存在 mc_console 的桥配置里）。
+
+  function paintForwardSettings(d) {
+    var c = (d && d.settings) || {};
+    $('mc-fwd-enabled').checked = c.forward_enabled !== false;
+    $('mc-group').value = c.forward_group || '';
+    $('mc-notify-online').checked = c.notify_online !== false;
+    $('mc-notify-offline').checked = c.notify_offline !== false;
+
+    var badge = $('mc-qq-badge');
+    if (!badge) return;
+    if (d && d.qq_connected) {
+      badge.className = 'badge badge--ok';
+      badge.innerHTML = '<i class="dot dot-live"></i>QQ 已连接';
+    } else {
+      badge.className = 'badge badge--danger';
+      badge.innerHTML = '<i class="dot"></i>QQ 未连接';
+    }
+  }
+
+  function loadForwardSettings() {
+    WM.fetchJSON('/api/mc/admin/state').then(function (res) {
+      if (!$('mc-fwd-enabled')) return;      // 请求期间用户已经切走了
+      if (!res.ok) {
+        WM.toast(res.message || '转发设置读取失败', 'danger');
+        return;
+      }
+      paintForwardSettings(res.data || {});
+    });
+  }
+
+  $('mc-save').addEventListener('click', function () {
+    var body = {
+      forward_enabled: $('mc-fwd-enabled').checked,
+      forward_group: ($('mc-group').value || '').trim(),
+      notify_online: $('mc-notify-online').checked,
+      notify_offline: $('mc-notify-offline').checked
+    };
+    var restore = WM.busy($('mc-save'), '保存中');
+    WM.fetchJSON('/api/mc/admin/settings', { method: 'POST', body: body })
+      .then(function (res) {
+        restore();
+        WM.toast(res.message, res.ok ? 'ok' : 'danger');
+        if (res.ok) loadForwardSettings();
+      });
+  });
+
+  /* ==================== 从 EasyBot 导入数据 ==================== */
+  // 从「MC 服务器」页搬过来的（3.12.10）。原来那段是一个自带一份 JS_KIT 的
+  // 独立 <script> IIFE，现在并进本页脚本 —— 用本页的 $ / WM 就行。
+
+  var MIG_API = {
+    about:  '/api/mc/admin/about',
+    upload: '/api/mc/admin/migrate/upload?dry_run=1',
+    run:    '/api/mc/admin/migrate/import'
+  };
+
+  function migChip(label, v) {
+    return '<div class="mig-chip"><div class="text-xs muted">' + WM.esc(label) + '</div>' +
+      '<div class="bold" style="font-size:17px">' + (v == null ? '–' : WM.esc(String(v))) + '</div></div>';
+  }
+
+  function paintMigStatus(st) {
+    var box = $('mc-mig-status');
+    if (!box) return;
+    if (st && st.migrated) {
+      box.innerHTML = '<span class="badge badge--ok">已导入过</span>' +
+        '<span class="hint" style="margin-left:8px">' + WM.esc(migFmtTs(st.migrated_at)) +
+        (st.source ? ' · ' + WM.esc(st.source) : '') + '</span>';
+    } else {
+      box.innerHTML = '<span class="badge">未导入</span>';
+    }
+  }
+
+  function migFmtTs(ts) {
+    if (!ts) return '–';
+    var d = new Date(Number(ts) * 1000);
+    if (isNaN(d.getTime())) return '–';
+    function p2(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) +
+           ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+  }
+
+  function paintMigResult(rep, message) {
+    var box = $('mc-mig-result');
+    if (!box) return;
+    var warn = (rep.warnings || []).length
+      ? '<h4 class="text-sm" style="margin:14px 0 6px">需要留意</h4>' +
+        rep.warnings.map(function (w) {
+          return '<div class="hint" style="padding:2px 0">· ' + WM.esc(w) + '</div>';
+        }).join('')
+      : '';
+    box.innerHTML =
+      '<div class="card" style="box-shadow:none"><div class="card-body">' +
+        '<div class="row gap-2 items-center" style="margin-bottom:12px">' +
+          '<span class="badge badge--ok">导入完成</span>' +
+          '<span class="text-sm">' + WM.esc(message || '') + '</span></div>' +
+        '<div class="mig-chips">' +
+          migChip('新建服务器', (rep.servers || {}).created) +
+          migChip('社交账号', rep.social_accounts) +
+          migChip('玩家', rep.players) +
+          migChip('群组', rep.groups) +
+          (rep.records ? migChip('历史记录', rep.records) : '') +
+        '</div>' +
+        (rep.backup ? '<p class="hint" style="margin-top:12px">导入前已备份到 ' +
+          WM.esc(rep.backup) + '</p>' : '') +
+        warn +
+      '</div></div>';
+  }
+
+  function migPreview(plan, file) {
+    var c = plan.counts || {};
+    var records = c.PlayerRecords || 0;
+    var bodyEl = document.createElement('div');
+    bodyEl.innerHTML =
+      '<div class="row gap-2 items-center" style="margin-bottom:14px">' +
+        '<span class="badge badge--ok">已识别数据库</span>' +
+        '<span class="text-sm truncate" title="' + WM.esc(plan.name || file.name) + '">' +
+          WM.esc(plan.name || file.name) + '</span></div>' +
+      '<div class="mig-chips">' +
+        migChip('服务器', c.ServerInfo) + migChip('社交账号', c.SocialAccount) +
+        migChip('玩家', c.Player) + migChip('群组', c.Group) + migChip('历史记录', records) +
+      '</div>' +
+      (plan.has_dp ? '' : '<p class="hint" style="margin-top:12px">' +
+        '只上传了数据库，没有 dp/ 配置；绑定设置、自定义命令等配置不会导入。</p>') +
+      (records ? '<label class="row gap-2 items-center text-sm" style="margin-top:14px;cursor:pointer">' +
+        '<span class="switch switch--sm"><input type="checkbox" id="mc-mig-records"><i></i></span>' +
+        '<span>连历史记录一起导（' + records + ' 条，会慢）</span></label>' : '');
+
+    var foot = document.createElement('div');
+    foot.className = 'flex gap-2';
+    var cancel = WM.el('button', 'btn', '取消'); cancel.type = 'button';
+    foot.appendChild(cancel);
+    var okBtn = WM.el('button', 'btn btn--primary', '开始导入'); okBtn.type = 'button';
+    foot.appendChild(okBtn);
+
+    var m = WM.modal({ title: '导入 EasyBot 数据', icon: 'database', size: 'lg',
+                       body: bodyEl, footer: foot });
+    cancel.addEventListener('click', m.close);
+    okBtn.addEventListener('click', function () {
+      var rec = bodyEl.querySelector('#mc-mig-records');
+      var withRecords = !!(rec && rec.checked);
+      var restore = WM.busy(okBtn, '导入中…');
+      WM.fetchJSON(MIG_API.run, { method: 'POST',
+        body: { token: plan.token, include_records: withRecords } }).then(function (res) {
+        restore();
+        if (!res.ok) { WM.toast(res.message || '导入失败', 'danger'); return; }
+        m.close();
+        paintMigResult(res.data.report || {}, res.message);
+        paintMigStatus({ migrated: true, migrated_at: Math.floor(Date.now() / 1000),
+                         source: plan.name || file.name });
+        WM.toast(res.message || '导入完成', 'ok');
+      });
+    });
+  }
+
+  function migUpload(file) {
+    var fd = new FormData();
+    fd.append('file', file);
+    var pick = $('mc-mig-pick');
+    var restore = WM.busy(pick, '上传中…');
+    WM.fetchJSON(MIG_API.upload, { method: 'POST', form: fd }).then(function (res) {
+      restore();
+      if (!res.ok) { WM.toast(res.message || '上传失败', 'danger'); return; }
+      migPreview(res.data || {}, file);
+    });
+  }
+
+  function initMigrateCard() {
+    var root = $('mc-mig-body');
+    if (!root) return;
+    root.innerHTML =
+      '<div class="mig-head">' +
+        '<div id="mc-mig-status" class="grow" style="min-width:0"></div>' +
+        '<button class="btn btn--primary shrink-0" id="mc-mig-pick" type="button">' +
+          '<svg class="ic ic-13"><use href="/static/icons.svg#i-upload"></use></svg>上传数据库' +
+        '</button>' +
+        '<input id="mc-mig-file" type="file" accept=".db,.sqlite,.db3,.zip" hidden>' +
+      '</div>' +
+      '<div id="mc-mig-result" style="margin-top:14px"></div>';
+
+    var fileInput = $('mc-mig-file');
+    $('mc-mig-pick').addEventListener('click', function () { fileInput.click(); });
+    fileInput.addEventListener('change', function () {
+      var file = this.files[0];
+      this.value = '';
+      if (file) migUpload(file);
+    });
+
+    WM.fetchJSON(MIG_API.about).then(function (res) {
+      var box = $('mc-mig-status');
+      if (!box) return;
+      if (!res.ok) { WM.errorInto(box, res.message); return; }
+      paintMigStatus((res.data || {}).migration || {});
+    });
+  }
+
   /* ==================== 收尾 ==================== */
   // 页面里的监听器都挂在页面内元素上（随 innerHTML 换掉一起消失），但
   // **轮询定时器是活的**：切页前必须清掉，否则它会在别的页面上继续打接口；
@@ -684,5 +944,8 @@
   }
 
   loadAll();
+  // 转发设置和 EasyBot 导入是从「MC 服务器」页搬来的，各自独立取数
+  loadForwardSettings();
+  initMigrateCard();
 })();
 </script>

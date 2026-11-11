@@ -128,10 +128,6 @@ def _day_label(ts: int) -> str:
     return datetime.datetime.fromtimestamp(int(ts)).strftime("%m-%d")
 
 
-def _week_label(ts: int) -> str:
-    return datetime.datetime.fromtimestamp(int(ts)).strftime("%Y-%m-%d")
-
-
 def _thin(points: List[Dict[str, Any]], limit: int = MAX_POINTS) -> List[Dict[str, Any]]:
     """点太多就等距抽稀，保留首尾。"""
     total = len(points)
@@ -488,20 +484,25 @@ def _week_compare(sids: Sequence[str]) -> Dict[str, Any]:
     cur_points = _series(sids, cur_start, now, "hour")
     prev_points = _series(sids, prev_start, cur_start, "hour")
 
-    def _row(label: str, prev_val: Any, cur_val: Any, digits: int = 0) -> Dict[str, Any]:
+    def _row(label: str, prev_val: Any, cur_val: Any, digits: int = 0,
+             good_when_up: bool = True) -> Dict[str, Any]:
         p = None if prev_val is None else round(float(prev_val), digits)
         c = None if cur_val is None else round(float(cur_val), digits)
         delta = None if (p is None or c is None) else round(c - p, digits)
         pct = None if not p else round((c - p) * 100.0 / p, 1)
-        return {"label": label, "prev": p, "cur": c, "delta": delta, "delta_pct": pct}
+        # good_when_up：这个指标「涨了」是好事吗？前端据此给变化列上色 ——
+        # 平均延迟涨了是坏事，不能跟「上线玩家数涨了」一样染成绿色。
+        return {"label": label, "prev": p, "cur": c, "delta": delta,
+                "delta_pct": pct, "good_when_up": good_when_up}
 
     rows = [
         _row("上线玩家数", prev["unique_players"], cur["unique_players"]),
         _row("新增玩家", prev["new_players"], cur["new_players"]),
         _row("游戏时长", prev["playtime"], cur["playtime"]),
         _row("上线次数", prev["sessions"], cur["sessions"]),
+        # 延迟涨了是坏事：服务器卡 / 网络差
         _row("平均延迟", _avg_of(prev_points, "ping_avg") or 0,
-             _avg_of(cur_points, "ping_avg") or 0, 1),
+             _avg_of(cur_points, "ping_avg") or 0, 1, good_when_up=False),
     ]
     return {
         "current": {"start": cur_start, "end": now},
@@ -514,6 +515,10 @@ def api_overview():
     sids, _server = _selected()
     since, until, range_name = _range_arg("24h")
     points = _series(sids, since, until)
+    # 玩家概况页删掉后，它的「当前玩家数 / 趋势 / 流动」三块并进在线活动页。
+    # 这里直接调 _players_base_data —— 它算的都是「截至现在」的全量口径，跟
+    # 区间选择器无关，放一起算省得前端再发一次请求。
+    base = _players_base_data(sids)
     return ok(
         range=range_name,
         series=[{"ts": p["ts"], "players": p["players"], "tps": p["tps"]}
@@ -521,6 +526,10 @@ def api_overview():
         last7=_last7(sids),
         numbers=_overview_numbers(sids, since, until, _latest(sids)),
         weeks=_week_compare(sids),
+        current=base.get("current"),
+        trends=base.get("trends"),
+        insights=base.get("insights"),
+        groups=base.get("groups"),
     )
 
 
@@ -643,6 +652,27 @@ def api_activity():
 # ======================================================================
 
 def _players_base(sids: Sequence[str]) -> Dict[str, Any]:
+    """当前玩家数（五档分组）+ 趋势 + 流动。
+
+    3.12.10 起这张卡并进了「在线活动」页，玩家概况页整页删掉。原先这接口
+    还算一份「玩家发展」（最近 8 周每周重算活跃指数），那是全接口里最重的一段
+    —— 8 周 × 每台服全量会话扫一遍。现在没人看它了，整块去掉。
+
+    「玩家总数」「活跃玩家」也不在这里算了：在线活动页的「此刻」卡已经有了，
+    同一页放两份一样的数字没意义。
+
+    真正的计算在 `_players_base_data`（纯 dict 版）—— `/overview` 也要用同一份，
+    免得两处各算一遍、口径还可能对不上。
+    """
+    return ok(**_players_base_data(sids))
+
+
+def _players_base_data(sids: Sequence[str]) -> Dict[str, Any]:
+    """`_players_base` 的纯 dict 版 —— 供 `/overview` 直接拼进响应。
+
+    路由层的 `ok()` 返回的是 Flask Response，没法再往里塞字段，所以这里把
+    数据算成 dict，路由那边自己 `ok(**data)`。
+    """
     groups = list(db.ACTIVITY_GROUPS)
     plays = _activity_playtimes(sids)
     rows_map = _player_rows_merged(sids)
@@ -650,42 +680,18 @@ def _players_base(sids: Sequence[str]) -> Dict[str, Any]:
     for uuid in plays:
         current[str(db.activity_group(_index(uuid, plays)))] += 1
 
-    # 最近 8 周：每周按「当周会话时长」重算一次活跃指数
     now = stats.now()
-    today = stats.day_of(now)
-    weekday = datetime.datetime.fromtimestamp(today).weekday()
-    week_start = today - weekday * 86400
-    development = []
-    for back in range(8, 0, -1):
-        start = week_start - (back - 1) * 7 * 86400
-        end = start + 7 * 86400
-        per: Dict[str, List[int]] = {}
-        for sid in sids:
-            for row in db.sessions_between(sid, start, end) or []:
-                uuid = str(row.get("player_uuid") or "")
-                if uuid:
-                    per.setdefault(uuid, []).append(_clip_playtime(row, start, end))
-        bucket = {str(i): 0 for i in range(len(groups))}
-        for uuid, pts in per.items():
-            bucket[str(db.activity_group(db.activity_index(pts, ACTIVITY_THRESHOLD)))] += 1
-        development.append({"week": _week_label(start), "groups": bucket})
-
     total = len(rows_map)
     playtime = sum(r["playtime"] for r in rows_map.values())
     afk = sum(r["afk"] for r in rows_map.values())
-    sessions = sum(r["sessions"] for r in rows_map.values())
     regular = [r for uuid, r in rows_map.items() if _index(uuid, plays) >= 2.0]
     reg_playtime = sum(r["playtime"] for r in regular)
     reg_afk = sum(r["afk"] for r in regular)
-    reg_sessions = sum(r["sessions"] for r in regular)
 
     trends = {
-        "total": total,
-        "regular": len(regular),
         "playtime_avg": round(playtime / total) if total else None,
         "afk_pct": _ratio(afk, playtime),
         "regular_playtime_avg": round(reg_playtime / len(regular)) if regular else None,
-        "regular_avg_session": round(reg_playtime / reg_sessions) if reg_sessions else None,
         "regular_afk_pct": _ratio(reg_afk, reg_playtime),
     }
 
@@ -702,13 +708,12 @@ def _players_base(sids: Sequence[str]) -> Dict[str, Any]:
     prev_regular = {u for u in prev_act if u and _index(u, plays) >= 2.0}
     lost = len(prev_regular - cur_act)
 
-    return ok(
-        development=development,
-        current=current,
-        trends=trends,
-        insights={"new_to_regular": new_regular, "regular_to_inactive": lost},
-        groups=groups,
-    )
+    return {
+        "current": current,
+        "trends": trends,
+        "insights": {"new_to_regular": new_regular, "regular_to_inactive": lost},
+        "groups": groups,
+    }
 
 
 
@@ -913,14 +918,11 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
         })
     items.sort(key=lambda x: -x["start"])
 
-    # ---- 洞察：区间总在线时间 vs 会话时长之和 ----
-    span = max(0, sel_until - sel_since)
-    # 多服时各服时长直接相加会超过区间长度（10 台服各在线一整天就是 10 天）。
-    # 分母跟着一起放大：N 台服在区间内最多能有 N × span 秒。
-    uptime_sum = 0
-    for sid in sids:
-        uptime_sum += _uptime_in_span(sid, sel_since, sel_until)
-    uptime_cap = span * max(1, len(sids))
+    # ---- 洞察：服务器开服至今的在线天数 ----
+    # 口径见 _uptime_days()：分子是有上报的日历天数，分母是从最早开服那天
+    # 到今天的天数。老口径（在线秒数 / 区间跨度×台数）算出来是「12天 / 150天
+    # (8.4%)」——分母跟服务器开了多久毫无关系，看着像开了 12 天却只有 8%。
+    uptime_days, uptime_total_days, _uptime_start = _uptime_days(sids)
 
     # ---- 当天上线的玩家按活跃档分组 ----
     # 活跃指数是「最近三周每段会话时长」算出来的，跟日期无关；所以这里回答的是
@@ -946,11 +948,11 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
             "avg_playtime": round(playtime / len(players)) if players else None,
             "afk": afk,
             "afk_pct": _ratio(afk, playtime),
-            "uptime": uptime_sum,
-            "span": span,
+            "uptime_days": uptime_days,
+            "uptime_total_days": uptime_total_days,
+            "uptime_pct": (round(uptime_days * 100.0 / uptime_total_days, 2)
+                           if uptime_total_days else None),
             "servers": len(sids),
-            "uptime_pct": (round(uptime_sum * 100.0 / uptime_cap, 2)
-                           if uptime_cap else None),
             "groups": groups,
             "group_names": db.ACTIVITY_GROUPS,
         },
@@ -960,37 +962,70 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
     )
 
 
-def _uptime_in_span(server_id: str, since: int, until: int) -> int:
-    """区间内服务器有上报的总秒数（按分钟指标断档估算，和停机时长同口径）。
+def _uptime_days(sids: Sequence[str]) -> Tuple[int, int, int]:
+    """(在线天数, 开服至今的总天数, 开服日时间戳)。
 
-    口径：**每条指标代表它那一分钟（60 秒）**，首条补到区间起点、末条补到区间终点；
-    相邻指标间隔超过 180 秒说明中间停过机，断档部分**不计入在线**。
+    口径按**日历天**算：
 
-    为什么这么算：老口径末尾无条件 `+60`、断档时也补 60 秒，两处都会让单台在线
-    时间超过区间长度 —— 页面会显示出「4天 / 4天 (100.1%)」这种自相矛盾的数。
+    - **分母** = 从最早那台服开服那天到今天的天数（含今天）。今天是 16 号、
+      15 号开的服，分母就是 16 天。
+    - **分子** = 这段时间里**至少有一台服有上报**的天数。多台服取**并集**，
+      不是各服天数相加（5 台服同一天都开着，也只算一天）。
+
+    为什么不用老口径（「在线秒数 / 区间跨度×台数」）：那个分母跟服务器开了
+    多久毫无关系 —— 5 台服 × 30 天日历区间 = 150 天，页面显示成
+    「12天13小时 / 150天 (8.4%)」，看着像「开了 12 天却只有 8% 在线」，
+    数字自相矛盾。
+
+    数据源：小时表（保留 400 天）打底，分钟表（保留 30 天）补近期，天表兜底。
+    跨台的并集是在 Python 里按本地日期去重时合并的 —— 各表的桶边界不一样，
+    交给 SQL 去重会漏掉跨零点的那一天。
     """
-    if until <= since:
-        return 0
-    rows = _rows(
-        "SELECT minute FROM server_metric WHERE server_id=? AND minute>=? AND minute<=?"
-        " ORDER BY minute", (server_id, since, until))
-    if not rows:
-        return 0
-    mins = [int(row.get("minute") or 0) for row in rows]
-    total = 0
-    # 首条之前：区间起点到首条那一分钟，最多补一跳
-    total += min(60, mins[0] - since + 60)
-    prev = mins[0]
-    for m in mins[1:]:
-        gap = m - prev
-        if gap <= 180:
-            total += gap          # 连续：上一条那一分钟已算过，gap 是新增
-        # 断档：中间停机，不计入在线
-        prev = m
-    # 末条之后：末条那一分钟已算过，只补到区间终点
-    total += min(60, until - mins[-1])
-    # 兜底：在线时间不可能超过区间长度
-    return max(0, min(total, until - since))
+    if not sids:
+        return 0, 0, 0
+    now_ts = stats.now()
+    today = stats.day_of(now_ts)
+
+    # ---- 开服时间：小时表保留最久，分钟表补它没覆盖到的 ----
+    starts: List[int] = []
+    for sid in sids:
+        row = _one("SELECT MIN(hour) AS h FROM server_metric_hour WHERE server_id=?",
+                   (sid,))
+        ts = int((row or {}).get("h") or 0)
+        if not ts:
+            row = _one("SELECT MIN(minute) AS m FROM server_metric WHERE server_id=?",
+                       (sid,))
+            ts = int((row or {}).get("m") or 0)
+        if ts:
+            starts.append(ts)
+    if not starts:
+        return 0, 0, 0
+
+    start_ts = min(starts)
+    start_day = stats.day_of(start_ts)
+    total_days = max(1, (today - start_day) // 86400 + 1)
+
+    # ---- 有上报的本地日期集合（跨台并集）----
+    days = set()
+    for sid in sids:
+        for row in _rows(
+                "SELECT DISTINCT strftime('%Y-%m-%d', hour, 'unixepoch', 'localtime') AS d"
+                " FROM server_metric_hour WHERE server_id=? AND online=1", (sid,)):
+            days.add(str(row.get("d") or ""))
+        for row in _rows(
+                "SELECT DISTINCT strftime('%Y-%m-%d', minute, 'unixepoch', 'localtime') AS d"
+                " FROM server_metric WHERE server_id=?", (sid,)):
+            days.add(str(row.get("d") or ""))
+        for row in _rows(
+                "SELECT DISTINCT strftime('%Y-%m-%d', day, 'unixepoch', 'localtime') AS d"
+                " FROM server_metric_day WHERE server_id=? AND online=1", (sid,)):
+            days.add(str(row.get("d") or ""))
+
+    # 只算开服之后、今天之前（含今天）的那些天
+    lo = datetime.datetime.fromtimestamp(start_day).strftime("%Y-%m-%d")
+    hi = datetime.datetime.fromtimestamp(today).strftime("%Y-%m-%d")
+    online_days = len([d for d in days if d and lo <= d <= hi])
+    return online_days, total_days, start_day
 
 
 def _players_geo(sids: Sequence[str]) -> Dict[str, Any]:
@@ -1034,6 +1069,8 @@ def _players_geo(sids: Sequence[str]) -> Dict[str, Any]:
 def api_players():
     sids, _server = _selected()
     tab = (request.args.get("tab") or "base").strip()
+    # tab=base：玩家概况页删了，这块数据并进了在线活动页（/overview 里一起给）。
+    # 这个分支留着是因为它是公开接口，外部脚本可能还在调 —— 内容是精简后的版本。
     if tab == "base":
         return _players_base(sids)
     if tab == "joinaddr":

@@ -13,7 +13,10 @@
 1. **日历和列表用两个不同区间**。日历固定整月，列表精确到选中的那一天
    （点日历格子就切过去）。都点「今天」时两者一致。
 
-2. **多服时「在线时间」是各服相加**，分母也要跟着放大，否则会出现 400%。
+2. **「服务器在线天数」按日历天算**：分母是「从开服那天到今天的天数」，
+   分子是「这段时间里真的开着的天数」（多台服取并集，同一天只算一次）。
+   老口径拿「在线秒数 / 区间跨度×台数」当分母，5 台服 × 30 天 = 150 天，
+   页面显示成「12天 / 150天 (8.4%)」——和服务器开了多久毫无关系。
 """
 
 from ..kit import card
@@ -99,19 +102,6 @@ _JS = r"""
     });
   }
 
-  /* 秒 → 「4天」「1天21小时」：零的尾项不写，省得窄格子折行 */
-  function shortSec(v) {
-    if (!isNum(v)) return '–';
-    var n = Math.max(0, Math.floor(Number(v)));
-    if (!n) return '0秒';
-    var d = Math.floor(n / 86400), h = Math.floor(n % 86400 / 3600);
-    var m = Math.floor(n % 3600 / 60);
-    if (d) return h ? d + '天' + h + '小时' : d + '天';
-    if (h) return m ? h + '小时' + m + '分' : h + '小时';
-    if (m) return m + '分';
-    return (n % 60) + '秒';
-  }
-
   /* 当天上线的玩家按活跃档分组：非常活跃 → 不活跃。
      活跃指数看的是最近三周每段会话时长，跟日期无关，所以这里表达的是
      「今天来的这些人各自在什么档」，不是「今天表现算什么档」。 */
@@ -140,9 +130,11 @@ _JS = r"""
     if (title) {
       title.textContent = fmtTs(sel.since) + ' → ' + fmtTs(sel.until);
     }
-    /* 多服时「在线时间」是各服相加，分母也要跟着放大，否则会出现 400% */
-    var nSrv = Number(ins.servers) || 1;
-    var cap = shortSec(Number(ins.span || 0) * nSrv);
+    /* 「服务器在线时间」按日历天算：开服至今有多少天真的开着。
+       分子是「有上报的天数」（多台服取并集），分母是「从开服那天到今天
+       的天数」—— 今天 16 号、15 号开的服，就是 15 / 16。 */
+    var od = Number(ins.uptime_days) || 0;
+    var td = Number(ins.uptime_total_days) || 0;
     box.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
       tile('上线玩家数', f(ins.players, 0, '人')) +
       tile('新增玩家', f(ins.new_players, 0, '人'), '区间内第一次进服') +
@@ -150,10 +142,10 @@ _JS = r"""
       tile('游戏时长', fmtSec(ins.playtime)) +
       tile('人均时长', fmtSec(ins.avg_playtime), '按上线玩家平均') +
       tile('挂机时长', fmtSec(ins.afk) + (isNum(ins.afk_pct) ? ' (' + ins.afk_pct.toFixed(2) + '%)' : '')) +
-      tile('服务器在线时间',
-           shortSec(ins.uptime) + ' / ' + cap +
+      tile('服务器在线天数',
+           (td ? od + ' / ' + td + ' 天' : '–') +
            (isNum(ins.uptime_pct) ? ' (' + ins.uptime_pct.toFixed(1) + '%)' : ''),
-           nSrv > 1 ? nSrv + ' 台服合计' : '') +
+           td ? '开服至今' : '') +
     '</div>' + groupRow(ins.groups, ins.group_names);
   }
 

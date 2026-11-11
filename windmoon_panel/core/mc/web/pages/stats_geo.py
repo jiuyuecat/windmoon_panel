@@ -170,7 +170,9 @@ _JS = r"""
           if (!key) continue;
           values[key] = (values[key] || 0) + n;
         }
-        SC.china(wbox, { values: values, height: 360 });
+        SC.china(wbox, { values: values, height: 360,
+                         /* 点地图上的省 = 点省份列表的那一行 */
+                         onProvinceClick: function (name) { openProvince(name); } });
       }
     }
   }
@@ -179,7 +181,7 @@ _JS = r"""
     var body = '<div class="text-sm muted" style="margin-bottom:10px">正在读「' +
       K.esc(province) + '」的玩家…</div>';
     var m = WM.modal({
-      title: province + ' · 玩家明细', icon: 'globe', body: body,
+      title: province + ' · 玩家明细', icon: 'globe', body: body, size: 'xl',
       footer: '<div class="flex gap-2"><button class="btn btn--primary btn--sm" data-x="close" type="button">关闭</button></div>'
     });
     m.el.querySelector('[data-x="close"]').addEventListener('click', m.close);

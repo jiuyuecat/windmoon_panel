@@ -1,12 +1,12 @@
 """
-服务器数据 · 玩家数据四个页面共用的一部分
+服务器数据 · 玩家数据几个页面共用的一部分
 ========================================
 
-「在线活动 / 玩家概况 / 玩家会话 / 地理位置」现在是四个独立页面（侧边栏
-「服务器数据」下各占一项），但它们共用同一套：
+「在线活动 / 玩家会话 / 地理位置」现在是三个独立页面（侧边栏「服务器数据」
+下各占一项），但它们共用同一套：
 
 - **格式化函数**：null 与 0 必须分得清；秒 → 「3天4小时」；比率 → 「62.5%」
-- **服务器选择器**：四个页面右上角那一个，选择结果记在同一个 localStorage key
+- **服务器选择器**：几个页面右上角那一个，选择结果记在同一个 localStorage key
 - **分组配色**：五档活跃分组（不活跃 / 偶尔上线 / …）的颜色
 - **取数接口地址**
 
@@ -15,17 +15,20 @@
 拆页面的理由：原来四个 tab 塞在一个 `stats_players.py` 里（1500 行），一个页面
 要走 1500 行 JS 才能跑起来；拆开后每个页面的 HTML 各自独立，页面缓存
 （`_PAGE_CACHE`）也只缓存用得上的那一份。
+
+3.12.10 起「玩家概况」页删了：它的「当前玩家数」「玩家趋势」两块并进了
+在线活动页，这几个页面就剩三个了。
 """
 
 from ..kit import JS_KIT, head
 
-#: 玩家数据四个页面共用的接口
+#: 玩家数据几个页面共用的接口
 API = "/api/mc/admin/stats/players"
 META_API = "/api/mc/admin/stats/meta"
 OVERVIEW_API = "/api/mc/admin/stats/overview"
 ACTIVITY_API = "/api/mc/admin/stats/activity"
 
-#: 服务器选择器的选择结果记在同一个 key 里 —— 四个页面共用一台服务器的选择
+#: 服务器选择器的选择结果记在同一个 key 里 —— 几个页面共用一台服务器的选择
 SERVER_KEY = "mc-stats-server"
 
 #: 分组颜色：SC.COLORS 可能还没挂上，留一组 CSS 变量兜底
@@ -242,7 +245,7 @@ COMMON_JS = JS_KIT + r"""
   /* ================= 服务器选择器 ================= */
 
   /* 取服务器列表并填选择器；成功后回调 onReady(服务器列表)。
-     四个页面共用同一个 localStorage key，所以换个页面选择不会丢。 */
+     这几个页面共用同一个 localStorage key，所以换个页面选择不会丢。 */
   function initServerSelect(onReady) {
     var saved = null;
     try { saved = localStorage.getItem(SERVER_KEY); } catch (e) {}
@@ -289,7 +292,7 @@ COMMON_JS = JS_KIT + r"""
 """
 
 
-#: 页面右上角的服务器选择器（四个页面长得一样）
+#: 页面右上角的服务器选择器（几个页面长得一样）
 SERVER_SELECT_HTML = (
     '<select class="input" id="stats-server" style="flex:none;width:170px" '
     'aria-label="服务器"></select>'
@@ -312,5 +315,5 @@ def common_js() -> str:
 
 
 def page_head(title: str, actions: str = "") -> str:
-    """四个页面统一的页头（标题 + 右上角动作区）。"""
+    """这几个页面统一的页头（标题 + 右上角动作区）。"""
     return head(title, "", actions=actions)

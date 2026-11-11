@@ -3,14 +3,17 @@
 ============================
 
 原来这四块（在线活动 / 玩家概况 / 玩家会话 / 地理位置）是「玩家数据」页里的
-四个 tab，现在拆成四个独立页面 —— 本文件是「在线活动」。
+四个 tab，现在拆成独立页面 —— 本文件是「在线活动」。
 
-这一页的内容：此刻的实时数字、在线趋势折线、近 7 天汇总、近 7 天对比前 7 天、
-四种视图的分布图、区间概况表、首次进服统计。
+3.12.10 起「玩家概况」页删了，它的「当前玩家数」「玩家趋势」两块并进这一页：
+数据从 `/overview` 接口一起取，前端不再单独发请求。
+
+这一页的内容：此刻的实时数字、当前玩家数（五档分组）、玩家趋势、在线趋势折线、
+近 7 天汇总、近 7 天对比前 7 天、四种视图的分布图、区间概况表。
 
 用两个接口：
-- `/api/mc/admin/stats/overview` —— 此刻 + 趋势 + 近 7 天 + 对比（不随区间变）
-- `/api/mc/admin/stats/activity` —— 分布视图 + 区间概况 + 首次进服（随区间变）
+- `/api/mc/admin/stats/overview` —— 此刻 + 当前玩家数 + 趋势 + 近 7 天 + 对比（不随区间变）
+- `/api/mc/admin/stats/activity` —— 分布视图 + 区间概况（随区间变）
 """
 
 from ..kit import card, seg
@@ -92,6 +95,82 @@ _JS = r"""
     });
   }
 
+  /* ---------------- 概览：当前玩家数（五档分组） ----------------
+     横条列表比饼图好读 —— 五档的数值直接写在条尾，不用在扇形上估角度；
+     分组名也不会被挤成竖排。 */
+
+  /* 五档分组的显示名。接口的 `groups` 优先，没给就按契约写死。 */
+  function groupLabels(d) {
+    var g = (d && d.groups) || [];
+    if (Object.prototype.toString.call(g) === '[object Array]' && g.length) return g;
+    return ['不活跃', '偶尔上线', '经常上线', '活跃', '非常活跃'].slice();
+  }
+
+  function drawCurrent(d) {
+    var box = document.getElementById('mc-ov-current');
+    if (!box) return;
+    var labels = groupLabels(d);
+    var cur = (d && d.current) || {};
+    /* 图上按「非常活跃 → 不活跃」排：越活跃越靠前，和图例顺序一致 */
+    var order = [];
+    for (var i = labels.length - 1; i >= 0; i--) order.push(i);
+
+    var total = 0, ci;
+    for (ci = 0; ci < labels.length; ci++) {
+      var tv = cur[String(ci)];
+      if (isNum(tv)) total += Number(tv);
+    }
+    var maxv = 0;
+    for (ci = 0; ci < labels.length; ci++) {
+      var mv = cur[String(ci)];
+      if (isNum(mv) && Number(mv) > maxv) maxv = Number(mv);
+    }
+    var rowsHtml = '';
+    for (ci = 0; ci < order.length; ci++) {
+      var gi = order[ci];
+      var v = cur[String(gi)];
+      var n = isNum(v) ? Number(v) : 0;
+      var pct = total ? (n / total * 100) : 0;
+      var w = maxv ? (n / maxv * 100) : 0;
+      rowsHtml +=
+        '<div class="row items-center gap-2" style="padding:7px 0;border-top:1px solid var(--border)">' +
+          '<span class="text-sm" style="width:74px;flex:none">' + K.esc(String(labels[gi])) + '</span>' +
+          '<span style="flex:1 1 auto;height:8px;border-radius:4px;background:var(--border);overflow:hidden">' +
+            '<i style="display:block;height:100%;width:' + w.toFixed(1) + '%;background:' +
+              groupColor(gi) + '"></i>' +
+          '</span>' +
+          '<b class="text-sm" style="width:38px;flex:none;text-align:right">' + K.esc(f(n, 0)) + '</b>' +
+          '<span class="hint" style="width:48px;flex:none;text-align:right">' +
+            K.esc(pct.toFixed(1) + '%') + '</span>' +
+        '</div>';
+    }
+    box.innerHTML = rowsHtml
+      ? ('<div style="padding:2px 0 4px">' + rowsHtml + '</div>')
+      : emptyBox('还没有玩家');
+  }
+
+  /* ---------------- 概览：趋势 + 流动 ----------------
+     原来这两块在「玩家概况」页：趋势是时长/挂机的几个数，流动是新玩家
+     转活跃、活跃掉出活跃档两个数。玩家概况页删了，两块并到这儿。
+
+     「玩家总数」「活跃玩家」没有搬过来 —— 「此刻」卡里已经有了，
+     同一页放两份一样的数字没意义。 */
+
+  function drawTrends(d) {
+    var box = document.getElementById('mc-ov-trends');
+    if (!box) return;
+    var t = (d && d.trends) || {};
+    var ins = (d && d.insights) || {};
+    box.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
+      tile('人均游戏时长', fmtSec(t.playtime_avg)) +
+      tile('挂机占比', fmtPct(t.afk_pct)) +
+      tile('活跃玩家人均游戏时长', fmtSec(t.regular_playtime_avg)) +
+      tile('活跃玩家挂机占比', fmtPct(t.regular_afk_pct)) +
+      tile('新玩家转为活跃玩家', f(ins.new_to_regular, 0)) +
+      tile('活跃玩家转为不活跃', f(ins.regular_to_inactive, 0)) +
+    '</div>';
+  }
+
   /* ---------------- 概览：近 7 天 ---------------- */
 
   function renderLast7(d) {
@@ -116,13 +195,29 @@ _JS = r"""
     return (v > 0 ? '+' : '') + f(v, 0);
   }
 
+  /* 这一列的颜色按「涨了是好是坏」来定，不能一律「涨=绿、跌=红」。
+
+     表里绝大多数指标都是涨了好（上线玩家数、游戏时长、上线次数），但
+     **平均延迟涨了是坏事** —— 延迟高说明服务器卡/网络差。之前不区分，
+     延迟涨了也染成绿色，看着像在报喜。
+
+     方向由后端在 `good_when_up` 里给（加新指标时后端说了算，前端不用改）；
+     老接口没这个字段时退回按名字判断。 */
+  var BAD_WHEN_UP = { '平均延迟': true };
+
+  function isBadWhenUp(row) {
+    if (typeof row.good_when_up === 'boolean') return !row.good_when_up;
+    return !!BAD_WHEN_UP[row.label];
+  }
+
   function deltaHtml(row) {
     if (!isNum(row.delta)) return '<span class="muted">–</span>';
     var d = Number(row.delta);
     if (d === 0) return '<span class="muted">持平</span>';
     var up = d > 0;
-    /* 平均延迟涨了不是好事，但这里只表达「涨/跌」，好坏交给读者判断 */
-    var color = up ? 'var(--ok)' : 'var(--danger)';
+    /* 涨了是坏事 → 涨红跌绿；否则涨绿跌红 */
+    var good = isBadWhenUp(row) ? !up : up;
+    var color = good ? 'var(--ok)' : 'var(--danger)';
     var text = fmtDelta(row.label, d);
     var pct = isNum(row.delta_pct) ? '（' + (up ? '+' : '') + f(row.delta_pct, 1) + '%）' : '';
     return '<span style="color:' + color + '">' + K.esc(text) + K.esc(pct) + '</span>';
@@ -304,6 +399,8 @@ _JS = r"""
         var o = res.data || {};
         renderNow(o.numbers);
         drawTrend(o, state.range);
+        drawCurrent(o);
+        drawTrends(o);
         renderLast7(o.last7);
         renderWeeks(o.weeks);
       }).catch(function (err) {
@@ -381,6 +478,14 @@ def get_html() -> str:
     body += (
         '<div id="mc-ov-stale" class="hint" style="margin:-4px 0 12px" hidden></div>'
         + card("此刻", "", icon="dashboard", body_id="mc-ov-now")
+        # 「当前玩家数」「玩家趋势」原来在「玩家概况」页，那页删了，两块搬过来。
+        # 两列并排：左边五条横条，右边六个磁贴，高度差不多齐。
+        + '<div class="grid cols-2" style="gap:12px">'
+        + card("当前玩家数", "",
+               icon="bar-chart", body_id="mc-ov-current")
+        + card("玩家趋势", "",
+               icon="line-chart", body_id="mc-ov-trends")
+        + '</div>'
         + '<div class="grid split-r" style="gap:12px">'
         + card("在线趋势", "",
                icon="line-chart",

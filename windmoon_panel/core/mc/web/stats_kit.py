@@ -122,6 +122,11 @@ STATS_CSS = r"""
 .sc-svg.sc-china path { stroke: var(--border-strong); stroke-width: .7px;
                         stroke-opacity: .55; vector-effect: non-scaling-stroke;
                         stroke-linejoin: round; }
+/* 地图上的省被鼠标指着时染淡绿。
+   CSS 规则的优先级高于 SVG 的 presentation attribute（fill/fill-opacity），
+   所以加这个 class 就盖住原来的色阶颜色，去掉 class 就自动还原 ——
+   不用在 JS 里记着每个省原来的颜色。 */
+.sc-svg.sc-china path.is-hover { fill: var(--ok); fill-opacity: .55; }
 
 /* 绝对定位的 HTML 文字层：字号是 px，不会被 preserveAspectRatio 拉伸 */
 .sc-layer { position: absolute; inset: 0; pointer-events: none; }
@@ -1485,7 +1490,7 @@ var SC = (function () {
     return n ? n.textContent : '';
   };
 
-  /* opt: {values:{省份key: count}, height} */
+  /* opt: {values:{省份key: count}, height, onProvinceClick} */
   SC.china = function (box, opt) {
     var el = SC.pick(box);
     if (!el) return;
@@ -1535,6 +1540,57 @@ var SC = (function () {
       holder.innerHTML = '';
       holder.appendChild(svg);
       if (!any) SC.overlay(holder, opt.emptyText || '暂无数据');
+
+      /* 悬停高亮：把当前省染成淡绿，离开时还原原色。
+         淡绿不用色阶那套（那套按人数深浅），这里只要一个「看得见这省被选中」
+         的信号 —— 固定的浅绿，谁悬停都一样明显。
+
+         用 class 而不是直接改 fill 属性：CSS 规则的优先级高于 SVG 的
+         presentation attribute，所以加 class 就生效、去掉 class 就自动
+         回到原来的色值（那个色值是按人数算出来的，记在属性上）。 */
+      var hovered = null;
+      function highlight(p) {
+        if (hovered === p) return;
+        if (hovered) hovered.classList.remove('is-hover');
+        hovered = p;
+        p.classList.add('is-hover');
+      }
+      function restore() {
+        if (!hovered) return;
+        hovered.classList.remove('is-hover');
+        hovered = null;
+      }
+      svg.addEventListener('mouseover', function (e) {
+        var t = e.target;
+        if (t && t.tagName && t.tagName.toLowerCase() === 'path'
+            && t.getAttribute('id')) highlight(t);
+      });
+      /* mouseout 在「从一个省移到另一个省」时也会先触发一次（还原旧省），
+         紧接着 mouseover 再高亮新的 —— 顺序对，不会闪。
+         但 path 里的 <title>（原生 tooltip）算 path 的子节点，鼠标移到它
+         上面也会冒出 mouseout，那时不能还原 —— 用 relatedTarget 判断
+         「鼠标还在不在这个 path 里」。 */
+      svg.addEventListener('mouseout', function (e) {
+        var t = e.target;
+        if (!t || !t.tagName || t.tagName.toLowerCase() !== 'path') return;
+        var rel = e.relatedTarget;
+        if (rel && t.contains && t.contains(rel)) return;   /* 还在本省内 */
+        restore();
+      });
+      svg.addEventListener('mouseleave', restore);
+
+      /* 点击省份：回调给页面（省份列表点行是同一个动作）。
+         path 的 id 是拼音 key（zhejiang），回调时把中文省名一起带上。 */
+      if (typeof opt.onProvinceClick === 'function') {
+        svg.style.cursor = 'pointer';
+        svg.addEventListener('click', function (e) {
+          var t = e.target;
+          if (!t || !t.tagName || t.tagName.toLowerCase() !== 'path') return;
+          var id = t.getAttribute('id');
+          if (!id) return;
+          opt.onProvinceClick(SC.chinaName(t) || id, id);
+        });
+      }
     }).catch(function () {
       if (!document.body.contains(wrap)) return;
       SC.clear(el);
