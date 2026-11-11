@@ -70,7 +70,7 @@ TREE = [
             {"name": "在线活动", "icon": "fa-line-chart", "page": "mc_page_stats_activity"},
             {"name": "玩家会话", "icon": "fa-clock", "page": "mc_page_stats_sessions"},
             {"name": "地理位置", "icon": "fa-globe", "page": "mc_page_stats_geo"},
-            {"name": "性能", "icon": "fa-tachometer", "page": "mc_page_stats_perf"},
+            {"name": "性能状态", "icon": "fa-tachometer", "page": "mc_page_stats_perf"},
             {"name": "插件概览", "icon": "fa-puzzle-piece", "page": "mc_page_stats_plugins"},
         ],
     },

@@ -1,8 +1,9 @@
 <style>
 /* ===== 监控大屏布局（仪表盘专属；令牌已入 windmoon.css） ===== */
 
-/* 数据简报：一排数字，每块一条迷你折线 */
-/* 数据简报：七块带边框的小卡，数字在上、标签在下 */
+/* 数据简报：一排数字。
+   3.12.11 起不再套卡片：外层 .card（标题 + 边框 + 背景）整个去掉，七个数字
+   直接平铺在页面上。每个数字自己带个框 —— 一眼能分清谁是谁。 */
 .brief-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 12px; }
 .brief-item {
   display: flex; flex-direction: column; gap: 6px;
@@ -124,7 +125,9 @@
 .badge.muted { background: var(--surface-2); color: var(--muted); }
 .badge-dot { width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
 
-@media(max-width: 1200px){ .brief-grid { grid-template-columns: repeat(4, 1fr); } }
+@media(max-width: 1200px){
+  .brief-grid { grid-template-columns: repeat(4, 1fr); }
+}
 @media(max-width: 1024px){
   .brief-grid { grid-template-columns: repeat(3, 1fr); }
   .main-grid { grid-template-columns: 1fr; }
@@ -143,7 +146,9 @@
   .mc-sum-item + .mc-sum-item { border-top: 1px solid var(--border); border-left: 0;
     padding-left: 0; }
 }
-@media(max-width: 620px){ .brief-grid { grid-template-columns: repeat(2, 1fr); } }
+@media(max-width: 620px){
+  .brief-grid { grid-template-columns: repeat(2, 1fr); }
+}
 </style>
 
 <div class="page-head">
@@ -152,42 +157,39 @@
   </div>
 </div>
 
-<!-- ===== 1. 数据简报（MC 社区模块） ===== -->
-<div class="card" id="mc-brief-card" hidden style="margin-bottom:20px;">
-  <div class="card-head">
-    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-bar-chart"></use></svg>
-    <h3>数据简报</h3>
-  </div>
-  <div class="card-body">
-    <div class="brief-grid">
-      <div class="brief-item">
-        <div class="brief-val" id="mc-brief-players">–</div>
-        <div class="brief-lbl">总玩家数（人）</div>
-      </div>
-      <div class="brief-item">
-        <div class="brief-val on" id="mc-brief-online">–</div>
-        <div class="brief-lbl">在线玩家</div>
-      </div>
-      <div class="brief-item">
-        <div class="brief-val" id="mc-brief-bound">–</div>
-        <div class="brief-lbl">绑定数量（人）</div>
-      </div>
-      <div class="brief-item">
-        <div class="brief-val" id="mc-brief-unbound">–</div>
-        <div class="brief-lbl">未绑定数量（人）</div>
-      </div>
-      <div class="brief-item">
-        <div class="brief-val ok" id="mc-brief-servers">–</div>
-        <div class="brief-lbl">在线服务器（台）</div>
-      </div>
-      <div class="brief-item">
-        <div class="brief-val" id="mc-brief-groups">–</div>
-        <div class="brief-lbl">启用群组（个）</div>
-      </div>
-      <div class="brief-item">
-        <div class="brief-val" id="mc-brief-records">–</div>
-        <div class="brief-lbl">互通记录（条）</div>
-      </div>
+<!-- ===== 1. 数据简报（MC 社区模块） =====
+     3.12.11 起不再套在卡片里：外层的 .card（标题 + 边框 + 背景）整个去掉，
+     七个数字直接平铺在页面上 —— 一堆关键数字本来就不需要再包一层壳。
+     每个数字自己带个框（.brief-item 的边框），一眼能分清谁是谁。 -->
+<div id="mc-brief-card" hidden style="margin-bottom:20px;">
+  <div class="brief-grid">
+    <div class="brief-item">
+      <div class="brief-val" id="mc-brief-players">–</div>
+      <div class="brief-lbl">总玩家数</div>
+    </div>
+    <div class="brief-item">
+      <div class="brief-val" id="mc-brief-bound">–</div>
+      <div class="brief-lbl">绑定数量</div>
+    </div>
+    <div class="brief-item">
+      <div class="brief-val" id="mc-brief-unbound">–</div>
+      <div class="brief-lbl">未绑定数量</div>
+    </div>
+    <div class="brief-item">
+      <div class="brief-val on" id="mc-brief-online">–</div>
+      <div class="brief-lbl">在线玩家</div>
+    </div>
+    <div class="brief-item">
+      <div class="brief-val ok" id="mc-brief-servers">–</div>
+      <div class="brief-lbl">在线服务器</div>
+    </div>
+    <div class="brief-item">
+      <div class="brief-val" id="mc-brief-groups">–</div>
+      <div class="brief-lbl">启用群组</div>
+    </div>
+    <div class="brief-item">
+      <div class="brief-val" id="mc-brief-records">–</div>
+      <div class="brief-lbl">互通记录</div>
     </div>
   </div>
 </div>

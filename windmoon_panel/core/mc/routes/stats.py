@@ -144,11 +144,16 @@ def _thin(points: List[Dict[str, Any]], limit: int = MAX_POINTS) -> List[Dict[st
 # ======================================================================
 
 def _series(sids: Sequence[str], since: int, until: int,
-            bucket: str = "minute") -> List[Dict[str, Any]]:
-    """按 ts 合并各服序列：players 求和，其余字段取有值项平均。"""
+            bucket: str = "minute",
+            players_col: Optional[str] = None) -> List[Dict[str, Any]]:
+    """按 ts 合并各服序列：players 求和，其余字段取有值项平均。
+
+    players_col 透传给 `stats.metric_series`（小时/天表可选 players_avg /
+    players_max）。求和对两种口径都成立：各服的人加起来就是全服的人。
+    """
     acc: Dict[int, Dict[str, Any]] = {}
     for sid in sids:
-        for row in stats.metric_series(sid, since, until, bucket) or []:
+        for row in stats.metric_series(sid, since, until, bucket, players_col) or []:
             ts = int(row.get("ts") or 0)
             slot = acc.setdefault(ts, {"players": 0, "vals": {}})
             slot["players"] += int(row.get("players") or 0)
@@ -514,15 +519,24 @@ def _week_compare(sids: Sequence[str]) -> Dict[str, Any]:
 def api_overview():
     sids, _server = _selected()
     since, until, range_name = _range_arg("24h")
-    points = _series(sids, since, until)
+    # 「在线趋势」要按天 / 按小时两种粒度看，分桶交给后端 —— 前端只负责画柱子。
+    # 用小时表 / 天表（保留 400 天），不扫分钟表：30 天以上区间扫分钟表太慢。
+    # 取 players_max 而不是 players_avg：天表里的 avg 是全天平均（0.019 这种
+    # 小数），_series 求和时会被 int() 截成 0，图上整片空白；而且「这一天最多
+    # 多少人在线」本来也比平均值好读。
+    view = (request.args.get("view") or "day").strip()
+    if view not in ("day", "hour"):
+        view = "day"
+    trend = _series(sids, since, until, "hour" if view == "hour" else "day",
+                    "players_max")
     # 玩家概况页删掉后，它的「当前玩家数 / 趋势 / 流动」三块并进在线活动页。
     # 这里直接调 _players_base_data —— 它算的都是「截至现在」的全量口径，跟
     # 区间选择器无关，放一起算省得前端再发一次请求。
     base = _players_base_data(sids)
     return ok(
         range=range_name,
-        series=[{"ts": p["ts"], "players": p["players"], "tps": p["tps"]}
-                for p in _thin(points)],
+        view=view,
+        series=[{"ts": p["ts"], "players": p["players"]} for p in _thin(trend)],
         last7=_last7(sids),
         numbers=_overview_numbers(sids, since, until, _latest(sids)),
         weeks=_week_compare(sids),
@@ -552,48 +566,6 @@ def _day_buckets(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
             for day in sorted(buckets)]
 
 
-def _calendar_buckets(rows: Sequence[Dict[str, Any]], since: int,
-                      until: int) -> List[Dict[str, Any]]:
-    """日历视图：按天给上线玩家数，**区间内没数据的那些天也要给出来**（值为 0）。
-
-    为什么不能只给有数据的天：日历是按「区间」看的，用户选了近 7 天，
-    看到的却只有服务器恰好开着的 4 天 —— 那不叫日历，那叫残缺的图。
-    补齐之后，一眼能看出哪天没人、哪天人多。
-
-    `since` 为 0 表示「全部」：起点取**最早有会话的那天**，一样补齐中间的空天
-    （没补的话，「全部」区间看起来只有零星几天，跟「近 7 天」没区别）。
-    """
-    per_day = {b["day"]: b["unique_players"] for b in _day_buckets(rows)}
-    days = sorted(per_day)
-    if not days:
-        return []
-    first = stats.day_of(since) if since else days[0]
-    last = stats.day_of(until)
-    if last < first:
-        last = first
-    out = []
-    day = first
-    while day <= last:
-        out.append({"ts": day, "value": per_day.get(day, 0)})
-        day += 86400
-    return out
-
-
-def _hour_buckets(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    buckets: Dict[int, Dict[str, Any]] = {}
-    for row in rows:
-        hour = datetime.datetime.fromtimestamp(int(row.get("start_ts") or 0)).hour
-        slot = buckets.setdefault(hour, {"uuids": set(), "playtime": 0, "sessions": 0})
-        uuid = str(row.get("player_uuid") or "")
-        if uuid:
-            slot["uuids"].add(uuid)
-        slot["playtime"] += int(row.get("playtime") or 0)
-        slot["sessions"] += 1
-    return [{"hour": h, "unique_players": len(buckets[h]["uuids"]),
-             "playtime": buckets[h]["playtime"], "sessions": buckets[h]["sessions"]}
-            for h in sorted(buckets)]
-
-
 def _activity_block(sids: Sequence[str], seconds: int) -> Dict[str, Any]:
     now = stats.now()
     since = now - seconds
@@ -614,31 +586,11 @@ def _activity_block(sids: Sequence[str], seconds: int) -> Dict[str, Any]:
 
 def api_activity():
     sids, _server = _selected()
-    view = (request.args.get("view") or "day").strip()
     since, until, range_name = _range_arg("30d")
     facts = _session_facts(sids, since, until)
-    rows = facts["rows"]
-
-    if view == "hour":
-        series: List[Dict[str, Any]] = _hour_buckets(rows)
-    elif view == "calendar":
-        series = _calendar_buckets(rows, since, until)
-    elif view == "punch":
-        cells: Dict[Tuple[int, int], int] = {}
-        for row in rows:
-            stamp = datetime.datetime.fromtimestamp(int(row.get("start_ts") or 0))
-            key = (stamp.weekday(), stamp.hour)
-            cells[key] = cells.get(key, 0) + 1
-        series = [{"weekday": k[0], "hour": k[1], "count": v}
-                  for k, v in sorted(cells.items())]
-    else:
-        view = "day"
-        series = _day_buckets(rows)
-
     return ok(
-        view=view,
         range=range_name,
-        series=series,
+        series=_day_buckets(facts["rows"]),
         numbers={
             "30d": _activity_block(sids, 30 * 86400),
             "7d": _activity_block(sids, 7 * 86400),

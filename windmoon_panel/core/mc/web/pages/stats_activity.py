@@ -8,12 +8,14 @@
 3.12.10 起「玩家概况」页删了，它的「当前玩家数」「玩家趋势」两块并进这一页：
 数据从 `/overview` 接口一起取，前端不再单独发请求。
 
-这一页的内容：此刻的实时数字、当前玩家数（五档分组）、玩家趋势、在线趋势折线、
-近 7 天汇总、近 7 天对比前 7 天、四种视图的分布图、区间概况表。
+这一页的内容：此刻的实时数字、当前玩家数（五档分组）、近 7 天汇总、
+玩家趋势（在线趋势柱状图 + 时长/流动磁贴）、近 7 天对比前 7 天、
+每日游戏时长柱状图、区间概况表。
 
 用两个接口：
-- `/api/mc/admin/stats/overview` —— 此刻 + 当前玩家数 + 趋势 + 近 7 天 + 对比（不随区间变）
-- `/api/mc/admin/stats/activity` —— 分布视图 + 区间概况（随区间变）
+- `/api/mc/admin/stats/overview` —— 此刻 + 当前玩家数 + 趋势 + 近 7 天 + 对比
+  + 在线趋势（按天/按小时分桶，随 `view` 变）
+- `/api/mc/admin/stats/activity` —— 每日游戏时长 + 区间概况（随区间变）
 """
 
 from ..kit import card, seg
@@ -31,14 +33,22 @@ _JS = r"""
 
   /* ---------------- 概览：此刻 ---------------- */
 
+  /* 峰值磁贴的标签带上时间：改成「48 小时峰值（11-11 14:53）」一行，
+     值单独一行。原来时间是塞在值下面的小字，两个数字挨着看容易连读成
+     「3人 11-11 14:53」，反而认不出哪个是人数。 */
+  function peakLabel(name, ts) {
+    var t = fmtTime(ts);
+    return t ? (name + '（' + t + '）') : name;
+  }
+
   function renderNow(n) {
     n = n || {};
     var lp = n.last_peak || {}, bp = n.best_peak || {};
     tiles('mc-ov-now', [
       ['当前在线', K.esc(f(n.online, 0, '人'))],
       ['活跃玩家', K.esc(f(n.regular_players, 0, '人'))],
-      ['48 小时峰值', K.esc(f(lp.value, 0, '人')), fmtTime(lp.ts)],
-      ['历史最高在线', K.esc(f(bp.value, 0, '人')), fmtTime(bp.ts)],
+      [peakLabel('48 小时峰值', lp.ts), K.esc(f(lp.value, 0, '人'))],
+      [peakLabel('历史最高在线', bp.ts), K.esc(f(bp.value, 0, '人'))],
       ['累计玩家数', K.esc(f(n.total_players, 0, '人'))],
       ['已运行时长', K.esc(fmtSec(n.uptime))],
       ['上线次数', K.esc(f(n.sessions, 0))],
@@ -60,38 +70,44 @@ _JS = r"""
     }
   }
 
-  /* ---------------- 概览：在线趋势 ---------------- */
+  /* ---------------- 概览：在线趋势（柱状图） ----------------
 
-  function pointsOf(series, key) {
-    var out = [];
-    for (var i = 0; i < series.length; i++) {
-      var y = (series[i] || {})[key];
-      if (!isNum(y)) continue;
-      out.push({ x: Number(series[i].ts), y: Number(y) });
-    }
-    return out;
+     原来是折线。折线在小屏幕上还行，但这图大部分时间只有十几个点，
+     中间停机的空档会把线拉成一条长斜线，看不出「哪天人多」；柱子一眼
+     就能比高低。粒度由右上角的按天 / 按小时切换，后端分好桶再回来。
+
+     按小时跨多天时标签带上日期（「11-10 14:00」），否则 7 天区间里
+     同一个「14:00」会出现 7 次，去重后只剩零星几个标签，看不出是哪天。 */
+
+  function hourLabel(ts, multi) {
+    var d = new Date(Number(ts) * 1000);
+    if (isNaN(d.getTime())) return '';
+    var hm = pad2(d.getHours()) + ':00';
+    return multi ? (pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + hm) : hm;
   }
 
-  /* 单张折线，画法跟性能页的小图一致：一条线、一个单位、4 条横向刻度
-
-     高度用 'fill'（撑满卡片）而不是写死像素：这一行的卡片高度是由右边
-     「近 7 天」那几个磁贴决定的（grid 默认 stretch，两列一样高），图写死
-     高度就会在卡片下方留一大片空白。 */
-  function drawTrend(d, range) {
+  function drawOnline(d) {
     var box = document.getElementById('mc-ov-players');
     if (!box) return;
     if (!scReady()) { noChart(box); return; }
-    var pts = pointsOf((d && d.series) || [], 'players');
-    SC.line(box, {
-      series: [{ name: '在线玩家', points: pts, color: 'var(--primary)' }],
+    var rows = (d && d.series) || [];
+    var multi = rows.length > 1 &&
+      dayLabel(rows[0].ts) !== dayLabel(rows[rows.length - 1].ts);
+    var labels = [], vals = [];
+    for (var i = 0; i < rows.length; i++) {
+      labels.push(state.view === 'hour'
+        ? hourLabel(rows[i].ts, multi)
+        : dayLabel(rows[i].ts));
+      vals.push(Number(rows[i].players || 0));
+    }
+    /* 按天看一周只有 7 根柱子，默认 240 的高度会显得又矮又胖；190 更紧凑 */
+    SC.bars(box, {
+      labels: labels,
+      values: vals,
       unit: '人',
-      height: 'fill',
-      yTicks: 4,
-      yInt: true,
-      /* 数据点是按小时的，中间有 29 小时的停机空档。不断开的话折线会从
-         停机前一路连到停机后，看着像在线人数暴跌 —— 其实那段压根没数据。 */
-      gapFactor: 3,
-      xLabels: pts.map(function (p) { return axisLabel(p.x, range); })
+      height: 190,
+      color: 'var(--primary)',
+      yInt: true
     });
   }
 
@@ -134,13 +150,16 @@ _JS = r"""
       var w = maxv ? (n / maxv * 100) : 0;
       rowsHtml +=
         '<div class="row items-center gap-2" style="padding:7px 0;border-top:1px solid var(--border)">' +
-          '<span class="text-sm" style="width:74px;flex:none">' + K.esc(String(labels[gi])) + '</span>' +
+          /* 标签右对齐：各种字数的标签到进度条的距离一样宽 */
+          '<span class="text-sm" style="width:74px;flex:none;text-align:right">' +
+            K.esc(String(labels[gi])) + '</span>' +
           '<span style="flex:1 1 auto;height:8px;border-radius:4px;background:var(--border);overflow:hidden">' +
             '<i style="display:block;height:100%;width:' + w.toFixed(1) + '%;background:' +
               groupColor(gi) + '"></i>' +
           '</span>' +
-          '<b class="text-sm" style="width:38px;flex:none;text-align:right">' + K.esc(f(n, 0)) + '</b>' +
-          '<span class="hint" style="width:48px;flex:none;text-align:right">' +
+          /* 人数、百分比左对齐：位数不同的数字起点一样，条尾到数字的缝一样宽 */
+          '<b class="text-sm" style="width:40px;flex:none;text-align:left">' + K.esc(f(n, 0)) + '</b>' +
+          '<span class="hint" style="width:56px;flex:none;text-align:left">' +
             K.esc(pct.toFixed(1) + '%') + '</span>' +
         '</div>';
     }
@@ -251,96 +270,28 @@ _JS = r"""
       '</thead><tbody>' + bodyHtml + '</tbody></table></div>';
   }
 
-  /* ---------------- 活动：分布 ---------------- */
+  /* ---------------- 活动：每日游戏时长 ----------------
+     原来「分布」卡里并排放两张图（上线玩家数 + 游戏时长），还带按天/按小时
+     切换。上线玩家数和上面「近 7 天」的磁贴重复，按小时那套现在归「在线趋势」
+     了，所以只留下这张按天的游戏时长柱状图。 */
 
-  var VIEWS = {
-    day:      { t1: '每日上线玩家数', u1: '人', t2: '每日游戏时长', u2: '小时' },
-    hour:     { t1: '时段分布（上线玩家数）', u1: '人' },
-    calendar: { t1: '每日活跃日历', u1: '人' },
-    punch:    { t1: '上线时间分布（星期 × 小时）', u1: '次' }
-  };
-
-  function setTitles(view) {
-    var cfg = VIEWS[view] || VIEWS.day;
-    var t1 = document.getElementById('mc-av-t1');
-    var u1 = document.getElementById('mc-av-u1');
-    if (t1) t1.textContent = cfg.t1;
-    if (u1) u1.textContent = cfg.u1;
-    var box2 = document.getElementById('mc-av-wrap2');
-    if (box2) box2.hidden = !cfg.t2;
-    /* 只有一张图的时候（日历 / 热力图），它要铺满整行 —— 否则右边空一半 */
-    var grid = document.getElementById('mc-av-grid');
-    if (grid) grid.style.gridTemplateColumns = cfg.t2 ? '' : 'minmax(0,1fr)';
-    if (cfg.t2) {
-      var t2 = document.getElementById('mc-av-t2');
-      var u2 = document.getElementById('mc-av-u2');
-      if (t2) t2.textContent = cfg.t2;
-      if (u2) u2.textContent = cfg.u2;
-    }
-  }
-
-  function drawActivity(view, series) {
+  function drawPlaytime(series) {
+    var box = document.getElementById('mc-av-playtime');
+    if (!box) return;
+    if (!scReady()) { noChart(box); return; }
     series = series || [];
-    setTitles(view);
-    var box1 = document.getElementById('mc-av-chart1');
-    var box2 = document.getElementById('mc-av-chart2');
-    if (!box1) return;
-
-    if (!scReady()) { noChart(box1); if (box2) noChart(box2); return; }
-
-    if (view === 'calendar') {
-      var days = [];
-      for (var i = 0; i < series.length; i++) {
-        days.push({ ts: Number(series[i].ts), value: Number(series[i].value || 0) });
-      }
-      SC.calendar(box1, { days: days, height: 190, unit: ' 人' });
-      if (box2) { box2.innerHTML = ''; }
-      return;
+    var labels = [], hours = [];
+    for (var i = 0; i < series.length; i++) {
+      labels.push(dayLabel(series[i].day));
+      hours.push(Number(series[i].playtime || 0) / 3600);
     }
-
-    if (view === 'punch') {
-      var cells = [];
-      for (var j = 0; j < series.length; j++) {
-        cells.push({
-          weekday: Number(series[j].weekday), hour: Number(series[j].hour),
-          count: Number(series[j].count || 0)
-        });
-      }
-      SC.punch(box1, { cells: cells, height: 200 });
-      if (box2) { box2.innerHTML = ''; }
-      return;
-    }
-
-    if (view === 'hour') {
-      /* 补全 24 格：后端只给「有会话的小时」，缺的是真没人，补 0 */
-      var byHour = {};
-      for (var k = 0; k < series.length; k++) {
-        byHour[Number(series[k].hour)] = Number(series[k].unique_players || 0);
-      }
-      var hl = [], hv = [];
-      for (var h = 0; h < 24; h++) {
-        hl.push(h + '时');
-        hv.push(byHour[h] || 0);
-      }
-      SC.bars(box1, { labels: hl, values: hv, unit: '人', height: 200, color: 'var(--primary)',
-                      yInt: true });
-      if (box2) box2.innerHTML = '';
-      return;
-    }
-
-    /* day */
-    var labels = [], players = [], hours = [];
-    for (var m = 0; m < series.length; m++) {
-      labels.push(dayLabel(series[m].day));
-      players.push(Number(series[m].unique_players || 0));
-      hours.push(Number(series[m].playtime || 0) / 3600);
-    }
-    SC.bars(box1, { labels: labels, values: players, unit: '人', height: 200,
-                    color: 'var(--primary)', yInt: true });
-    if (box2) {
-      SC.bars(box2, { labels: labels, values: hours, unit: ' 小时', height: 200,
-                      color: 'var(--ok)' });
-    }
+    SC.bars(box, {
+      labels: labels,
+      values: hours,
+      unit: ' 小时',
+      height: 200,
+      color: 'var(--ok)'
+    });
   }
 
   /* ---------------- 活动：区间概况表 ---------------- */
@@ -379,12 +330,12 @@ _JS = r"""
   /* ---------------- 取数 ---------------- */
 
   function loadActivity() {
-    return K.get(ACTIVITY_API, { server: state.server, range: state.range, view: state.view })
+    return K.get(ACTIVITY_API, { server: state.server, range: state.range })
       .then(function (res) {
         if (!K.page()) return;
         if (!res.ok) { failed('活动数据', res); return; }
         var d = res.data || {};
-        drawActivity(d.view || state.view, d.series);
+        drawPlaytime(d.series);
         renderBlocks(d.numbers);
       }).catch(function (err) {
         if (K.page()) WM.toast((err && err.message) || '活动数据读取失败', 'danger');
@@ -392,13 +343,13 @@ _JS = r"""
   }
 
   function loadOverview() {
-    return K.get(OVERVIEW_API, { server: state.server, range: state.range })
+    return K.get(OVERVIEW_API, { server: state.server, range: state.range, view: state.view })
       .then(function (res) {
         if (!K.page()) return;
         if (!res.ok) { failed('概览数据', res); return; }
         var o = res.data || {};
         renderNow(o.numbers);
-        drawTrend(o, state.range);
+        drawOnline(o);
         drawCurrent(o);
         drawTrends(o);
         renderLast7(o.last7);
@@ -424,9 +375,10 @@ _JS = r"""
     state.range = v || '7d';
     loadAll();
   });
-  K.segs('mc-av-view', function (v) {
+  /* 粒度只影响「在线趋势」那张图，活动概况（区间表）和每日时长不用重取 */
+  K.segs('mc-ov-view', function (v) {
     state.view = v || 'day';
-    loadActivity();
+    loadOverview();
   });
 
   /* ================= 启动 ================= */
@@ -439,37 +391,27 @@ _JS = r"""
 """
 
 
-def _chart_box(cid: str, title: str, unit: str, *, wrap_id: str = "",
-               title_id: str = "", unit_id: str = "", fill: bool = False) -> str:
-    """一张图的外壳。三个 id 都给了就允许 JS 改标题（切视图时用）。
-
-    fill=True：外壳跟着卡片一起长高，图撑满剩下的空间（不写死高度）。
-    """
+def _chart_box(cid: str, title: str, unit: str) -> str:
+    """一张图的外壳：左上标题、右上单位、下面画布。"""
     return (
-        '<div%s class="chart-box%s" style="border:1px solid var(--border);'
-        'border-radius:10px;padding:10px 12px;min-width:0%s">'
+        '<div class="chart-box" style="border:1px solid var(--border);'
+        'border-radius:10px;padding:10px 12px;min-width:0">'
         '<div class="row between items-center" style="margin-bottom:4px;gap:8px">'
-        '<b class="text-sm" style="min-width:0"%s>%s</b>'
-        '<span class="text-xs muted shrink-0"%s>%s</span>'
+        '<b class="text-sm" style="min-width:0">%s</b>'
+        '<span class="text-xs muted shrink-0">%s</span>'
         '</div>'
         '<div id="%s"></div>'
-        '</div>' % (
-            (' id="%s"' % wrap_id) if wrap_id else "",
-            " chart-box--fill" if fill else "",
-            ";display:flex;flex-direction:column;height:100%" if fill else "",
-            (' id="%s"' % title_id) if title_id else "", title,
-            (' id="%s"' % unit_id) if unit_id else "", unit,
-            cid)
+        '</div>' % (title, unit, cid)
     )
 
 
 def get_html() -> str:
-    # 视图按钮放在「分布」卡片的卡头里（只有那张图会跟着视图变）；
+    # 粒度按钮跟「在线趋势」绑在一起，所以放在那张卡的卡头右上角
+    # （按天 / 按小时，跟原「分布」卡的开关同一个位置和样式）。
     # 区间按钮跟服务器选择器并排放页面右上角（性能页也是这个排法）：
-    # 区间同时管着概览和分布两半页，放页头才不用滚回上面来切。
-    view_seg = seg([("day", "按天"), ("hour", "按小时"), ("calendar", "日历"),
-                    ("punch", "热力图")],
-                   "视图", on="day", box_id="mc-av-view")
+    # 区间同时管着上半页和下半页，放页头才不用滚回上面来切。
+    view_seg = seg([("day", "按天"), ("hour", "按小时")],
+                   "粒度", on="day", box_id="mc-ov-view")
     range_seg = seg([("12h", "12 小时"), ("24h", "24 小时"), ("7d", "7 天"),
                       ("30d", "30 天"), ("all", "全部")],
                      "统计区间", on="7d", box_id="mc-av-seg")
@@ -478,30 +420,27 @@ def get_html() -> str:
     body += (
         '<div id="mc-ov-stale" class="hint" style="margin:-4px 0 12px" hidden></div>'
         + card("此刻", "", icon="dashboard", body_id="mc-ov-now")
-        # 「当前玩家数」「玩家趋势」原来在「玩家概况」页，那页删了，两块搬过来。
-        # 两列并排：左边五条横条，右边六个磁贴，高度差不多齐。
+        # 「近 7 天」从原来「在线趋势」旁边挪上来，跟「当前玩家数」并排：
+        # 两列都是「一眼看完的汇总」，高度也接近。
         + '<div class="grid cols-2" style="gap:12px">'
         + card("当前玩家数", "",
                icon="bar-chart", body_id="mc-ov-current")
-        + card("玩家趋势", "",
-               icon="line-chart", body_id="mc-ov-trends")
-        + '</div>'
-        + '<div class="grid split-r" style="gap:12px">'
-        + card("在线趋势", "",
-               icon="line-chart",
-               body=_chart_box("mc-ov-players", "在线玩家", "人", fill=True),
-               cls="card--stretch")
         + card("近 7 天", "", icon="calendar", body_id="mc-ov-last7")
         + '</div>'
+        # 「在线趋势」和「玩家趋势」并成一张大卡：图在上面、六个磁贴跟在
+        # 图下面。原来两卡并排时，图的高度得由右边磁贴撑，一换区间就留白。
+        + card("玩家趋势", "",
+               icon="line-chart", actions=view_seg,
+               body=_chart_box("mc-ov-players", "在线玩家峰值", "人")
+                    + '<div id="mc-ov-trends" style="margin-top:14px;'
+                      'padding-top:14px;border-top:1px solid var(--border)"></div>')
+        # 左宽右窄：左边是主图（每日游戏时长），右边对比表的数字列窄一点就够。
+        + '<div class="grid split-r" style="gap:12px">'
+        + card("每日游戏时长", "", icon="bar-chart",
+               actions='<span class="text-xs muted">小时</span>',
+               body='<div id="mc-av-playtime"></div>')
         + card("近 7 天对比前 7 天", "", icon="bar-chart", body_id="mc-ov-weeks")
-        + card(
-            "分布", "",
-            icon="bar-chart", actions=view_seg,
-            body='<div class="grid cols-2" id="mc-av-grid" style="gap:12px">%s%s</div>' % (
-                _chart_box("mc-av-chart1", "每日上线玩家数", "人",
-                           wrap_id="mc-av-wrap1", title_id="mc-av-t1", unit_id="mc-av-u1"),
-                _chart_box("mc-av-chart2", "每日游戏时长", "小时",
-                           wrap_id="mc-av-wrap2", title_id="mc-av-t2", unit_id="mc-av-u2")))
+        + '</div>'
         + card("活跃概况", "", icon="tachometer", body_id="mc-av-blocks")
     )
 

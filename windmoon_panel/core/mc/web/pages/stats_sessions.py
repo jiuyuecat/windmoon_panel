@@ -140,7 +140,6 @@ _JS = r"""
       tile('新增玩家', f(ins.new_players, 0, '人'), '区间内第一次进服') +
       tile('会话数', f(ins.sessions, 0)) +
       tile('游戏时长', fmtSec(ins.playtime)) +
-      tile('人均时长', fmtSec(ins.avg_playtime), '按上线玩家平均') +
       tile('挂机时长', fmtSec(ins.afk) + (isNum(ins.afk_pct) ? ' (' + ins.afk_pct.toFixed(2) + '%)' : '')) +
       tile('服务器在线天数',
            (td ? od + ' / ' + td + ' 天' : '–') +
@@ -175,21 +174,25 @@ _JS = r"""
     SES.page = Math.min(Math.max(1, page), pages);
     var slice = rows.slice((SES.page - 1) * SES_PAGE, SES.page * SES_PAGE);
 
-    var head = '<tr><th>玩家</th><th>开始时间</th><th class="right">时长</th>' +
-               '<th class="right">挂机</th><th>世界</th><th>服务器</th></tr>';
+    var cols = '<colgroup>' +
+      '<col style="width:24%"><col style="width:15%"><col style="width:11%">' +
+      '<col style="width:10%"><col style="width:9%"><col style="width:31%">' +
+      '</colgroup>';
+    var head = '<tr><th>玩家</th><th>开始时间</th><th>时长</th>' +
+               '<th>挂机</th><th>世界</th><th>服务器</th></tr>';
     var body = slice.map(function (r) {
       var open = !Number(r.end);
       return '<tr>' +
         '<td><b>' + K.esc(r.name || '–') + '</b></td>' +
         '<td class="mono text-sm">' + K.esc(fmtTs(r.start)) + (open ? ' <span class="badge badge--ok">在线</span>' : '') + '</td>' +
-        '<td class="right">' + K.esc(fmtSec(r.duration)) + '</td>' +
-        '<td class="right">' + K.esc(fmtSec(r.afk)) + '</td>' +
+        '<td>' + K.esc(fmtSec(r.duration)) + '</td>' +
+        '<td>' + K.esc(fmtSec(r.afk)) + '</td>' +
         '<td>' + K.esc(r.world || '未知') + '</td>' +
         '<td class="text-sm muted">' + K.esc(r.server_name || '') + '</td>' +
       '</tr>';
     }).join('');
-    box.innerHTML = '<div class="table-wrap"><table class="table">' +
-      '<thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>';
+    box.innerHTML = '<div class="table-wrap"><table class="table ses-table">' +
+      cols + '<thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>';
 
     var foot = document.getElementById('mc-ses-count');
     if (!foot) return;
@@ -313,6 +316,22 @@ _JS = r"""
 """
 
 
+_CSS = r"""
+/* 会话列表：时长、挂机改成左对齐（原来右对齐，数字看着飘在列中间）。
+   列宽用固定布局 + colgroup 分配 —— 之前是自动布局，浏览器把多出来的宽度
+   按比例摊给每一列，「开始时间」列被撑得很宽，「时长」被推到中间偏右，
+   数字和标题离得远，看着像两个不相干的表格。 */
+.ses-table { table-layout: fixed; }
+.ses-table th, .ses-table td {
+  padding: 11px 10px;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.ses-table th:nth-child(3), .ses-table td:nth-child(3) { padding-left: 0; }
+.ses-table th:nth-child(4), .ses-table td:nth-child(4) { padding-left: 0; }
+.ses-table td:first-child b { font-weight: 600; }
+"""
+
+
 def get_html() -> str:
     body = page_head("玩家会话", actions=SERVER_SELECT_HTML)
     body += (
@@ -338,5 +357,5 @@ def get_html() -> str:
                icon="globe", body_id="mc-ses-worlds")
     )
 
-    return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
-        STATS_CSS, body, STATS_JS, _JS)
+    return '<div id="mc-root"><style>%s%s</style>%s<script>%s%s</script></div>' % (
+        STATS_CSS, _CSS, body, STATS_JS, _JS)

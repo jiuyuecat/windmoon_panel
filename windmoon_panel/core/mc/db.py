@@ -36,7 +36,7 @@ import threading
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 # ---- 由 main.init() 注入 ----
 _DB_PATH: Optional[str] = None
@@ -1776,17 +1776,6 @@ def hourly_activity(server_id: str, since: int, until: Optional[int] = None) -> 
         return [dict(r) for r in rows]
 
     return _exec_read(_run) or []
-
-def punchcard(server_id: str, since: int, until: Optional[int] = None) -> List[Dict[str, int]]:
-    """登录时间散点：星期 × 小时（本地时区）。SQLite 不认时区，所以在 Python 里分桶。"""
-    until = int(until or now())
-    rows = sessions_between(server_id, since, until, limit=200000)
-    out: Dict[Tuple[int, int], int] = {}
-    for s in rows:
-        d = datetime.fromtimestamp(int(s["start_ts"]))
-        key = (d.weekday(), d.hour)     # 0=周一
-        out[key] = out.get(key, 0) + 1
-    return [{"weekday": k[0], "hour": k[1], "count": v} for k, v in sorted(out.items())]
 
 def session_stats(server_id: str, since: int, until: Optional[int] = None) -> Dict[str, Any]:
     until = int(until or now())

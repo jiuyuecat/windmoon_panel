@@ -534,8 +534,13 @@ def _series_from_metric(conn, table: str, ts_col: str, server_id: str,
 
 
 def metric_series(server_id: str, since: int, until: Optional[int] = None,
-                  bucket: str = "minute") -> List[Dict[str, Any]]:
-    """按粒度取指标序列。bucket: minute / hour / day，自动选合适的表。"""
+                  bucket: str = "minute",
+                  players_col: Optional[str] = None) -> List[Dict[str, Any]]:
+    """按粒度取指标序列。bucket: minute / hour / day，自动选合适的表。
+
+    players_col 只对小时/天表有意义（默认 players_avg）：想画「峰值」就传
+    players_max。分钟表没有这个选择，列本身就叫 players。
+    """
     until = int(until or now())
     if bucket == "minute" and until - since > 2 * 86400:
         bucket = "hour"
@@ -544,11 +549,11 @@ def metric_series(server_id: str, since: int, until: Optional[int] = None,
     if bucket == "day":
         return _exec_read(lambda c: _series_from_metric(
             c, "server_metric_day", "day", server_id, day_of(since), day_of(until),
-            players_col="players_avg"))
+            players_col=players_col or "players_avg"))
     if bucket == "hour":
         return _exec_read(lambda c: _series_from_metric(
             c, "server_metric_hour", "hour", server_id, hour_of(since), hour_of(until),
-            players_col="players_avg"))
+            players_col=players_col or "players_avg"))
     return _exec_read(lambda c: _series_from_metric(
         c, "server_metric", "minute", server_id, since, until))
 

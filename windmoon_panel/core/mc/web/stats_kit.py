@@ -10,14 +10,13 @@
     return '<div id="mc-root"><style>%s</style>%s<script>%s</script></div>' % (
         STATS_CSS, body, STATS_JS)
 
-JS 侧在全局（或页面 IIFE 内）定义一个 `SC` 对象，提供七种图：
+JS 侧在全局（或页面 IIFE 内）定义一个 `SC` 对象，提供六种图：
 
     SC.line(box, {series:[{name, points:[{x,y}], color}], yMax, yTicks, xLabels, unit, height})
     SC.bars(box, {labels, values, color, colors, unit, height, yInt, showValues})
     SC.stacked(box, {labels, series:[{name, values, color}], height})
     SC.pie(box, {items:[{label, value, color}], height})
-    SC.calendar(box, {days:[{ts, value}], weeks, height})
-    SC.punch(box, {cells:[{weekday, hour, count}], height})
+    SC.calMonth(box, {cells:[{ts, inMonth, value, selected, today}], weeks})
     SC.china(box, {values:{省份key: count}, height})
 
 设计要点（为什么这么写）：
@@ -26,7 +25,7 @@ JS 侧在全局（或页面 IIFE 内）定义一个 `SC` 对象，提供七种�
    容器，只能 `preserveAspectRatio="none"`，于是 SVG 里的 `<text>` 会被
    非等比拉伸成一团糊。所以这三个图的 SVG 只画线条和色块，坐标轴文字用绝对定位
    的 HTML `<span>` 铺在 `.sc-layer` 上 —— 字号永远是 11px，怎么拉都不变形。
-   饼图 / 日历 / 打卡 / 地图则反过来用 `meet`（几何不能变形），文字留在 SVG 里
+   饼图 / 地图则反过来用 `meet`（几何不能变形），文字留在 SVG 里
    也是清晰的。
 2. **颜色只用 CSS 变量**（`--primary / --ok / --warn / --danger / --muted /
    --surface-2 / --border-strong / --chart-*`）。全文件唯一写死的颜色是地图
@@ -209,51 +208,6 @@ STATS_CSS = r"""
 .sc-mcal-cell.is-today { border-color: var(--primary); border-width: 1.5px; }
 .sc-mcal-cell.is-on { border-color: var(--primary); border-width: 2px;
                       box-shadow: 0 0 0 2px var(--primary) inset; }
-
-/* 日历贡献图（在线活动页）：行 = 周，列 = 星期，7 列铺满容器宽度。
-   和会话页的月历（SC.calMonth）一样走 HTML table —— 表格天然横向铺满，
-   格子是正方形，格子里写日期数字也清晰；SVG 那种「列 = 周」的贡献图在
-   数据只有几天时会缩成左边一条窄带，右边全是空白。 */
-.sc-dcal { width: 100%; border-collapse: separate; border-spacing: 3px; table-layout: fixed; }
-.sc-dcal th { font-size: 11px; font-weight: 500; color: var(--sc-text2);
-              padding: 2px 0 4px; text-align: center; }
-.sc-dcal th.sc-dcal-sun { color: var(--ok); }
-.sc-dcal td { padding: 0; vertical-align: top; }
-/* 月份标签行：跨月时插一行占位 */
-.sc-dcal-month td { padding: 6px 0 2px; font-size: 11px; font-weight: 600;
-                     color: var(--sc-text2); }
-/* 格子用 aspect-ratio 保持正方形：宽度由 table 均分，高度跟着宽度走。
-   没有 aspect-ratio 时格子是扁的（宽 175 高 46），一排长条不像日历。
-   格子边长上限由 JS 算（表格最大宽度 = 7 × 边长），所以这里不再限高。 */
-.sc-dcal-cell { position: relative; display: flex; flex-direction: column;
-                align-items: center; justify-content: center;
-                aspect-ratio: 1 / 1; min-height: 42px;
-                border-radius: 6px;
-                font-size: 12px; color: var(--text);
-                border: 1px solid var(--border-strong); background: transparent;
-                transition: border-color .12s ease; }
-.sc-dcal-cell:hover { border-color: var(--primary); }
-.sc-dcal-cell.is-out { color: var(--muted); opacity: .4; }
-.sc-dcal-cell.is-today { border-color: var(--primary); border-width: 1.5px; }
-/* 人数标在格子右下角，日期数字在正中 —— 别叠在一起。
-   格子底色是深浅不一的绿色，角标用固定颜色在最深的格子上会看不清，
-   所以给格子加 data-deep 标记，深色格子里角标换成白字。 */
-.sc-dcal-num { position: absolute; right: 4px; bottom: 2px; font-size: 10px;
-               font-weight: 600; color: var(--text-2, var(--muted)); }
-.sc-dcal-cell[data-deep="1"] .sc-dcal-num { color: #fff; }
-.sc-dcal-cell[data-deep="1"] { color: #fff; }
-.sc-dcal-cell.is-on { border-color: var(--primary); border-width: 2px;
-                      box-shadow: 0 0 0 2px var(--primary) inset; }
-
-/* 日历 / 打卡网格 */
-.sc-grid-svg { display: block; width: 100%; }
-.sc-cell { stroke: var(--border-strong); stroke-width: .5; }
-.sc-cell:hover { stroke: var(--primary); stroke-width: 1; }
-.sc-grid-text { font-size: 9px; fill: var(--sc-text2); }
-.sc-legend-cells { display: flex; align-items: center; gap: 4px; margin-top: 6px;
-                   font-size: 11px; color: var(--sc-text2); }
-.sc-legend-cells i { width: 11px; height: 11px; border-radius: 2px; display: inline-block;
-                     border: 1px solid var(--border-strong); }
 """
 
 
@@ -1151,146 +1105,10 @@ var SC = (function () {
     }), true);
   };
 
-  /* ---------------- 8. 日历贡献图 ---------------- */
-
   var WEEK_CN = ['一', '二', '三', '四', '五', '六', '日'];
-  var DAY_MS = 86400000;
-
-  function dayStart(ts) {
-    var d = new Date(ts * 1000);
-    d.setHours(0, 0, 0, 0);
-    return d;
-  }
-  function dayKey(d) { return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
-
-  /* opt: {days:[{ts, value}], weeks, height} */
-  SC.calendar = function (box, opt) {
-    var el = SC.pick(box);
-    if (!el) return;
-    opt = opt || {};
-    var days = (opt.days || []).filter(function (d) { return d && d.ts; });
-    if (!days.length) {
-      SC.emptyInto(el, opt.height || 150, opt.emptyText);
-      return;
-    }
-
-    /* 按本地「天」聚合（面板时区，ts 是 unix 秒） */
-    var byDay = {}, minD = null, maxD = null, i;
-    days.forEach(function (d) {
-      var key = dayStart(d.ts);
-      var k = dayKey(key);
-      byDay[k] = (byDay[k] || 0) + (Number(d.value) || 0);
-      if (!minD || key < minD) minD = key;
-      if (!maxD || key > maxD) maxD = key;
-    });
-    /* 起点对齐到 min 那一天所在周的周一 */
-    var start = new Date(minD.getTime());
-    var off = (start.getDay() + 6) % 7;          // 0=周一
-    start.setDate(start.getDate() - off);
-    /* 终点对齐到 max 那一天所在周的周日 —— 少这一步会漏掉最后一周 */
-    var end = new Date(maxD.getTime());
-    end.setDate(end.getDate() + (6 - ((end.getDay() + 6) % 7)));
-
-    var spanDays = Math.round((end - start) / DAY_MS) + 1;
-    var weeks = Number(opt.weeks) > 0 ? Math.floor(Number(opt.weeks))
-      : Math.ceil(spanDays / 7);
-    weeks = Math.max(1, Math.min(53, weeks));
-
-    var max = SC.maxOf(Object.keys(byDay).map(function (k) { return byDay[k]; }));
-    var todayTs = dayStart(Math.floor(Date.now() / 1000)).getTime();
-
-    SC.clear(el);
-    var wrap = SC.el('div', 'sc-wrap');
-    el.appendChild(wrap);
-
-    /* 用 table 而不是 SVG：7 列固定横向铺满容器，格子是正方形，
-       格子里的日期数字清晰。SVG 那种「列 = 周」的贡献图在数据只有几天时
-       只会画出一两列，缩在左边一条窄带里。
-
-       表格最大宽度 = 7 × 格子边长上限（76px）。不限的话容器一宽，
-       7 列均分下来每列 175px，格子跟着变成一排 175×175 的方块，一屏放不下
-       几行。限宽之后表格居中，多出来的空间留在两侧。 */
-    var MAX_CELL = 76;
-    var availW = el.clientWidth || 640;
-    var tblW = Math.min(availW, 7 * (MAX_CELL + 6));
-    var table = SC.el('table', 'sc-dcal');
-    table.style.maxWidth = tblW + 'px';
-    table.style.margin = '0 auto';
-    var thead = SC.el('thead');
-    var hrow = SC.el('tr');
-    WEEK_CN.forEach(function (n) {
-      var th = SC.el('th', null, '周' + n);
-      if (n === '日') th.className = 'sc-dcal-sun';
-      hrow.appendChild(th);
-    });
-    thead.appendChild(hrow);
-    table.appendChild(thead);
-
-    var tbody = SC.el('tbody');
-    var lastMonth = -1;
-    for (var w = 0; w < weeks; w++) {
-      /* 跨月就在这一行上方插一条月份标签 —— 表格没有 SVG 那种浮动标签，
-         只能占一行。 */
-      var firstDay = new Date(start.getTime() + w * 7 * DAY_MS);
-      if (firstDay.getMonth() !== lastMonth) {
-        lastMonth = firstDay.getMonth();
-        var mrow = SC.el('tr', 'sc-dcal-month');
-        var mcell = SC.el('td');
-        mcell.colSpan = 7;
-        mcell.textContent = (lastMonth + 1) + '月';
-        mrow.appendChild(mcell);
-        tbody.appendChild(mrow);
-      }
-      var tr = SC.el('tr');
-      for (var d = 0; d < 7; d++) {
-        var td = SC.el('td');
-        var ts = start.getTime() + (w * 7 + d) * DAY_MS;
-        var day = new Date(ts);
-        /* 区间外的日子（起止那周的空白）画成灰格 */
-        var inRange = ts >= minD.getTime() && ts <= maxD.getTime();
-        var cell = SC.el('div', 'sc-dcal-cell', String(day.getDate()));
-        if (!inRange) cell.className += ' is-out';
-        if (ts === todayTs) cell.className += ' is-today';
-        var v = byDay[dayKey(day)] || 0;
-        if (max > 0 && v > 0) {
-          var g = SC.gridColor(v, max, 'var(--ok)');
-          cell.style.background = g.fill;
-          cell.style.opacity = (0.3 + g.alpha * 0.7).toFixed(2);
-          /* 深色格子里文字要换成白的，不然看不清 */
-          if (g.level >= 4) cell.dataset.deep = '1';
-        }
-        if (v > 0) {
-          cell.appendChild(SC.el('span', 'sc-dcal-num', String(v)));
-        }
-        cell.title = (day.getMonth() + 1) + '月' + day.getDate() + '日 ' +
-                     v + (opt.unit || '');
-        td.appendChild(cell);
-        tr.appendChild(td);
-      }
-      tbody.appendChild(tr);
-    }
-    table.appendChild(tbody);
-    wrap.appendChild(table);
-
-    /* 档位图例：少 → 多 */
-    var lg = SC.el('div', 'sc-legend-cells');
-    lg.appendChild(document.createTextNode('少'));
-    for (i = 0; i <= 5; i++) {
-      var gi = SC.el('i');
-      var g2 = SC.gridColor(i === 0 ? 0 : max * (i / 5), max, 'var(--ok)');
-      gi.style.background = g2.fill;
-      gi.style.opacity = g2.alpha;
-      lg.appendChild(gi);
-    }
-    lg.appendChild(document.createTextNode('多'));
-    wrap.appendChild(lg);
-  };
-
-  /* ---------------- 8.5 月历（可点，会话页用） ----------------
+  /* ---------------- 8. 月历（可点，会话页用） ----------------
      opt: {cells:[{ts, inMonth, value, players, selected, today}], weeks,
-           weekNames, max, unit}
-     跟 SC.calendar 的区别：这个是「一个月的方格」，7 列 × N 行，格子里写
-     日期数字，能点、能高亮选中日和今天；SC.calendar 是 GitHub 那种一年长条。 */
+           weekNames, max, unit} */
   /* 「13日」——只给月历格子用，别跟页面里的日期格式混在一起 */
   function calDayText(ts) {
     var d = new Date(Number(ts) * 1000);
@@ -1351,93 +1169,6 @@ var SC = (function () {
     }
     table.appendChild(tbody);
     wrap.appendChild(table);
-  };
-
-  /* ---------------- 9. 打卡热力图（7 行 × 24 列） ---------------- */
-
-  /* opt: {cells:[{weekday, hour, count}], height}  weekday 0=周一 */
-  SC.punch = function (box, opt) {
-    var el = SC.pick(box);
-    if (!el) return;
-    opt = opt || {};
-    var height = opt.height || 150;
-    var cells = (opt.cells || []).filter(function (c) { return c; });
-    if (!cells.length) {
-      SC.emptyInto(el, height, opt.emptyText);
-      return;
-    }
-
-    var map = {}, max = 0, any = 0, i;
-    cells.forEach(function (c) {
-      var w = Math.max(0, Math.min(6, Math.floor(c.weekday)));
-      var hh = Math.max(0, Math.min(23, Math.floor(c.hour)));
-      var v = Number(c.count) || 0;
-      var k = w + '_' + hh;
-      map[k] = (map[k] || 0) + v;
-      any += v;
-    });
-    if (any <= 0 && !cells.length) {
-      SC.emptyInto(el, height, opt.emptyText);
-      return;
-    }
-    for (var kk in map) { if (map[kk] > max) max = map[kk]; }
-
-    var CW = 13, CH = 13, LBL_L = 22, LBL_T = 10, LBL_B = 14;
-    var W = LBL_L + 24 * CW + 4;
-    var H = LBL_T + 7 * CH + LBL_B;
-
-    SC.clear(el);
-    var wrap = SC.el('div', 'sc-wrap');
-    var svg = SC.svgEl('svg');
-    SC.attr(svg, {
-      'class': 'sc-svg sc-grid-svg',
-      viewBox: '0 0 ' + W + ' ' + H,
-      preserveAspectRatio: 'xMinYMid meet',
-      style: 'height:' + height + 'px',
-      'aria-hidden': 'true'
-    });
-    wrap.appendChild(svg);
-    el.appendChild(wrap);
-
-    var txt = function (x, y, s, anchor) {
-      var t = SC.svgEl('text');
-      SC.attr(t, { x: x, y: y, 'class': 'sc-grid-text', 'text-anchor': anchor || 'start' });
-      t.textContent = s;
-      svg.appendChild(t);
-    };
-
-    for (var r = 0; r < 7; r++) {
-      txt(LBL_L - 4, LBL_T + r * CH + 10, WEEK_CN[r], 'end');
-      for (var c = 0; c < 24; c++) {
-        var v = map[r + '_' + c] || 0;
-        var gc = SC.gridColor(v, max, 'var(--primary)');
-        var rect = SC.attr(SC.svgEl('rect'), {
-          'class': 'sc-cell', x: LBL_L + c * CW + 1, y: LBL_T + r * CH + 1,
-          width: 11, height: 11, rx: 2, fill: gc.fill, 'fill-opacity': gc.alpha
-        });
-        svg.appendChild(rect);
-        var ttl = SC.svgEl('title');
-        ttl.textContent = '周' + WEEK_CN[r] + ' ' + (c < 10 ? '0' : '') + c + ':00 ' + v +
-                          (opt.unit || '');
-        rect.appendChild(ttl);
-      }
-    }
-    /* 小时刻度：0 / 6 / 12 / 18 */
-    [0, 6, 12, 18].forEach(function (hh) {
-      txt(LBL_L + hh * CW + 1, H - 4, hh + '时');
-    });
-    /* 档位图例 */
-    var lg = SC.el('div', 'sc-legend-cells');
-    lg.appendChild(document.createTextNode('少'));
-    for (i = 0; i <= 5; i++) {
-      var gi = SC.el('i');
-      var g2 = SC.gridColor(i === 0 ? 0 : max * (i / 5), max, 'var(--primary)');
-      gi.style.background = g2.fill;
-      gi.style.opacity = g2.alpha;
-      lg.appendChild(gi);
-    }
-    lg.appendChild(document.createTextNode('多'));
-    wrap.appendChild(lg);
   };
 
   /* ---------------- 10. 中国地图 ---------------- */
