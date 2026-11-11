@@ -148,12 +148,12 @@ _JS = r"""
     if (tbox) {
       var t = d.trends || {};
       tbox.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
-        tile('玩家总数', f(t.total, 0), '去重后的历史玩家数') +
-        tile('活跃玩家', f(t.regular, 0), '活跃指数 ≥ 2') +
-        tile('人均游戏时长', fmtSec(t.playtime_avg), '全部玩家平均') +
-        tile('挂机占比', fmtPct(t.afk_pct), '挂机时长占比') +
-        tile('活跃玩家人均游戏时长', fmtSec(t.regular_playtime_avg), '只算活跃玩家') +
-        tile('活跃玩家挂机占比', fmtPct(t.regular_afk_pct), '只算活跃玩家') +
+        tile('玩家总数', f(t.total, 0)) +
+        tile('活跃玩家', f(t.regular, 0)) +
+        tile('人均游戏时长', fmtSec(t.playtime_avg)) +
+        tile('挂机占比', fmtPct(t.afk_pct)) +
+        tile('活跃玩家人均游戏时长', fmtSec(t.regular_playtime_avg)) +
+        tile('活跃玩家挂机占比', fmtPct(t.regular_afk_pct)) +
       '</div>';
     }
 
@@ -161,8 +161,8 @@ _JS = r"""
     if (ibox) {
       var ins = d.insights || {};
       ibox.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
-        tile('新玩家转为活跃玩家', f(ins.new_to_regular, 0), '注册后活跃度达标的人数') +
-        tile('活跃玩家转为不活跃', f(ins.regular_to_inactive, 0), '曾经活跃、现在掉出活跃档') +
+        tile('新玩家转为活跃玩家', f(ins.new_to_regular, 0)) +
+        tile('活跃玩家转为不活跃', f(ins.regular_to_inactive, 0)) +
       '</div>';
     }
   }
@@ -196,16 +196,16 @@ def get_html() -> str:
     body = page_head("玩家概况", actions=SERVER_SELECT_HTML)
     body += (
         '<div class="grid cols-2" style="gap:12px">'
-        + card("玩家发展", "每周五档分组的人数变化。",
+        + card("玩家发展", "",
                icon="bar-chart", body_id="mc-base-dev")
-        + card("当前玩家数", "此刻五档分组各有多少人。",
+        + card("当前玩家数", "",
                icon="bar-chart", body_id="mc-base-pie")
         + '</div>'
         # 趋势格子多、流动只有两格：3:2 分栏，流动挨在趋势右边，不单独占一行
         + '<div class="grid split-r" style="gap:12px">'
-        + card("趋势", "总体与活跃玩家的时长、上线次数与挂机占比。",
+        + card("趋势", "",
                icon="line-chart", body_id="mc-base-trends")
-        + card("流动", "分组之间的流动：新玩家转为活跃、老玩家掉档。",
+        + card("流动", "",
                icon="refresh-cw", body_id="mc-base-insights")
         + '</div>'
     )

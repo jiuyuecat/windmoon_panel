@@ -426,15 +426,29 @@ def _last7(sids: Sequence[str]) -> Dict[str, Any]:
     now = stats.now()
     since = now - 7 * 86400
     facts = _session_facts(sids, since, now)
-    points = _series(sids, since, now, "hour")
     return {
         "unique_players": facts["unique_players"],
         "unique_per_day": round(facts["unique_players"] / 7.0, 1),
         "new_players": facts["new_players"],
         "retention": _retention_rate(facts["rows"], since, now),
-        "avg_tps": _avg_of(points, "tps"),
+        # 首次进服平均时长：窗口内「第一段会话」的平均时长（秒）。
+        # 原来这数在「首次进服」卡里，跟着页面的区间选择器变；挪到这张
+        # 「近 7 天」卡后口径得固定成 7 天，所以这里自己算一份。
+        "first_session_avg": _first_session_avg(facts["rows"]),
         "downtime": _downtime(sids, since, now),
     }
+
+
+def _first_session_avg(rows: Sequence[Dict[str, Any]]) -> Optional[float]:
+    """首次进服会话的平均时长（秒）。
+
+    「首次进服」= 该玩家的第一段会话（`first_session=1`）。只算已经结束的
+    那一段 —— 没结束的在玩中，时长还在涨，算进去会把平均值拉偏。
+    """
+    lengths = [int(r.get("playtime") or 0) for r in rows
+               if int(r.get("first_session") or 0) == 1
+               and int(r.get("end_ts") or 0) > 0]
+    return _avg(lengths)
 
 
 def _overview_numbers(sids: Sequence[str], since: int, until: int,
@@ -529,6 +543,33 @@ def _day_buckets(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
             for day in sorted(buckets)]
 
 
+def _calendar_buckets(rows: Sequence[Dict[str, Any]], since: int,
+                      until: int) -> List[Dict[str, Any]]:
+    """日历视图：按天给上线玩家数，**区间内没数据的那些天也要给出来**（值为 0）。
+
+    为什么不能只给有数据的天：日历是按「区间」看的，用户选了近 7 天，
+    看到的却只有服务器恰好开着的 4 天 —— 那不叫日历，那叫残缺的图。
+    补齐之后，一眼能看出哪天没人、哪天人多。
+
+    `since` 为 0 表示「全部」：起点取**最早有会话的那天**，一样补齐中间的空天
+    （没补的话，「全部」区间看起来只有零星几天，跟「近 7 天」没区别）。
+    """
+    per_day = {b["day"]: b["unique_players"] for b in _day_buckets(rows)}
+    days = sorted(per_day)
+    if not days:
+        return []
+    first = stats.day_of(since) if since else days[0]
+    last = stats.day_of(until)
+    if last < first:
+        last = first
+    out = []
+    day = first
+    while day <= last:
+        out.append({"ts": day, "value": per_day.get(day, 0)})
+        day += 86400
+    return out
+
+
 def _hour_buckets(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     buckets: Dict[int, Dict[str, Any]] = {}
     for row in rows:
@@ -562,46 +603,6 @@ def _activity_block(sids: Sequence[str], seconds: int) -> Dict[str, Any]:
     }
 
 
-def _activity_insights(sids: Sequence[str], since: int, until: int,
-                       rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    """首次进服时的在线人数、首次会话时长、独自进服次数。
-
-    在线人数用小时聚合的 players（分钟级数据在长窗口里取不到），
-    所以这里算的是「进服那一小时的平均在线」。
-    """
-    hour_players = {int(p["ts"]): float(p["players"] or 0)
-                    for p in _series(sids, since, until, "hour")}
-    join_online: List[float] = []
-    first_lengths: List[int] = []
-    lone = lone_new = 0
-    for row in rows:
-        start = int(row.get("start_ts") or 0)
-        online = hour_players.get(stats.hour_of(start))
-        is_new = int(row.get("first_session") or 0) == 1
-        if online is not None and 0 < online <= 1.5:
-            lone += 1
-            if is_new:
-                lone_new += 1
-        if is_new:
-            if online is not None:
-                join_online.append(online)
-            if int(row.get("end_ts") or 0) > 0:
-                first_lengths.append(int(row.get("playtime") or 0))
-    first_lengths.sort()
-    median = None
-    if first_lengths:
-        half = len(first_lengths) // 2
-        median = first_lengths[half] if len(first_lengths) % 2 else \
-            int((first_lengths[half - 1] + first_lengths[half]) / 2)
-    return {
-        "first_join_online_avg": _avg(join_online),
-        "first_session_avg": _avg(first_lengths),
-        "first_session_median": median,
-        "lone_joins": lone,
-        "lone_new_joins": lone_new,
-    }
-
-
 def api_activity():
     sids, _server = _selected()
     view = (request.args.get("view") or "day").strip()
@@ -612,8 +613,7 @@ def api_activity():
     if view == "hour":
         series: List[Dict[str, Any]] = _hour_buckets(rows)
     elif view == "calendar":
-        series = [{"ts": b["day"], "value": b["unique_players"]}
-                  for b in _day_buckets(rows)]
+        series = _calendar_buckets(rows, since, until)
     elif view == "punch":
         cells: Dict[Tuple[int, int], int] = {}
         for row in rows:
@@ -635,7 +635,6 @@ def api_activity():
             "7d": _activity_block(sids, 7 * 86400),
             "24h": _activity_block(sids, 86400),
         },
-        insights=_activity_insights(sids, since, until, rows),
     )
 
 

@@ -43,6 +43,13 @@ _JS = r'''
 
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
 
+  /* 数字：null / NaN → 「–」 */
+  function num(v) {
+    var n = Number(v);
+    if (v === null || v === undefined || v === '' || !isFinite(n)) return '–';
+    return String(Math.round(n));
+  }
+
   function fmtTime(ts) {
     var n = Number(ts);
     if (!ts || !isFinite(n) || n <= 0) return '–';
@@ -56,27 +63,14 @@ _JS = r'''
     return typeof SC !== 'undefined' && SC && typeof SC.bars === 'function';
   }
 
-  /* ---------------- 数字卡 ---------------- */
+  /* ---------------- 列表标题 ---------------- */
 
-  function tile(label, value, sub) {
-    return '<div style="border:1px solid var(--border);border-radius:10px;padding:11px 13px;min-width:0">' +
-      '<div class="text-xs muted">' + K.esc(label) + '</div>' +
-      '<div style="font-size:19px;font-weight:600;line-height:1.35;margin-top:3px;word-break:break-all">' +
-        value + '</div>' +
-      (sub ? '<div class="hint">' + K.esc(sub) + '</div>' : '') +
-    '</div>';
-  }
-
-  function renderTiles(data) {
-    var box = document.getElementById('mc-pl-now');
-    if (!box) return;
-    var total = Number(data.total || 0);
-    var enabled = Number(data.enabled || 0);
-    box.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
-      tile('插件总数', K.esc(String(total)), '跨服按 服务器 + 插件名 去重') +
-      tile('已启用', K.esc(String(enabled))) +
-      tile('已禁用', K.esc(String(Math.max(0, total - enabled)))) +
-    '</div>';
+  /* 顶部那张概况卡去掉了，插件总数直接写进列表标题里
+     （「插件列表（共73个）」）。标题跟着服务器选择走：换一台服，
+     列表和标题里的数量一起变。 */
+  function setListTitle(n) {
+    var t = document.getElementById('mc-pl-list-title');
+    if (t) t.textContent = '插件列表（共' + num(n) + '个）';
   }
 
   /* ---------------- 分布柱状图 ---------------- */
@@ -99,12 +93,16 @@ _JS = r'''
       box.innerHTML = '<p class="text-sm muted" style="padding:14px 0">图表库没加载</p>';
       return;
     }
-    var labels = list.map(function (s) { return s.name || s.id; });
+    /* 数量写在横轴名字里（「大厅（23个）」），不再在柱顶上标一遍：
+       柱顶的数字离柱子远，扫视时容易和旁边的柱子对错号。 */
+    var labels = list.map(function (s) {
+      return (s.name || s.id) + '（' + num(Number(s.count) || 0) + '个）';
+    });
     var values = list.map(function (s) { return Number(s.count) || 0; });
     /* 一服一色，颜色跟着服务器顺序取调色板；柱子之间靠 x 轴名字区分 */
     var colors = list.map(function (s, i) { return SC.COLORS[i % SC.COLORS.length]; });
     SC.bars(box, { labels: labels, values: values, colors: colors,
-                   unit: ' 个', height: 220, yInt: true, showValues: true });
+                   unit: ' 个', height: 220, yInt: true });
   }
 
   /* ---------------- 表 ---------------- */
@@ -188,7 +186,7 @@ _JS = r'''
       var d = res.data || {};
       rows = d.items || [];
       servers = d.servers || [];
-      renderTiles(d);
+      setListTitle(Number(d.total || 0));
       renderBars(d);
       renderTable();
     }).catch(function (err) {
@@ -232,18 +230,16 @@ def get_html() -> str:
     )
     body = head("插件概览", "", actions=actions)
 
-    # 1) 数字
-    body += card("概况", "", icon="puzzle-piece", body_id="mc-pl-now")
-
-    # 2) 各服分布
+    # 1) 各服分布
     body += card("各服插件数", "", icon="server",
                  body='<div id="mc-pl-bar-wrap"><div id="mc-pl-chart"></div></div>')
 
-    # 3) 列表
+    # 2) 列表（总数写进标题）
     tools = search_box("mc-list-q", "搜索插件 / 版本 / 服务器…")
     tools += seg([("all", "全部"), ("on", "已启用"), ("off", "已禁用")],
                  "状态", on="all", box_id="mc-pl-filter")
-    body += card("插件列表", "", icon="list", actions=tools, body_id="mc-pl-table")
+    body += card("插件列表", "", icon="list", actions=tools, body_id="mc-pl-table",
+                 title_id="mc-pl-list-title")
 
     return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
         STATS_CSS, body, STATS_JS, _JS)

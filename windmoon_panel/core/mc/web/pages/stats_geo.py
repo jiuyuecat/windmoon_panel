@@ -97,7 +97,7 @@ _JS = r"""
           }
           stacks.push({ name: '其他 ' + (addresses.length - TOP) + ' 个地址', values: rest, color: 'var(--muted)' });
         }
-        SC.stacked(box, { labels: m.labels, series: stacks, height: 260 });
+        SC.stacked(box, { labels: m.labels, series: stacks, height: 'fill' });
       }
     }
 
@@ -265,17 +265,26 @@ _JS = r"""
 
 def get_html() -> str:
     body = page_head("地理位置", actions=SERVER_SELECT_HTML)
-    # 左栏窄一点放地图和省份列表，右栏放进服地址的两张卡。
+    # 第一行：地图和进服地址分布并排。
+    # 两张卡直接当网格项 —— 网格默认 stretch，同一行的卡片底边自动对齐。
+    # 右边那张的图用 height='fill' 撑满卡片：地图高 360 多像素，图表写死 260
+    # 的话右边卡片比左边矮一截，底边就错开了。
+    join_chart = (
+        '<div class="chart-box--fill" style="flex:1;min-height:0;display:flex;'
+        'flex-direction:column"><div id="mc-joinaddr-chart"></div></div>'
+    )
     body += (
-        '<div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px">'
-        + '<div>'
+        '<div class="grid cols-2" style="gap:12px">'
         + card("中国地图", "", icon="globe", body_id="mc-geo-map")
+        + card("进服地址分布", "", icon="globe", cls="card--stretch", body=join_chart)
+        + '</div>'
+    )
+    # 第二行：省份列表和进服地址总计。省份列表长得多，这一行不拉齐高度
+    # （align-items:start），否则「总计」下面会空一大块。
+    body += (
+        '<div class="grid cols-2" style="gap:12px;align-items:start">'
         + card("省份列表", "", icon="list", body_id="mc-geo-table")
-        + '</div>'
-        + '<div>'
-        + card("进服地址分布", "", icon="globe", body_id="mc-joinaddr-chart")
         + card("总计", "", icon="list", body_id="mc-joinaddr-total")
-        + '</div>'
         + '</div>'
     )
 

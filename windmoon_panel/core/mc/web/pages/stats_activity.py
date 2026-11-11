@@ -33,11 +33,11 @@ _JS = r"""
     var lp = n.last_peak || {}, bp = n.best_peak || {};
     tiles('mc-ov-now', [
       ['当前在线', K.esc(f(n.online, 0, '人'))],
-      ['已运行时长', K.esc(fmtSec(n.uptime))],
+      ['活跃玩家', K.esc(f(n.regular_players, 0, '人'))],
       ['48 小时峰值', K.esc(f(lp.value, 0, '人')), fmtTime(lp.ts)],
       ['历史最高在线', K.esc(f(bp.value, 0, '人')), fmtTime(bp.ts)],
       ['累计玩家数', K.esc(f(n.total_players, 0, '人'))],
-      ['活跃玩家', K.esc(f(n.regular_players, 0, '人'))],
+      ['已运行时长', K.esc(fmtSec(n.uptime))],
       ['上线次数', K.esc(f(n.sessions, 0))],
       ['平均每次在线', K.esc(fmtSec(n.avg_session))],
       ['人均游戏时长', K.esc(fmtSec(n.playtime_per_player))],
@@ -101,7 +101,7 @@ _JS = r"""
       ['日均上线玩家数', K.esc(f(d.unique_per_day, 1))],
       ['新增玩家', K.esc(f(d.new_players, 0, '人'))],
       ['留存率', K.esc(f(d.retention, 1, '%'))],
-      ['平均 TPS', K.esc(f(d.avg_tps, 2))],
+      ['首次进服平均时长', K.esc(fmtSec(d.first_session_avg))],
       ['停机时长', K.esc(fmtSec(d.downtime))]
     ]);
   }
@@ -173,6 +173,9 @@ _JS = r"""
     if (u1) u1.textContent = cfg.u1;
     var box2 = document.getElementById('mc-av-wrap2');
     if (box2) box2.hidden = !cfg.t2;
+    /* 只有一张图的时候（日历 / 热力图），它要铺满整行 —— 否则右边空一半 */
+    var grid = document.getElementById('mc-av-grid');
+    if (grid) grid.style.gridTemplateColumns = cfg.t2 ? '' : 'minmax(0,1fr)';
     if (cfg.t2) {
       var t2 = document.getElementById('mc-av-t2');
       var u2 = document.getElementById('mc-av-u2');
@@ -278,19 +281,6 @@ _JS = r"""
       '</thead><tbody>' + bodyHtml + '</tbody></table></div>';
   }
 
-  /* ---------------- 活动：首次进服 ---------------- */
-
-  function renderInsights(d) {
-    d = d || {};
-    tiles('mc-av-insights', [
-      ['首次进服时服务器人数', K.esc(f(d.first_join_online_avg, 1, '人'))],
-      ['首次进服平均时长', K.esc(fmtSec(d.first_session_avg))],
-      ['首次进服时长中位数', K.esc(fmtSec(d.first_session_median))],
-      ['单人上线次数', K.esc(f(d.lone_joins, 0))],
-      ['其中新玩家', K.esc(f(d.lone_new_joins, 0))]
-    ]);
-  }
-
   /* ---------------- 取数 ---------------- */
 
   function loadActivity() {
@@ -301,7 +291,6 @@ _JS = r"""
         var d = res.data || {};
         drawActivity(d.view || state.view, d.series);
         renderBlocks(d.numbers);
-        renderInsights(d.insights);
       }).catch(function (err) {
         if (K.page()) WM.toast((err && err.message) || '活动数据读取失败', 'danger');
       });
@@ -379,7 +368,8 @@ def _chart_box(cid: str, title: str, unit: str, *, wrap_id: str = "",
 
 def get_html() -> str:
     # 视图按钮放在「分布」卡片的卡头里（只有那张图会跟着视图变）；
-    # 区间按钮放页面顶部（它同时管着概览和分布两半页）。
+    # 区间按钮跟服务器选择器并排放页面右上角（性能页也是这个排法）：
+    # 区间同时管着概览和分布两半页，放页头才不用滚回上面来切。
     view_seg = seg([("day", "按天"), ("hour", "按小时"), ("calendar", "日历"),
                     ("punch", "热力图")],
                    "视图", on="day", box_id="mc-av-view")
@@ -387,12 +377,9 @@ def get_html() -> str:
                       ("30d", "30 天"), ("all", "全部")],
                      "统计区间", on="7d", box_id="mc-av-seg")
 
-    body = page_head("在线活动", actions=SERVER_SELECT_HTML)
+    body = page_head("在线活动", actions=range_seg + SERVER_SELECT_HTML)
     body += (
-        '<div class="row items-center" style="justify-content:flex-end;margin:-6px 0 12px">'
-        + range_seg +
-        '</div>'
-        + '<div id="mc-ov-stale" class="hint" style="margin:-4px 0 12px" hidden></div>'
+        '<div id="mc-ov-stale" class="hint" style="margin:-4px 0 12px" hidden></div>'
         + card("此刻", "", icon="dashboard", body_id="mc-ov-now")
         + '<div class="grid split-r" style="gap:12px">'
         + card("在线趋势", "",
@@ -405,13 +392,12 @@ def get_html() -> str:
         + card(
             "分布", "",
             icon="bar-chart", actions=view_seg,
-            body='<div class="grid cols-2" style="gap:12px">%s%s</div>' % (
+            body='<div class="grid cols-2" id="mc-av-grid" style="gap:12px">%s%s</div>' % (
                 _chart_box("mc-av-chart1", "每日上线玩家数", "人",
-                           title_id="mc-av-t1", unit_id="mc-av-u1"),
+                           wrap_id="mc-av-wrap1", title_id="mc-av-t1", unit_id="mc-av-u1"),
                 _chart_box("mc-av-chart2", "每日游戏时长", "小时",
                            wrap_id="mc-av-wrap2", title_id="mc-av-t2", unit_id="mc-av-u2")))
         + card("活跃概况", "", icon="tachometer", body_id="mc-av-blocks")
-        + card("首次进服", "", icon="user-plus", body_id="mc-av-insights")
     )
 
     return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (

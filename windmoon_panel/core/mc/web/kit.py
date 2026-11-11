@@ -33,16 +33,20 @@ def head(title: str, desc: str, actions: str = "", title_extra: str = "") -> str
 
 def card(title: str, desc: str = "", body: str = "", *, icon: str = "cube",
          actions: str = "", foot: str = "", body_id: str = "", tight: bool = False,
-         cls: str = "") -> str:
+         cls: str = "", title_id: str = "") -> str:
     """一张标准卡片。body 通常留空，由 JS 往里画。
 
     cls 追加到卡片的 class 上（"card card--stretch"）。`card--stretch` 让卡片
     变成竖向 flex：卡片头固定，body 吃掉剩下的高度 —— 用于「高度由旁边那列
     决定、里面的图要跟着撑满」的场合。
+
+    `title_id` 给标题 `<h3>` 挂个 id —— 页面要在 JS 里改标题（比如把数量写进
+    标题里）时用。
     """
     head_html = (
-        '<div class="card-head">%s<div class="grow" style="min-width:0"><h3>%s</h3>%s</div>%s</div>'
-        % (ICON_LG(icon), title, ('<p>%s</p>' % desc) if desc else "", actions)
+        '<div class="card-head">%s<div class="grow" style="min-width:0"><h3%s>%s</h3>%s</div>%s</div>'
+        % (ICON_LG(icon), (' id="%s"' % title_id) if title_id else "", title,
+           ('<p>%s</p>' % desc) if desc else "", actions)
     )
     body_html = '<div class="card-body%s"%s>%s</div>' % (
         " tight" if tight else "", (' id="%s"' % body_id) if body_id else "", body)
