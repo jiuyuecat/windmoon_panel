@@ -47,7 +47,6 @@ SERIES_AVG_KEYS = ("tps", "mspt", "cpu", "ram_used", "disk_free", "ping_avg",
                     "uptime", "cpu_temp")
 
 # 性能档位：hours -> 展示名
-PERF_BLOCKS = ((24, "24h"), (24 * 7, "7d"), (24 * 30, "30d"))
 
 # 会话列表一次最多返回多少条（洞察仍按全量算）
 SESSION_LIMIT = 300
@@ -166,10 +165,6 @@ def _series(sids: Sequence[str], since: int, until: int,
     return out
 
 
-def _avg_of(points: Sequence[Dict[str, Any]], key: str) -> Optional[float]:
-    return _avg([p.get(key) for p in points if p.get(key) is not None])
-
-
 def _max_of(points: Sequence[Dict[str, Any]], key: str) -> Optional[float]:
     vals = [float(p[key]) for p in points if p.get(key) is not None]
     return round(max(vals), 3) if vals else None
@@ -197,15 +192,6 @@ def _best_peak(sids: Sequence[str]) -> Dict[str, int]:
             value += int(peak)
             ts = max(ts, int(when or 0))
     return {"value": value, "ts": ts}
-
-
-def _low_tps(sids: Sequence[str], since: int, until: int) -> int:
-    if not sids:
-        return 0
-    row = _one("SELECT COUNT(*) AS c FROM server_metric WHERE server_id IN (%s)"
-               " AND minute>=? AND minute<=? AND tps IS NOT NULL AND tps>0 AND tps<15" % _in(sids),
-               tuple(sids) + (since, until))
-    return int((row or {}).get("c") or 0)
 
 
 def _downtime(sids: Sequence[str], since: int, until: int) -> Optional[int]:
@@ -1057,28 +1043,6 @@ def api_players():
 # /performance
 # ======================================================================
 
-def _perf_block(sids: Sequence[str], hours: int) -> Dict[str, Any]:
-    until = stats.now()
-    since = until - hours * 3600
-    points = _series(sids, since, until)
-    return {
-        "players_avg": _avg_of(points, "players"),
-        "players_max": _max_of(points, "players"),
-        "tps_avg": _avg_of(points, "tps"),
-        "tps_min": _min_of(points, "tps"),
-        "cpu_avg": _avg_of(points, "cpu"),
-        "cpu_max": _max_of(points, "cpu"),
-        "ram_avg": _avg_of(points, "ram_used"),
-        "ram_max": _max_of(points, "ram_used"),
-        "disk_free_min": _min_of(points, "disk_free"),
-        "ping_avg": _avg_of(points, "ping_avg"),
-        "ping_max": _max_of(points, "ping_avg"),
-        "samples": _sample_count(sids, since, until),
-        "downtime": _downtime(sids, since, until),
-        "low_tps": _low_tps(sids, since, until),
-    }
-
-
 def api_performance():
     sids, _server = _selected()
     since, until, range_name = _range_arg("24h")
@@ -1086,12 +1050,15 @@ def api_performance():
     # 实时档前端每几秒拉一次；30 天 / 7 天 / 24 小时那三档汇总不必跟着重算，
     # 首屏已经画过，轮询带 lite=1 只取曲线和当前状态。
     lite = (request.args.get("lite") or "").strip() in ("1", "true", "yes")
+    now = stats.now()
     return ok(
         range=range_name,
         series=_thin(_series(sids, since, until)),
-        numbers={} if lite else {name: _perf_block(sids, hours) for hours, name in PERF_BLOCKS},
         now={
             "uptime": latest.get("uptime") or 0,
+            # 近 7 天的停机时长（固定 7 天，不随区间变）：实时轮询也带着，
+            # 「当前状态」那片数字要显示它。
+            "downtime_7d": _downtime(sids, now - 7 * 86400, now),
             "online": 0 if latest.get("stale") else latest.get("players") or 0,
             "max_players": latest.get("max_players") or 0,
             "tps": latest.get("tps"),

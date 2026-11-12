@@ -186,24 +186,22 @@ COMMON_JS = JS_KIT + r"""
 
   /* ================= 数字磁贴 ================= */
 
-  function tile(label, value, sub) {
+  function tile(label, value) {
     return '<div style="border:1px solid var(--border);border-radius:10px;padding:11px 13px;' +
       'min-width:0">' +
       '<div class="text-xs muted">' + K.esc(label) + '</div>' +
       '<div style="font-size:19px;font-weight:600;line-height:1.35;margin-top:3px;word-break:break-all">' +
         value + '</div>' +
-      (sub ? '<div class="hint">' + sub + '</div>' : '') +
     '</div>';
   }
 
   /* 活动页的数字卡：value 传进来时已经 K.esc 过，这里不能再转义一次 */
-  function tileRaw(label, value, sub) {
+  function tileRaw(label, value) {
     return '<div style="border:1px solid var(--border);border-radius:10px;padding:11px 13px;' +
       'min-width:0">' +
       '<div class="text-xs muted">' + K.esc(label) + '</div>' +
       '<div style="font-size:19px;font-weight:600;line-height:1.35;margin-top:3px;word-break:break-all">' +
         value + '</div>' +
-      (sub ? '<div class="hint">' + K.esc(sub) + '</div>' : '') +
     '</div>';
   }
 
@@ -211,17 +209,24 @@ COMMON_JS = JS_KIT + r"""
     var box = document.getElementById(boxId);
     if (!box) return;
     box.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
-      items.map(function (it) { return tileRaw(it[0], it[1], it[2]); }).join('') + '</div>';
+      items.map(function (it) { return tileRaw(it[0], it[1]); }).join('') + '</div>';
   }
 
   /* 数字简报：跟仪表盘「数据简报」同一套样式（.brief-item，在 windmoon.css）。
      外层不套卡片 —— 一排数字直接平铺在页面上，每个数字自己带个框。
      结构跟仪表盘一致：值在上、标签在下。
+
+     cols 是列数（不给就按 CSS 的默认自适应）。数字多的时候指定成 3 列之类，
+     每行三个、每行高一点，比一排五个更耐看。
+
      value 传进来时已经 K.esc 过，这里不能再转义一次。 */
-  function briefTiles(boxId, items) {
+  function briefTiles(boxId, items, cols) {
     var box = document.getElementById(boxId);
     if (!box) return;
-    box.innerHTML = '<div class="brief-grid">' +
+    /* 列数用 class 切换而不是内联 style —— 内联 style 优先级最高，会盖掉
+       CSS 里的窄屏断点，窄屏时五列就挤成一团了。 */
+    var cls = cols ? (' brief-grid--c' + cols) : '';
+    box.innerHTML = '<div class="brief-grid' + cls + '">' +
       items.map(function (it) {
         return '<div class="brief-item">' +
           '<div class="brief-val">' + it[1] + '</div>' +

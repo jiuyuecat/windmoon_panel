@@ -137,19 +137,18 @@ _JS = r"""
     var td = Number(ins.uptime_total_days) || 0;
     box.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
       tile('上线玩家数', f(ins.players, 0, '人')) +
-      tile('新增玩家', f(ins.new_players, 0, '人'), '区间内第一次进服') +
+      tile('新增玩家', f(ins.new_players, 0, '人')) +
       tile('会话数', f(ins.sessions, 0)) +
       tile('游戏时长', fmtSec(ins.playtime)) +
       tile('挂机时长', fmtSec(ins.afk) + (isNum(ins.afk_pct) ? ' (' + ins.afk_pct.toFixed(2) + '%)' : '')) +
       tile('服务器在线天数',
            (td ? od + ' / ' + td + ' 天' : '–') +
-           (isNum(ins.uptime_pct) ? ' (' + ins.uptime_pct.toFixed(1) + '%)' : ''),
-           td ? '开服至今' : '') +
+           (isNum(ins.uptime_pct) ? ' (' + ins.uptime_pct.toFixed(1) + '%)' : '')) +
     '</div>' + groupRow(ins.groups, ins.group_names);
   }
 
   /* 会话列表本地分页：一次拿回来几百条，翻页不再发请求 */
-  var SES_PAGE = 25;
+  var SES_PAGE = 10;
 
   function drawSessionList(d) {
     var box = document.getElementById('mc-ses-list');

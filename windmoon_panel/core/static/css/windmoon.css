@@ -328,6 +328,27 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 @media (max-width: 1200px) { .brief-grid { grid-template-columns: repeat(4, 1fr); } }
 @media (max-width: 1024px) { .brief-grid { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 620px)  { .brief-grid { grid-template-columns: repeat(2, 1fr); } }
+
+/* 指定列数。class 切换而不是内联 style —— 内联 style 优先级最高，会盖掉
+   窄屏断点，窄屏时五列就挤成一团了。
+
+   在线活动页「此刻」用 5 列（15 个数字排成 3 行），性能页「当前状态」用
+   4 列（8 个数字排成 2 行）。列数 class 写在默认 .brief-grid 规则**之后**，
+   靠后覆盖它；窄屏时各自降到更少的列。 */
+.brief-grid--c5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.brief-grid--c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1200px) {
+  .brief-grid--c5 { grid-template-columns: repeat(4, 1fr); }
+  .brief-grid--c4 { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 900px) {
+  .brief-grid--c5 { grid-template-columns: repeat(3, 1fr); }
+  .brief-grid--c4 { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 620px) {
+  .brief-grid--c5 { grid-template-columns: repeat(2, 1fr); }
+  .brief-grid--c4 { grid-template-columns: repeat(2, 1fr); }
+}
 /* 默认（stretch）同行卡片会拉成一样高 —— 仪表盘就是靠这个把左列「系统资源」
    撑到和右边「系统信息 + QQ 连接」一样高，两列底边齐平。 */
 .grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }

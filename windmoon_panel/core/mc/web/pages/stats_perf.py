@@ -20,12 +20,14 @@
 3. **「全部服务器」的数是各服平均**（契约第 3 节）。这跟单服的数不是一回事
    儿，所以 `server=all` 时在图上方挂一句小字说明，切到具体服务器就藏起来。
 
-汇总表三列固定（30 天 / 7 天 / 24 小时），取接口 `numbers` 里的三档，
-不随上方区间切换变化 —— 分段按钮只管曲线画多长。
-
 4. **「实时」是 15 分钟窗口 + 5 秒轮询**。指标表本身一分钟一行，没有更细的
    颗粒度；这一档只是让当前这一分钟跟着桥上报告动起来。轮询带 `lite=1`，
-   后端不重算三档汇总表，前端也保留上一次的表，不闪。
+   后端不重算曲线，前端画面不闪。
+
+3.12.12 起「当前状态」卡去掉了外层卡片（数字直接平铺，跟在线活动页的
+「此刻」同一套 .brief-item 样式），「性能表」整张卡删除 —— 顶部区间汇总
+的数字在在线活动页的「活跃概况」表里已经有一份，两处重复。区间分段按钮
+的顺序也改成按时间从短到长：实时 / 1 小时 / 12 小时 / 24 小时 / 7 天 / 30 天。
 """
 
 from ..kit import JS_KIT, card, head, seg
@@ -75,36 +77,25 @@ _JS = r'''
     return (Math.abs(g) >= 100 ? g.toFixed(1) : g.toFixed(2)) + 'GB';
   }
 
-  /* ---------------- 「当前状态」数字网格 ---------------- */
-
-  /* 数字磁贴。只有标题和值 —— 原来还有「小字说明」和「底部进度条」两个
-     可选位（内存卡片用过），现在都没人用了，去掉。 */
-  function tile(label, value) {
-    return '<div style="border:1px solid var(--border);border-radius:10px;padding:11px 13px;' +
-      'min-width:0">' +
-      '<div class="text-xs muted">' + K.esc(label) + '</div>' +
-      '<div style="font-size:19px;font-weight:600;line-height:1.35;margin-top:3px;word-break:break-all">' +
-        value + '</div>' +
-    '</div>';
-  }
+  /* ---------------- 「当前状态」数字网格 ----------------
+     跟在线活动页的「此刻」一样：不套外层卡片，八个数字直接平铺在页面上
+     （.brief-item，样式在 windmoon.css）。四列两行：
+     已运行时长 / 近七天停机时长 / TPS / MSPT
+     CPU / CPU 温度 / 内存占用 / 磁盘剩余 */
 
   function renderNow(n) {
-    var box = document.getElementById('mc-perf-now');
-    if (!box) return;
     n = n || {};
-
-    box.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
-      tile('已运行时长', K.esc(fmtSec(n.uptime))) +
-      tile('当前在线', K.esc(f(n.online, 0, '人'))) +
-      tile('历史最高在线', K.esc(f(n.max_players, 0, '人'))) +
-      tile('TPS', K.esc(f(n.tps, 2))) +
-      tile('MSPT', K.esc(f(n.mspt, 1, 'ms'))) +
-      tile('CPU', K.esc(f(n.cpu, 1, '%'))) +
-      tile('内存（已用 / 上限）', K.esc(fmtGB(n.ram_used) + ' / ' + fmtGB(n.ram_max))) +
-      tile('磁盘剩余', K.esc(fmtGB(n.disk_free))) +
-      tile('平均延迟', K.esc(f(n.ping_avg, 0, 'ms'))) +
-      tile('CPU 温度', K.esc(f(n.cpu_temp, 1, '°C'))) +
-    '</div>';
+    /* value 已经 K.esc 过，这里不能再转义一次 */
+    briefTiles('mc-perf-now', [
+      ['已运行时长', K.esc(fmtSec(n.uptime))],
+      ['近七天停机时长', K.esc(fmtSec(n.downtime_7d))],
+      ['TPS', K.esc(f(n.tps, 2))],
+      ['MSPT', K.esc(f(n.mspt, 1, 'ms'))],
+      ['CPU', K.esc(f(n.cpu, 1, '%'))],
+      ['CPU 温度', K.esc(f(n.cpu_temp, 1, '°C'))],
+      ['内存占用', K.esc(fmtGB(n.ram_used) + ' / ' + fmtGB(n.ram_max))],
+      ['磁盘剩余', K.esc(fmtGB(n.disk_free))]
+    ], 4);
   }
 
   /* ---------------- 八张指标图 ----------------
@@ -181,48 +172,6 @@ _JS = r'''
     }
   }
 
-  /* ---------------- 汇总表 ----------------
-     三列固定，取 numbers 的 30d / 7d / 24h。缺数据一律 null → 表里显示 –。 */
-
-  var TABLE_ROWS = [
-    { label: '平均在线',     key: 'players_avg',   fmt: function (v) { return f(v, 0); } },
-    { label: '峰值在线',     key: 'players_max',   fmt: function (v) { return f(v, 0); } },
-    { label: '平均 TPS',     key: 'tps_avg',       fmt: function (v) { return f(v, 2); } },
-    { label: '最低 TPS',     key: 'tps_min',       fmt: function (v) { return f(v, 2); } },
-    { label: '平均 CPU',     key: 'cpu_avg',       fmt: function (v) { return f(v, 1, '%'); } },
-    { label: '最高 CPU',     key: 'cpu_max',       fmt: function (v) { return f(v, 1, '%'); } },
-    { label: '平均内存',     key: 'ram_avg',       fmt: fmtGB },
-    { label: '最高内存',     key: 'ram_max',       fmt: fmtGB },
-    { label: '磁盘最低剩余', key: 'disk_free_min', fmt: fmtGB },
-    { label: '平均延迟',     key: 'ping_avg',      fmt: function (v) { return f(v, 0, 'ms'); } },
-    { label: '最高延迟',     key: 'ping_max',      fmt: function (v) { return f(v, 0, 'ms'); } },
-    { label: '采样数',       key: 'samples',       fmt: function (v) { return f(v, 0); } },
-    { label: '停机时长',     key: 'downtime',      fmt: fmtSec },
-    { label: '低 TPS 时长（分钟）',  key: 'low_tps',       fmt: function (v) { return f(v, 0); } }
-  ];
-
-  var TABLE_COLS = [['30d', '30 天'], ['7d', '7 天'], ['24h', '24 小时']];
-
-  function renderTable(numbers) {
-    var box = document.getElementById('mc-perf-table');
-    if (!box) return;
-    numbers = numbers || {};
-
-    var head_html = '<tr><th>指标</th>' + TABLE_COLS.map(function (c) {
-      return '<th class="right">' + K.esc(c[1]) + '</th>';
-    }).join('') + '</tr>';
-
-    var body = TABLE_ROWS.map(function (r) {
-      return '<tr><td>' + K.esc(r.label) + '</td>' + TABLE_COLS.map(function (c) {
-        var bucket = numbers[c[0]] || {};
-        return '<td class="right">' + K.esc(r.fmt(bucket[r.key])) + '</td>';
-      }).join('') + '</tr>';
-    }).join('');
-
-    box.innerHTML = '<div class="table-wrap"><table class="table">' +
-      '<thead>' + head_html + '</thead><tbody>' + body + '</tbody></table></div>';
-  }
-
   /* ---------------- 服务器选择器 ---------------- */
 
   /* 性能页只能选单台：每台服的 TPS/CPU/内存本来就不是一个量级，
@@ -294,8 +243,6 @@ _JS = r'''
       var d = res.data || {};
       renderNow(d.now);
       drawCharts(d, state.range);
-      /* 实时轮询时后端不回 numbers，保留上次画好的汇总表 */
-      if (d.numbers && d.numbers['24h']) renderTable(d.numbers);
     }).catch(function (err) {
       if (!lite || !liveFail) {
         WM.toast((err && err.message) || '性能数据读取失败', 'danger');
@@ -359,16 +306,17 @@ def _chart_box(cid: str, title: str, unit: str) -> str:
 def get_html() -> str:
     # 页头：服务器选择器 + 区间分段按钮，两个都放右上角
     actions = (
-        seg([("30d", "30 天"), ("7d", "7 天"), ("24h", "24 小时"),
-               ("12h", "12 小时"), ("1h", "1 小时"), ("realtime", "实时")],
+        # 顺序按时间从短到长：实时 → 1 小时 → 12 小时 → 24 小时 → 7 天 → 30 天
+        seg([("realtime", "实时"), ("1h", "1 小时"), ("12h", "12 小时"),
+               ("24h", "24 小时"), ("7d", "7 天"), ("30d", "30 天")],
               "统计区间", on="30d", box_id="mc-perf-seg")
         + '<select class="input" id="stats-server" style="flex:none;width:170px" '
           'aria-label="服务器"></select>'
     )
     body = head("性能", "", actions=actions)
 
-    # 1) 此刻的状态
-    body += card("当前状态", "", icon="server", body_id="mc-perf-now")
+    # 1) 此刻的状态：不套卡片，八个数字直接平铺（.brief-item）
+    body += '<div id="mc-perf-now" style="margin-bottom:16px"></div>'
 
     # 2) 八张独立小图：一张图一个单位，别混轴；顺序按「对儿」排，见 CHARTS 上方的注释
     # 两列布局，按对儿排：人数和延迟（体验）、MSPT 和 TPS（tick）、
@@ -387,7 +335,6 @@ def get_html() -> str:
     body += card("指标趋势", "", icon="bar-chart", body=charts_body)
 
     # 3) 三档区间汇总表
-    body += card("性能表", "", icon="bar-chart", body_id="mc-perf-table")
 
     return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
         STATS_CSS, body, STATS_JS, _JS)

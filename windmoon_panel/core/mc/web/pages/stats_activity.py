@@ -68,7 +68,7 @@ _JS = r"""
       ['活跃玩家挂机占比', K.esc(fmtPct(trends.regular_afk_pct))],
       ['新玩家转为活跃玩家', K.esc(f(insights.new_to_regular, 0))],
       ['活跃玩家转为不活跃', K.esc(f(insights.regular_to_inactive, 0))]
-    ]);
+    ], 5);
 
     /* 数据过期时给一句提示：面板还活着但桥上不来的时候，数字会一直是旧的 */
     var note = document.getElementById('mc-ov-stale');
