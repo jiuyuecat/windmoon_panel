@@ -47,7 +47,7 @@ class QQAPI:
 
     def status(self) -> Dict[str, Any]:
         if not self._conn:
-            return {"connected": False, "uri": None, "scope": [],
+            return {"connected": False, "uri": None,
                     "reconnect_count": 0, "last_error": "QQ 连接未启用"}
         return self._conn.status()
 

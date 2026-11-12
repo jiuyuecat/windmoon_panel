@@ -627,9 +627,6 @@
           '<input id="qq-reconnect" class="input" type="number" min="1" step="1"></div>' +
         '<div class="field"><label for="qq-heartbeat">心跳间隔（秒）</label>' +
           '<input id="qq-heartbeat" class="input" type="number" min="1" step="1" placeholder="留空 = 不主动 ping"></div>' +
-        '<div class="field" style="grid-column:1/-1"><label for="qq-scope">作用域（可选）</label>' +
-          '<input id="qq-scope" class="input mono" type="text" placeholder="留空 = 处理所有群，如 619473451,967257195">' +
-          '<p class="hint">只收这些群的消息。功能在哪些群生效，去那个插件的「群聊控制」配。</p></div>' +
       '</div>' +
       '<div id="qq-note" class="alert alert--info" style="display:none;margin-top:12px"></div>';
   }
@@ -655,21 +652,14 @@
       v('qq-url', s.url); v('qq-token', s.token);
       v('qq-reconnect', s.reconnect_delay);
       v('qq-heartbeat', s.heartbeat == null ? '' : s.heartbeat);
-      v('qq-scope', (s.scope && s.scope.length) ? s.scope.join(',') : '');
 
       function collect() {
         const g = id => { const e = $m(id); return e ? e.value.trim() : ''; };
-        const scopeRaw = g('qq-scope');
-        let scope = [];
-        if (scopeRaw) {
-          scope = scopeRaw.split(/[,，\s]+/).filter(Boolean).map(x => parseInt(x, 10));
-          if (scope.some(isNaN)) { WM.toast('作用域里有不是数字的群号，请检查', 'danger'); return null; }
-        }
         const hb = g('qq-heartbeat');
         const delay = parseInt(g('qq-reconnect'), 10);
         return { enabled: !!$m('qq-enabled').checked, url: g('qq-url'), token: g('qq-token'),
                  reconnect_delay: isNaN(delay) ? 5 : delay,
-                 heartbeat: hb === '' ? null : (parseFloat(hb) || null), scope: scope };
+                 heartbeat: hb === '' ? null : (parseFloat(hb) || null) };
       }
       function showNote(msg) {
         const note = $m('qq-note');

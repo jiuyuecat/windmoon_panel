@@ -20,6 +20,7 @@
 
 from ..kit import JS_KIT, card, head, search_box, seg
 from ..stats_kit import STATS_CSS, STATS_JS
+from .skeleton import SKELETON_CSS, skel_chart, skel_table
 
 _JS = r'''
 (function () {
@@ -228,14 +229,15 @@ def get_html() -> str:
 
     # 1) 各服分布
     body += card("各服插件数", "", icon="server",
-                 body='<div id="mc-pl-bar-wrap"><div id="mc-pl-chart"></div></div>')
+                 body='<div id="mc-pl-bar-wrap"><div id="mc-pl-chart">' +
+                      skel_chart(240) + '</div></div>')
 
     # 2) 列表（总数写进标题）
     tools = search_box("mc-list-q", "搜索插件 / 版本 / 服务器…")
     tools += seg([("all", "全部"), ("on", "已启用"), ("off", "已禁用")],
                  "状态", on="all", box_id="mc-pl-filter")
     body += card("插件列表", "", icon="list", actions=tools, body_id="mc-pl-table",
-                 title_id="mc-pl-list-title")
+                 title_id="mc-pl-list-title", body=skel_table(8, 4))
 
-    return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
-        STATS_CSS, body, STATS_JS, _JS)
+    return '<div id="mc-root"><style>%s%s</style>%s<script>%s%s</script></div>' % (
+        SKELETON_CSS, STATS_CSS, body, STATS_JS, _JS)

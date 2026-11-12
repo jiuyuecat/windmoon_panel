@@ -159,7 +159,6 @@ _QQ_DEFAULTS = {
     "token": "",
     "reconnect_delay": 5,
     "heartbeat": None,
-    "scope": [],
 }
 
 
@@ -197,19 +196,6 @@ def _normalize_qq(raw: dict) -> dict:
             out["heartbeat"] = int(value) if value.is_integer() else value
         except (TypeError, ValueError):
             out["heartbeat"] = None
-
-    scope = raw.get("scope") or []
-    if not isinstance(scope, (list, tuple, set)):
-        scope = [scope]
-    cleaned = []
-    for g in scope:
-        try:
-            gid = int(g)
-        except (TypeError, ValueError):
-            continue
-        if gid not in cleaned:
-            cleaned.append(gid)
-    out["scope"] = sorted(cleaned)
 
     return out
 

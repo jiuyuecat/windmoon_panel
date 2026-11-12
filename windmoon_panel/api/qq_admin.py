@@ -56,7 +56,7 @@ def register_qq_admin_routes(app, guard: Callable, get_status: Callable,
 
         current = get_qqbot_config()
         # 只接受白名单字段，避免前端塞进来的东西被写进配置文件
-        for key in ('enabled', 'url', 'token', 'reconnect_delay', 'heartbeat', 'scope'):
+        for key in ('enabled', 'url', 'token', 'reconnect_delay', 'heartbeat'):
             if key in payload:
                 current[key] = payload[key]
 

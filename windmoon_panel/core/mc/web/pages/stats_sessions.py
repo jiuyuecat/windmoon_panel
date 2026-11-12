@@ -21,6 +21,7 @@
 
 from ..kit import card
 from ..stats_kit import STATS_CSS, STATS_JS
+from .skeleton import SKELETON_CSS, skel_block, skel_rows, skel_table, skel_tiles
 from .stats_common import SERVER_SELECT_HTML, common_js, page_head
 
 _JS = r"""
@@ -361,18 +362,22 @@ def get_html() -> str:
                         '<button class="btn btn--sm" type="button" id="mc-ses-prev" aria-label="上个月">‹</button>'
                         '<button class="btn btn--sm" type="button" id="mc-ses-next" aria-label="下个月">›</button>'
                         '</div>'),
-               body_id="mc-ses-cal")
+               body_id="mc-ses-cal",
+               body=skel_block(220))
         + card("区间洞察", "", icon="tachometer",
                actions='<span class="hint" id="mc-ses-range"></span>',
-               body_id="mc-ses-insight")
+               body_id="mc-ses-insight",
+               body=skel_tiles(6, 3))
         + card("世界时长", "",
-               icon="globe", body_id="mc-ses-worlds")
+               icon="globe", body_id="mc-ses-worlds",
+               body=skel_rows(4))
         + '</div>'
         + card("会话列表", "",
                icon="list", body_id="mc-ses-list", tight=True,
+               body=skel_table(8, 4),
                foot='<div id="mc-ses-count" class="row items-center" '
                     'style="padding:8px 2px;gap:8px"></div>')
     )
 
-    return '<div id="mc-root"><style>%s%s</style>%s<script>%s%s</script></div>' % (
-        STATS_CSS, _CSS, body, STATS_JS, _JS)
+    return '<div id="mc-root"><style>%s%s%s</style>%s<script>%s%s</script></div>' % (
+        SKELETON_CSS, STATS_CSS, _CSS, body, STATS_JS, _JS)

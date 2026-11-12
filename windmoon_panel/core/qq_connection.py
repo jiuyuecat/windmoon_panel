@@ -160,25 +160,23 @@ class QQConnection:
         qq.group_request    入群申请      字段: gid uid sub_type comment flag data conn
         qq.raw              所有原始事件（未过滤，调试用）  字段: data conn
 
-    **scope 只作用于带群号的几种事件**：`group_message`、`group_increase`、
-    `group_decrease`、`group_card`、`group_admin`、`group_request`。私聊没有群号可筛，
-    所以 `private_message` 一律放行 —— 收不收由插件自己按 uid / 来源群判断。
+    **连接层不做任何群号过滤**：所有群的事件一律广播出去。某个功能在哪些群
+    生效，由插件自己的「群聊控制」（`core_api.group_control.is_enabled`）判断 ——
+    面板上的「QQ 机器人 → 群聊控制」逐功能勾群，那份名单存在 mc_core.db 里。
 
-    > 由此产生的一条约束：`scope` 非空时，**被审批的目标群必须列在里面**，
-    > 否则入群申请根本送不到插件，而且不报错（plugins/quiz_system 靠这条路径放人入群）。
+    （以前连接层还有个 `scope` 配置能在这里按群号筛，后来删了：功能粒度的群
+    名单已经由插件自己管，再留一层粗粒度的总闸只会让人搞不清「到底在哪配」，
+    而且填漏一个群会静默丢掉入群申请。）
     """
 
     def __init__(self, runtime: AsyncRuntime, log: logging.Logger, *,
                  uri: str, token: str = "", reconnect_delay: float = 5.0,
-                 scope: Optional[List[int]] = None,
                  bus=None, heartbeat: Optional[float] = None):
         self.runtime = runtime
         self.log = log
         self.uri = uri
         self.token = token or ""
         self.reconnect_delay = max(1.0, float(reconnect_delay))
-        # scope 为空 = 所有群
-        self.scope = {int(g) for g in (scope or [])}
         self.bus = bus
         self.heartbeat = heartbeat
 
@@ -218,8 +216,7 @@ class QQConnection:
         self._websockets = websockets
         self._stop = False
         self._task = self.runtime.run_task(self._run_forever(), what="QQ 连接")
-        self._log("info", f"QQ 连接已启动，目标 {self.uri}"
-                          f"{'（作用域: ' + ', '.join(map(str, sorted(self.scope))) + '）' if self.scope else '（未限定作用域，处理所有群）'}")
+        self._log("info", f"QQ 连接已启动，目标 {self.uri}")
         return True
 
     def stop(self) -> None:
@@ -230,15 +227,6 @@ class QQConnection:
     @property
     def connected(self) -> bool:
         return self._connected
-
-    def in_scope(self, gid) -> bool:
-        """该群是否在作用域内。scope 为空表示不限定。"""
-        if not self.scope:
-            return True
-        try:
-            return int(gid) in self.scope
-        except (TypeError, ValueError):
-            return False
 
     # ------------------------------------------------------------------
     # 连接主循环
@@ -353,8 +341,6 @@ class QQConnection:
         post_type = data.get("post_type")
         if post_type == "message" and data.get("message_type") == "group":
             gid = data.get("group_id")
-            if not self.in_scope(gid):
-                return
             sender = data.get("sender", {}) or {}
             uid = sender.get("user_id") or data.get("user_id")
             raw, text = _message_text(data)
@@ -367,9 +353,9 @@ class QQConnection:
             )
 
         elif post_type == "message" and data.get("message_type") == "private":
-            # 私聊**不过 scope** —— 私聊没有群号可筛。插件自己按 uid / 来源群筛：
-            # 比如 quiz_system 只认「审核群发起的临时会话」或内容恰为「开始答题」的私聊，
-            # 那个判断要用到 sub_type 和 sender.group_id，所以 data 必须原样透传。
+            # 私聊没有群号，插件自己按 uid / 来源群筛：比如 quiz_system 只认
+            # 「审核群发起的临时会话」或内容恰为「开始答题」的私聊，那个判断要用到
+            # sub_type 和 sender.group_id，所以 data 必须原样透传。
             sender = data.get("sender", {}) or {}
             uid = sender.get("user_id") or data.get("user_id")
             raw, text = _message_text(data)
@@ -383,8 +369,6 @@ class QQConnection:
 
         elif post_type == "notice" and data.get("notice_type") == "group_increase":
             gid = data.get("group_id")
-            if not self.in_scope(gid):
-                return
             await self._emit("qq.group_increase",
                              gid=gid, uid=data.get("user_id"),
                              sub_type=data.get("sub_type"),
@@ -395,8 +379,6 @@ class QQConnection:
             # 退群 / 被踢 / 自己退。sub_type: leave(主动退) kick(被踢) kick_me(机器人被踢)。
             # 「退群事件」功能就是挂在这条上：发告别消息 + 可选解绑。
             gid = data.get("group_id")
-            if not self.in_scope(gid):
-                return
             await self._emit("qq.group_decrease",
                              gid=gid, uid=data.get("user_id"),
                              sub_type=data.get("sub_type"),
@@ -406,8 +388,6 @@ class QQConnection:
         elif post_type == "notice" and data.get("notice_type") == "group_card":
             # 群名片被改。uid 是被改的人（也可能是机器人自己）。
             gid = data.get("group_id")
-            if not self.in_scope(gid):
-                return
             await self._emit("qq.group_card",
                              gid=gid, uid=data.get("user_id"),
                              card_new=data.get("card_new"), card_old=data.get("card_old"),
@@ -415,22 +395,15 @@ class QQConnection:
 
         elif post_type == "notice" and data.get("notice_type") == "group_admin":
             gid = data.get("group_id")
-            if not self.in_scope(gid):
-                return
             await self._emit("qq.group_admin",
                              gid=gid, uid=data.get("user_id"),
                              sub_type=data.get("sub_type"),
                              data=data, conn=self)
 
         elif post_type == "request" and data.get("request_type") == "group":
-            # 入群申请。gid 是**要加入的那个群**，所以照 scope 筛 —— 和 group_increase
-            # 保持一致（最接近的类比：都是「有人要进这个群」）。
-            #
-            # 注意由此产生的约束：scope 非空时，被审批的目标群必须列在里面，否则请求
-            # 根本送不到插件，而且不报错。plugins/quiz_system 依赖这条路径放人入群。
+            # 入群申请。gid 是**要加入的那个群**。放行所有群 —— 要不要处理由插件
+            # 自己判断（quiz_system 靠这条路径放人入群，它会看申请附言里的口令）。
             gid = data.get("group_id")
-            if not self.in_scope(gid):
-                return
             await self._emit(
                 "qq.group_request",
                 gid=gid, uid=data.get("user_id"),
@@ -580,7 +553,7 @@ class QQConnection:
     def status(self) -> dict:
         """连接状态快照（给面板的 /api/state 等接口用）。
 
-        只放前端真正读的字段：连接参数（uri/scope）从 settings 里来，
+        只放前端真正读的字段：连接参数（uri）从 settings 里来，
         排队中的请求数纯调试用 —— 都不往外送。
         """
         return {

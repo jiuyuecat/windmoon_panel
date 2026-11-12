@@ -32,6 +32,7 @@
 
 from ..kit import JS_KIT, card, head, seg
 from ..stats_kit import STATS_CSS, STATS_JS
+from .skeleton import SKELETON_CSS, skel_brief, skel_lines
 from .stats_common import common_js
 
 _JS = r'''
@@ -312,15 +313,19 @@ _JS = r'''
 
 
 def _chart_box(cid: str, title: str, unit: str) -> str:
-    """一张小图的外壳：标题 + 单位 + 交给 SC.line 画的空盒子。"""
+    """一张小图的外壳：标题 + 单位 + 交给 SC.line 画的空盒子。
+
+    盒子里先摆骨架占位 —— 图是折线，数据到位前是空的，占位让那一帧
+    看得出「正在加载」。SC.line 画图时会清空容器，占位自动被替换掉。
+    """
     return (
         '<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;min-width:0">'
         '<div class="row between items-center" style="margin-bottom:4px;gap:8px">'
         '<b class="text-sm" style="min-width:0">%s</b>'
         '<span class="text-xs muted shrink-0">%s</span>'
         '</div>'
-        '<div id="mc-chart-%s"></div>'
-        '</div>' % (title, unit, cid)
+        '<div id="mc-chart-%s">%s</div>'
+        '</div>' % (title, unit, cid, skel_lines(200))
     )
 
 
@@ -337,7 +342,8 @@ def get_html() -> str:
     body = head("性能", "", actions=actions)
 
     # 1) 此刻的状态：不套卡片，八个数字直接平铺（.brief-item）
-    body += '<div id="mc-perf-now" style="margin-bottom:16px"></div>'
+    body += ('<div id="mc-perf-now" style="margin-bottom:16px">'
+             + skel_brief(8, 4) + '</div>')
 
     # 2) 八张独立小图：一张图一个单位，别混轴；顺序按「对儿」排，见 CHARTS 上方的注释
     # 两列布局，按对儿排：人数和延迟（体验）、MSPT 和 TPS（tick）、
@@ -357,5 +363,5 @@ def get_html() -> str:
 
     # 3) 三档区间汇总表
 
-    return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
-        STATS_CSS, body, STATS_JS, _JS)
+    return '<div id="mc-root"><style>%s%s</style>%s<script>%s%s</script></div>' % (
+        SKELETON_CSS, STATS_CSS, body, STATS_JS, _JS)

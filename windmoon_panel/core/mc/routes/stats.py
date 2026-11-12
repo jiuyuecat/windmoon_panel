@@ -578,9 +578,11 @@ def api_activity():
     cmp_days = COMPARE_DAYS.get(cmp_key, 7)
     now = stats.now()
     span = cmp_days * 86400
-    cur = _activity_block(sids, span)
-    # 对比期：往前挪一个 span，两段都不含边界那一秒
-    prev = _activity_block_at(sids, now - span, now - span)
+    cur = _activity_block_at(sids, now - span, now)
+    # 对比期：紧挨着的上一个等长窗口 —— [now-2span, now-span]。
+    # （原来这里写成 _activity_block_at(sids, now - span, now - span)，起点终点
+    #   一样，窗口宽度为 0 —— 对比期恒为 0，变化列永远显示成「+全部」。）
+    prev = _activity_block_at(sids, now - 2 * span, now - span)
     numbers = {
         "30d": _activity_block(sids, 30 * 86400),
         "7d": _activity_block(sids, 7 * 86400),

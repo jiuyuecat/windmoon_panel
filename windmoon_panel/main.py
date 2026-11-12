@@ -2377,7 +2377,6 @@ class MainApplication:
                 uri=qq_cfg.get("url", "ws://localhost:3002"),
                 token=qq_cfg.get("token", "") or "",
                 reconnect_delay=float(qq_cfg.get("reconnect_delay", 5)),
-                scope=qq_cfg.get("scope") or [],
                 bus=app_state.event_bus,
                 heartbeat=qq_cfg.get("heartbeat"),
             )

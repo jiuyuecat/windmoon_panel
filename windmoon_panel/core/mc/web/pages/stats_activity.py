@@ -21,6 +21,7 @@
 
 from ..kit import card, seg
 from ..stats_kit import STATS_CSS, STATS_JS
+from .skeleton import SKELETON_CSS, skel_brief, skel_chart, skel_rows, skel_table, skel_tiles
 from .stats_common import SERVER_SELECT_HTML, common_js, page_head
 
 _JS = r"""
@@ -315,23 +316,6 @@ _JS = r"""
 """
 
 
-def _chart_box(cid: str, title: str, unit: str) -> str:
-    """一张图的外壳：左上标题、右上单位、下面画布。
-
-    不带边框和内边距 —— 图直接放在页面上（原来外面还套一张卡片，再套这个
-    小框，两层边框）。
-    """
-    return (
-        '<div class="chart-box" style="min-width:0">'
-        '<div class="row between items-center" style="margin-bottom:4px;gap:8px">'
-        '<b class="text-sm" style="min-width:0">%s</b>'
-        '<span class="text-xs muted shrink-0">%s</span>'
-        '</div>'
-        '<div id="%s"></div>'
-        '</div>' % (title, unit, cid)
-    )
-
-
 def get_html() -> str:
     # 统计区间（12h/24h/7d/30d/全部）与粒度（按天/按小时）选择器已删：
     # 这一页固定「近 7 天」+ 按天。页头右上角只剩服务器选择器。
@@ -346,22 +330,28 @@ def get_html() -> str:
         '<div id="mc-ov-stale" class="hint" style="margin:-4px 0 12px" hidden></div>'
         # 「此刻」不套卡片：十五个数字直接平铺（.brief-item），跟仪表盘的
         # 「数据简报」同一套排法。原「玩家概况」卡的五个数也并进这一片。
-        + '<div id="mc-ov-now" style="margin-bottom:16px"></div>'
+        + '<div id="mc-ov-now" style="margin-bottom:16px">' + skel_brief(15, 5) + '</div>'
         # 「近 7 天」从原来「在线趋势」旁边挪上来，跟「当前玩家数」并排：
         # 两列都是「一眼看完的汇总」，高度也接近。
         + '<div class="grid cols-2" style="gap:12px">'
         + card("当前玩家数", "",
-               icon="bar-chart", body_id="mc-ov-current", cls="card--stretch")
-        + card("近 7 天", "", icon="calendar", body_id="mc-ov-last7")
+               icon="bar-chart", body_id="mc-ov-current", cls="card--stretch",
+               body=skel_rows(5))
+        + card("近 7 天", "", icon="calendar", body_id="mc-ov-last7",
+               body=skel_tiles(6))
         + '</div>'
-        # 在线趋势柱状图：不套卡片（「玩家趋势」标题和那条分隔线都不要），
-        # 图直接放在页面上。图的左上角仍标「在线玩家峰值」和单位。
-        + _chart_box("mc-ov-players", "在线玩家峰值", "人")
+        # 在线玩家峰值柱状图：套一张卡（3.13.5 起）。
+        # 之前为了去掉「两层边框」把它裸放，结果这根柱子孤零零挂在页面上，
+        # 上下两张卡都有壳、就它没有，看着像没加载完。单位「人」也不用单独
+        # 标了 —— 标题下面就是人数轴，卡片头那点位置留给标题。
+        + card("在线玩家峰值", "", icon="bar-chart",
+               body='<div id="mc-ov-players">' + skel_chart(190) + '</div>')
         # 「近 7 天对比前 7 天」卡删了：对比并进「活跃概况」表的变化列，
         # 右上角三个按钮选对比期（对比前 1 天 / 3 天 / 7 天）。
         + card("活跃概况", "", icon="tachometer",
-               actions=cmp_seg, body_id="mc-av-blocks")
+               actions=cmp_seg, body_id="mc-av-blocks",
+               body=skel_table(9, 5))
     )
 
-    return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
-        STATS_CSS, body, STATS_JS, _JS)
+    return '<div id="mc-root"><style>%s%s</style>%s<script>%s%s</script></div>' % (
+        SKELETON_CSS, STATS_CSS, body, STATS_JS, _JS)

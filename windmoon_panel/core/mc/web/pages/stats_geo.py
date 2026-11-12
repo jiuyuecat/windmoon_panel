@@ -27,6 +27,7 @@
 
 from ..kit import card
 from ..stats_kit import STATS_CSS, STATS_JS
+from .skeleton import SKELETON_CSS, skel_block, skel_chart, skel_table
 from .stats_common import SERVER_SELECT_HTML, common_js, page_head
 
 _JS = r"""
@@ -273,11 +274,13 @@ def get_html() -> str:
     # 的话右边卡片比左边矮一截，底边就错开了。
     join_chart = (
         '<div class="chart-box--fill" style="flex:1;min-height:0;display:flex;'
-        'flex-direction:column"><div id="mc-joinaddr-chart"></div></div>'
+        'flex-direction:column"><div id="mc-joinaddr-chart">' + skel_chart(260) +
+        '</div></div>'
     )
     body += (
         '<div class="grid cols-2" style="gap:12px">'
-        + card("中国地图", "", icon="globe", body_id="mc-geo-map")
+        + card("中国地图", "", icon="globe", body_id="mc-geo-map",
+               body=skel_block(340))
         + card("进服地址分布", "", icon="globe", cls="card--stretch", body=join_chart)
         + '</div>'
     )
@@ -285,10 +288,12 @@ def get_html() -> str:
     # （align-items:start），否则「总计」下面会空一大块。
     body += (
         '<div class="grid cols-2" style="gap:12px;align-items:start">'
-        + card("省份列表", "", icon="list", body_id="mc-geo-table")
-        + card("总计", "", icon="list", body_id="mc-joinaddr-total")
+        + card("省份列表", "", icon="list", body_id="mc-geo-table",
+               body=skel_table(8, 5))
+        + card("总计", "", icon="list", body_id="mc-joinaddr-total",
+               body=skel_table(6, 2))
         + '</div>'
     )
 
-    return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
-        STATS_CSS, body, STATS_JS, _JS)
+    return '<div id="mc-root"><style>%s%s</style>%s<script>%s%s</script></div>' % (
+        SKELETON_CSS, STATS_CSS, body, STATS_JS, _JS)
