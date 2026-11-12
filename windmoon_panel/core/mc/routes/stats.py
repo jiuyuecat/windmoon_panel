@@ -875,11 +875,13 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
         })
     items.sort(key=lambda x: -x["start"])
 
-    # ---- 洞察：服务器开服至今的在线天数 ----
-    # 口径见 _uptime_days()：分子是有上报的日历天数，分母是从最早开服那天
-    # 到今天的天数。老口径（在线秒数 / 区间跨度×台数）算出来是「12天 / 150天
-    # (8.4%)」——分母跟服务器开了多久毫无关系，看着像开了 12 天却只有 8%。
-    uptime_days, uptime_total_days, _uptime_start = _uptime_days(sids)
+    # ---- 洞察：当天在线率 ----
+    # 「选中那一天」里服务器在线的时长占整天的比例。跟区间洞察里其它数字
+    # 一样跟着日历选中的那天走 —— 点日历上的某天，这里就显示那天的在线率。
+    #
+    # 原来这里显示的是「开服至今的在线天数」（跟选中哪天无关，一直是那个
+    # 数），和同卡里其它随区间变的数字对不上，看着别扭。
+    day_ratio = _day_online_ratio(sids, sel_since, sel_until)
 
     # ---- 当天上线的玩家按活跃档分组 ----
     # 活跃指数是「最近三周每段会话时长」算出来的，跟日期无关；所以这里回答的是
@@ -905,10 +907,8 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
             "avg_playtime": round(playtime / len(players)) if players else None,
             "afk": afk,
             "afk_pct": _ratio(afk, playtime),
-            "uptime_days": uptime_days,
-            "uptime_total_days": uptime_total_days,
-            "uptime_pct": (round(uptime_days * 100.0 / uptime_total_days, 2)
-                           if uptime_total_days else None),
+            # 当天在线率（%）：选中那一天服务器在线的时长占比
+            "day_online_ratio": day_ratio,
             "servers": len(sids),
             "groups": groups,
             "group_names": db.ACTIVITY_GROUPS,
@@ -919,70 +919,32 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
     )
 
 
-def _uptime_days(sids: Sequence[str]) -> Tuple[int, int, int]:
-    """(在线天数, 开服至今的总天数, 开服日时间戳)。
+def _day_online_ratio(sids: Sequence[str], since: int, until: int) -> Optional[float]:
+    """某一天里服务器在线的时长占整天的比例（%）。
 
-    口径按**日历天**算：
+    口径：**当天有上报的分钟数** ÷ 一天的总分钟数。多台服取**并集**
+    （同一分钟有两台服在报，也只算一分钟）—— 和「在线天数」那个口径一致。
 
-    - **分母** = 从最早那台服开服那天到今天的天数（含今天）。今天是 16 号、
-      15 号开的服，分母就是 16 天。
-    - **分子** = 这段时间里**至少有一台服有上报**的天数。多台服取**并集**，
-      不是各服天数相加（5 台服同一天都开着，也只算一天）。
-
-    为什么不用老口径（「在线秒数 / 区间跨度×台数」）：那个分母跟服务器开了
-    多久毫无关系 —— 5 台服 × 30 天日历区间 = 150 天，页面显示成
-    「12天13小时 / 150天 (8.4%)」，看着像「开了 12 天却只有 8% 在线」，
-    数字自相矛盾。
-
-    数据源：小时表（保留 400 天）打底，分钟表（保留 30 天）补近期，天表兜底。
-    跨台的并集是在 Python 里按本地日期去重时合并的 —— 各表的桶边界不一样，
-    交给 SQL 去重会漏掉跨零点的那一天。
+    为什么用分钟表而不是秒级的时间差：分钟表每条代表「这一分钟有上报」，
+    直接数条数就是在线分钟数，不用算时间差（跨零点、跨采样断档都更准）。
+    数据源只取分钟表（保留 30 天）：这个指标本来就是看「最近某一天」的，
+    更早的月份表/小时表分辨率不够（分不出一天里的具体哪些分钟）。
     """
-    if not sids:
-        return 0, 0, 0
-    now_ts = stats.now()
-    today = stats.day_of(now_ts)
-
-    # ---- 开服时间：小时表保留最久，分钟表补它没覆盖到的 ----
-    starts: List[int] = []
-    for sid in sids:
-        row = _one("SELECT MIN(hour) AS h FROM server_metric_hour WHERE server_id=?",
-                   (sid,))
-        ts = int((row or {}).get("h") or 0)
-        if not ts:
-            row = _one("SELECT MIN(minute) AS m FROM server_metric WHERE server_id=?",
-                       (sid,))
-            ts = int((row or {}).get("m") or 0)
-        if ts:
-            starts.append(ts)
-    if not starts:
-        return 0, 0, 0
-
-    start_ts = min(starts)
-    start_day = stats.day_of(start_ts)
-    total_days = max(1, (today - start_day) // 86400 + 1)
-
-    # ---- 有上报的本地日期集合（跨台并集）----
-    days = set()
-    for sid in sids:
-        for row in _rows(
-                "SELECT DISTINCT strftime('%Y-%m-%d', hour, 'unixepoch', 'localtime') AS d"
-                " FROM server_metric_hour WHERE server_id=? AND online=1", (sid,)):
-            days.add(str(row.get("d") or ""))
-        for row in _rows(
-                "SELECT DISTINCT strftime('%Y-%m-%d', minute, 'unixepoch', 'localtime') AS d"
-                " FROM server_metric WHERE server_id=?", (sid,)):
-            days.add(str(row.get("d") or ""))
-        for row in _rows(
-                "SELECT DISTINCT strftime('%Y-%m-%d', day, 'unixepoch', 'localtime') AS d"
-                " FROM server_metric_day WHERE server_id=? AND online=1", (sid,)):
-            days.add(str(row.get("d") or ""))
-
-    # 只算开服之后、今天之前（含今天）的那些天
-    lo = datetime.datetime.fromtimestamp(start_day).strftime("%Y-%m-%d")
-    hi = datetime.datetime.fromtimestamp(today).strftime("%Y-%m-%d")
-    online_days = len([d for d in days if d and lo <= d <= hi])
-    return online_days, total_days, start_day
+    if not sids or until <= since:
+        return None
+    # 当天的总分钟数（按实际区间长度，不是固定 1440 —— 区间可能不是整天）
+    total_minutes = max(1, int((until - since) // 60))
+    # 分钟表没有 online 列 —— 有采样就是「这一分钟服务器在跑」，
+    # 用 players > 0 更准（采到了但一个人没有也算服务器活着，所以这里
+    # 不按 players 过滤，只按「有没有采样」算）。
+    row = _one(
+        "SELECT COUNT(DISTINCT minute) AS c FROM server_metric"
+        " WHERE server_id IN (%s) AND minute>=? AND minute<?" % _in(sids),
+        tuple(sids) + (since, until))
+    online_minutes = int((row or {}).get("c") or 0)
+    if not online_minutes:
+        return 0.0
+    return round(min(100.0, online_minutes * 100.0 / total_minutes), 1)
 
 
 def _players_geo(sids: Sequence[str]) -> Dict[str, Any]:

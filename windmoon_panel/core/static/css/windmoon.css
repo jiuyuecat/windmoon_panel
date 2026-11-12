@@ -307,6 +307,19 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 
 .grid { display: grid; gap: 16px; }
 
+/* ---- 数字磁贴（MC 统计页用）----
+   一个小一号的数字块：标签在上、值在下。跟 .brief-item 是同一套思路，
+   尺寸小一圈 —— 磁贴经常要挤在卡片里（会话页「区间洞察」6 个），
+   用 .brief-item 那个尺寸会撑得很松。 */
+.stat-tile {
+  border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 12px; background: var(--surface-2);
+}
+.stat-tile-val {
+  font-size: 18px; font-weight: 600; line-height: 1.35;
+  margin-top: 3px; word-break: break-all;
+}
+
 /* ---- 数字简报：一排数字块 ----
    面板通用的「数字平铺」样式：外层不再套卡片，每个数字自己带个框。
    仪表盘的「数据简报」和 MC 页「此刻」卡都用这套（3.13.2 起从

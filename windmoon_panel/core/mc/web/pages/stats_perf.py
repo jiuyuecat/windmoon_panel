@@ -51,7 +51,7 @@ _JS = r'''
   /* 每张小图的高度（px），交给 SC.line 的 opt.height */
   var CHART_H = 170;
 
-  var state = { server: '', range: '30d' };
+  var state = { server: '', range: '24h' };
 
   /* 实时档：窗口由后端 range=realtime 决定（最近 15 分钟），前端定时重拉。
      指标本身一分钟一行，拉太勤不会多出新点；5 秒是让「当前这一分钟」跟着
@@ -101,13 +101,26 @@ _JS = r'''
   /* ---------------- 八张指标图 ----------------
      每张图：一个字段、一个单位、一种颜色。pick 返回 null 的点直接跳过，
      不补 0 —— 补 0 会把断线画成「掉到底」，那是两回事。
-     数组顺序跟页面上摆的顺序一致（两列布局，一对一对看）。 */
+     数组顺序跟页面上摆的顺序一致（两列布局，一对一对看）。
 
+     「在线玩家」「平均延迟」是例外（keepZero）：服务器没人时，这两样本来就
+     是 0，不是「没数据」。旧口径把这类点跳过（null），线就断在那儿，
+     图上留一大片空白，看着像面板坏了 —— 现在没人就画 0，线贴着底一直连着，
+     「服务器还活着、就是没人」一眼看得出来。
+
+     **图上画 0 ≠ 统计当 0。** 延迟缺失一律只发生在「没测到」的时候
+     （服务器上没人，玩家客户端也就没延迟可报）。这里填 0 只是为了让线
+     连着好看；真正的平均延迟由后端算 —— 那边的口径是**排除缺失**
+     （`_avg` 只对非 None 求平均，_player_rows_merged / _province_buckets
+     同理），页面上的「平均延迟 / 最小 / 最大」数字和地理位置页的省份
+     平均延迟都不会把缺失算进去。 */
   var CHARTS = [
     { id: 'players', title: '在线玩家', unit: '人', digits: 0, color: 'var(--primary)',
-      pick: function (p) { return p.players; } },
+      keepZero: true,
+      pick: function (p) { return Number(p.players) || 0; } },
     { id: 'ping', title: '平均延迟', unit: 'ms', digits: 0, color: 'var(--warn)',
-      pick: function (p) { return p.ping_avg; } },
+      keepZero: true,
+      pick: function (p) { return isNum(p.ping_avg) ? Number(p.ping_avg) : 0; } },
     { id: 'tps', title: 'TPS', unit: 'TPS', digits: 2, color: 'var(--ok)',
       pick: function (p) { return p.tps; } },
     { id: 'mspt', title: 'MSPT', unit: 'ms', digits: 1, color: 'var(--warn)',
@@ -160,8 +173,16 @@ _JS = r'''
         unit: c.unit,
         height: CHART_H,
         yTicks: 4,
-        /* 人数只能是整数：y 轴按整数步长走，别的指标（%、ms、MB）照旧 */
-        yInt: c.digits === 0 && c.unit === '人',
+        /* 全 0 也画线（在线玩家 / 平均延迟那种「没人就是 0」的指标） */
+        keepZero: !!c.keepZero,
+        /* 停机几天的空档要断开：线从 0 直连到 5，看着像在线人数慢慢涨上去了。
+           间隔超过「正常间隔 × 3」就断开（分钟档 3 分钟、小时档 3 小时、
+           天档 3 天），中间那段服务器是关着的。 */
+        gapFactor: 3,
+        /* 人数只能是整数：y 轴按整数步长走，别的指标（%、ms、MB）照旧。
+           keepZero 的两张图全是 0 时上限会算成 0，走整数轴才不会出现
+           「0.5ms」这种小数刻度。 */
+        yInt: c.keepZero || (c.digits === 0 && c.unit === '人'),
         /* 标签跟点一一对应，中间跳过的空值不会把标签错位 */
         xLabels: pts.map(function (p) { return axisLabel(p.x, range); })
       };
@@ -260,7 +281,7 @@ _JS = r'''
     if (saved && saved !== 'all') state.server = saved;
   } catch (e) {}
   K.segs('mc-perf-seg', function (v) {
-    state.range = v || '30d';
+    state.range = v || '24h';
     load();
   });
 
@@ -309,7 +330,7 @@ def get_html() -> str:
         # 顺序按时间从短到长：实时 → 1 小时 → 12 小时 → 24 小时 → 7 天 → 30 天
         seg([("realtime", "实时"), ("1h", "1 小时"), ("12h", "12 小时"),
                ("24h", "24 小时"), ("7d", "7 天"), ("30d", "30 天")],
-              "统计区间", on="30d", box_id="mc-perf-seg")
+              "统计区间", on="24h", box_id="mc-perf-seg")
         + '<select class="input" id="stats-server" style="flex:none;width:170px" '
           'aria-label="服务器"></select>'
     )

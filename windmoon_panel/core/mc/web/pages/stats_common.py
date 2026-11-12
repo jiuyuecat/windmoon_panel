@@ -186,22 +186,20 @@ COMMON_JS = JS_KIT + r"""
 
   /* ================= 数字磁贴 ================= */
 
+  /* 数字磁贴。样式走 windmoon.css 的 .stat-tile（比 .brief-item 小一号 ——
+     磁贴经常要挤在卡片里，比如会话页「区间洞察」六个）。 */
   function tile(label, value) {
-    return '<div style="border:1px solid var(--border);border-radius:10px;padding:11px 13px;' +
-      'min-width:0">' +
+    return '<div class="stat-tile" style="min-width:0">' +
       '<div class="text-xs muted">' + K.esc(label) + '</div>' +
-      '<div style="font-size:19px;font-weight:600;line-height:1.35;margin-top:3px;word-break:break-all">' +
-        value + '</div>' +
+      '<div class="stat-tile-val">' + value + '</div>' +
     '</div>';
   }
 
   /* 活动页的数字卡：value 传进来时已经 K.esc 过，这里不能再转义一次 */
   function tileRaw(label, value) {
-    return '<div style="border:1px solid var(--border);border-radius:10px;padding:11px 13px;' +
-      'min-width:0">' +
+    return '<div class="stat-tile" style="min-width:0">' +
       '<div class="text-xs muted">' + K.esc(label) + '</div>' +
-      '<div style="font-size:19px;font-weight:600;line-height:1.35;margin-top:3px;word-break:break-all">' +
-        value + '</div>' +
+      '<div class="stat-tile-val">' + value + '</div>' +
     '</div>';
   }
 

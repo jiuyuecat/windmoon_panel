@@ -631,8 +631,12 @@ var SC = (function () {
     series.forEach(function (s) {
       s.points.forEach(function (p) { all.push(Number(p.y) || 0); });
     });
-    /* 没点 / 全 0 → 空态；有负数或全是 0 也算没数据 */
-    if (!series.length || !all.length || SC.maxOf(all) <= 0) {
+    /* 没点 → 空态。
+       全 0 → 默认也是空态（「有曲线但全是 0」看着跟没数据一样），但带
+       keepZero 的图例外：在线玩家、平均延迟这种「没人时就是 0」的指标，
+       要的就是一条贴着底的线一直画着 —— 空态反而看不出「服务器还活着」。 */
+    if (!series.length || !all.length ||
+        (SC.maxOf(all) <= 0 && !opt.keepZero)) {
       SC.emptyInto(el, height, opt.emptyText);
       return;
     }
@@ -971,10 +975,20 @@ var SC = (function () {
   /* ---------------- 7. 月历（可点，会话页用） ----------------
      opt: {cells:[{ts, inMonth, value, players, selected, today}], weeks,
            weekNames, max, unit} */
-  /* 「13日」——只给月历格子用，别跟页面里的日期格式混在一起 */
-  function calDayText(ts) {
+  /* 格子里的日期只写数字（13），不写「13日」—— 一列七个格子挤在一起，
+     那个「日」字纯属占地方，去掉以后格子窄一圈，日历能少占不少宽度。 */
+  function calDayNum(ts) {
     var d = new Date(Number(ts) * 1000);
-    return isNaN(d.getTime()) ? '' : (d.getDate() + '日');
+    return isNaN(d.getTime()) ? '' : String(d.getDate());
+  }
+
+  /* 悬停提示里的完整日期（2026-11-13）：格子里省掉的「日」字在这儿补回来，
+     免得「13 个会话」看不出是哪天。 */
+  function calDayTitle(ts) {
+    var d = new Date(Number(ts) * 1000);
+    if (isNaN(d.getTime())) return '';
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   }
 
   SC.calMonth = function (box, opt) {
@@ -1012,7 +1026,7 @@ var SC = (function () {
         var td = SC.el('td');
         if (!c) { tr.appendChild(td); continue; }
         var v = Number(c.value) || 0;
-        var cell = SC.el('div', 'sc-mcal-cell', calDayText(c.ts));
+        var cell = SC.el('div', 'sc-mcal-cell', calDayNum(c.ts));
         if (!c.inMonth) cell.className += ' is-out';
         if (c.today) cell.className += ' is-today';
         if (c.selected) cell.className += ' is-on';
@@ -1022,7 +1036,7 @@ var SC = (function () {
           cell.style.opacity = (0.35 + g.alpha * 0.65).toFixed(2);
         }
         cell.dataset.day = c.ts;
-        cell.title = calDayText(c.ts) + ' ' + v + ' 个会话' +
+        cell.title = calDayTitle(c.ts) + ' ' + v + ' 个会话' +
                      (Number(c.players) ? '，' + Number(c.players) + ' 人' : '');
         td.appendChild(cell);
         tr.appendChild(td);

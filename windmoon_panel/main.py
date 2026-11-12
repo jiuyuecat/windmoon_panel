@@ -394,7 +394,22 @@ log.addHandler(log_capture)
 # 认证系统初始化
 # =====================================================================
 
-app_user_auth = AuthManager()
+try:
+    app_user_auth = AuthManager()
+except RuntimeError as exc:
+    # 账号表坏了：AuthManager 已经把坏文件挪到 auth.broken-*.yaml。
+    # 这里直接停下并说清怎么办 —— 早先的实现是静默当成空表、重建
+    # admin/admin 覆盖原文件，用户的账号和密码就这么没了。
+    print("")
+    print("=" * 66)
+    print("[启动中止] 账号表读取失败：")
+    print("  %s" % exc)
+    print("")
+    print("  修好那个文件再启动；或者确认不需要旧账号时，")
+    print("  把 auth.broken-*.yaml 删掉、data/auth.yaml 也删掉，")
+    print("  下次启动会自动重建 admin / admin。")
+    print("=" * 66)
+    sys.exit(1)
 app_user_auth.ensure_default_admin()
 
 invite_mgr = InviteManager()

@@ -316,10 +316,13 @@ _JS = r"""
 
 
 def _chart_box(cid: str, title: str, unit: str) -> str:
-    """一张图的外壳：左上标题、右上单位、下面画布。"""
+    """一张图的外壳：左上标题、右上单位、下面画布。
+
+    不带边框和内边距 —— 图直接放在页面上（原来外面还套一张卡片，再套这个
+    小框，两层边框）。
+    """
     return (
-        '<div class="chart-box" style="border:1px solid var(--border);'
-        'border-radius:10px;padding:10px 12px;min-width:0">'
+        '<div class="chart-box" style="min-width:0">'
         '<div class="row between items-center" style="margin-bottom:4px;gap:8px">'
         '<b class="text-sm" style="min-width:0">%s</b>'
         '<span class="text-xs muted shrink-0">%s</span>'
@@ -351,9 +354,9 @@ def get_html() -> str:
                icon="bar-chart", body_id="mc-ov-current", cls="card--stretch")
         + card("近 7 天", "", icon="calendar", body_id="mc-ov-last7")
         + '</div>'
-        # 「玩家趋势」卡只剩在线趋势柱状图。
-        + card("玩家趋势", "",
-               icon="line-chart", body=_chart_box("mc-ov-players", "在线玩家峰值", "人"))
+        # 在线趋势柱状图：不套卡片（「玩家趋势」标题和那条分隔线都不要），
+        # 图直接放在页面上。图的左上角仍标「在线玩家峰值」和单位。
+        + _chart_box("mc-ov-players", "在线玩家峰值", "人")
         # 「近 7 天对比前 7 天」卡删了：对比并进「活跃概况」表的变化列，
         # 右上角三个按钮选对比期（对比前 1 天 / 3 天 / 7 天）。
         + card("活跃概况", "", icon="tachometer",

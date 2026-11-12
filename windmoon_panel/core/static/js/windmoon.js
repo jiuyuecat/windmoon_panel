@@ -300,24 +300,31 @@
 
   /* ==================== 分页 ==================== */
 
-  /** pagination({page, total, perPage, onChange}) -> DOM 节点，onChange(newPage) */
+  /** pagination({page, total, perPage, onChange}) -> DOM 节点，onChange(newPage)
+   *
+   *  首尾两个按钮（首页 / 尾页）夹在「上一页」「下一页」外侧：会话列表有
+   *  几百条、几十页的时候，光靠「上一页」要点很多下。处在边界上时按钮置灰
+   *  （disabled），点了没反应。 */
   function pagination(opt) {
     var perPage = opt.perPage || 20;
     var pages = Math.max(1, Math.ceil((opt.total || 0) / perPage));
     var page = Math.min(Math.max(1, opt.page || 1), pages);
     var wrap = el('div', 'pager');
-    var mk = function (label, target, disabled, on) {
+    var mk = function (label, target, disabled, on, title) {
       var b = el('button', on ? 'on' : '', esc(label));
       b.type = 'button';
       b.disabled = !!disabled;
+      if (title) b.title = title;
       if (!disabled && !on) b.addEventListener('click', function () { opt.onChange(target); });
       return b;
     };
+    wrap.appendChild(mk('首页', 1, page <= 1, false, '第一页'));
     wrap.appendChild(mk('上一页', page - 1, page <= 1));
     var from = Math.max(1, page - 4), to = Math.min(pages, from + 8);
     from = Math.max(1, to - 8);
     for (var p = from; p <= to; p++) wrap.appendChild(mk(String(p), p, false, p === page));
     wrap.appendChild(mk('下一页', page + 1, page >= pages));
+    wrap.appendChild(mk('尾页', pages, page >= pages, false, '最后一页'));
     return wrap;
   }
 

@@ -5,6 +5,7 @@ AuthManager - 认证与用户管理核心
 基于 YAML 存储用户账户，支持密码哈希、角色管理和会话校验。
 """
 
+import os
 import threading
 import yaml
 from pathlib import Path
@@ -49,11 +50,42 @@ class AuthManager:
 
     @staticmethod
     def _load() -> dict:
+        """读账号表。
+
+        **解析失败绝不能悄悄当成「没有用户」** —— 那会让 ensure_default_admin
+        重建一个 admin/admin 并把整个文件覆盖掉，用户原来的密码和账号
+        全没了，还查不出原因。所以这里把坏文件挪到一边（带时间戳），
+        再抛出去：启动会带着明确的错误信息停下来，而不是继续用一个
+        默认密码的账号假装一切正常。
+
+        历史上正是这个「吞异常」把一份写坏的 auth.yaml 变成了静默的账号
+        丢失：YAML 解析报错 → 当成空表 → 重建 admin/admin → 覆盖。
+        """
+        if not AUTH_FILE.exists():
+            return {"users": {}}
         try:
             with open(AUTH_FILE, "r", encoding="utf-8") as f:
-                return yaml.safe_load(f) or {"users": {}}
-        except Exception:
-            return {"users": {}}
+                data = yaml.safe_load(f)
+        except Exception as exc:
+            broken = AUTH_FILE.with_name(
+                "auth.broken-%s.yaml" % datetime.now().strftime("%Y%m%d-%H%M%S"))
+            try:
+                os.replace(AUTH_FILE, broken)
+            except Exception:
+                pass
+            raise RuntimeError(
+                "账号表 %s 解析失败（%s），已挪到 %s。"
+                "请检查那个文件修好后放回来，或从备份恢复。"
+                % (AUTH_FILE, exc, broken.name)
+            ) from exc
+        if not isinstance(data, dict):
+            raise RuntimeError("账号表 %s 的内容不是字典（读到 %s），请检查。"
+                               % (AUTH_FILE, type(data).__name__))
+        users = data.get("users")
+        if not isinstance(users, dict):
+            raise RuntimeError("账号表 %s 的 users 段不是字典（读到 %s），请检查。"
+                               % (AUTH_FILE, type(users).__name__))
+        return data
 
     def _save(self):
         with open(AUTH_FILE, "w", encoding="utf-8") as f:

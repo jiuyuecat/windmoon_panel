@@ -130,20 +130,18 @@ _JS = r"""
     if (title) {
       title.textContent = fmtTs(sel.since) + ' → ' + fmtTs(sel.until);
     }
-    /* 「服务器在线时间」按日历天算：开服至今有多少天真的开着。
-       分子是「有上报的天数」（多台服取并集），分母是「从开服那天到今天
-       的天数」—— 今天 16 号、15 号开的服，就是 15 / 16。 */
-    var od = Number(ins.uptime_days) || 0;
-    var td = Number(ins.uptime_total_days) || 0;
-    box.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
+    /* 「当天在线率」：选中那一天服务器在线的时长占整天的比例（%）。
+       多台服取并集（同一分钟两台服在报只算一分钟）。跟着日历选中的那天走。
+       磁贴用 ses-insight-grid（3 列 × 2 行）：这一格只有半屏宽，
+       cols-auto 的 260px 下限只排得下一列，六个数字竖着拉一屏。 */
+    box.innerHTML = '<div class="grid ses-insight-grid" style="gap:10px">' +
       tile('上线玩家数', f(ins.players, 0, '人')) +
       tile('新增玩家', f(ins.new_players, 0, '人')) +
       tile('会话数', f(ins.sessions, 0)) +
       tile('游戏时长', fmtSec(ins.playtime)) +
       tile('挂机时长', fmtSec(ins.afk) + (isNum(ins.afk_pct) ? ' (' + ins.afk_pct.toFixed(2) + '%)' : '')) +
-      tile('服务器在线天数',
-           (td ? od + ' / ' + td + ' 天' : '–') +
-           (isNum(ins.uptime_pct) ? ' (' + ins.uptime_pct.toFixed(1) + '%)' : '')) +
+      tile('当天在线率',
+           isNum(ins.day_online_ratio) ? ins.day_online_ratio.toFixed(1) + '%' : '–') +
     '</div>' + groupRow(ins.groups, ins.group_names);
   }
 
@@ -315,6 +313,26 @@ _JS = r"""
 
 
 _CSS = r"""
+/* 顶部三块：会话日历 | 区间洞察 | 世界时长。
+   日历固定窄一点（它只有 7 列格子，宽了全是空），
+   区间洞察那 6 个数字磁贴占中间，世界时长跟右边。 */
+.ses-top { grid-template-columns: minmax(240px, 0.85fr) minmax(0, 1.6fr) minmax(240px, 0.85fr); }
+@media (max-width: 1100px) { .ses-top { grid-template-columns: minmax(240px, 1fr) minmax(0, 1.6fr); } }
+@media (max-width: 820px) { .ses-top { grid-template-columns: 1fr; } }
+
+/* 日历卡片窄，标题 + 按钮挤一行会把「会话日历」压扁、跟月份叠在一起。
+   让按钮区（card-head 的最后一个子元素）整行换到第二行，
+   第一行留给「图标 + 标题」。 */
+.ses-cal-card .card-head { gap: 8px; }
+.ses-cal-card .card-head h3 { white-space: nowrap; }
+.ses-cal-card .card-head > :last-child {
+  flex: 1 0 100%; margin-left: 0;
+}
+
+/* 区间洞察的六个磁贴：3 列 × 2 行 */
+.ses-insight-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 620px) { .ses-insight-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 /* 会话列表：时长、挂机改成左对齐（原来右对齐，数字看着飘在列中间）。
    列宽用固定布局 + colgroup 分配 —— 之前是自动布局，浏览器把多出来的宽度
    按比例摊给每一列，「开始时间」列被撑得很宽，「时长」被推到中间偏右，
@@ -333,9 +351,10 @@ _CSS = r"""
 def get_html() -> str:
     body = page_head("玩家会话", actions=SERVER_SELECT_HTML)
     body += (
-        '<div class="grid cols-2" style="gap:12px">'
+        '<div class="grid ses-top" style="gap:12px">'
         + card("会话日历", "",
                icon="calendar",
+               cls="ses-cal-card",
                actions=('<div class="row gap-2 items-center">'
                         '<b class="text-sm" id="mc-ses-month"></b>'
                         '<button class="btn btn--sm" type="button" id="mc-ses-today">今天</button>'
@@ -346,13 +365,13 @@ def get_html() -> str:
         + card("区间洞察", "", icon="tachometer",
                actions='<span class="hint" id="mc-ses-range"></span>',
                body_id="mc-ses-insight")
+        + card("世界时长", "",
+               icon="globe", body_id="mc-ses-worlds")
         + '</div>'
         + card("会话列表", "",
                icon="list", body_id="mc-ses-list", tight=True,
                foot='<div id="mc-ses-count" class="row items-center" '
                     'style="padding:8px 2px;gap:8px"></div>')
-        + card("世界时长", "",
-               icon="globe", body_id="mc-ses-worlds")
     )
 
     return '<div id="mc-root"><style>%s%s</style>%s<script>%s%s</script></div>' % (

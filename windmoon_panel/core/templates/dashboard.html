@@ -6,9 +6,13 @@
    直接平铺在页面上。每个数字自己带个框 —— 一眼能分清谁是谁。
    3.13.2 起 .brief-* 这套样式搬到 windmoon.css（MC 页「此刻」卡共用）。 */
 
-/* MC 服务器状态：左列表 + 右汇总 */
-.mc-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(270px, 1fr);
-  gap: 16px; align-items: stretch; }
+/* MC 服务器状态：标题一行 + 下面的表格各自独立（3.13.4 起去掉外层卡片） */
+.mc-block-head {
+  display: flex; align-items: center; gap: 10px;
+  margin-bottom: 12px;
+}
+.mc-block-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.mc-block-head .actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .mc-table {
   min-width: 0; display: flex; flex-direction: column;
   background: var(--surface-2); border: 1px solid var(--border);
@@ -43,22 +47,6 @@
   font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 /* tpsClass() 把 lo/warn 拼在 .mc-num.tps 同一个元素上（不是后代），选择器要连写 */
 .mc-num.tps.lo { color: var(--ok); } .mc-num.tps.warn { color: var(--warn); }
-.mc-summary {
-  min-width: 0; padding: 2px 16px;
-  background: var(--surface-2); border: 1px solid var(--border);
-  border-radius: 10px; display: grid; grid-template-rows: repeat(3, 1fr);
-}
-.mc-sum-item {
-  display: flex; justify-content: space-between; align-items: center; gap: 12px;
-  min-height: 44px; padding: 10px 0;
-}
-.mc-sum-item + .mc-sum-item { border-top: 1px solid var(--border); }
-    .mc-sum-val {
-      font-size: 14px; font-weight: 600; line-height: 1.25; letter-spacing: -.1px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      white-space: nowrap; font-variant-numeric: tabular-nums;
-    }
-    .mc-sum-lbl { font-size: 12px; color: var(--muted); white-space: nowrap; flex: none; }
 
 /* 主体两列 */
 .main-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
@@ -118,20 +106,9 @@
 
 @media(max-width: 1024px){
   .main-grid { grid-template-columns: 1fr; }
-  .mc-layout { grid-template-columns: 1fr; }
-  .mc-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto; }
-  .mc-sum-item { min-height: 0; padding: 12px 0; flex-direction: column;
-    align-items: flex-start; gap: 4px; }
-  .mc-sum-item + .mc-sum-item { border-top: 0; border-left: 1px solid var(--border);
-    padding-left: 16px; }
 }
 @media(max-width: 720px){
   .mc-item { min-width: 640px; }
-  .mc-summary { grid-template-columns: 1fr; }
-  .mc-sum-item { flex-direction: row; align-items: center; justify-content: space-between;
-    padding: 11px 0; }
-  .mc-sum-item + .mc-sum-item { border-top: 1px solid var(--border); border-left: 0;
-    padding-left: 0; }
 }
 
 </style>
@@ -179,9 +156,13 @@
   </div>
 </div>
 
-<!-- ===== 2. MC 服务器状态（实时列表 + 汇总） ===== -->
-<div class="card" style="margin-bottom:20px;">
-  <div class="card-head">
+<!-- ===== 2. MC 服务器状态（实时列表） =====
+     3.13.4 起不再套卡片：外层的 .card（标题 + 边框 + 背景）整个去掉，
+     标题一行 + 下面的表格各自独立。右边原来那三个汇总数字
+     （总在线玩家 / 总占用内存 / 在线服务器）删了 —— 「数据简报」里已经有
+     「在线玩家」「在线服务器」，「总占用内存」更没人看。 -->
+<div class="mc-block" style="margin-bottom:20px;">
+  <div class="mc-block-head">
     <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
     <h3>MC 服务器状态</h3>
     <div class="actions">
@@ -189,32 +170,14 @@
       <a class="btn btn--sm" href="#mc_home" data-nav>管理服务器</a>
     </div>
   </div>
-  <div class="card-body">
-    <div class="mc-layout">
-      <div class="mc-table">
-        <div class="mc-item header">
-          <span>服务器名称</span><span>核心名称</span><span>在线玩家</span><span>TPS</span><span>内存占用</span>
-        </div>
-        <div class="mc-list" id="mc-servers">
-          <div class="loading">
-            <svg class="ic ic-18 ic-spin"><use href="/static/icons.svg#i-spinner"></use></svg>
-            <span>正在读取服务器状态…</span>
-          </div>
-        </div>
-      </div>
-      <div class="mc-summary">
-        <div class="mc-sum-item">
-          <span class="mc-sum-lbl">总在线玩家</span>
-          <span class="mc-sum-val" id="mc-sum-players">–</span>
-        </div>
-        <div class="mc-sum-item">
-          <span class="mc-sum-lbl">总占用内存</span>
-          <span class="mc-sum-val" id="mc-sum-mem">–</span>
-        </div>
-        <div class="mc-sum-item">
-          <span class="mc-sum-lbl">在线服务器</span>
-          <span class="mc-sum-val" id="mc-sum-online">–</span>
-        </div>
+  <div class="mc-table">
+    <div class="mc-item header">
+      <span>服务器名称</span><span>核心名称</span><span>在线玩家</span><span>TPS</span><span>内存占用</span>
+    </div>
+    <div class="mc-list" id="mc-servers">
+      <div class="loading">
+        <svg class="ic ic-18 ic-spin"><use href="/static/icons.svg#i-spinner"></use></svg>
+        <span>正在读取服务器状态…</span>
       </div>
     </div>
   </div>
@@ -810,22 +773,6 @@
         '</div>';
       }).join('');
     }
-
-    // 汇总
-    let totalPlayers = 0, totalMem = 0, totalMemMax = 0;
-    servers.forEach(s => {
-      const st = s.status || {};
-      if (s.online && st.online != null) totalPlayers += st.online;
-      if (s.memory) {
-        totalMem += s.memory.memory_used || 0;
-        totalMemMax += s.memory.max_memory || 0;
-      }
-    });
-    setText('mc-sum-players', String(totalPlayers));
-    setText('mc-sum-online', String(onlineCount) + ' / ' + servers.length);
-    setText('mc-sum-mem', totalMemMax
-      ? fmtMem(totalMem) + ' / ' + fmtMem(totalMemMax)
-      : '–');
   }
 
   function loadMcServers() {
