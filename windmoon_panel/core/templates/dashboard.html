@@ -3,20 +3,8 @@
 
 /* 数据简报：一排数字。
    3.12.11 起不再套卡片：外层 .card（标题 + 边框 + 背景）整个去掉，七个数字
-   直接平铺在页面上。每个数字自己带个框 —— 一眼能分清谁是谁。 */
-.brief-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 12px; }
-.brief-item {
-  display: flex; flex-direction: column; gap: 6px;
-  padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px;
-  background: var(--surface-2); transition: border-color .15s;
-}
-.brief-item:hover { border-color: var(--border-strong); }
-.brief-val { font-size: 26px; font-weight: 700; letter-spacing: -1px; line-height: 1.05;
-  font-variant-numeric: tabular-nums; }
-.brief-val small { font-size: 14px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
-.brief-val.ok { color: var(--ok); }
-.brief-val.on { color: var(--primary); }
-.brief-lbl { font-size: 12px; color: var(--muted); }
+   直接平铺在页面上。每个数字自己带个框 —— 一眼能分清谁是谁。
+   3.13.2 起 .brief-* 这套样式搬到 windmoon.css（MC 页「此刻」卡共用）。 */
 
 /* MC 服务器状态：左列表 + 右汇总 */
 .mc-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(270px, 1fr);
@@ -121,11 +109,7 @@
 .badge--muted { background: var(--surface-2); color: var(--muted); }
 .badge-dot { width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
 
-@media(max-width: 1200px){
-  .brief-grid { grid-template-columns: repeat(4, 1fr); }
-}
 @media(max-width: 1024px){
-  .brief-grid { grid-template-columns: repeat(3, 1fr); }
   .main-grid { grid-template-columns: 1fr; }
   .mc-layout { grid-template-columns: 1fr; }
   .mc-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto; }
@@ -142,9 +126,7 @@
   .mc-sum-item + .mc-sum-item { border-top: 1px solid var(--border); border-left: 0;
     padding-left: 0; }
 }
-@media(max-width: 620px){
-  .brief-grid { grid-template-columns: repeat(2, 1fr); }
-}
+
 </style>
 
 <div class="page-head">

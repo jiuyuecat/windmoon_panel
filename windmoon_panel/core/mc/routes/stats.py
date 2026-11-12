@@ -428,7 +428,8 @@ def _last7(sids: Sequence[str], facts: Dict[str, Any],
            since: int, until: int) -> Dict[str, Any]:
     """近 7 天卡。
 
-    facts / since / until 由调用方传入：/overview 里这张卡和 `_week_compare`
+    facts / since / until 由调用方传入：/overview 里这张卡和「近 7 天」卡
+    （_last7）是同一个 7 天窗口，扫一遍会话表就够
     的 cur 是同一个 7 天窗口，会话事实算一次传引用复用，别扫两遍会话表。
     """
     return {
@@ -462,8 +463,8 @@ def _overview_numbers(sids: Sequence[str], since: int, until: int,
                       index_of: Optional[Callable[[str], float]] = None,
                       facts: Optional[Dict[str, Any]] = None
                       ) -> Dict[str, Any]:
-    # facts 不传就自己算；/overview 里与 _last7 / _week_compare 是同一个
-    # 7 天窗口，扫一遍会话表传进来复用。
+    # facts 不传就自己算；/overview 里与 _last7 是同一个 7 天窗口，
+    # 扫一遍会话表传进来复用。
     if facts is None:
         facts = _session_facts(sids, since, until)
     # plays / index_of 不传就自己算；/overview 里与 _players_base_data 共用
@@ -481,6 +482,11 @@ def _overview_numbers(sids: Sequence[str], since: int, until: int,
         "regular_players": regular,
         "online": 0 if latest.get("stale") else latest.get("players") or 0,
         "max_players": latest.get("max_players") or 0,
+        # 数据过期标记 + 最后上报时间：前端靠这两个显示「桥插件可能没连上，
+        # 上面的数字是那一刻的」。不传的话前端那句提示永远不显示（一直是
+        # undefined），指标采样一停，面板就成了「当前在线 0 人」却毫无说明。
+        "stale": bool(latest.get("stale")),
+        "last_ts": latest.get("last_ts") or None,
         # 今天 0 点（本地时区）到现在来过的去重人数 —— 「今日累计上线玩家」。
         "today_players": _session_facts(sids, stats.day_of(stats.now()),
                                         stats.now())["unique_players"],
@@ -489,49 +495,6 @@ def _overview_numbers(sids: Sequence[str], since: int, until: int,
         "playtime_per_player": round(playtime / facts["unique_players"]) if facts["unique_players"] else None,
         "avg_session": round(playtime / sessions) if sessions else None,
         "sessions": sessions,
-    }
-
-
-def _week_compare(sids: Sequence[str], cur: Dict[str, Any],
-                  cur_start: int, now: int) -> Dict[str, Any]:
-    """近 7 天 vs 前 7 天（两个都是完整 7 天，从现在往前数）。
-
-    为什么不用「本周 vs 上周」：那种算法从**周一 00:00** 起算，本周最多只有 6 天，
-    上周却是完整 7 天 —— 游戏时长、上线次数这类累计值天生就少一截，比值永远是负的，
-    看不出到底涨没涨。两个窗口一样长才比得了。
-
-    cur / cur_start / now 由调用方传入 —— 这个「近 7 天」窗口的会话事实
-    `_last7` 也要用，/overview 里算一次传进来，不重复扫会话表。
-    """
-    prev_start = cur_start - 7 * 86400
-    prev = _session_facts(sids, prev_start, cur_start)
-    cur_points = _series(sids, cur_start, now, "hour")
-    prev_points = _series(sids, prev_start, cur_start, "hour")
-
-    def _row(label: str, prev_val: Any, cur_val: Any, digits: int = 0,
-             good_when_up: bool = True) -> Dict[str, Any]:
-        p = None if prev_val is None else round(float(prev_val), digits)
-        c = None if cur_val is None else round(float(cur_val), digits)
-        delta = None if (p is None or c is None) else round(c - p, digits)
-        pct = None if not p else round((c - p) * 100.0 / p, 1)
-        # good_when_up：这个指标「涨了」是好事吗？前端据此给变化列上色 ——
-        # 平均延迟涨了是坏事，不能跟「上线玩家数涨了」一样染成绿色。
-        return {"label": label, "prev": p, "cur": c, "delta": delta,
-                "delta_pct": pct, "good_when_up": good_when_up}
-
-    rows = [
-        _row("上线玩家数", prev["unique_players"], cur["unique_players"]),
-        _row("新增玩家", prev["new_players"], cur["new_players"]),
-        _row("游戏时长", prev["playtime"], cur["playtime"]),
-        _row("上线次数", prev["sessions"], cur["sessions"]),
-        # 延迟涨了是坏事：服务器卡 / 网络差
-        _row("平均延迟", _avg_of(prev_points, "ping_avg") or 0,
-             _avg_of(cur_points, "ping_avg") or 0, 1, good_when_up=False),
-    ]
-    return {
-        "current": {"start": cur_start, "end": now},
-        "previous": {"start": prev_start, "end": cur_start},
-        "rows": rows,
     }
 
 
@@ -546,9 +509,8 @@ def api_overview():
     # 图上整片空白；而且「这一天最多多少人在线」本来也比平均值好读。
     trend = _series(sids, since7, now7, "day", "players_max")
     # 下面几块共用同一份数据，都只算一次：
-    # - 此刻卡的区间数字、「近 7 天」卡（_last7）和周对比的 cur（_week_compare）
-    #   现在是同一个 7 天窗口，会话事实扫一遍会话表就够（facts7 传进
-    #   _overview_numbers 复用）；
+    # - 此刻卡的区间数字和「近 7 天」卡（_last7）是同一个 7 天窗口，
+    #   会话事实扫一遍会话表就够（facts7 传进 _overview_numbers 复用）；
     # - 最近 3 周的每段会话时长（_overview_numbers 和 _players_base_data 都要）；
     # - 活跃指数按 uuid 缓存（分组 / 筛选 / 对比反复要算同一个 uuid）。
     facts7 = _session_facts(sids, since7, now7)
@@ -563,7 +525,6 @@ def api_overview():
         last7=_last7(sids, facts7, since7, now7),
         numbers=_overview_numbers(sids, since7, now7, _latest(sids),
                                   plays=plays, index_of=index_of, facts=facts7),
-        weeks=_week_compare(sids, facts7, since7, now7),
         current=base.get("current"),
         trends=base.get("trends"),
         insights=base.get("insights"),
@@ -575,17 +536,16 @@ def api_overview():
 # /activity
 # ======================================================================
 
-def _activity_block(sids: Sequence[str], seconds: int) -> Dict[str, Any]:
-    now = stats.now()
-    since = now - seconds
-    facts = _session_facts(sids, since, now)
-    days = max(1.0, seconds / 86400.0)
+def _activity_block_at(sids: Sequence[str], since: int, until: int) -> Dict[str, Any]:
+    """指定窗口的活跃概况数据（到 now 为止的一段用 _activity_block 包装）。"""
+    facts = _session_facts(sids, since, until)
+    days = max(1.0, (until - since) / 86400.0)
     return {
         "unique_players": facts["unique_players"],
         "unique_per_day": round(facts["unique_players"] / days, 1),
         "new_players": facts["new_players"],
         "new_per_day": round(facts["new_players"] / days, 1),
-        "retention": _retention_rate(facts["rows"], since, now),
+        "retention": _retention_rate(facts["rows"], since, until),
         "playtime": facts["playtime"],
         "playtime_per_day": round(facts["playtime"] / days),
         "avg_session": round(facts["playtime"] / facts["sessions"]) if facts["sessions"] else None,
@@ -593,16 +553,59 @@ def _activity_block(sids: Sequence[str], seconds: int) -> Dict[str, Any]:
     }
 
 
+def _activity_block(sids: Sequence[str], seconds: int) -> Dict[str, Any]:
+    """到 now 为止、往前 seconds 的一段。"""
+    now = stats.now()
+    return _activity_block_at(sids, now - seconds, now)
+
+
+#: 活跃概况表的对比期：键是接口参数 compare 的值，值是「对比前 N 天」。
+#: 前端右上角三个按钮就是这三个。
+COMPARE_DAYS = {"1": 1, "3": 3, "7": 7}
+
+
+def _activity_delta(cur: Dict[str, Any], prev: Dict[str, Any],
+                    key: str, digits: int = 0) -> Dict[str, Any]:
+    """一个指标的变化（当前期 − 对比期）。
+
+    对比期是「紧挨着的等长前一段」：对比前 7 天 = 上一个 7 天，对比前 1 天 =
+    昨天。两个窗口一样长，累计值（游戏时长、上线次数）才比得了 —— 用「本周
+    vs 上周」那种按自然周切的算法，这周最多 6 天、比值永远是负的。
+    """
+    c = cur.get(key)
+    p = prev.get(key)
+    c = None if c is None else round(float(c), digits)
+    p = None if p is None else round(float(p), digits)
+    delta = None if (p is None or c is None) else round(c - p, digits)
+    pct = None if not p else round((c - p) * 100.0 / p, 1)
+    return {"cur": c, "prev": p, "delta": delta, "delta_pct": pct}
+
+
 def api_activity():
     sids, _server = _selected()
-    # 「每日游戏时长」卡删了，这个接口只剩「活跃概况」表的固定三块
-    # （30 天 / 7 天 / 24 小时，口径固定，跟区间选择无关）。
+    # 「每日游戏时长」卡删了，「近 7 天对比前 7 天」卡并进活跃概况表 ——
+    # 这个接口现在给活跃概况表的三块固定口径 + 一列变化。
+    #
+    # compare = 对比前 N 天（1 / 3 / 7，默认 7）。当前期取「近 N 天」，
+    # 对比期取紧挨着的上一个 N 天 —— 两个窗口等长，累计值才可比。
+    cmp_key = (request.args.get("compare") or "7").strip()
+    cmp_days = COMPARE_DAYS.get(cmp_key, 7)
+    now = stats.now()
+    span = cmp_days * 86400
+    cur = _activity_block(sids, span)
+    # 对比期：往前挪一个 span，两段都不含边界那一秒
+    prev = _activity_block_at(sids, now - span, now - span)
+    numbers = {
+        "30d": _activity_block(sids, 30 * 86400),
+        "7d": _activity_block(sids, 7 * 86400),
+        "24h": _activity_block(sids, 86400),
+    }
     return ok(
-        numbers={
-            "30d": _activity_block(sids, 30 * 86400),
-            "7d": _activity_block(sids, 7 * 86400),
-            "24h": _activity_block(sids, 86400),
-        },
+        compare=cmp_key,
+        compare_days=cmp_days,
+        numbers=numbers,
+        compare_block=cur,
+        prev_block=prev,
     )
 
 

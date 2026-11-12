@@ -306,6 +306,28 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 }
 
 .grid { display: grid; gap: 16px; }
+
+/* ---- 数字简报：一排数字块 ----
+   面板通用的「数字平铺」样式：外层不再套卡片，每个数字自己带个框。
+   仪表盘的「数据简报」和 MC 页「此刻」卡都用这套（3.13.2 起从
+   dashboard.html 的内联样式搬到这里，两处共用同一份）。 */
+.brief-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.brief-item {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-2); transition: border-color .15s;
+}
+.brief-item:hover { border-color: var(--border-strong); }
+.brief-val { font-size: 26px; font-weight: 700; letter-spacing: -1px; line-height: 1.05;
+  font-variant-numeric: tabular-nums; }
+.brief-val small { font-size: 14px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
+.brief-val.ok { color: var(--ok); }
+.brief-val.on { color: var(--primary); }
+.brief-lbl { font-size: 12px; color: var(--muted); }
+/* 窄屏收成更少的列，别让每个数字块窄到放不下数字 */
+@media (max-width: 1200px) { .brief-grid { grid-template-columns: repeat(4, 1fr); } }
+@media (max-width: 1024px) { .brief-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 620px)  { .brief-grid { grid-template-columns: repeat(2, 1fr); } }
 /* 默认（stretch）同行卡片会拉成一样高 —— 仪表盘就是靠这个把左列「系统资源」
    撑到和右边「系统信息 + QQ 连接」一样高，两列底边齐平。 */
 .grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -489,6 +511,13 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .table tbody tr:hover { background: var(--surface-2); }
 .table .right, .table th.right { text-align: right; }
 .table-wrap { overflow-x: auto; }
+
+/* 活跃概况表：五列（指标 / 30天 / 7天 / 24小时 / 变化），数字**居左**对齐。
+   列间距比通用表格紧一档 —— 五列挤在一起，16px 的左右内边距会让表格显得
+   松散。第一列（指标名）留宽一点，数字列等宽。 */
+.av-table th, .av-table td { padding: 9px 14px; }
+.av-table th:first-child, .av-table td:first-child { padding-left: 4px; min-width: 130px; }
+.av-table th:not(:first-child), .av-table td:not(:first-child) { text-align: left; }
 
 /* 通用列表项 */
 .list-item {

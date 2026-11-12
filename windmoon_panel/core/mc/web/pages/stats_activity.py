@@ -19,7 +19,7 @@
 - `/api/mc/admin/stats/activity` —— 区间概况（30天/7天/24小时三列固定口径）
 """
 
-from ..kit import card
+from ..kit import card, seg
 from ..stats_kit import STATS_CSS, STATS_JS
 from .stats_common import SERVER_SELECT_HTML, common_js, page_head
 
@@ -30,9 +30,12 @@ _JS = r"""
   var root = document.getElementById('mc-root');
   if (!root) return;
 
-  var state = { server: 'all' };
+  var state = { server: 'all', compare: '7' };
 
-  /* ---------------- 概览：此刻 ---------------- */
+  /* ---------------- 概览：此刻 ----------------
+     跟仪表盘「数据简报」一样：不套外层卡片，十个数字直接平铺在页面上，
+     每个数字自己带个框（.brief-item）。原来这里是「卡片里再套十个框」，
+     两层边框叠在一起，多余。 */
 
   /* 峰值磁贴的标签带上时间：「历史最高在线（11-11 14:53）」一行，值单独一行。
      原来时间是塞在值下面的小字，两个数字挨着看容易连读成
@@ -42,10 +45,12 @@ _JS = r"""
     return t ? (name + '（' + t + '）') : name;
   }
 
-  function renderNow(n) {
+  function renderNow(n, trends, insights) {
     n = n || {};
+    trends = trends || {};
+    insights = insights || {};
     var bp = n.best_peak || {};
-    tiles('mc-ov-now', [
+    briefTiles('mc-ov-now', [
       ['当前在线', K.esc(f(n.online, 0, '人'))],
       ['活跃玩家', K.esc(f(n.regular_players, 0, '人'))],
       ['今日累计上线玩家', K.esc(f(n.today_players, 0, '人'))],
@@ -55,7 +60,14 @@ _JS = r"""
       ['上线次数', K.esc(f(n.sessions, 0))],
       ['平均每次在线', K.esc(fmtSec(n.avg_session))],
       ['人均游戏时长', K.esc(fmtSec(n.playtime_per_player))],
-      ['总游戏时长', K.esc(fmtSec(n.playtime))]
+      ['总游戏时长', K.esc(fmtSec(n.playtime))],
+      /* 下面这五个原在「玩家概况」卡里（3.13.2 并进顶部简报区）。
+         「人均游戏时长」不搬 —— 上面那个是近 7 天窗口的，口径一致。 */
+      ['挂机占比', K.esc(fmtPct(trends.afk_pct))],
+      ['活跃玩家人均游戏时长', K.esc(fmtSec(trends.regular_playtime_avg))],
+      ['活跃玩家挂机占比', K.esc(fmtPct(trends.regular_afk_pct))],
+      ['新玩家转为活跃玩家', K.esc(f(insights.new_to_regular, 0))],
+      ['活跃玩家转为不活跃', K.esc(f(insights.regular_to_inactive, 0))]
     ]);
 
     /* 数据过期时给一句提示：面板还活着但桥上不来的时候，数字会一直是旧的 */
@@ -161,26 +173,12 @@ _JS = r"""
 
   /* ---------------- 概览：趋势 + 流动（「玩家概况」卡） ----------------
      原来这两块在「玩家概况」页：趋势是时长/挂机的几个数，流动是新玩家
-     转活跃、活跃掉出活跃档两个数。玩家概况页删了，两块并进本页；原来
-     跟在趋势图下面，后来独立成卡（玩家趋势卡只留图）。
+     转活跃、活跃掉出活跃档两个数。玩家概况页删了，两块并进本页；后来
+     独立成一张「玩家概况」卡，3.13.2 起又并回顶部简报区 —— 现在这一页
+     顶部一排数字，下面全是图和表，不再单独占一张卡。
 
-     「玩家总数」「活跃玩家」没有搬过来 —— 「此刻」卡里已经有了，
-     同一页放两份一样的数字没意义。 */
-
-  function drawTrends(d) {
-    var box = document.getElementById('mc-ov-trends');
-    if (!box) return;
-    var t = (d && d.trends) || {};
-    var ins = (d && d.insights) || {};
-    box.innerHTML = '<div class="grid cols-auto" style="gap:12px">' +
-      tile('人均游戏时长', fmtSec(t.playtime_avg)) +
-      tile('挂机占比', fmtPct(t.afk_pct)) +
-      tile('活跃玩家人均游戏时长', fmtSec(t.regular_playtime_avg)) +
-      tile('活跃玩家挂机占比', fmtPct(t.regular_afk_pct)) +
-      tile('新玩家转为活跃玩家', f(ins.new_to_regular, 0)) +
-      tile('活跃玩家转为不活跃', f(ins.regular_to_inactive, 0)) +
-    '</div>';
-  }
+     「人均游戏时长」两边都有（这里算的是**全量**玩家人均，顶部简报里那个
+     是**近 7 天**窗口的），口径不同，顶部那个和同区其它数同窗口，留它。 */
 
   /* ---------------- 概览：近 7 天 ---------------- */
 
@@ -196,73 +194,10 @@ _JS = r"""
     ]);
   }
 
-  /* ---------------- 概览：近 7 天 vs 前 7 天 ---------------- */
-
-  /* 变化列按行的语义格式化：游戏时长是秒，要显示成「-1小时47分钟」而不是 -327531 */
-  function fmtDelta(label, v) {
-    if (!isNum(v)) return '–';
-    if (label === '游戏时长') return fmtSecSigned(v);
-    if (label === '平均延迟') return (v > 0 ? '+' : '') + f(v, 1, 'ms');
-    return (v > 0 ? '+' : '') + f(v, 0);
-  }
-
-  /* 这一列的颜色按「涨了是好是坏」来定，不能一律「涨=绿、跌=红」。
-
-     表里绝大多数指标都是涨了好（上线玩家数、游戏时长、上线次数），但
-     **平均延迟涨了是坏事** —— 延迟高说明服务器卡/网络差。之前不区分，
-     延迟涨了也染成绿色，看着像在报喜。
-
-     方向由后端在 `good_when_up` 里给（加新指标时后端说了算，前端不用改）；
-     老接口没这个字段时退回按名字判断。 */
-  var BAD_WHEN_UP = { '平均延迟': true };
-
-  function isBadWhenUp(row) {
-    if (typeof row.good_when_up === 'boolean') return !row.good_when_up;
-    return !!BAD_WHEN_UP[row.label];
-  }
-
-  function deltaHtml(row) {
-    if (!isNum(row.delta)) return '<span class="muted">–</span>';
-    var d = Number(row.delta);
-    if (d === 0) return '<span class="muted">持平</span>';
-    var up = d > 0;
-    /* 涨了是坏事 → 涨红跌绿；否则涨绿跌红 */
-    var good = isBadWhenUp(row) ? !up : up;
-    var color = good ? 'var(--ok)' : 'var(--danger)';
-    var text = fmtDelta(row.label, d);
-    var pct = isNum(row.delta_pct) ? '（' + (up ? '+' : '') + f(row.delta_pct, 1) + '%）' : '';
-    return '<span style="color:' + color + '">' + K.esc(text) + K.esc(pct) + '</span>';
-  }
-
-  function fmtCell(label, v) {
-    if (!isNum(v)) return '–';
-    if (label === '游戏时长') return fmtSec(v);
-    if (label === '平均延迟') return f(v, 1, 'ms');
-    return f(v, 0);
-  }
-
-  function renderWeeks(w) {
-    var box = document.getElementById('mc-ov-weeks');
-    if (!box) return;
-    w = w || {};
-    var rows = w.rows || [];
-    if (!rows.length) {
-      box.innerHTML = '<p class="text-sm muted" style="padding:14px 0">暂无数据</p>';
-      return;
-    }
-    var headHtml = '<tr><th>指标</th><th class="right">前 7 天</th>' +
-                   '<th class="right">近 7 天</th><th class="right">变化</th></tr>';
-    var bodyHtml = rows.map(function (r) {
-      return '<tr><td>' + K.esc(r.label) + '</td>' +
-        '<td class="right">' + K.esc(fmtCell(r.label, r.prev)) + '</td>' +
-        '<td class="right">' + K.esc(fmtCell(r.label, r.cur)) + '</td>' +
-        '<td class="right">' + deltaHtml(r) + '</td></tr>';
-    }).join('');
-    box.innerHTML = '<div class="table-wrap"><table class="table"><thead>' + headHtml +
-      '</thead><tbody>' + bodyHtml + '</tbody></table></div>';
-  }
-
-  /* ---------------- 活动：区间概况表 ---------------- */
+  /* ---------------- 活动：区间概况表（带变化列） ----------------
+     原来这张表只有三列固定口径（30 天 / 7 天 / 24 小时）。3.13.2 起
+     「近 7 天对比前 7 天」那张卡并进来 —— 末尾加一列「变化」，比的是
+     「近 N 天」和「紧挨着的上一个 N 天」（N 由右上角切换，1/3/7 天）。 */
 
   var BLOCK_ROWS = [
     { label: '上线玩家数',      key: 'unique_players',  fmt: function (v) { return f(v, 0); } },
@@ -278,32 +213,58 @@ _JS = r"""
 
   var BLOCK_COLS = [['30d', '30 天'], ['7d', '7 天'], ['24h', '24 小时']];
 
-  function renderBlocks(numbers) {
+  /* 变化列的格式：秒要显示成「-1小时47分钟」而不是 -327531 */
+  function blockDelta(r, cur, prev) {
+    var c = cur ? cur[r.key] : null;
+    var p = prev ? prev[r.key] : null;
+    if (!isNum(c) || !isNum(p)) return '<span class="muted">–</span>';
+    var d = Number(c) - Number(p);
+    if (d === 0) return '<span class="muted">持平</span>';
+    var up = d > 0;
+    var color = up ? 'var(--ok)' : 'var(--danger)';
+    var text;
+    if (r.key === 'playtime' || r.key === 'playtime_per_day' || r.key === 'avg_session') {
+      text = fmtSecSigned(d);
+    } else if (r.key === 'retention') {
+      text = (d > 0 ? '+' : '') + f(d, 1, '%');
+    } else {
+      text = (up ? '+' : '') + f(d, r.key === 'unique_per_day' || r.key === 'new_per_day' ? 1 : 0);
+    }
+    var pct = p ? '（' + (up ? '+' : '') + f((c - p) * 100 / p, 1) + '%）' : '';
+    return '<span style="color:' + color + '">' + K.esc(text) + K.esc(pct) + '</span>';
+  }
+
+  function renderBlocks(d) {
     var box = document.getElementById('mc-av-blocks');
     if (!box) return;
-    numbers = numbers || {};
+    d = d || {};
+    var numbers = d.numbers || {};
+    var cur = d.compare_block || {};
+    var prev = d.prev_block || {};
+    var days = d.compare_days || 7;
+
     var headHtml = '<tr><th>指标</th>' + BLOCK_COLS.map(function (c) {
-      return '<th class="right">' + K.esc(c[1]) + '</th>';
-    }).join('') + '</tr>';
+      return '<th>' + K.esc(c[1]) + '</th>';
+    }).join('') + '<th>变化（对比前 ' + days + ' 天）</th></tr>';
     var bodyHtml = BLOCK_ROWS.map(function (r) {
       return '<tr><td>' + K.esc(r.label) + '</td>' + BLOCK_COLS.map(function (c) {
         var block = numbers[c[0]] || {};
-        return '<td class="right">' + K.esc(r.fmt(block[r.key])) + '</td>';
-      }).join('') + '</tr>';
+        return '<td>' + K.esc(r.fmt(block[r.key])) + '</td>';
+      }).join('') + '<td>' + blockDelta(r, cur, prev) + '</td></tr>';
     }).join('');
-    box.innerHTML = '<div class="table-wrap"><table class="table"><thead>' + headHtml +
+    box.innerHTML = '<div class="table-wrap"><table class="table av-table"><thead>' + headHtml +
       '</thead><tbody>' + bodyHtml + '</tbody></table></div>';
   }
 
   /* ---------------- 取数 ---------------- */
 
   function loadActivity() {
-    return K.get(ACTIVITY_API, { server: state.server })
+    return K.get(ACTIVITY_API, { server: state.server, compare: state.compare })
       .then(function (res) {
         if (!K.page()) return;
         if (!res.ok) { failed('活动数据', res); return; }
         var d = res.data || {};
-        renderBlocks(d.numbers);
+        renderBlocks(d);
       }).catch(function (err) {
         if (K.page()) WM.toast((err && err.message) || '活动数据读取失败', 'danger');
       });
@@ -315,12 +276,10 @@ _JS = r"""
         if (!K.page()) return;
         if (!res.ok) { failed('概览数据', res); return; }
         var o = res.data || {};
-        renderNow(o.numbers);
+        renderNow(o.numbers, o.trends, o.insights);
         drawOnline(o);
         drawCurrent(o);
-        drawTrends(o);
         renderLast7(o.last7);
-        renderWeeks(o.weeks);
       }).catch(function (err) {
         if (K.page()) WM.toast((err && err.message) || '概览数据读取失败', 'danger');
       });
@@ -339,6 +298,12 @@ _JS = r"""
   /* ================= 接线 ================= */
   /* 统计区间与粒度切换已删：这一页固定「近 7 天」+ 按天，没有别的开关
      （服务器选择器除外）。 */
+
+  /* 对比期切换：只影响活跃概况表的变化列，重取一次活跃概况即可。 */
+  K.segs('mc-av-cmp', function (v) {
+    state.compare = v || '7';
+    loadActivity();
+  });
 
   /* ================= 启动 ================= */
 
@@ -367,11 +332,18 @@ def _chart_box(cid: str, title: str, unit: str) -> str:
 def get_html() -> str:
     # 统计区间（12h/24h/7d/30d/全部）与粒度（按天/按小时）选择器已删：
     # 这一页固定「近 7 天」+ 按天。页头右上角只剩服务器选择器。
+    #
+    # 对比期切换挂在「活跃概况」卡头右上角：决定变化列比的是「近 N 天」
+    # 和「紧挨着的上一个 N 天」（N = 1 / 3 / 7 天）。
+    cmp_seg = seg([("1", "对比前1天"), ("3", "对比前3天"), ("7", "对比前7天")],
+                  "对比", on="7", box_id="mc-av-cmp")
 
     body = page_head("在线活动", actions=SERVER_SELECT_HTML)
     body += (
         '<div id="mc-ov-stale" class="hint" style="margin:-4px 0 12px" hidden></div>'
-        + card("此刻", "", icon="dashboard", body_id="mc-ov-now")
+        # 「此刻」不套卡片：十五个数字直接平铺（.brief-item），跟仪表盘的
+        # 「数据简报」同一套排法。原「玩家概况」卡的五个数也并进这一片。
+        + '<div id="mc-ov-now" style="margin-bottom:16px"></div>'
         # 「近 7 天」从原来「在线趋势」旁边挪上来，跟「当前玩家数」并排：
         # 两列都是「一眼看完的汇总」，高度也接近。
         + '<div class="grid cols-2" style="gap:12px">'
@@ -379,16 +351,13 @@ def get_html() -> str:
                icon="bar-chart", body_id="mc-ov-current", cls="card--stretch")
         + card("近 7 天", "", icon="calendar", body_id="mc-ov-last7")
         + '</div>'
-        # 「玩家趋势」卡只剩在线趋势柱状图；时长/流动磁贴挪到下面独立成卡
-        # （原「每日游戏时长」的位置），下面两卡都是纯数据。
+        # 「玩家趋势」卡只剩在线趋势柱状图。
         + card("玩家趋势", "",
                icon="line-chart", body=_chart_box("mc-ov-players", "在线玩家峰值", "人"))
-        # 左宽右窄：左边磁贴是数格子，右边对比表的数字列窄一点就够。
-        + '<div class="grid split-r" style="gap:12px">'
-        + card("玩家概况", "", icon="users", body_id="mc-ov-trends")
-        + card("近 7 天对比前 7 天", "", icon="bar-chart", body_id="mc-ov-weeks")
-        + '</div>'
-        + card("活跃概况", "", icon="tachometer", body_id="mc-av-blocks")
+        # 「近 7 天对比前 7 天」卡删了：对比并进「活跃概况」表的变化列，
+        # 右上角三个按钮选对比期（对比前 1 天 / 3 天 / 7 天）。
+        + card("活跃概况", "", icon="tachometer",
+               actions=cmp_seg, body_id="mc-av-blocks")
     )
 
     return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (

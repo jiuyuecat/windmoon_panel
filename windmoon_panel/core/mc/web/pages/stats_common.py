@@ -214,6 +214,22 @@ COMMON_JS = JS_KIT + r"""
       items.map(function (it) { return tileRaw(it[0], it[1], it[2]); }).join('') + '</div>';
   }
 
+  /* 数字简报：跟仪表盘「数据简报」同一套样式（.brief-item，在 windmoon.css）。
+     外层不套卡片 —— 一排数字直接平铺在页面上，每个数字自己带个框。
+     结构跟仪表盘一致：值在上、标签在下。
+     value 传进来时已经 K.esc 过，这里不能再转义一次。 */
+  function briefTiles(boxId, items) {
+    var box = document.getElementById(boxId);
+    if (!box) return;
+    box.innerHTML = '<div class="brief-grid">' +
+      items.map(function (it) {
+        return '<div class="brief-item">' +
+          '<div class="brief-val">' + it[1] + '</div>' +
+          '<div class="brief-lbl">' + K.esc(it[0]) + '</div>' +
+        '</div>';
+      }).join('') + '</div>';
+  }
+
   /* ================= 分组配色 ================= */
 
   function groupColor(i) {
