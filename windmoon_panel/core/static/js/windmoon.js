@@ -1067,6 +1067,9 @@
         if (r) r.textContent = role;
         var av = document.getElementById('current-avatar');
         if (av) av.textContent = name.slice(0, 2).toUpperCase();
+        /* 窄屏时按钮里的名字被 CSS 藏了，名字改显示在下拉里 */
+        var fn = document.getElementById('current-username-full');
+        if (fn) fn.textContent = name;
         // 侧边栏里有哪些项由服务端按权限决定（/api/sidebar），这里不再自己藏东西 ——
         // 前端藏只是遮丑，直接敲 URL 照样进得去。
       });
@@ -1080,6 +1083,31 @@
         });
       });
     });
+
+    /* 顶栏用户菜单：点用户名弹出「角色 + 退出登录」，点外面 / Esc 收起。
+       这些是 shell 级监听（不是页面级），不用登记进 onPageCleanups。 */
+    var userMenuBtn = document.getElementById('user-menu-btn');
+    var userMenuPop = document.getElementById('user-menu-pop');
+    if (userMenuBtn && userMenuPop) {
+      var closeUserMenu = function () {
+        userMenuPop.hidden = true;
+        userMenuBtn.setAttribute('aria-expanded', 'false');
+      };
+      userMenuBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var willOpen = userMenuPop.hidden;
+        userMenuPop.hidden = !willOpen;
+        userMenuBtn.setAttribute('aria-expanded', String(willOpen));
+      });
+      document.addEventListener('click', function (e) {
+        if (userMenuPop.hidden) return;
+        if (userMenuPop.contains(e.target) || userMenuBtn.contains(e.target)) return;
+        closeUserMenu();
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') closeUserMenu();
+      });
+    }
     document.querySelectorAll('[data-theme-toggle]').forEach(function (b) {
       b.addEventListener('click', toggleTheme);
     });

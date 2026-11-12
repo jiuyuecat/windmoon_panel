@@ -36,31 +36,6 @@
         <span>加载中...</span>
       </div>
     </nav>
-
-    <!-- 底部：用户信息一行 + 两个整宽按钮（切换主题 / 退出登录）。
-         这几个 id 和 data-theme-toggle 属性都被 windmoon.js 按名字找元素，
-         不能改名 —— 改名等于把退出登录、用户信息、主题切换一起弄坏。 -->
-    <div class="sidebar-foot">
-      <div class="sidebar-user">
-        <div class="avatar" id="current-avatar">–</div>
-        <div class="who">
-          <b id="current-username">加载中…</b>
-          <span id="current-role"></span>
-        </div>
-      </div>
-      <div class="side-actions">
-        <button class="btn side-action" data-theme-toggle type="button" title="切换主题"
-                aria-label="切换深色/浅色主题">
-          <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-moon-o"></use></svg>
-          <span>切换主题</span>
-        </button>
-        <button class="btn side-action side-action--danger" id="logout-btn" type="button"
-                title="退出登录" aria-label="退出登录">
-          <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-sign-out"></use></svg>
-          <span>退出登录</span>
-        </button>
-      </div>
-    </div>
   </aside>
 
   <!-- ==================== 主区域 ==================== -->
@@ -75,6 +50,32 @@
       </div>
 
       <div class="grow"></div>
+
+      <!-- 右上角：主题切换 + 用户菜单（原侧边栏底部三件套收编到这里，
+           侧边栏只留功能列）。这些 id 和 data-theme-toggle 都被 windmoon.js
+           按名字找元素，不能改名 —— 改名等于把退出登录、用户信息、主题切换
+           一起弄坏。用户名按钮点击弹出「角色 + 退出登录」下拉。 -->
+      <button class="btn btn--ghost btn--icon" data-theme-toggle type="button"
+              title="切换主题" aria-label="切换深色/浅色主题">
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-moon-o"></use></svg>
+      </button>
+
+      <div class="topbar-user">
+        <button class="user-menu-btn" id="user-menu-btn" type="button"
+                aria-haspopup="true" aria-expanded="false" title="账号菜单">
+          <span class="avatar" id="current-avatar">–</span>
+          <b class="user-menu-name" id="current-username">加载中…</b>
+          <svg class="ic ic-14" aria-hidden="true"><use href="/static/icons.svg#i-chevron-down"></use></svg>
+        </button>
+        <div class="user-menu-pop" id="user-menu-pop" hidden>
+          <div class="user-menu-role" id="current-role"></div>
+          <div class="user-menu-role-name" id="current-username-full"></div>
+          <button class="user-menu-item user-menu-item--danger" id="logout-btn" type="button">
+            <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-sign-out"></use></svg>
+            <span>退出登录</span>
+          </button>
+        </div>
+      </div>
     </header>
 
     <main class="content">

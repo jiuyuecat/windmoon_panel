@@ -457,12 +457,22 @@ class BridgeServer:
         exec_op = P.exec_op_of(frame)
         cbid = P.callback_id_of(frame)
 
-        handler = _PACKET_HANDLERS.get(exec_op)
-        if handler is None:
+        handler_name = _PACKET_HANDLERS.get(exec_op)
+        if handler_name is None:
             self._warn(f"[{session.server_name}] 未知 exec_op={exec_op}")
             if cbid:
                 await self._reply(session, P.error_callback(
                     cbid, P.ERR_UNKNOWN_OP, f"面板不认识这个操作：{exec_op}"))
+            return
+
+        # 表里存的是方法名，这里取实例上的绑定方法（self 已经绑好）。
+        handler = getattr(self, handler_name, None)
+        if handler is None:
+            self._error(f"[{session.server_name}] 处理 {exec_op} 出错: "
+                        f"处理器 {handler_name} 不存在")
+            if cbid:
+                await self._reply(session, P.error_callback(
+                    cbid, "HANDLER_ERROR", f"处理器 {handler_name} 不存在"))
             return
 
         try:
@@ -986,21 +996,26 @@ class BridgeServer:
             print(msg)
 
 
-#: exec_op → 处理方法（全部是 BridgeServer 的方法，见 `_on_packet`）。收帧是
+#: exec_op → 处理方法**名**（方法在 BridgeServer 上，见 `_on_packet`）。收帧是
 #: 热路径，这张表提为模块常量只建一次，不再每收一帧重建一遍。
+#:
+#: 这里存的是方法名而不是方法本身：`BridgeServer._ev_server_state` 拿到的是
+#: **未绑定函数**，调用它还得自己塞 `self` —— 直接 `handler(session, frame)`
+#: 会报「missing 1 required positional argument: 'frame'」（self 占了 session
+#: 的位置）。存名字、在实例上 `getattr` 取绑定方法才是对的调用约定。
 _PACKET_HANDLERS = {
-    P.EXEC_PLAYER_JOIN: BridgeServer._ev_player_join,
-    P.EXEC_REPORT_PLAYER: BridgeServer._ev_report_player,
-    P.EXEC_SERVER_STATE_CHANGED: BridgeServer._ev_server_state,
-    P.EXEC_DATA_RECORD: BridgeServer._ev_data_record,
-    P.EXEC_SYNC_MESSAGE: BridgeServer._ev_sync_message,
-    P.EXEC_SYNC_DEATH_MESSAGE: BridgeServer._ev_sync_death,
-    P.EXEC_SYNC_ENTER_EXIT_MESSAGE: BridgeServer._ev_sync_enter_exit,
-    P.EXEC_QUERY_BIND_STATUS: BridgeServer._ev_query_bind_status,
-    P.EXEC_GET_BIND_INFO: BridgeServer._ev_get_bind_info,
-    P.EXEC_CONFIRM_BIND: BridgeServer._ev_confirm_bind,
-    P.EXEC_START_BIND: BridgeServer._ev_start_bind,
-    P.EXEC_IS_AUTHENTICATED: BridgeServer._ev_is_authenticated,
-    P.EXEC_SUBMIT_TICKET: BridgeServer._ev_submit_ticket,
-    P.EXEC_PLUGIN_LIST: BridgeServer._ev_plugin_list,
+    P.EXEC_PLAYER_JOIN: "_ev_player_join",
+    P.EXEC_REPORT_PLAYER: "_ev_report_player",
+    P.EXEC_SERVER_STATE_CHANGED: "_ev_server_state",
+    P.EXEC_DATA_RECORD: "_ev_data_record",
+    P.EXEC_SYNC_MESSAGE: "_ev_sync_message",
+    P.EXEC_SYNC_DEATH_MESSAGE: "_ev_sync_death",
+    P.EXEC_SYNC_ENTER_EXIT_MESSAGE: "_ev_sync_enter_exit",
+    P.EXEC_QUERY_BIND_STATUS: "_ev_query_bind_status",
+    P.EXEC_GET_BIND_INFO: "_ev_get_bind_info",
+    P.EXEC_CONFIRM_BIND: "_ev_confirm_bind",
+    P.EXEC_START_BIND: "_ev_start_bind",
+    P.EXEC_IS_AUTHENTICATED: "_ev_is_authenticated",
+    P.EXEC_SUBMIT_TICKET: "_ev_submit_ticket",
+    P.EXEC_PLUGIN_LIST: "_ev_plugin_list",
 }

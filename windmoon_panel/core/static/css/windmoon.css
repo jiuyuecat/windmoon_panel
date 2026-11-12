@@ -63,13 +63,6 @@
      刚好把色块揉成柔光、同时保留一点彩度。 */
   --glass: blur(14px) saturate(1.25);
 
-  /* 左下角操作按钮（切换主题 / 退出登录）—— 淡粉暖色系 */
-  --side-btn-bg:        rgba(253,226,238,.78);
-  --side-btn-bg-hover:  rgba(248,203,224,.95);
-  --side-btn-fg:        #a83a68;
-  --side-btn-bg-danger: rgba(255,235,229,.80);
-  --side-btn-fg-danger: #c0523c;
-
   /* 插件卡片：版本号小胶囊（粉） */
   --plug-ver-bg: #fde2ef;
   --plug-ver-fg: #c2417d;
@@ -145,13 +138,6 @@
   --nav-active-bar: #f472b6;
 
   --knob: #ececf1;
-
-  /* 深色下的侧栏按钮：底色压深一档，文字提到粉亮的程度才看得清 */
-  --side-btn-bg:        rgba(96,44,74,.62);
-  --side-btn-bg-hover:  rgba(120,54,90,.80);
-  --side-btn-fg:        #f0a7c8;
-  --side-btn-bg-danger: rgba(96,46,38,.62);
-  --side-btn-fg-danger: #f2a58f;
 
   --plug-ver-bg: rgba(120,58,90,.50);
   --plug-ver-fg: #f0a7c8;
@@ -780,40 +766,58 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .nav-sub .nav-item.on::before { display: none; }
 
 /* ---- 侧边栏底部：用户信息 + 两个整宽按钮 ----
-   以前是「头像 + 名字 + 一个退出图标」挤在一行（240px 宽里塞三个东西），
-   现在拆成上下两段：上面一行是用户信息，下面竖排两个整宽圆角按钮。
-   按钮整宽铺满侧边栏、图标在左文字在右，是参考图里那套「操作区」的排法。 */
-.sidebar-foot {
-  flex: none; padding: 12px; border-top: 1px solid var(--border-strong);
-  display: flex; flex-direction: column; gap: 10px;
-}
-.sidebar-user { display: flex; align-items: center; gap: 10px; }
+   原来是侧边栏底部的「头像 + 名字 + 两个整宽按钮」三件套（240px 宽里塞一排），
+   现在收编到顶栏右上角：主题切换是图标按钮，用户名按钮点击弹出
+   「角色 + 退出登录」下拉 —— 侧边栏只剩功能列。id 都被 windmoon.js
+   按名字找元素，不能改名。 */
 .avatar {
   width: 30px; height: 30px; border-radius: 8px; flex: none;
   background: var(--primary-soft); color: var(--primary);
   display: grid; place-items: center; font-size: 12px; font-weight: 700;
 }
-.sidebar-foot .who { flex: 1; min-width: 0; }
-.sidebar-foot .who b { display: block; font-size: 13px; font-weight: 600;
-                       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar-foot .who span { font-size: 11px; color: var(--subtle); }
-
-/* 两个操作按钮竖排 */
-.side-actions { display: flex; flex-direction: column; gap: 8px; }
-.side-action {
-  width: 100%; height: 34px; padding: 0 14px;
-  border-radius: 999px;                 /* 全圆角，跟参考图那一排胶囊一致 */
-  justify-content: flex-start; gap: 8px; /* 图标左、文字右，整体贴左 */
-  background: var(--side-btn-bg); color: var(--side-btn-fg);
-  border: 1px solid transparent;
-  font-size: 13px; font-weight: 500;
-  transition: background .12s, color .12s;
+.topbar-user { position: relative; flex: none; }
+.user-menu-btn {
+  display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 6px;
+  border-radius: 999px; border: 1px solid transparent; background: transparent;
+  color: var(--text); cursor: pointer; font-size: 13px;
+  transition: background .12s;
 }
-.side-action:hover { background: var(--side-btn-bg-hover); color: var(--side-btn-fg); }
-.side-action .ic { width: 15px; height: 15px; vertical-align: -3px; }
-/* 退出登录用稍暖（偏橘红）的一档，和上面那个「切换主题」区分开 */
-.side-action--danger { background: var(--side-btn-bg-danger); color: var(--side-btn-fg-danger); }
-.side-action--danger:hover { background: var(--danger-soft); color: var(--danger); }
+.user-menu-btn:hover,
+.user-menu-btn[aria-expanded="true"] { background: var(--surface-2); }
+.user-menu-name { font-weight: 600; max-width: 140px;
+                  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-menu-btn .ic { color: var(--muted); }
+.user-menu-pop {
+  position: absolute; right: 0; top: calc(100% + 8px); min-width: 180px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; box-shadow: var(--sh-lg);
+  padding: 6px; z-index: 60;
+}
+.user-menu-role { padding: 6px 10px 4px; font-size: 11px; color: var(--subtle); }
+/* 窄屏时按钮里的名字被藏了，这里补一行（宽屏时它和上面的角色行重复，
+   用 CSS 藏掉）。 */
+.user-menu-role-name { display: none; padding: 0 10px 6px; font-size: 13px;
+                       font-weight: 600; }
+@media (max-width: 820px) {
+  .user-menu-role-name { display: block; }
+}
+.user-menu-item {
+  width: 100%; display: flex; align-items: center; gap: 8px; height: 32px;
+  padding: 0 10px; border-radius: 8px; border: 0; background: transparent;
+  color: var(--text); font-size: 13px; cursor: pointer; text-align: left;
+}
+.user-menu-item .ic { width: 15px; height: 15px; }
+.user-menu-item:hover { background: var(--surface-2); }
+/* 退出登录用 danger 一档，和普通项区分开 */
+.user-menu-item--danger { color: var(--danger); }
+.user-menu-item--danger:hover { background: var(--danger-soft); color: var(--danger); }
+
+/* 窄屏（侧边栏变抽屉）时顶栏本来就挤，用户名只留头像 + 下拉箭头，
+   名字放进下拉里（角色行下面再补一行名字）。 */
+@media (max-width: 820px) {
+  .user-menu-name { display: none; }
+  .user-menu-btn { padding: 0 8px 0 4px; gap: 4px; }
+}
 
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
