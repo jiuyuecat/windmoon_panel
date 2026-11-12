@@ -217,7 +217,6 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .ic-14 { width: 14px; height: 14px; vertical-align: -2px; }
 .ic-18 { width: 18px; height: 18px; }
 .ic-20 { width: 20px; height: 20px; }
-.ic-24 { width: 24px; height: 24px; }
 .ic-30 { width: 30px; height: 30px; }
 .ic-spin { animation: wm-spin .9s linear infinite; }
 @keyframes wm-spin { to { transform: rotate(360deg); } }
@@ -234,34 +233,27 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 /* 只为让 Python 里拼 HTML 的可读性够用，不做成 Tailwind。 */
 
 .flex { display: flex; }
-.inline-flex { display: inline-flex; }
 .items-center { align-items: center; }
 .items-start { align-items: flex-start; }
-.items-end { align-items: flex-end; }
 .justify-between { justify-content: space-between; }
-.justify-center { justify-content: center; }
-.justify-end { justify-content: flex-end; }
 .wrap { flex-wrap: wrap; }
 .grow { flex: 1; min-width: 0; }
 .shrink-0 { flex: none; }
 .gap-1 { gap: 4px; } .gap-2 { gap: 8px; } .gap-3 { gap: 12px; } .gap-4 { gap: 16px; }
 .ml-auto { margin-left: auto; }
 .mt-1 { margin-top: 4px; }  .mt-2 { margin-top: 8px; }
-.mt-3 { margin-top: 12px; } .mt-4 { margin-top: 16px; }
-.mb-1 { margin-bottom: 4px; }  .mb-2 { margin-bottom: 8px; }
+.mt-3 { margin-top: 12px; }
+.mb-1 { margin-bottom: 4px; }
 .mb-3 { margin-bottom: 12px; } .mb-4 { margin-bottom: 16px; }
-.w-full { width: 100%; }
 .hidden { display: none !important; }
 .nowrap { white-space: nowrap; }
 .text-xs { font-size: 11.5px; }
 .text-sm { font-size: 13px; }
-.text-lg { font-size: 16px; }
 .muted { color: var(--muted); }
 .subtle { color: var(--subtle); }
 .bold { font-weight: 600; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .right { text-align: right; }
-.center { text-align: center; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stack > * + * { margin-top: 16px; }
 
@@ -338,40 +330,11 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
    右边放键值对（太宽反而松散）。 */
 .grid.split-r { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 
-/* ---- 统计磁贴 ---- */
-.stat { padding: 16px 18px; }
-.stat .top { display: flex; align-items: center; gap: 10px; }
-.stat .label { font-size: 12.5px; color: var(--muted); font-weight: 500; }
-.stat .icon {
-  margin-left: auto; width: 32px; height: 32px; border-radius: 9px;
-  display: grid; place-items: center; background: var(--primary-soft); color: var(--primary);
-}
-.stat .value { font-size: 26px; font-weight: 680; letter-spacing: -.5px; margin-top: 10px; line-height: 1.1; }
-.stat .value small { font-size: 13px; font-weight: 500; color: var(--subtle); margin-left: 4px; }
-.stat .foot { margin-top: 8px; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
-
-/* ---- 资源曲线：Windows 任务管理器那种带格子的方框折线 ----
-   格子用 CSS 背景渐变画（竖线 10 等分、横线 4 等分），折线是 .chart 里的 SVG，
-   preserveAspectRatio="none" 让它跟着方框拉伸，靠 non-scaling-stroke 保住线宽。
-   颜色由 --chart-color 给，一条曲线一个固定色（见 :root 里的 --chart-*）。 */
-.chart {
-  --chart-color: var(--primary);
-  position: relative; height: 54px; margin-top: 7px; overflow: hidden;
-  border: 1px solid var(--border-strong); border-radius: var(--r-sm);
-  background-color: var(--surface-2);
-  background-image:
-    repeating-linear-gradient(to right,  var(--border-strong) 0 1px, transparent 1px 10%),
-    repeating-linear-gradient(to bottom, var(--border-strong) 0 1px, transparent 1px 25%);
-}
+/* 三条曲线的内置色，挂在系统设置页的 .chart-preview 预览块上
+   （settings_system.html 动态拼 chart--cpu/--mem/--net），没自定义过就自动用它。 */
 .chart--cpu { --chart-color: var(--chart-cpu); }
 .chart--mem { --chart-color: var(--chart-mem); }
 .chart--net { --chart-color: var(--chart-net); }
-.chart > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.chart-area { fill: var(--chart-color); opacity: .16; stroke: none; }
-.chart-line {
-  fill: none; stroke: var(--chart-color); stroke-width: 1.5;
-  stroke-linejoin: miter; vector-effect: non-scaling-stroke;
-}
 /* 一条资源 = 一行文字 + 一个方框折线，包成一个 .res-item。
    包这一层是因为这一条要能整体挪位置 / 整体关掉（「系统设置 → 仪表盘曲线」）——
    标题行和它的曲线必须一起走，不能让「内存」的标签配着 CPU 的线。
@@ -385,13 +348,6 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .card--fill { display: flex; flex-direction: column; }
 .card--fill > .card-body { flex: 1; display: flex; flex-direction: column; gap: 16px; }
 .card--fill > .card-body > .res-item[data-chart] { flex: 1 1 auto; }
-.card--fill > .card-body > .res-item[data-chart] > .chart { flex: 1 1 auto; min-height: 54px; }
-/* 仪表盘右列。两列被网格拉成一样高之后，总有一列会多出一截：左列（系统资源）
-   的高度由内容定，盘多的时候它反而比右列高。让右列最后一张卡把剩下的高度吃掉，
-   卡片底边才跟左列齐平 —— 不然就在最下面那张卡底下留一块空的。
-   曲线那几条在左列已经用 flex 吃掉过一次余高，这里是同一件事的另一半。 */
-.stack--fill { display: flex; flex-direction: column; }
-.stack--fill > .card:last-child { flex: 1 1 auto; }
 
 /* ---- 按钮 ---- */
 .btn {
@@ -623,8 +579,6 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
   font-size: 13px; text-align: left; color: var(--text);
 }
 .menu button:hover, .menu a:hover { background: var(--surface-2); }
-.menu button.danger { color: var(--danger); }
-.menu button.danger:hover { background: var(--danger-soft); }
 .menu .sep { height: 1px; background: var(--border-strong); margin: 5px 4px; }
 .menu-wrap { position: relative; }
 
@@ -655,12 +609,11 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
   padding: 12px 14px; max-height: 40vh; overflow: auto;
 }
 .console .t  { color: #6e7681; }
-.console .in { color: #58a6ff; }
 .console .wn { color: #d29922; }
 .console .ok { color: #3fb950; }
 .console .er { color: #f85149; }
 /* 业务侧的 {blue}…{/} 语义标记渲染出来的「重要字」。
-   颜色对齐控制台的 ANSI 蓝（\033[94m），比 .in 的 58a6ff 更浅一点。 */
+   颜色对齐控制台的 ANSI 蓝（\033[94m，58a6ff），这里再浅一档。 */
 .console .bl { color: #79c0ff; }
 /* 实时日志用：日志里有多行 traceback、还有用户昵称之类的长串，必须能折行，
    否则 `.console` 的横向滚动条会把这些内容全推到屏幕外面。做成修饰类而不是
@@ -934,7 +887,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 
 /* ---- 系统设置：仪表盘曲线管理 ----
    复用 .lay-item 那一行的壳（同样是「一条一行 + 上移下移 + 开关」），
-   选色收进行尾的弹层（.chart-pop，见 settings_system.html 的内联样式）。 */
+   颜色球平铺在行内的第二行（见 settings_system.html 的内联样式）。 */
 .chart-cfg-main { display: flex; align-items: center; gap: 10px; }
 /* 当前颜色的预览块：颜色走 --chart-color，和仪表盘上那条线是同一个变量 ——
    .chart--cpu / --mem / --net 挂在它身上，没自定义过就自动是内置色。 */

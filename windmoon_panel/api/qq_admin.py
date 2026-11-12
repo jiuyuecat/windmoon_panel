@@ -45,7 +45,7 @@ def register_qq_admin_routes(app, guard: Callable, get_status: Callable,
             }), 500
 
     def save_settings():
-        from config import get_qqbot_config, save_qqbot_config
+        from config import as_bool, get_qqbot_config, save_qqbot_config
 
         payload = flask.request.get_json(silent=True)
         if not isinstance(payload, dict):
@@ -75,14 +75,18 @@ def register_qq_admin_routes(app, guard: Callable, get_status: Callable,
 
         # 默认保存后立刻重连 —— 用户在界面上改完地址，期待的就是它马上生效，
         # 而不是「保存成功，请自己重启」。想要只存不连的话传 reconnect=false。
-        reconnect = str(payload.get('reconnect', True)).lower() not in ('false', '0', 'no', 'off')
+        reconnect = as_bool(payload.get('reconnect', True), True)
+        ok = True
         message = '已保存'
         if reconnect:
+            # 按 restart 返回的 ok 摆状态：重连失败时 success=False，
+            # 失败原因（extra）放进 message 给前端显示
             ok, extra = restart()
-            message = f'已保存并重连。{extra}'
+            message = (f'已保存并重连。{extra}' if ok
+                       else f'已保存，但重连失败: {extra}')
 
         return flask.jsonify({
-            'success': True, 'message': message, 'settings': saved,
+            'success': ok, 'message': message, 'settings': saved,
             **(get_status() if reconnect else {}),
         })
 

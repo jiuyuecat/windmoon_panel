@@ -53,8 +53,8 @@
 .mc-dot.never { background: var(--subtle); box-shadow: none; }
 .mc-num { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.mc-num.muted { color: var(--muted); font-weight: 400; }
-.mc-num.tps .lo { color: var(--ok); } .mc-num.tps .warn { color: var(--warn); }
+/* tpsClass() 把 lo/warn 拼在 .mc-num.tps 同一个元素上（不是后代），选择器要连写 */
+.mc-num.tps.lo { color: var(--ok); } .mc-num.tps.warn { color: var(--warn); }
 .mc-summary {
   min-width: 0; padding: 2px 16px;
   background: var(--surface-2); border: 1px solid var(--border);
@@ -116,13 +116,9 @@
 .info-row .v.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
 
 /* QQ 面板 */
-.qq-badge-row { display: flex; align-items: center; margin-bottom: 4px; }
-.badge { background: var(--ok-soft); color: var(--ok); padding: 2px 8px;
-  border-radius: 100px; font-size: 12px; font-weight: 600;
-  display: inline-flex; align-items: center; gap: 4px; }
-.badge.warn { background: var(--warn-soft); color: var(--warn); }
-.badge.danger { background: var(--danger-soft); color: var(--danger); }
-.badge.muted { background: var(--surface-2); color: var(--muted); }
+/* 徽标走 windmoon.css 的中性 .badge + badge--ok/--warn/--danger 修饰（绿/黄/红），
+   这里只补站内没有的 --muted 和本页专属的圆点。 */
+.badge--muted { background: var(--surface-2); color: var(--muted); }
 .badge-dot { width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
 
 @media(max-width: 1200px){
@@ -200,7 +196,7 @@
     <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
     <h3>MC 服务器状态</h3>
     <div class="actions">
-      <span class="badge muted" id="mc-state-badge"><span class="badge-dot"></span>加载中…</span>
+      <span class="badge badge--muted" id="mc-state-badge"><span class="badge-dot"></span>加载中…</span>
       <a class="btn btn--sm" href="#mc_home" data-nav>管理服务器</a>
     </div>
   </div>
@@ -302,7 +298,7 @@
         <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-plug"></use></svg>
         <h3>QQ 连接</h3>
         <div class="actions">
-          <span id="qq-badge" class="badge muted"><span class="badge-dot"></span>加载中</span>
+          <span id="qq-badge" class="badge badge--muted"><span class="badge-dot"></span>加载中</span>
           <button id="qq-toggle-settings" class="btn btn--sm" type="button">
             <svg class="ic ic-13"><use href="/static/icons.svg#i-cog"></use></svg>设置
           </button>
@@ -561,7 +557,7 @@
   function qqBadge(text, kind) {
     const el = $('qq-badge');
     if (!el) return;
-    el.className = 'badge' + (kind ? ' ' + kind : ' muted');
+    el.className = 'badge' + (kind ? ' badge--' + kind : ' badge--muted');
     el.innerHTML = '<span class="badge-dot"></span>' + WM.esc(text);
   }
 
@@ -738,17 +734,15 @@
 
     if (badge) {
       if (onlineCount === 0) {
-        badge.className = 'badge muted';
+        badge.className = 'badge badge--muted';
         badge.innerHTML = '<span class="badge-dot"></span>暂无在线';
       } else {
-        badge.className = 'badge';
+        badge.className = 'badge badge--ok';
         badge.innerHTML = '<span class="badge-dot"></span>' + onlineCount + ' 台在线';
       }
     }
 
     if (!servers.length) {
-      box.innerHTML = WM.emptyInto
-        ? '' : '<div class="empty"><p>还没有添加服务器</p></div>';
       box.innerHTML = '<div class="empty"><b>还没有添加服务器</b>' +
         '<p>去「MC 服务器」页添加，并把密钥填进服务器上的插件</p></div>';
     } else {

@@ -30,9 +30,8 @@ from core.qq_connection import QQConnection, QQNotConnected
 class QQAPI:
     """异步门面。给跑在事件循环里的插件回调使用。"""
 
-    def __init__(self, log=None):
+    def __init__(self):
         self._conn: Optional[QQConnection] = None
-        self.log = log
 
     def bind(self, conn: QQConnection) -> None:
         self._conn = conn
@@ -67,6 +66,29 @@ class QQAPI:
 
     async def send_private_msg(self, uid: int, message: str) -> None:
         await self._require().send_private_msg(uid, message)
+
+    async def delete_msg(self, message_id: int, wait: bool = False,
+                         timeout: float = 5.0) -> Optional[dict]:
+        """撤回一条消息。"""
+        return await self._require().delete_msg(message_id, wait=wait, timeout=timeout)
+
+    async def set_group_ban(self, gid: int, uid: int, duration: int = 0,
+                            wait: bool = False, timeout: float = 5.0):
+        """禁言群成员，duration 单位秒（0 = 解除禁言）。"""
+        return await self._require().set_group_ban(gid, uid, duration,
+                                                   wait=wait, timeout=timeout)
+
+    async def set_group_whole_ban(self, gid: int, enable: bool = True,
+                                  wait: bool = False, timeout: float = 5.0):
+        """全体禁言开关。"""
+        return await self._require().set_group_whole_ban(gid, enable,
+                                                         wait=wait, timeout=timeout)
+
+    async def set_group_kick(self, gid: int, uid: int, reject_add_request: bool = False,
+                             wait: bool = False, timeout: float = 5.0):
+        """把成员移出群聊。"""
+        return await self._require().set_group_kick(gid, uid, reject_add_request,
+                                                    wait=wait, timeout=timeout)
 
     async def send_like(self, uid: int, times: int = 1,
                         timeout: float = 5.0) -> Optional[dict]:
@@ -129,6 +151,21 @@ class QQSyncAPI:
 
     def send_private_msg(self, uid: int, message: str):
         return self._call(self._api.send_private_msg(uid, message), "发送私聊消息")
+
+    def delete_msg(self, message_id: int, wait: bool = False, timeout: float = 5.0):
+        return self._call(self._api.delete_msg(message_id, wait, timeout), "撤回消息")
+
+    def set_group_ban(self, gid: int, uid: int, duration: int = 0,
+                      wait: bool = False, timeout: float = 5.0):
+        return self._call(self._api.set_group_ban(gid, uid, duration, wait, timeout), "禁言成员")
+
+    def set_group_whole_ban(self, gid: int, enable: bool = True,
+                            wait: bool = False, timeout: float = 5.0):
+        return self._call(self._api.set_group_whole_ban(gid, enable, wait, timeout), "全体禁言")
+
+    def set_group_kick(self, gid: int, uid: int, reject_add_request: bool = False,
+                       wait: bool = False, timeout: float = 5.0):
+        return self._call(self._api.set_group_kick(gid, uid, reject_add_request, wait, timeout), "移出成员")
 
     def send_like(self, uid: int, times: int = 1, timeout: float = 5.0):
         return self._call(self._api.send_like(uid, times, timeout), "点赞")

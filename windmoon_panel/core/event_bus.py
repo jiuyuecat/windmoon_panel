@@ -101,13 +101,12 @@ class Event:
 
 
 class _Listener:
-    __slots__ = ("fn", "priority", "owner", "is_async")
+    __slots__ = ("fn", "priority", "owner")
 
     def __init__(self, fn: Callable, priority: int, owner: str):
         self.fn = fn
         self.priority = priority
         self.owner = owner
-        self.is_async = inspect.iscoroutinefunction(fn)
 
     def __repr__(self) -> str:
         owner = f", owner={self.owner!r}" if self.owner else ""

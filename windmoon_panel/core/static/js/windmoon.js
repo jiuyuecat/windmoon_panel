@@ -1147,21 +1147,21 @@
 
   /* ==================== 导出 ==================== */
 
+  /* 只导出外部页面真正调用的键；icon / theme / runPageCleanups / ICON_URL
+     纯内部使用（windmoon.js 自己的 toast/modal/换页收尾和图标渲染走局部引用），
+     不再挂到 WM 上。 */
   window.WM = {
-    esc: esc, icon: icon, el: el,
+    esc: esc, el: el,
     toast: toast, modal: modal, confirm: confirm,
     fetchJSON: fetchJSON, busy: busy,
     copy: copyText,
     fmtTime: fmtTime, fmtDur: fmtDur, fmtBytes: fmtBytes,
     loadingInto: loadingInto, emptyInto: emptyInto, errorInto: errorInto,
     pagination: pagination,
-    theme: { stored: storedTheme, effective: effectiveTheme, apply: applyTheme, toggle: toggleTheme },
     groupControl: groupControl,
     onPageCleanup: onPageCleanup,
-    runPageCleanups: runPageCleanups,
     initShell: initShell,
     layoutEditor: { isEnabled: editEnabled, setEnabled: setEditEnabled },
-    ICON_URL: ICON_URL,
   };
 
   // 首屏就把主题定好，避免闪一下白

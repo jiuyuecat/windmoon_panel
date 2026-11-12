@@ -11,6 +11,7 @@ if __name__ == "__main__":
     ensure_runtime(__file__)
 
 import os
+import platform
 import re
 import sys
 import json
@@ -28,8 +29,13 @@ import logging
 from datetime import datetime
 from gevent import pywsgi
 
+# 系统资源采样（仪表盘的 CPU/内存/磁盘/网卡）。api/core.py 本来就在模块级导入它，
+# 没装 psutil 面板根本起不来，所以放心提到顶部，不再在各函数里重复 import。
+import psutil
+
 # ---------- 导入插件系统 ----------
 from core import lplugins
+from core.jsonstore import write_json
 
 # ---------- 导入 API 层 ----------
 from api import CoreAPI, MainAppAPI
@@ -68,7 +74,7 @@ from core import plugin_update as _plugin_update
 from config import (
     get_config, get_server_config, get_logging_config, get_qqbot_config,
     get_layout_config, save_layout_config,
-    get_panel_config, save_panel_config, default_panel_settings,
+    get_panel_config, save_panel_config, default_panel_settings, as_bool,
 )
 from config import loader as _config_loader
 
@@ -212,9 +218,14 @@ class _PlainFileFormatter(logging.Formatter):
     _MARK = re.compile(r"\{(blue)\}|\{(/)\}")
 
     def format(self, record):
+        # msg 已是 getMessage() 拼好的成品，args 必须一并清掉：makeLogRecord
+        # 照抄原 record 的 args 的话，下游再 getMessage() 会拿「拼好的字符串」
+        # 再 % 一遍，插件用 %-风格写的日志（消息里带 % 字符）就抛 TypeError
+        # 被 logging 吞掉，文件里丢日志。
         record = logging.makeLogRecord({
             **record.__dict__,
             "msg": self._MARK.sub("", record.getMessage()),
+            "args": (),
         })
         return super().format(record)
 
@@ -393,7 +404,11 @@ invite_mgr = InviteManager()
 # =====================================================================
 
 def require_auth(f):
-    """要求已登录的装饰器"""
+    """要求已登录的装饰器。
+
+    和全局请求守卫 _guard_request 查的是同一件事（登录态），两道都留是纵深防御：
+    装饰器只护挂了它的路由，守卫负责兜住没挂装饰器的其余路由。
+    """
     @wraps(f)
     def decorated(*args, **kwargs):
         if 'username' not in session:
@@ -648,21 +663,6 @@ def get_sidebar():
     return jsonify({'groups': build_sidebar_items(session.get('username'))})
 
 
-@app.route('/api/plugins')
-@require_auth
-def get_plugins():
-    """已加载的插件列表。仪表盘照着它画卡片，所以普通用户只返回有权限的那些 ——
-    把点进去就 403 的插件也画出来，只会让人以为面板坏了。"""
-    username = session.get('username')
-    if app_user_auth.get_role(username) == 'admin':
-        return jsonify(app_state.plugins_data)
-    allowed = [
-        p for p in (app_state.plugins_data.get('plugins') or [])
-        if app_user_auth.can_use_plugin(username, p.get('name'))
-    ]
-    return jsonify({'plugins': allowed})
-
-
 @app.route('/api/user')
 @require_auth
 def api_user():
@@ -683,7 +683,6 @@ def _cpu_model() -> str:
     """处理器型号。Linux 翻 /proc/cpuinfo 的 model name，Windows 读注册表
     （platform.processor() 在 Windows 上只会给 "Intel64 Family 6 Model 158 …"
     这种没法看的东西），其余平台退回 platform.processor()。"""
-    import platform
     try:
         if platform.system() == 'Windows':
             import winreg
@@ -707,7 +706,6 @@ def _cpu_model() -> str:
 def _os_display_name() -> str:
     """操作系统。Linux 上要的是发行版名（Ubuntu 24.04.1 LTS），
     platform.system() 那句干巴巴的 "Linux" 看不出是哪个系统。"""
-    import platform
     try:
         if os.path.exists('/etc/os-release'):
             with open('/etc/os-release', encoding='utf-8', errors='ignore') as f:
@@ -729,7 +727,6 @@ def _kernel_version() -> str:
     """系统内核。Linux 上 uname -r 给的是 6.8.0-142-generic，尾巴上那截
     -generic / -amd64 / -aws 是发行版的 flavor 后缀，面板上显示成
     linux-6.8.0-142 就够看了；Windows 上是 NT 版本号（10.0.26200）。"""
-    import platform
     try:
         if platform.system() == 'Windows':
             return platform.version()
@@ -769,7 +766,6 @@ def _net_interfaces():
     """所有真实网卡 + 累计流量，按累计流量从大到小排（下拉框按这个顺序列，
     自动选择也取第一个）。拿不到就返回空列表 —— 虚拟机里可能一块网卡都没有。"""
     try:
-        import psutil
         counters = psutil.net_io_counters(pernic=True)
     except Exception:
         return []
@@ -808,9 +804,8 @@ def _pick_interface(interfaces, want: str):
 
 def _net_speed(iface: dict):
     """(发送, 接收) 字节/秒。第一次采样没有参照，只能是 0。"""
-    import time as _time
     name = iface['name']
-    now = _time.time()
+    now = time.time()
     last = _NET_LAST.get(name)
     _NET_LAST[name] = (now, iface['sent_total'], iface['recv_total'])
     if not last:
@@ -841,7 +836,6 @@ def _disk_list():
     不该由一个写死的数字决定。
     """
     try:
-        import psutil
         parts = psutil.disk_partitions(all=False)
     except Exception:
         return []
@@ -880,23 +874,17 @@ def api_system():
     """
     面板所在机器的资源快照。只读，给仪表盘的「系统资源」和「系统信息」卡片用。
 
-    有意**不走** `CoreAPI.get_system_resources()`：那边是 `psutil.cpu_percent(interval=1)`，
-    会阻塞整整一秒（它是给 `.系统状态` 命令那种不着急的场景写的）。网页每刷一次
-    卡一秒不能接受。这里传 `interval=None` —— 拿的是「距上次调用以来的平均占用」，
-    首次调用返回 0.0，之后再问就是正常值。
+    与 `CoreAPI.get_system_resources()` 的分工：那边是给插件的轻量资源字典
+    （CPU / 内存 / 磁盘几个数就完事）；本函数是仪表盘专用的大合集 —— 系统信息
+    （系统名 / 内核 / CPU 型号）、逐盘清单、网速采样、面板自己的名字版本、
+    mc_console 数据简报都在这里，一次请求把仪表盘要画的东西带全。
+    两边 cpu_percent 都用 `interval=None`（不阻塞，取「距上次调用以来的平均
+    占用」，首次调用返回 0.0，之后再问就是正常值）。
     """
-    import platform
-    import time as _time
-
-    try:
-        import psutil
-    except ImportError as e:
-        return jsonify({'success': False, 'message': f'缺少 psutil: {e}'}), 500
-
     try:
         mem = psutil.virtual_memory()
         try:
-            uptime = int(_time.time() - psutil.boot_time())
+            uptime = int(time.time() - psutil.boot_time())
         except Exception:
             uptime = None
         try:
@@ -955,7 +943,7 @@ def api_system():
             # 网速（字节/秒）与网卡 —— 折线图画的是收发合计，文字给发送 / 接收两个数
             'net': net,
             'uptime': uptime,
-            'panel_uptime': int(_time.time() - _PANEL_START),
+            'panel_uptime': int(time.time() - _PANEL_START),
             # 仪表盘和「系统信息」卡片拿这个值决定多久轮询一次，省得再打一个接口
             'refresh_seconds': panel_cfg.get('dashboard_refresh_seconds', 1),
             'panel': {
@@ -1188,6 +1176,8 @@ def admin_toggle_invite(code):
 # 错误处理器
 # =====================================================================
 
+# 当前仓库内无触发路径（鉴权失败都由视图直接 return 或全局守卫拦截），
+# 这两个 handler 保留是给第三方插件 abort() 兜底。
 @app.errorhandler(401)
 def handle_401(error):
     if request.is_json or request.path.startswith('/api/'):
@@ -1279,19 +1269,25 @@ def _sidebar_group_of(item) -> str:
     return SIDEBAR_BUILTIN_GROUP.get(item.get("page"), "plugin")
 
 
+def _group_by(key: str, value):
+    """在侧边栏菜单里按 `key`（"page" / "owner"）找条目，顶层与 children 都查，
+    返回它落到的分组；找不到返回 None。_page_group / _owner_group 共用的遍历。"""
+    for item in (app_state.sidebar_data.get("menu") or []):
+        if item.get(key) == value:
+            return _sidebar_group_of(item)
+        for child in (item.get("children") or []):
+            if child.get(key) == value:
+                return _sidebar_group_of(item)
+    return None
+
+
 def _page_group(page):
     """这个页面属于哪个分组（子项跟着父项走）。查不到返回 None。
 
     全局请求守卫用它判断「整组只对管理员开放」的模块 —— 页面壳和接口两条路径
     都要按分组拦，光拦页面等于只挡了窗户。
     """
-    for item in (app_state.sidebar_data.get("menu") or []):
-        if item.get("page") == page:
-            return _sidebar_group_of(item)
-        for child in (item.get("children") or []):
-            if child.get("page") == page:
-                return _sidebar_group_of(item)
-    return None
+    return _group_by("page", page)
 
 
 def _owner_group(owner):
@@ -1300,13 +1296,7 @@ def _owner_group(owner):
     一个插件在同一分组下可能有多个条目（MC 服务器栏目就是这样），取第一个即可 ——
     分组是按插件整体报的，不存在同一插件横跨两个分组的情况。
     """
-    for item in (app_state.sidebar_data.get("menu") or []):
-        if item.get("owner") == owner:
-            return _sidebar_group_of(item)
-        for child in (item.get("children") or []):
-            if child.get("owner") == owner:
-                return _sidebar_group_of(item)
-    return None
+    return _group_by("owner", owner)
 
 
 def _iter_pages(items):
@@ -1446,29 +1436,6 @@ def assignable_plugins() -> list:
             }
 
     return [catalog[k] for k in sorted(catalog)]
-
-
-# =====================================================================
-# 健康检查辅助
-# =====================================================================
-
-def _resource_item(key, label, percent, page="dashboard"):
-    """把「用了百分之几」翻成一档健康结论。阈值和仪表盘的进度条配色一致。
-
-    page 是「点这张卡片跳哪去」—— 系统信息子页已经并进仪表盘，所以指向仪表盘。
-    """
-    try:
-        percent = float(percent)
-    except (TypeError, ValueError):
-        return {"key": key, "label": label, "level": "info", "text": "读不到", "page": page}
-    if percent >= 90:
-        return {"key": key, "label": label, "level": "danger",
-                "text": f"已用 {percent:.0f}%", "page": page}
-    if percent >= 80:
-        return {"key": key, "label": label, "level": "warn",
-                "text": f"已用 {percent:.0f}%", "page": page}
-    return {"key": key, "label": label, "level": "ok",
-            "text": f"已用 {percent:.0f}%", "page": page}
 
 
 # =====================================================================
@@ -1613,25 +1580,6 @@ class MainApplication:
                 _dep_check_cache[cache_key] = result
             return result
 
-        def _plugin_display_name(cfg):
-            """插件卡片上显示的名字：config.json 里的 main.name。
-
-            扫描出来的 cfg.name 本来就是 main.name，但这里直接读一次原始配置 ——
-            插件可能在扫描之后被手工改过 config.json，这时磁盘上的才是最新的。
-            读不到（文件缺失 / JSON 坏了）就返回空串，由调用方退回 cfg.name。
-            """
-            cfg_path = os.path.join(self.plugin_controller.plugin_dir,
-                                    cfg.plugin_dir_name, 'config.json')
-            try:
-                with open(cfg_path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-            except (OSError, ValueError):
-                return ''
-            main = data.get('main')
-            if not isinstance(main, dict):
-                return ''
-            return str(main.get('name') or '').strip()
-
         def _admin_plugins_list():
             # 用缓存的扫描结果，不每次重新扫目录 —— 首次调用或热重载后会刷新。
             # 手动改了 config.json 想立刻生效的话，调一次 /api/admin/plugins/reload。
@@ -1654,9 +1602,7 @@ class MainApplication:
                 dep_check = _dep_check_cached(cfg.plugin_dir_name)
                 items.append({
                     'name': cfg.name,
-                    # 卡片上显示的「插件名」：直接取 config.json 的 main.name，
-                    # 取不到（文件缺失 / 格式坏了）就退回目录名 —— 名字总要有一个
-                    'display_name': _plugin_display_name(cfg) or cfg.name,
+                    'display_name': cfg.name,
                     'description': cfg.description,
                     'enabled': cfg.enabled,
                     'loaded': self.plugin_controller.is_loaded(name),
@@ -1683,10 +1629,7 @@ class MainApplication:
             会把整个面板卡死。改成后台线程安装，装完自动加载；前端轮询插件列表里的
             deps_status 看进度。冲突/失败会写进 deps_status.error，插件不会被加载。
             """
-            configs = self.plugin_controller._scanned_configs
-            if not configs:
-                configs = self.plugin_controller.scan_plugins()
-            cfg = configs.get(name)
+            cfg = self._require_plugin_cfg(name)
             if not cfg:
                 return flask.jsonify({'success': False, 'message': '未找到该插件'}), 404
 
@@ -1732,10 +1675,7 @@ class MainApplication:
             """
             import shutil
 
-            configs = self.plugin_controller._scanned_configs
-            if not configs:
-                configs = self.plugin_controller.scan_plugins()
-            cfg = configs.get(name)
+            cfg = self._require_plugin_cfg(name)
             if not cfg:
                 return flask.jsonify({'success': False, 'message': '未找到该插件'}), 404
 
@@ -1758,7 +1698,6 @@ class MainApplication:
                 return flask.jsonify({'success': False, 'message': f'删除失败：{e}'}), 500
 
             self.plugin_dep_manager.release_plugin(cfg.plugin_dir_name)
-            self.plugin_controller._scanned_configs.pop(name, None)
             self.plugin_controller.scan_plugins()
             return flask.jsonify({
                 'success': True,
@@ -1800,7 +1739,8 @@ class MainApplication:
             """
             payload = flask.request.get_json(silent=True) or {}
             raw = payload.get('cascade', flask.request.args.get('cascade', True))
-            cascade = str(raw).lower() not in ('false', '0', 'no', 'off')
+            # 布尔解析统一走 config.as_bool（"false"/"0"/"no"/"off" 都算否，空值用默认）
+            cascade = as_bool(raw, True)
 
             dependents = [
                 p.name for p in self.plugin_controller.get_plugin_list()
@@ -1822,14 +1762,11 @@ class MainApplication:
             # 请求体可带 {"enabled": true|false} —— 设成指定状态；不带就是老行为（翻转）。
             # 前端是「开关」控件，必须能设定而不是只能翻转：一旦界面状态和
             # 服务器实际状态对不上（比如刷新前别人改过），翻转就会改反。
-            configs = self.plugin_controller._scanned_configs
-            if not configs:
-                configs = self.plugin_controller.scan_plugins()
-            cfg = configs.get(name)
+            cfg = self._require_plugin_cfg(name)
             if not cfg:
                 return flask.jsonify({'success': False, 'message': '未找到该插件'}), 404
 
-            cfg_path = os.path.join(self.plugin_controller.plugin_dir, cfg.plugin_dir_name, 'config.json')
+            cfg_path = self._plugin_config_path(cfg)
             if not os.path.exists(cfg_path):
                 return flask.jsonify({'success': False, 'message': '配置文件不存在'}), 404
 
@@ -1862,14 +1799,9 @@ class MainApplication:
                 main['use'] = bool(raw_enabled) if has_target else (not bool(current))
                 data['main'] = main
 
-                # 先写临时文件再替换（与 _admin_plugin_config_save 同一套）：
-                # 写一半失败也不会把配置留成半截
-                tmp_path = cfg_path + '.tmp'
-                with open(tmp_path, 'w', encoding='utf-8') as f:
-                    json.dump(data, f, ensure_ascii=False, indent=2)
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp_path, cfg_path)
+                # 原子写走 core/jsonstore（临时文件 + fsync + os.replace，失败时
+                # 自动清理临时文件）：写一半失败也不会把配置留成半截
+                write_json(cfg_path, data)
 
                 # 重新扫描以更新内存中的配置：load_plugin 按 _scanned_configs 里的
                 # enabled 决定加不加载，不刷新的话切完马上点「加载」会被当成禁用拒掉
@@ -1886,14 +1818,10 @@ class MainApplication:
         app.add_url_rule('/api/admin/plugins/<name>/toggle', 'admin_plugin_toggle', require_admin(_admin_plugin_toggle), methods=['POST'])
 
         def _admin_plugin_config(name):
-            # 用缓存的扫描结果拿路径即可；缓存空了（首次调用/刚清空）才全量扫描
-            configs = self.plugin_controller._scanned_configs
-            if not configs:
-                configs = self.plugin_controller.scan_plugins()
-            cfg = configs.get(name)
+            cfg = self._require_plugin_cfg(name)
             if not cfg:
                 return flask.jsonify({'success': False, 'message': '未找到该插件'}), 404
-            cfg_path = os.path.join(self.plugin_controller.plugin_dir, cfg.plugin_dir_name, 'config.json')
+            cfg_path = self._plugin_config_path(cfg)
             if not os.path.exists(cfg_path):
                 return flask.jsonify({'success': False, 'message': '配置文件不存在'}), 404
             try:
@@ -1907,11 +1835,10 @@ class MainApplication:
         app.add_url_rule('/api/admin/plugins/<name>/config', 'admin_plugin_config', require_admin(_admin_plugin_config), methods=['GET'])
 
         def _admin_plugin_config_save(name):
-            configs = self.plugin_controller.scan_plugins()
-            cfg = configs.get(name)
+            cfg = self._require_plugin_cfg(name)
             if not cfg:
                 return flask.jsonify({'success': False, 'message': '未找到该插件'}), 404
-            cfg_path = os.path.join(self.plugin_controller.plugin_dir, cfg.plugin_dir_name, 'config.json')
+            cfg_path = self._plugin_config_path(cfg)
             if not os.path.exists(cfg_path):
                 return flask.jsonify({'success': False, 'message': '配置文件不存在'}), 404
 
@@ -1927,15 +1854,20 @@ class MainApplication:
                 return flask.jsonify({'success': False, 'message': '配置必须是一个 JSON 对象'}), 400
 
             try:
-                # 先写临时文件再替换：写一半失败也不会把配置留成半截
-                tmp_path = cfg_path + '.tmp'
-                with open(tmp_path, 'w', encoding='utf-8') as f:
-                    json.dump(parsed, f, ensure_ascii=False, indent=2)
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp_path, cfg_path)
-                # 让内存里的扫描结果跟上，否则紧接着点「加载」读到的还是旧配置
-                self.plugin_controller.scan_plugins()
+                # 原子写走 core/jsonstore（临时文件 + fsync + os.replace，失败时
+                # 自动清理临时文件）：写一半失败也不会把配置留成半截
+                write_json(cfg_path, parsed)
+                # 只重读这一个插件的 config.json，把内存里的扫描结果刷新成新配置
+                # —— 重扫的目的不是依赖状态（依赖另有 plugin_dep_manager 管），
+                # 而是 load_plugin 按 _scanned_configs 里的 enabled 决定加不加载，
+                # 不刷新的话保存完马上点「加载」读到的还是旧配置。不调全量的
+                # scan_plugins()：一次保存没必要把所有插件目录重扫一遍。
+                fresh = self.plugin_controller._parse_config(cfg_path, cfg.plugin_dir_name)
+                if fresh is not None:
+                    if fresh.name != name:
+                        # 用户顺手改了 main.name：旧名字的条目挪到新名字下
+                        self.plugin_controller._scanned_configs.pop(name, None)
+                    self.plugin_controller._scanned_configs[fresh.name] = fresh
                 log.info(f'插件 {name} 的配置文件已更新')
                 return flask.jsonify({'success': True, 'message': f'插件 {name} 的配置已保存，重载插件后生效'})
             except PermissionError:
@@ -2015,10 +1947,6 @@ class MainApplication:
                                       'message': f'上传失败：{e}'}), 500
 
         app.add_url_rule('/api/admin/plugins/upload', 'admin_plugin_upload', require_admin(_admin_plugin_upload), methods=['POST'])
-
-        # ---- 健康检查（仪表盘「系统状态」卡用）----
-        app.add_url_rule('/api/health', 'api_health',
-                         require_auth(self.build_health), methods=['GET'])
 
         # ---- 侧边栏布局（「布局管理」页用）----
         def _admin_layout_get():
@@ -2241,6 +2169,23 @@ class MainApplication:
         # ---- 管理路由结束 ----
 
     # =================================================================
+    # 插件管理接口的公共小件（上面那批 admin 路由共用）
+    # =================================================================
+
+    def _require_plugin_cfg(self, name):
+        """按名字取插件的扫描配置。缓存空了（首次调用/刚清空）才全量扫描插件目录；
+        没有这个插件时返回 None，由调用方统一回 404。"""
+        configs = self.plugin_controller._scanned_configs
+        if not configs:
+            configs = self.plugin_controller.scan_plugins()
+        return configs.get(name)
+
+    def _plugin_config_path(self, cfg) -> str:
+        """插件 config.json 的路径。"""
+        return os.path.join(self.plugin_controller.plugin_dir,
+                            cfg.plugin_dir_name, 'config.json')
+
+    # =================================================================
     # 启动后置：面板已经能服务了，再碰需要联网 / 第三方库的东西
     # =================================================================
 
@@ -2284,100 +2229,6 @@ class MainApplication:
         status["settings"] = settings
         status["running"] = self.qq_connection is not None
         return status
-
-    def build_health(self):
-        """
-        汇总一次体检：内置项（QQ 连接 / 磁盘 / 内存 / 插件加载）+ 插件注册的检查。
-
-        每项给出 level（ok / info / warn / danger），总体取最严重的一档。
-        仪表盘「系统状态」卡显示的就是这里的结论 —— 之前这张卡恒显示「正常」，
-        是写死的，QQ 断了也是绿的。现在它来自真实判断。
-        """
-        items = []
-
-        # ---- QQ 连接 ----
-        try:
-            status = self.qq_status() or {}
-            settings = status.get("settings") or {}
-            enabled = bool(settings.get("enabled"))
-            connected = bool(status.get("connected"))
-            running = bool(status.get("running"))
-            if not enabled:
-                items.append({"key": "qq", "label": "QQ 连接", "level": "info",
-                              "text": "未启用", "page": "dashboard"})
-            elif connected:
-                items.append({"key": "qq", "label": "QQ 连接", "level": "ok",
-                              "text": "已连接", "page": "dashboard"})
-            elif running:
-                items.append({"key": "qq", "label": "QQ 连接", "level": "warn",
-                              "text": "断开重连中", "page": "qqbot_management"})
-            else:
-                items.append({"key": "qq", "label": "QQ 连接", "level": "danger",
-                              "text": "未连接", "page": "qqbot_management"})
-        except Exception as e:
-            items.append({"key": "qq", "label": "QQ 连接", "level": "warn",
-                          "text": f"状态读取失败: {e}", "page": "dashboard"})
-
-        # ---- 磁盘 / 内存 ----
-        try:
-            import psutil
-            try:
-                items.append(_resource_item("disk", "磁盘",
-                                            psutil.disk_usage(os.path.abspath(os.sep)).percent))
-            except Exception:
-                pass
-            items.append(_resource_item("memory", "内存", psutil.virtual_memory().percent))
-        except Exception:
-            pass
-
-        # ---- 插件加载 ----
-        try:
-            failing = []
-            for cfg in (self.plugin_controller._scanned_configs or {}).values():
-                if not cfg.enabled:
-                    continue
-                if not self.plugin_controller.is_loaded(cfg.name):
-                    failing.append(cfg.name)
-            if failing:
-                shown = "、".join(failing[:3]) + ("…" if len(failing) > 3 else "")
-                items.append({"key": "plugins", "label": "插件", "level": "warn",
-                              "text": f"{len(failing)} 个未加载：{shown}", "page": "dashboard"})
-            else:
-                items.append({"key": "plugins", "label": "插件", "level": "ok",
-                              "text": "全部正常", "page": "dashboard"})
-        except Exception:
-            pass
-
-        # ---- 插件注册的检查 ----
-        for name, check in (app_state.health_checks or {}).items():
-            label = check.get("label") or name
-            try:
-                result = check["fn"]()
-                if not isinstance(result, dict):
-                    result = {}
-                items.append({
-                    "key": name,
-                    "label": label,
-                    "level": result.get("level", "ok"),
-                    "text": result.get("text", "正常"),
-                    "page": result.get("page", "qqbot_management"),
-                })
-            except Exception as e:
-                items.append({"key": name, "label": label, "level": "warn",
-                              "text": f"检查出错: {e}", "page": "qqbot_management"})
-
-        rank = {"ok": 0, "info": 1, "warn": 2, "danger": 3}
-        worst = "ok"
-        for item in items:
-            if rank.get(item.get("level"), 0) > rank.get(worst, 0):
-                worst = item["level"]
-
-        return jsonify({
-            "success": True,
-            "level": worst,
-            "summary": {"ok": "正常", "info": "正常", "warn": "注意", "danger": "异常"}[worst],
-            "items": items,
-        })
 
     def restart_qq(self):
         """

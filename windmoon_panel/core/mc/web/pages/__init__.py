@@ -55,6 +55,13 @@ _LOADERS = {
     "mc_page_ext_sync": sync.get_html,
 }
 
+# 上面三个历史 key 都指到在线活动页：它们共享同一份缓存（_PAGE_CACHE 只存
+# 正名 key 那一项），别把同一份几万字符的大字符串存三份。
+_PAGE_ALIASES = {
+    "mc_page_stats_overview": "mc_page_stats_activity",
+    "mc_page_stats_players": "mc_page_stats_activity",
+}
+
 # 侧边栏结构：一级 = 分类（只开合）或直接的功能页，二级 = 功能页。
 # 分类的 `page` 只是标识符，不是页面 —— 见模块开头的说明。
 TREE = [
@@ -102,19 +109,25 @@ TREE = [
 ]
 
 
-_PAGE_CACHE = None
+_PAGE_CACHE = {}
 
 
 def page_html(page_name: str):
     """返回某个页面的 HTML 片段；不认识的页面返回 None。
 
     页面都是 Python 字符串（`web/pages/*.py` 的 `get_html`），不是 Jinja 模板；
-    首次调用时统一生成一次并缓存，避免每次请求都重新拼几万字符。
+    惰性构建 —— 第一次被请求到才生成并缓存，避免没人访问的页面也在启动时
+    白拼几万字符。别名 key（_PAGE_ALIASES）复用正名 key 的那一份缓存。
     """
-    global _PAGE_CACHE
-    if _PAGE_CACHE is None:
-        _PAGE_CACHE = {key: loader() for key, loader in _LOADERS.items()}
-    return _PAGE_CACHE.get(page_name)
+    key = _PAGE_ALIASES.get(page_name, page_name)
+    html = _PAGE_CACHE.get(key)
+    if html is None:
+        loader = _LOADERS.get(key)
+        if loader is None:
+            return None
+        html = loader()
+        _PAGE_CACHE[key] = html
+    return html
 
 
 def sidebar_items() -> list:

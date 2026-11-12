@@ -25,9 +25,7 @@ MC 桥接协议的假客户端（测试用）
 import argparse
 import asyncio
 import json
-import os
 import random
-import string
 import sys
 import time
 import uuid

@@ -22,14 +22,6 @@ from ..ctx import bridge, call, live_server_ids, server_label, server_options
 from ..render import strip_colors
 from .common import atoi, body, fail, ok, truthy
 
-#: 命令类型：0 回文本 / 1 执行命令 / 2 PAPI 文本（见 core/commands.py 的说明）
-TYPE_LABELS = {0: "回复文本", 1: "执行命令", 2: "解析 PAPI 变量"}
-TYPE_HINTS = {
-    0: "直接把下面的文本发到群里，可以用 #昵称# / %player_name% 这类变量。",
-    1: "在服务器上执行命令（可以写多条，按顺序跑）。",
-    2: "把一段带 %变量% 的文本交给服务器的 PlaceholderAPI 解析，结果显示在群里。",
-}
-
 
 # ======================================================================
 # 自定义命令

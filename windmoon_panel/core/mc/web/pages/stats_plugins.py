@@ -4,7 +4,7 @@
 
 看每台服务器上装了哪些插件、版本多少、开着还是关着。
 
-页面形状是「三个数字 + 一张分布柱状图 + 一张可筛选的表」：
+页面形状是「一张分布柱状图 + 一张可筛选的表」（插件总数写在列表标题里）：
 
 1. **表在浏览器里筛，不再回后端**。一个服务器最多几十个插件，跨服合并也就几百
    行 —— 为了切「只看已启用」再发一次请求不值当，还没输入完就过滤完更快。
@@ -37,7 +37,6 @@ _JS = r'''
 
   var state = { server: '', filter: 'all', keyword: '' };
   var rows = [];      /* 服务端给的整份插件表，搜索 / 筛选都在这上面做 */
-  var servers = [];   /* [{id, name, count}]，用于柱状图和「服务器」列 */
 
   /* ---------------- 小工具 ---------------- */
 
@@ -79,12 +78,10 @@ _JS = r'''
      更容易看出差多少；环形图在服务器多的时候切片还会挤在一起。 */
   function renderBars(data) {
     var box = document.getElementById('mc-pl-chart');
-    var wrap = document.getElementById('mc-pl-bar-wrap');
     if (!box) return;
     /* 这张卡一直显示：切换服务器时图内容不变（后端固定按全部服务器统计），
        只有一台服时它就是一根柱子，也不是没信息量 —— 至少能看出各服多少。 */
     var list = (data.servers || []).filter(function (s) { return Number(s.count) > 0; });
-    if (wrap) wrap.hidden = false;
     if (!list.length) {
       box.innerHTML = '<p class="text-sm muted" style="padding:14px 0">还没有插件数据</p>';
       return;
@@ -185,7 +182,6 @@ _JS = r'''
       if (!res.ok) { WM.toast(res.message || '插件数据读取失败', 'danger'); return; }
       var d = res.data || {};
       rows = d.items || [];
-      servers = d.servers || [];
       setListTitle(Number(d.total || 0));
       renderBars(d);
       renderTable();

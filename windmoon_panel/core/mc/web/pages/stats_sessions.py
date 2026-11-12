@@ -32,7 +32,7 @@ _JS = r"""
 
   var state = { server: 'all' };
 
-  var SES = { month: null, day: null, data: null, rows: [], page: 1 };
+  var SES = { month: null, day: null, rows: [], page: 1 };
 
   /* 本地时区当月 1 号 00:00 */
   function monthStart(ts) {
@@ -264,7 +264,6 @@ _JS = r"""
         return;
       }
       var d = res.data || {};
-      SES.data = d;
       SES.month = Number(d.month) || SES.month;
       drawSessionCalendar(d);
       drawSessionInsights(d);

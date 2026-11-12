@@ -43,9 +43,6 @@ _write_lock = threading.RLock()
 KEEP_MINUTE = 30 * 86400
 KEEP_HOUR = 400 * 86400
 
-#: 活跃指数分组，顺序与前端图例一致。
-ACTIVITY_GROUPS = ["不活跃", "偶尔上线", "经常上线", "活跃", "非常活跃"]
-
 
 SCHEMA = """
 -- 每台服务器每分钟一行。桥每 30 秒上报一次，同一分钟内多次上报合并成一行：
@@ -136,10 +133,6 @@ def bind(data_dir: str, log=None) -> None:
     _DB_PATH = os.path.join(data_dir, "mc_stats.db")
     _log = log
     init_schema()
-
-
-def db_path() -> str:
-    return _DB_PATH or ""
 
 
 @contextmanager
@@ -292,7 +285,7 @@ def add_metric(server_id: str, payload: Dict[str, Any], ts: Optional[int] = None
     ram_used = _f(payload.get("ram_used"))
     ram_max = _f(payload.get("ram_max"))
     disk_free = _f(payload.get("disk_free"))
-    uptime = _i(payload.get("uptime"), None) if payload.get("uptime") is not None else None
+    uptime = _i(payload.get("uptime"), None)
     pmin = _f(payload.get("ping_min"))
     pavg = _f(payload.get("ping_avg"))
     pmax = _f(payload.get("ping_max"))
@@ -333,7 +326,7 @@ def add_metric(server_id: str, payload: Dict[str, Any], ts: Optional[int] = None
             " WHERE server_id=? AND minute=?",
             (max(int(row["players"] or 0), players),
              max(int(row["max_players"] or 0), max_players),
-             tps if tps is not None else None,
+             tps,
              mspt, mspt95, jitter, cpu, ram_used, ram_max, disk_free, uptime,
              merged_min, merged_avg, merged_max, cpu_temp, samples, sid, m))
 
@@ -354,11 +347,6 @@ def _max_opt(a, b):
     if b is None:
         return a
     return max(a, b)
-
-
-# ======================================================================
-# 写入：会话
-# ======================================================================
 
 
 # ======================================================================
@@ -488,7 +476,7 @@ def aggregate_days(days: int = 3) -> int:
 
 
 def cleanup() -> Dict[str, int]:
-    """删过期的时间序列。会话不受保留期影响。"""
+    """删过期的时间序列。"""
     now_ts = now()
 
     def _run(conn):
@@ -620,45 +608,8 @@ def downtime(server_id: str, since: int, until: Optional[int] = None) -> int:
     return int(_exec_read(_run) or 0)
 
 
-def low_tps_spikes(server_id: str, since: int, until: Optional[int] = None,
-                   threshold: float = 15.0) -> int:
-    until = int(until or now())
-
-    def _run(conn):
-        row = conn.execute(
-            "SELECT COUNT(*) AS c FROM server_metric WHERE server_id=? AND minute>=?"
-            " AND minute<=? AND tps IS NOT NULL AND tps>0 AND tps<?",
-            (server_id, since, until, threshold)).fetchone()
-        return int(row["c"] if row else 0)
-
-    return _exec_read(_run)
-
-
-def averages(server_id: str, since: int, until: Optional[int] = None) -> Dict[str, Any]:
-    until = int(until or now())
-
-    def _run(conn):
-        r = conn.execute(
-            "SELECT AVG(players) AS players, AVG(tps) AS tps, AVG(mspt_avg) AS mspt,"
-            " AVG(cpu) AS cpu, AVG(ram_used) AS ram, AVG(disk_free) AS disk,"
-            " AVG(ping_avg) AS ping_avg, MIN(ping_min) AS ping_min, MAX(ping_max) AS ping_max,"
-            " COUNT(*) AS samples FROM server_metric"
-            " WHERE server_id=? AND minute>=? AND minute<=?",
-            (server_id, since, until)).fetchone()
-        return dict(r) if r else {}
-
-    return _exec_read(_run) or {}
-
-
 # ======================================================================
-# 查询：会话聚合
-# ======================================================================
-
-
-
-
-# ======================================================================
-# 查询：玩家列表 / 活跃指数
+# 查询：插件清单
 # ======================================================================
 
 

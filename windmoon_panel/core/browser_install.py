@@ -165,9 +165,6 @@ class BrowserInstaller:
                 state.pop(key, None)
             return state
 
-    def browser_dir(self) -> str:
-        return self._dir
-
     # ------------------------------------------------------------------
     # 控制
     # ------------------------------------------------------------------

@@ -19,6 +19,7 @@
 """
 
 from ..kit import ICON_LG, JS_KIT, card, head
+from ..perm_common import PERM_OPTS_JS
 
 _JS = r'''
 (function () {
@@ -36,13 +37,7 @@ _JS = r'''
     players:'/api/mc/admin/bridge/players'
   };
 
-  /* 与「自定义命令」页同一套四档权限 */
-  var PERM_OPTS = [
-    { v: '0', label: '所有人' },
-    { v: '3', label: '已绑定的用户' },
-    { v: '1', label: '群主及群管理员' },
-    { v: '2', label: '仅群主' }
-  ];
+''' + PERM_OPTS_JS + r'''
 
   var S = { data: null, sid: '', lines: [], rules: [], sending: false };
   var cmdHistory = [];
@@ -92,7 +87,7 @@ _JS = r'''
     var out = l.kind === 'out';
     return '<div class="mono text-xs" style="padding:2px 0;display:flex;gap:8px">' +
       '<span class="muted shrink-0" style="width:66px">' + K.esc(K.ts(l.time, true).slice(11)) + '</span>' +
-      '<span class="shrink-0" style="width:14px;color:' + (out ? 'var(--success)' : 'var(--primary)') + '">' +
+      '<span class="shrink-0" style="width:14px;color:' + (out ? 'var(--ok)' : 'var(--primary)') + '">' +
         (out ? '&lt;' : '&gt;') + '</span>' +
       '<span class="shrink-0 muted" style="width:52px">' + K.esc(l.operator || '-') + '</span>' +
       '<span style="white-space:pre-wrap;word-break:break-all" class="grow">' +

@@ -1,7 +1,7 @@
 <style>
 /* 曲线行：预览 + 名字 + 上下移 + 开关一行；颜色球直接平铺在第二行，
    点一下即选中（没有弹层）。自定义色号输入框和「默认」也放在同一行末尾。 */
-.lay-item[data-chart-row] { position: relative; flex-direction: column; align-items: stretch; gap: 0; }
+.lay-item[data-chart-row] { flex-direction: column; align-items: stretch; gap: 0; }
 .lay-item[data-chart-row] .lay-name { flex: 1 1 auto; min-width: 0; }
 .chart-swatches {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
@@ -780,20 +780,11 @@
     if (!box) return;
     if (st && st.migrated) {
       box.innerHTML = '<span class="badge badge--ok">已导入过</span>' +
-        '<span class="hint" style="margin-left:8px">' + WM.esc(migFmtTs(st.migrated_at)) +
+        '<span class="hint" style="margin-left:8px">' + WM.esc(WM.fmtTime(st.migrated_at)) +
         (st.source ? ' · ' + WM.esc(st.source) : '') + '</span>';
     } else {
       box.innerHTML = '<span class="badge">未导入</span>';
     }
-  }
-
-  function migFmtTs(ts) {
-    if (!ts) return '–';
-    var d = new Date(Number(ts) * 1000);
-    if (isNaN(d.getTime())) return '–';
-    function p2(n) { return (n < 10 ? '0' : '') + n; }
-    return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) +
-           ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
   }
 
   function paintMigResult(rep, message) {

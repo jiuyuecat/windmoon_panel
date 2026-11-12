@@ -86,6 +86,12 @@ def _exec_write(fn):
             return result
 
 
+def exec_write(fn):
+    """写库的公开入口，直接转调 `_exec_write`。跨模块要写库请用这个，
+    别摸下划线开头的内部实现。"""
+    return _exec_write(fn)
+
+
 def _exec_read(fn):
     """读操作不用排队：WAL 模式下读写不互相阻塞。"""
     with connect() as conn:
@@ -145,6 +151,7 @@ CREATE TABLE IF NOT EXISTS group_info (
     member_count     INTEGER NOT NULL DEFAULT 0,
     max_member_count INTEGER NOT NULL DEFAULT 0,
     welcome          TEXT    DEFAULT '',
+    welcome_enabled  INTEGER NOT NULL DEFAULT 1,
     updated_at       INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_group_platform_id
@@ -218,7 +225,7 @@ CREATE INDEX IF NOT EXISTS idx_console_server_time ON server_console(server_id, 
 
 -- 配置项（值是一份 JSON）。键名与 EasyBot 的 dp 文件名一一对应：
 --   bind_config / bind_query / commands / sync / quit_options /
---   rename_options / app_options / template_settings / template_keywords /
+--   rename_options / template_settings / template_keywords /
 --   renderer / bridge
 CREATE TABLE IF NOT EXISTS config (
     key        TEXT PRIMARY KEY,
@@ -306,8 +313,8 @@ def init_schema() -> None:
 _ADDED_COLUMNS = [
     # (表, 列名, 列定义) —— bind_code.social_uuid 是 QQ 主动绑定模式用的
     ("bind_code", "social_uuid", "social_uuid TEXT DEFAULT ''"),
-    # group_info.welcome_enabled 是「这个群要不要发入群欢迎语」的开关，
-    # 老库补列时默认 1（开），与新库 CREATE TABLE 的默认值保持一致。
+    # group_info.welcome_enabled 是「这个群要不要发入群欢迎语」的开关，默认 1（开）。
+    # SCHEMA 的建表语句已带此列，这里只为老库补列 —— 新库走到这是空操作。
     ("group_info", "welcome_enabled", "welcome_enabled INTEGER NOT NULL DEFAULT 1"),
     # 服务器数据用的玩家概况。统计库（mc_stats.db）存时间序列，这几列是跨服
     # 汇总的「一辈子」数字：玩家管理页和玩家列表都要用，放业务库省一次跨库查询。
@@ -1129,11 +1136,12 @@ def get_server_memory(server_id: str) -> Optional[dict]:
 
     仪表盘「MC 服务器状态」表的内存列要用；只取 UI 需要的三个字段，
     其余硬件档案（CPU/OS 等）只在远程命令页按需另读。
+    server_profile 以 server_id 为主键、每台最多一行，不用排序取最新。
     """
     with connect() as conn:
         row = conn.execute(
             "SELECT max_memory, memory_used, memory_total "
-            "FROM server_profile WHERE server_id=? ORDER BY time DESC LIMIT 1",
+            "FROM server_profile WHERE server_id=?",
             (server_id,)).fetchone()
     if not row:
         return None
@@ -1378,22 +1386,6 @@ def province_short(name: str) -> str:
     return PROVINCE_SHORT.get(s, s)
 
 
-def _ts_arg(ts: Optional[int]) -> int:
-    """0 是合法时间戳（1970），不能和「没传」混为一谈 —— `ts or now()` 会把 0
-    悄悄换成当前时间，「全部」区间（since=0）因此被截成今天零点，序列全空。"""
-    return now() if ts is None else int(ts)
-
-
-def day_of(ts: Optional[int] = None) -> int:
-    """本地时区的当天 00:00。0 当「从最早算起」用 —— Windows 上本地时区
-    1970-01-01 00:00 是负时间戳，datetime.timestamp() 会直接抛 OSError。"""
-    t = _ts_arg(ts)
-    if t <= 0:
-        return 0
-    d = datetime.fromtimestamp(t)
-    return int(d.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
-
-
 def _f(v) -> Optional[float]:
     try:
         return round(float(v), 3)
@@ -1406,11 +1398,6 @@ def _i(v, default: int = 0) -> int:
         return int(v)
     except (TypeError, ValueError):
         return default
-
-
-# ======================================================================
-# 会话 / 地理 / 活跃指数（3.12.6 从 mc_stats.db 搬过来）
-# ======================================================================
 
 
 def open_session(server_id: str, player_uuid: str, player_name: str,
@@ -1621,21 +1608,6 @@ def player_activity_summary(uuids: Iterable[str],
     return _exec_read(_run) or {}
 
 
-def playtime_between(server_id: str, since: int, until: Optional[int] = None) -> int:
-    """区间内所有会话的在线秒数（只算落在区间内的部分）。"""
-    until = int(until or now())
-
-    def _run(conn):
-        row = conn.execute(
-            "SELECT COALESCE(SUM("
-            "  MAX(0, MIN(COALESCE(NULLIF(end_ts,0), ?), ?) - MAX(start_ts, ?))"
-            "), 0) AS secs FROM player_session WHERE server_id=? AND start_ts<=?"
-            " AND COALESCE(NULLIF(end_ts,0), ?)>=?",
-            (until, until, since, server_id, until, until, since)).fetchone()
-        return int(row["secs"] if row else 0)
-
-    return _exec_read(_run) or 0
-
 def session_player_rows(server_id: str, since_activity: int,
                          since_ping: int = 0) -> List[Dict[str, Any]]:
     """会话表按玩家聚合：每玩家一行（供 Python 计算活跃指数/分页）。
@@ -1722,70 +1694,3 @@ def distinct_players(server_ids: Sequence[str], since: int,
         return int(row["c"] if row else 0)
 
     return _exec_read(_run) or 0
-
-
-def unique_players(server_id: str, since: int, until: Optional[int] = None) -> int:
-    until = int(until or now())
-
-    def _run(conn):
-        row = conn.execute(
-            "SELECT COUNT(DISTINCT player_uuid) AS c FROM player_session"
-            " WHERE server_id=? AND start_ts>=? AND start_ts<=?",
-            (server_id, since, until)).fetchone()
-        return int(row["c"] if row else 0)
-
-    return _exec_read(_run) or 0
-
-def new_players(server_id: str, since: int, until: Optional[int] = None) -> int:
-    until = int(until or now())
-
-    def _run(conn):
-        row = conn.execute(
-            "SELECT COUNT(*) AS c FROM player_session WHERE server_id=? AND first_session=1"
-            " AND start_ts>=? AND start_ts<=?", (server_id, since, until)).fetchone()
-        return int(row["c"] if row else 0)
-
-    return _exec_read(_run) or 0
-
-def daily_activity(server_id: str, since: int, until: Optional[int] = None) -> List[Dict[str, Any]]:
-    """按本地日聚合：独立玩家、新玩家、会话数、游戏时长、峰值在线。"""
-    until = int(until or now())
-
-    def _run(conn):
-        rows = conn.execute(
-            "SELECT (start_ts - ?) / 86400 AS day_idx,"
-            " COUNT(DISTINCT player_uuid) AS unique_players,"
-            " SUM(CASE WHEN first_session=1 THEN 1 ELSE 0 END) AS new_players,"
-            " COUNT(*) AS sessions, COALESCE(SUM(playtime),0) AS playtime"
-            " FROM player_session WHERE server_id=? AND start_ts>=? AND start_ts<=?"
-            " GROUP BY (start_ts - ?) / 86400 ORDER BY day_idx",
-            (day_of(since), server_id, since, until, day_of(since))).fetchall()
-        return [dict(r) for r in rows]
-
-    return _exec_read(_run) or []
-
-def hourly_activity(server_id: str, since: int, until: Optional[int] = None) -> List[Dict[str, Any]]:
-    until = int(until or now())
-
-    def _run(conn):
-        rows = conn.execute(
-            "SELECT start_ts/3600*3600 AS hour, COUNT(DISTINCT player_uuid) AS unique_players,"
-            " SUM(CASE WHEN first_session=1 THEN 1 ELSE 0 END) AS new_players"
-            " FROM player_session WHERE server_id=? AND start_ts>=? AND start_ts<=?"
-            " GROUP BY start_ts/3600*3600 ORDER BY hour", (server_id, since, until)).fetchall()
-        return [dict(r) for r in rows]
-
-    return _exec_read(_run) or []
-
-def session_stats(server_id: str, since: int, until: Optional[int] = None) -> Dict[str, Any]:
-    until = int(until or now())
-
-    def _run(conn):
-        r = conn.execute(
-            "SELECT COUNT(*) AS sessions, AVG(playtime) AS avg_len,"
-            " COALESCE(SUM(playtime),0) AS playtime, COALESCE(SUM(afk),0) AS afk"
-            " FROM player_session WHERE server_id=? AND start_ts>=? AND start_ts<=?"
-            " AND end_ts>0", (server_id, since, until)).fetchone()
-        return dict(r) if r else {"sessions": 0, "avg_len": 0, "playtime": 0, "afk": 0}
-
-    return _exec_read(_run) or {}

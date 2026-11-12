@@ -38,13 +38,6 @@ PERM_GROUP_ADMIN = 1
 PERM_GROUP_OWNER = 2
 PERM_BOUND = 3
 
-PERM_LABELS = {
-    PERM_EVERYONE: "所有人",
-    PERM_GROUP_ADMIN: "群主及群管理员",
-    PERM_GROUP_OWNER: "仅群主",
-    PERM_BOUND: "已绑定的用户",
-}
-
 def check_permission(level: int, *, is_panel_admin: bool = False,
                      group_role: str = "", has_bound: bool = False) -> bool:
     """能不能执行。

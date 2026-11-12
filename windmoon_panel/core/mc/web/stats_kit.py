@@ -10,12 +10,11 @@
     return '<div id="mc-root"><style>%s</style>%s<script>%s</script></div>' % (
         STATS_CSS, body, STATS_JS)
 
-JS 侧在全局（或页面 IIFE 内）定义一个 `SC` 对象，提供六种图：
+JS 侧在全局（或页面 IIFE 内）定义一个 `SC` 对象，提供五种图：
 
     SC.line(box, {series:[{name, points:[{x,y}], color}], yMax, yTicks, xLabels, unit, height})
-    SC.bars(box, {labels, values, color, colors, unit, height, yInt, showValues})
+    SC.bars(box, {labels, values, color, colors, unit, height, yInt})
     SC.stacked(box, {labels, series:[{name, values, color}], height})
-    SC.pie(box, {items:[{label, value, color}], height})
     SC.calMonth(box, {cells:[{ts, inMonth, value, selected, today}], weeks})
     SC.china(box, {values:{省份key: count}, height})
 
@@ -25,7 +24,7 @@ JS 侧在全局（或页面 IIFE 内）定义一个 `SC` 对象，提供六种�
    容器，只能 `preserveAspectRatio="none"`，于是 SVG 里的 `<text>` 会被
    非等比拉伸成一团糊。所以这三个图的 SVG 只画线条和色块，坐标轴文字用绝对定位
    的 HTML `<span>` 铺在 `.sc-layer` 上 —— 字号永远是 11px，怎么拉都不变形。
-   饼图 / 地图则反过来用 `meet`（几何不能变形），文字留在 SVG 里
+   地图则反过来用 `meet`（几何不能变形），文字留在 SVG 里
    也是清晰的。
 2. **颜色只用 CSS 变量**（`--primary / --ok / --warn / --danger / --muted /
    --surface-2 / --border-strong / --chart-*`）。全文件唯一写死的颜色是地图
@@ -114,7 +113,7 @@ STATS_CSS = r"""
                              display: flex; flex-direction: column; }
 .chart-box--fill .sc-wrap > .sc-plot { flex: 1 1 0; min-height: 150px; }
 /* SVG 本体：坐标轴图让它填满 plot（外面的 HTML 文字层负责挡拉伸）；
-   地图 / 饼图 / 网格用 meet，几何不许变形 */
+   地图 / 网格用 meet，几何不许变形 */
 .sc-svg { display: block; }
 /* 中国地图：省界给一条极细的边（non-scaling，缩放后粗细不变）。
    没有它，两个都没数据的省之间只剩抗锯齿的白缝，看着像一张纸被切开了。 */
@@ -134,11 +133,6 @@ STATS_CSS = r"""
 .sc-ylab { text-align: right; transform: translateY(50%); }
 /* x 轴标签比 y 轴再淡一档：它是「参考」，不该跟数据抢视线 */
 .sc-xlab { transform: translateX(-50%); color: var(--sc-text2); opacity: .82; }
-
-/* 柱顶数值标签：字号 px，不会被 SVG 拉伸 */
-.sc-vlab { position: absolute; font-size: 11px; line-height: 1; font-weight: 600;
-            color: var(--text); white-space: nowrap; pointer-events: none;
-            transform: translate(-50%, -100%); }
 
 /* 图例 */
 .sc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px;
@@ -187,11 +181,6 @@ STATS_CSS = r"""
 .sc-dot { position: absolute; width: 7px; height: 7px; border-radius: 50%;
           transform: translate(-50%, 50%); }
 
-/* 饼图：左边圆环，右边竖向图例 */
-.sc-pie { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
-.sc-pie-svg { flex: none; }
-.sc-pie .sc-legend { flex: 1 1 180px; margin: 0; }
-
 /* 月历（会话页）：7 列格子，格子里写日期，可点 */
 .sc-mcal { width: 100%; border-collapse: separate; border-spacing: 3px; table-layout: fixed; }
 .sc-mcal th { font-size: 11px; font-weight: 500; color: var(--sc-text2);
@@ -217,7 +206,7 @@ STATS_CSS = r"""
 
 _STATS_JS_TMPL = r"""
 /* ==================== SC：「服务器数据」共享图表库 ====================
-   纯 SVG、零依赖。七种图 + 地图 + 分档配色。
+   纯 SVG、零依赖。折线 / 柱状 / 堆叠 + 月历 + 地图 + 分档配色。
    所有绘制函数都会先清空 box 再画，可以反复调用（切服务器 / 切区间）。 */
 var SC = (function () {
   'use strict';
@@ -238,7 +227,7 @@ var SC = (function () {
   SC.COLORS = ['var(--primary)', 'var(--ok)', 'var(--warn)', 'var(--danger)',
                'var(--chart-net)', 'var(--chart-cpu)', 'var(--chart-mem)', 'var(--muted)'];
 
-  /* 5 档色阶的透明度（给日历 / 打卡 / 不支持 color-mix 的地图用） */
+  /* 5 档色阶的透明度（给月历 / 不支持 color-mix 的地图用） */
   SC.LEVEL_ALPHA = [0, 0.18, 0.4, 0.62, 0.82, 1];
 
   /* 地图深浅：能 color-mix 就直接混出渐变色，否则退回「单色 + fill-opacity」 */
@@ -292,11 +281,6 @@ var SC = (function () {
     for (var i = 0; i < arr.length; i++) { if (arr[i] > m) m = arr[i]; }
     return m === -Infinity ? 0 : m;
   };
-  SC.sum = function (arr) {
-    var s = 0;
-    for (var i = 0; i < arr.length; i++) { s += Number(arr[i]) || 0; }
-    return s;
-  };
 
   /* 只许整数的 y 轴（人数、次数这类量）：步长从 1/2/5/10… 里挑，
      不会出现「0.5 人」这种刻度。整数轴的最小段数是 3 段，值太小时抬上界。 */
@@ -314,14 +298,6 @@ var SC = (function () {
     var ticks = [];
     for (k = 0; k * step <= top + step * 1e-6; k++) ticks.push(k * step);
     return { top: top, ticks: ticks };
-  };
-
-  /* y 轴上界取整：1 / 2 / 2.5 / 5 / 10 × 10^n（照 dashboard.html 的 niceMax） */
-  SC.niceMax = function (v) {
-    if (!(v > 0)) return 1;
-    var exp = Math.pow(10, Math.floor(Math.log10(v)));
-    var n = v / exp;
-    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * exp;
   };
 
   /* 坐标轴：最大值 → { top, ticks }。刻度取整（步长 1/2/2.5/5/10 × 10^n），
@@ -415,7 +391,7 @@ var SC = (function () {
   SC.alpha = function (v, max) {
     return MIX ? 1 : SC.LEVEL_ALPHA[SC.level(v, max)];
   };
-  /* 网格类（日历 / 打卡）取色：档位 → { fill, alpha } */
+  /* 月历格子取色：档位 → { fill, alpha } */
   SC.gridColor = function (v, max, color) {
     var lv = SC.level(v, max);
     if (!lv) return { fill: 'var(--surface-2)', alpha: 1, level: 0 };
@@ -481,7 +457,7 @@ var SC = (function () {
      CSS 会把高度解析成固有高度（viewBox 是 1:1 → 高=宽），结果比绘图区高一大截，
      折线和面积填充直接溢出到下面的卡片上。所以这里用 calc 写死宽高。
 
-     padT 是额外留的上边距（画柱顶数值时要多留一条标签的高度）。 */
+     padT 是额外留的上边距，不传用默认值（留作个别图顶部要多空一条的扩展位）。 */
   SC.plotArea = function (plot, padT) {
     var top = padT == null ? PAD.t : padT;
     var svg = SC.svgEl('svg');
@@ -512,7 +488,7 @@ var SC = (function () {
   };
 
   /* y 轴刻度文字：bottom 直接按百分比算（容器高度是定值），加 translateY(50%) 居中 */
-  SC.yLabel = function (layer, height, frac, text, top) {
+  SC.yLabel = function (layer, frac, text, top) {
     var d = SC.el('div', 'sc-ylab', text);
     d.style.left = '0px';
     d.style.width = (PAD.l - 6) + 'px';
@@ -528,23 +504,6 @@ var SC = (function () {
     if (frac <= 0.0001) d.style.transform = 'translateX(0)';
     else if (frac >= 0.9999) d.style.transform = 'translateX(-100%)';
     d.style.top = 'calc(100% - ' + (PAD.b - 5) + 'px)';
-    layer.appendChild(d);
-    return d;
-  };
-
-  /* 柱顶数值标签：横向按 frac 定位，纵向按 fracY（0=底 1=顶）定位。
-     用 top 而不是 bottom：文字高度是固定的，贴着柱顶往上排比从底往上算好控制。
-     和坐标轴文字一样走 HTML 层，字号不会被 SVG 拉伸。 */
-  SC.vLabel = function (layer, height, frac, fracY, text, top) {
-    var t = top == null ? PAD.t : top;
-    var d = SC.el('div', 'sc-vlab', text);
-    d.style.left = 'calc(' + (PAD.l - frac * (PAD.l + PAD.r)).toFixed(2) + 'px + ' +
-                   (frac * 100).toFixed(4) + '%)';
-    /* 柱顶在 plot 里的 y（从上往下算），标签整体贴在它上面。
-       纵向同样用百分比 + 像素，容器变高时标签自己跟上。 */
-    var barTop = 'calc(' + ((1 - fracY) * 100).toFixed(4) + '% + ' +
-                 (t - fracY * t).toFixed(2) + 'px)';
-    d.style.top = 'calc(' + barTop + ' - 13px)';
     layer.appendChild(d);
     return d;
   };
@@ -722,7 +681,7 @@ var SC = (function () {
        「无边框」的观感破坏掉。柱状 / 堆叠才需要基线。 */
     for (var t = 0; t < axis.ticks.length; t++) {
       var frac = axis.ticks[t] / max;
-      SC.yLabel(A.layer, height, frac, SC.fmt(axis.ticks[t], opt.unit));
+      SC.yLabel(A.layer, frac, SC.fmt(axis.ticks[t], opt.unit));
       if (frac <= 0) continue;
       A.svg.appendChild(SC.attr(SC.svgEl('line'), {
         'class': 'sc-gl', x1: 0, x2: 1000, y1: 1000 - frac * 1000, y2: 1000 - frac * 1000,
@@ -860,7 +819,7 @@ var SC = (function () {
 
   /* ---------------- 5. 柱状图 ---------------- */
 
-  /* opt: {labels, values, color, colors, unit, height, yInt, showValues} */
+  /* opt: {labels, values, color, colors, unit, height, yInt} */
   SC.bars = function (box, opt) {
     var el = SC.pick(box);
     if (!el) return;
@@ -876,9 +835,7 @@ var SC = (function () {
 
     SC.clear(el);
     var f = SC.frame(el, height);
-    /* 画柱顶数值时多留一条标签的高度，否则最高的柱子顶上会顶出绘图区 */
-    var showValues = !!opt.showValues;
-    var A = SC.plotArea(f.plot, showValues ? PAD.t + 14 : PAD.t);
+    var A = SC.plotArea(f.plot);
     var want = Number(opt.yMax) > 0 ? Number(opt.yMax) : SC.maxOf(vals);
     var axis = (opt.yInt && !(Number(opt.yMax) > 0))
       ? SC.intAxis(want) : SC.axis(want, opt.yTicks);
@@ -900,7 +857,7 @@ var SC = (function () {
         'class': 'sc-gl', x1: 0, x2: 1000, y1: 1000 - frac * 1000, y2: 1000 - frac * 1000,
         'vector-effect': 'non-scaling-stroke'
       }));
-      SC.yLabel(A.layer, height, frac, SC.fmt(axis.ticks[t], opt.unit), A.top);
+      SC.yLabel(A.layer, frac, SC.fmt(axis.ticks[t], opt.unit), A.top);
     }
     /* 基线 */
     A.svg.appendChild(SC.attr(SC.svgEl('line'), {
@@ -928,17 +885,6 @@ var SC = (function () {
       var text = labels[i] != null ? String(labels[i]) : '';
       if (text !== '') SC.xLabel(A.layer, (i + 0.5) / n, text);
     });
-
-    /* 柱顶数值：opt.showValues 为真时每根柱子顶上写数值。
-       柱子太挤的时候隔几根写一个，免得标签叠在一起看不清。 */
-    if (showValues) {
-      var maxLabels = Math.max(2, Math.floor((f.plot.clientWidth || 600) / 46));
-      var step = Math.max(1, Math.ceil(n / maxLabels));
-      for (var vi = 0; vi < n; vi += step) {
-        SC.vLabel(A.layer, height, (vi + 0.5) / n,
-          Math.min(1, vals[vi] / max), SC.fmt(vals[vi], opt.unit), A.top);
-      }
-    }
   };
 
   /* ---------------- 6. 堆叠柱状图 ---------------- */
@@ -986,7 +932,7 @@ var SC = (function () {
         'class': 'sc-gl', x1: 0, x2: 1000, y1: 1000 - frac * 1000, y2: 1000 - frac * 1000,
         'vector-effect': 'non-scaling-stroke'
       }));
-      SC.yLabel(A.layer, height, frac, SC.fmt(axis.ticks[t], opt.unit));
+      SC.yLabel(A.layer, frac, SC.fmt(axis.ticks[t], opt.unit));
     }
 
     for (i = 0; i < n; i++) {
@@ -1021,92 +967,8 @@ var SC = (function () {
     });
   };
 
-  /* ---------------- 7. 饼图（圆环） ---------------- */
-
-  /* opt: {items:[{label, value, color}], height} */
-  SC.pie = function (box, opt) {
-    var el = SC.pick(box);
-    if (!el) return;
-    opt = opt || {};
-    var height = opt.height || 240;
-    var items = (opt.items || []).filter(function (it) {
-      return it && Number(it.value) > 0;
-    });
-    if (!items.length) {
-      SC.emptyInto(el, height, opt.emptyText);
-      return;
-    }
-
-    SC.clear(el);
-    var wrap = SC.el('div', 'sc-wrap');
-    var row = SC.el('div', 'sc-pie');
-    row.style.minHeight = height + 'px';
-    wrap.appendChild(row);
-    el.appendChild(wrap);
-
-    var total = SC.sum(items.map(function (it) { return it.value; }));
-    var size = Math.max(120, Math.min(height, 260));
-    var R = 100, r = 58, cx = 100, cy = 100;
-    var svg = SC.svgEl('svg');
-    SC.attr(svg, {
-      'class': 'sc-svg sc-pie-svg',
-      viewBox: '0 0 200 200',
-      preserveAspectRatio: 'xMidYMid meet',
-      style: 'height:' + size + 'px;width:' + size + 'px;max-width:100%',
-      'aria-hidden': 'true'
-    });
-    row.appendChild(svg);
-
-    var pt = function (rad, a) {
-      return [(cx + rad * Math.cos(a)).toFixed(3), (cy + rad * Math.sin(a)).toFixed(3)];
-    };
-    var a0 = -Math.PI / 2;
-    items.forEach(function (it, i) {
-      var color = it.color || SC.COLORS[i % SC.COLORS.length];
-      var value = Number(it.value) || 0;
-      var a1 = a0 + value / total * Math.PI * 2;
-      var elSlice;
-      if (items.length === 1) {
-        /* 只有一个分类：整圆环。用「粗描边圆」而不是两个圆弧拼的 path ——
-           圆弧起点和终点只差 0.01 时浏览器会画出一条缺口（顶部像被咬掉一块）。 */
-        elSlice = SC.attr(SC.svgEl('circle'), {
-          cx: cx, cy: cy, r: (R + r) / 2,
-          fill: 'none', stroke: color, 'stroke-width': R - r
-        });
-      } else {
-        var big = (a1 - a0) > Math.PI ? 1 : 0;
-        var p1 = pt(R, a0), p2 = pt(R, a1), p3 = pt(r, a1), p4 = pt(r, a0);
-        elSlice = SC.attr(SC.svgEl('path'), {
-          d: 'M ' + p1[0] + ' ' + p1[1] + ' A ' + R + ' ' + R + ' 0 ' + big + ' 1 ' + p2[0] + ' ' +
-             p2[1] + ' L ' + p3[0] + ' ' + p3[1] + ' A ' + r + ' ' + r + ' 0 ' + big + ' 0 ' +
-             p4[0] + ' ' + p4[1] + ' Z',
-          fill: color
-        });
-      }
-      elSlice.setAttribute('class', 'sc-slice');
-      elSlice.style.cursor = 'default';
-      svg.appendChild(elSlice);
-      SC.tipBind(elSlice, function () {
-        return SC.tipHtml(it.label, [
-          { color: color, name: '', text: SC.num(value) + '（' + (value / total * 100).toFixed(1) + '%）' }
-        ]);
-      });
-      a0 = a1;
-    });
-
-    /* 右侧竖向图例：色块 + 名称 + 值 + 占比 */
-    SC.legend(wrap, items.map(function (it, i) {
-      return {
-        name: (it.label == null ? '' : String(it.label)) + '  ' +
-              (Number(it.value) / total * 100).toFixed(1) + '%',
-        color: it.color || SC.COLORS[i % SC.COLORS.length],
-        value: it.value
-      };
-    }), true);
-  };
-
   var WEEK_CN = ['一', '二', '三', '四', '五', '六', '日'];
-  /* ---------------- 8. 月历（可点，会话页用） ----------------
+  /* ---------------- 7. 月历（可点，会话页用） ----------------
      opt: {cells:[{ts, inMonth, value, players, selected, today}], weeks,
            weekNames, max, unit} */
   /* 「13日」——只给月历格子用，别跟页面里的日期格式混在一起 */

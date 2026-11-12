@@ -5,7 +5,7 @@ from .loader import (
     get_qqbot_config, save_qqbot_config,
     get_layout_config, save_layout_config,
     get_panel_config, save_panel_config, default_panel_settings,
-    get_renderer_config,
+    get_renderer_config, as_bool,
 )
 
 __all__ = [
@@ -13,5 +13,5 @@ __all__ = [
     'get_qqbot_config', 'save_qqbot_config',
     'get_layout_config', 'save_layout_config',
     'get_panel_config', 'save_panel_config', 'default_panel_settings',
-    'get_renderer_config',
+    'get_renderer_config', 'as_bool',
 ]

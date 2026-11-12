@@ -41,7 +41,7 @@ class CoreAPI:
         # 这两个由 main.py 在启动时注入（attach_runtime / attach_qq）。
         # 在此之前调用相关接口会得到明确的报错，而不是静默无效果。
         self.runtime = None
-        self.qq = QQAPI(plugin_log)
+        self.qq = QQAPI()
         self.qq_sync: Optional[QQSyncAPI] = None
 
         # ---- 界面/权限钩子，同样由 main.py 注入 ----
@@ -292,42 +292,6 @@ class CoreAPI:
         """每 seconds 秒跑一次 fn。用于落盘、刷新缓存这类常驻循环。"""
         return self._need_runtime("schedule_every").schedule_every(
             seconds, fn, name=name, run_immediately=run_immediately)
-
-    # ==================================================================
-    # 健康检查
-    # ==================================================================
-
-    def register_health_check(self, name: str, fn: Callable,
-                              label: Optional[str] = None,
-                              owner: Optional[str] = None) -> bool:
-        """
-        注册一项健康检查，显示在仪表盘的「系统状态」卡里。
-
-            def qqbot_health():
-                tripped = [f for f in fg.get_all() if f['circuit_open']]
-                if tripped:
-                    return {"level": "danger",
-                            "text": f"{len(tripped)} 个功能已熔断",
-                            "page": "qqbot_management"}
-                return {"level": "ok", "text": "正常"}
-
-            core_api.register_health_check("qqbot_features", qqbot_health, label="QQBot 功能")
-
-        `fn` 会在 **Flask 请求线程里同步调用**，所以要快 —— 别在里面做网络请求或重活。
-        返回值可以是 None（当作 ok），或 {'level': ok|warn|danger|info, 'text': str,
-        'page': 出问题时点卡片跳哪一页}。抛异常会被兜住并记成 warn，不会把整张体检表打挂。
-
-        插件卸载时按 owner 自动摘除（见 MainAppAPI.cleanup_plugin）。
-        只能在插件的 init() 里调用。
-        """
-        who = owner if owner is not None else current_plugin()
-        self.state.health_checks[name] = {
-            "label": label or name,
-            "fn": fn,
-            "owner": who,
-        }
-        self.log.debug(f"健康检查已注册: {name}")
-        return True
 
     # ==================================================================
     # 全局配置

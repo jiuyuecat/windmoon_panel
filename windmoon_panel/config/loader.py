@@ -45,7 +45,7 @@ panel:
   # 这里写 0.0.0 只是兜底：config.yaml 缺失或被删时自动生成的模板。
   # 正常部署由 update.py 从仓库同步覆盖成本版真实版本。
   version: "0.0.0"
-  author: "jiuyuecat"
+  author: "xiaoliang"
 
 # 调试模式（开发环境开，生产关）
 debug: false
@@ -448,9 +448,12 @@ def _norm_color(value) -> str:
     return "#" + text
 
 
-def _as_bool(value, default=True) -> bool:
+def as_bool(value, default=True) -> bool:
     """YAML 里 `enabled: false` 是布尔，但手改文件时也可能写成 "false" / "0"。
-    空的（`enabled:` 或 `enabled: ""`）当成「没说」，用默认值。"""
+    空的（`enabled:` 或 `enabled: ""`）当成「没说」，用默认值。
+
+    公开给框架层复用（main.py / api 层解析请求里的布尔参数也用它），
+    别处不要再手写 `str(x).lower() not in ('false', '0', ...)` 这一套。"""
     if isinstance(value, bool):
         return value
     if value is None:
@@ -474,7 +477,7 @@ def _normalize_charts(raw) -> list:
             continue
         seen.add(key)
         out.append({"key": key,
-                    "enabled": _as_bool(item.get("enabled"), True),
+                    "enabled": as_bool(item.get("enabled"), True),
                     "color": _norm_color(item.get("color"))})
     for key in _PANEL_CHART_KEYS:
         if key not in seen:
@@ -523,7 +526,7 @@ def _normalize_renderer(raw) -> dict:
         "timeout_ms": _norm_int(raw.get("timeout_ms"), default["timeout_ms"],
                                 1000, 120000),
         "device_scale": _norm_int(raw.get("device_scale"), default["device_scale"], 1, 4),
-        "headless": _as_bool(raw.get("headless"), default["headless"]),
+        "headless": as_bool(raw.get("headless"), default["headless"]),
     }
 
 

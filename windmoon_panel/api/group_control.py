@@ -113,10 +113,9 @@ class GroupControlManager:
             if feature in self._features:
                 # 热重载时同名的重复注册是正常路径，覆盖即可
                 self._log("info", f"群聊控制 {feature!r} 重复注册（插件重载），已覆盖")
-            # 键必须齐 —— _handle_get/_handle_post 直接取。历史上 qqbot 是手写
-            # `_features["qqbot"] = {...}` 绕过本方法的，漏了 description，
-            # 结果一个「描述没填」把 GET 打成 500（`KeyError: 'description'`）。
-            # 收口在这里，让绕过注册的写法也拿到一份完整的元信息。
+            # 键必须齐 —— _handle_get/_handle_post 按这里登记的元信息直接取，
+            # 缺一个键就是 500（`KeyError: 'description'`）。所有 feature 都经
+            # register() 登记，元信息天然完整，读的时候不用再到处兜底。
             self._features[feature] = {
                 "feature": feature,
                 "title": title,
@@ -378,18 +377,30 @@ class GroupControlManager:
 
         return rows, connected, notice
 
-    def _handle_get(self, feature: str):
-        """返回该功能的白名单 + 可选群列表（离线时用缓存的名字）。"""
+    def _resolve_feature(self, feature: str):
+        """GET/POST 共用的前置：按 feature 查注册信息并做权限校验。
+
+        返回 (meta, None)；feature 没注册返回 (None, 404 响应)，当前用户没有
+        该插件的使用权限返回 (None, 403 响应) —— 调用方拿到响应直接 return。
+        """
         import flask
 
         meta = self._features.get(feature)
         if not meta:
-            return flask.jsonify({
+            return None, (flask.jsonify({
                 'success': False,
                 'message': f'未注册的群聊控制功能: {feature}'
-            }), 404
-
+            }), 404)
         denied = self._permission_denied(meta)
+        if denied is not None:
+            return None, denied
+        return meta, None
+
+    def _handle_get(self, feature: str):
+        """返回该功能的白名单 + 可选群列表（离线时用缓存的名字）。"""
+        import flask
+
+        meta, denied = self._resolve_feature(feature)
         if denied is not None:
             return denied
 
@@ -406,10 +417,8 @@ class GroupControlManager:
             'success': True,
             'feature': feature,
             'title': meta['title'],
-            # 手写 _features[...] 绕过 register() 的插件（qqbot 就是这么干的）没有
-            # 这两个键，取之前先兜底 —— 否则一个「描述没填」把整个接口打成 500
-            'description': meta.get('description', ''),
-            'plugin': meta.get('plugin', ''),
+            'description': meta['description'],
+            'plugin': meta['plugin'],
             'groups': rows,
             'selected': selected,
             'connected': connected,
@@ -420,14 +429,7 @@ class GroupControlManager:
     def _handle_post(self, feature: str):
         import flask
 
-        meta = self._features.get(feature)
-        if not meta:
-            return flask.jsonify({
-                'success': False,
-                'message': f'未注册的群聊控制功能: {feature}'
-            }), 404
-
-        denied = self._permission_denied(meta)
+        meta, denied = self._resolve_feature(feature)
         if denied is not None:
             return denied
 
@@ -455,13 +457,9 @@ class GroupControlManager:
             }), 400
         groups = sorted({_safe_int(x) for x in raw})
 
-        config_path = meta.get('config_path')
-        if not config_path:
-            # 手写 _features[...] 的插件可能没填 config_path，写回去时才发现就太晚了
-            return flask.jsonify({
-                'success': False,
-                'message': f'功能 {feature} 没登记 config_path，无法保存'
-            }), 500
+        # register() 登记时必填 config_path（找不到插件 config.json 会当场报错），
+        # 这里直接取，不存在「没登记」的情况
+        config_path = meta['config_path']
         try:
             data = _read_json(config_path, None)
             if not isinstance(data, dict):

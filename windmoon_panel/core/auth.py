@@ -5,7 +5,6 @@ AuthManager - 认证与用户管理核心
 基于 YAML 存储用户账户，支持密码哈希、角色管理和会话校验。
 """
 
-import os
 import threading
 import yaml
 from pathlib import Path

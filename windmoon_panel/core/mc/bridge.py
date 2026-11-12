@@ -52,15 +52,10 @@ class Session:
         self.server_id = server_id
         self.server_name = server_name
         self.ws = ws
-        self.session_id = P.new_callback_id()
-        self.connected_at = time.time()
         self.last_seen = time.time()
         self.plugin_version = ""
-        self.server_description = ""
         #: callback_id -> Future，等 MC 插件回帧
         self.pending: Dict[str, asyncio.Future] = {}
-        #: 这台服务器的能力（握手时插件上报，比如支持不支持 PAPI）
-        self.caps: Dict[str, Any] = {}
         self.identified = False
         #: 会话已经被清理过。`_close_session` 可能被三条路调用（新连接顶掉、
         #: 心跳超时、连接自然断开），靠这个标记保证清理与广播只发生一次。
@@ -77,14 +72,8 @@ class Session:
         return {
             "server_id": self.server_id,
             "server_name": self.server_name,
-            "session_id": self.session_id,
             "plugin_version": self.plugin_version,
-            "server_description": self.server_description,
-            "connected_at": int(self.connected_at),
             "last_seen": int(self.last_seen),
-            "connected_seconds": int(time.time() - self.connected_at),
-            "pending_requests": len(self.pending),
-            "caps": dict(self.caps),
         }
 
 
@@ -152,7 +141,6 @@ class BridgeServer:
         # 延迟导入：装不上 websockets 时面板照常起，只是没有 MC 桥
         try:
             from websockets.asyncio.server import serve
-            from websockets.exceptions import ConnectionClosed
         except Exception as exc:
             self._starting = False
             self._last_error = f"websockets 不可用: {type(exc).__name__}: {exc}"
@@ -349,10 +337,9 @@ class BridgeServer:
 
         session = Session(sid, server.get("name") or sid, ws)
         session.plugin_version = str(frame.get("plugin_version") or "")
-        session.server_description = str(frame.get("server_description") or "")
         session.identified = True
-        caps = frame.get("capabilities")
-        session.caps = caps if isinstance(caps, dict) else {}
+        # 握手里的 capabilities / server_description 收下但不存 —— 页面上没有
+        # 消费方（见 桥接协议.md 对 Identify 帧的说明）。
         self._sessions[sid] = session
         self._by_conn[ws] = session
 
@@ -470,22 +457,7 @@ class BridgeServer:
         exec_op = P.exec_op_of(frame)
         cbid = P.callback_id_of(frame)
 
-        handlers = {
-            P.EXEC_PLAYER_JOIN: self._ev_player_join,
-            P.EXEC_REPORT_PLAYER: self._ev_report_player,
-            P.EXEC_SERVER_STATE_CHANGED: self._ev_server_state,
-            P.EXEC_DATA_RECORD: self._ev_data_record,
-            P.EXEC_SYNC_MESSAGE: self._ev_sync_message,
-            P.EXEC_SYNC_DEATH_MESSAGE: self._ev_sync_death,
-            P.EXEC_SYNC_ENTER_EXIT_MESSAGE: self._ev_sync_enter_exit,
-            P.EXEC_QUERY_BIND_STATUS: self._ev_query_bind_status,
-            P.EXEC_CONFIRM_BIND: self._ev_confirm_bind,
-            P.EXEC_START_BIND: self._ev_start_bind,
-            P.EXEC_IS_AUTHENTICATED: self._ev_is_authenticated,
-            P.EXEC_SUBMIT_TICKET: self._ev_submit_ticket,
-            P.EXEC_PLUGIN_LIST: self._ev_plugin_list,
-        }
-        handler = handlers.get(exec_op)
+        handler = _PACKET_HANDLERS.get(exec_op)
         if handler is None:
             self._warn(f"[{session.server_name}] 未知 exec_op={exec_op}")
             if cbid:
@@ -735,6 +707,44 @@ class BridgeServer:
             }],
         }
 
+    async def _ev_get_bind_info(self, session: Session, frame: dict) -> Optional[dict]:
+        """插件问「这个玩家的绑定详情」（GET_BIND_INFO）。
+
+        和 `_ev_query_bind_status` 同一条查询链（uuid 优先，重名不认错人），
+        但把玩家与社交账号两边的字段一次带全 —— 插件要做「绑定信息」展示时
+        不用再问第二次。
+        """
+        from . import db
+        name = str(frame.get("player_name") or "").strip()
+        uuid = str(frame.get("player_uuid") or "").strip()
+        empty = {"is_bound": False, "player_name": name, "player_uuid": uuid,
+                 "social_accounts": []}
+        if not name and not uuid:
+            return empty
+
+        # 优先按 uuid 查（重名时不会认错人），没有 uuid 才按名字
+        if uuid:
+            player = await self.runtime.run_blocking(db.find_player_by_uuid, uuid)
+        else:
+            player = await self.runtime.run_blocking(db.find_player_by_name, name)
+        if not player or not player.get("social_account_id"):
+            return empty
+
+        acc = await self.runtime.run_blocking(
+            db.get_social_account, player["social_account_id"])
+        if not acc:
+            return empty
+        return {
+            "is_bound": True,
+            "player_name": player.get("name") or name,
+            "player_uuid": player.get("uuid") or uuid,
+            "social_accounts": [{
+                "platform": acc.get("platform") or "qq",
+                "name": acc.get("name") or "",
+                "uuid": acc.get("uuid") or "",
+            }],
+        }
+
     async def _ev_confirm_bind(self, session: Session, frame: dict) -> Optional[dict]:
         """玩家在游戏里输的验证码（`/wm bind 1234`）。
 
@@ -974,3 +984,23 @@ class BridgeServer:
             self.log.error(msg)
         else:
             print(msg)
+
+
+#: exec_op → 处理方法（全部是 BridgeServer 的方法，见 `_on_packet`）。收帧是
+#: 热路径，这张表提为模块常量只建一次，不再每收一帧重建一遍。
+_PACKET_HANDLERS = {
+    P.EXEC_PLAYER_JOIN: BridgeServer._ev_player_join,
+    P.EXEC_REPORT_PLAYER: BridgeServer._ev_report_player,
+    P.EXEC_SERVER_STATE_CHANGED: BridgeServer._ev_server_state,
+    P.EXEC_DATA_RECORD: BridgeServer._ev_data_record,
+    P.EXEC_SYNC_MESSAGE: BridgeServer._ev_sync_message,
+    P.EXEC_SYNC_DEATH_MESSAGE: BridgeServer._ev_sync_death,
+    P.EXEC_SYNC_ENTER_EXIT_MESSAGE: BridgeServer._ev_sync_enter_exit,
+    P.EXEC_QUERY_BIND_STATUS: BridgeServer._ev_query_bind_status,
+    P.EXEC_GET_BIND_INFO: BridgeServer._ev_get_bind_info,
+    P.EXEC_CONFIRM_BIND: BridgeServer._ev_confirm_bind,
+    P.EXEC_START_BIND: BridgeServer._ev_start_bind,
+    P.EXEC_IS_AUTHENTICATED: BridgeServer._ev_is_authenticated,
+    P.EXEC_SUBMIT_TICKET: BridgeServer._ev_submit_ticket,
+    P.EXEC_PLUGIN_LIST: BridgeServer._ev_plugin_list,
+}

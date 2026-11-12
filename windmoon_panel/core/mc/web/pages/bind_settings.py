@@ -30,7 +30,7 @@ _JS = r'''
     querySave: '/api/mc/admin/bind/query/save'
   };
 
-  var S = { data: null, scope: 'global', target: '' };
+  var S = { data: null };
 
   /* ---------------- 全局表单 ---------------- */
 

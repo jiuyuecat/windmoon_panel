@@ -9,16 +9,17 @@
 数据从 `/overview` 接口一起取，前端不再单独发请求。
 
 这一页的内容：此刻的实时数字、当前玩家数（五档分组）、近 7 天汇总、
-玩家趋势（在线趋势柱状图 + 时长/流动磁贴）、近 7 天对比前 7 天、
-每日游戏时长柱状图、区间概况表。
+玩家趋势（在线趋势柱状图）、玩家概况（时长/流动磁贴）、近 7 天对比
+前 7 天、区间概况表。统计区间选择器已删 —— 这一页所有窗口统一
+「近 7 天」，趋势图固定按天。
 
 用两个接口：
-- `/api/mc/admin/stats/overview` —— 此刻 + 当前玩家数 + 趋势 + 近 7 天 + 对比
-  + 在线趋势（按天/按小时分桶，随 `view` 变）
-- `/api/mc/admin/stats/activity` —— 每日游戏时长 + 区间概况（随区间变）
+- `/api/mc/admin/stats/overview` —— 此刻 + 当前玩家数 + 在线趋势 + 概况磁贴
+  + 近 7 天 + 对比
+- `/api/mc/admin/stats/activity` —— 区间概况（30天/7天/24小时三列固定口径）
 """
 
-from ..kit import card, seg
+from ..kit import card
 from ..stats_kit import STATS_CSS, STATS_JS
 from .stats_common import SERVER_SELECT_HTML, common_js, page_head
 
@@ -29,12 +30,12 @@ _JS = r"""
   var root = document.getElementById('mc-root');
   if (!root) return;
 
-  var state = { server: 'all', range: '7d', view: 'day' };
+  var state = { server: 'all' };
 
   /* ---------------- 概览：此刻 ---------------- */
 
-  /* 峰值磁贴的标签带上时间：改成「48 小时峰值（11-11 14:53）」一行，
-     值单独一行。原来时间是塞在值下面的小字，两个数字挨着看容易连读成
+  /* 峰值磁贴的标签带上时间：「历史最高在线（11-11 14:53）」一行，值单独一行。
+     原来时间是塞在值下面的小字，两个数字挨着看容易连读成
      「3人 11-11 14:53」，反而认不出哪个是人数。 */
   function peakLabel(name, ts) {
     var t = fmtTime(ts);
@@ -43,11 +44,11 @@ _JS = r"""
 
   function renderNow(n) {
     n = n || {};
-    var lp = n.last_peak || {}, bp = n.best_peak || {};
+    var bp = n.best_peak || {};
     tiles('mc-ov-now', [
       ['当前在线', K.esc(f(n.online, 0, '人'))],
       ['活跃玩家', K.esc(f(n.regular_players, 0, '人'))],
-      [peakLabel('48 小时峰值', lp.ts), K.esc(f(lp.value, 0, '人'))],
+      ['今日累计上线玩家', K.esc(f(n.today_players, 0, '人'))],
       [peakLabel('历史最高在线', bp.ts), K.esc(f(bp.value, 0, '人'))],
       ['累计玩家数', K.esc(f(n.total_players, 0, '人'))],
       ['已运行时长', K.esc(fmtSec(n.uptime))],
@@ -74,30 +75,17 @@ _JS = r"""
 
      原来是折线。折线在小屏幕上还行，但这图大部分时间只有十几个点，
      中间停机的空档会把线拉成一条长斜线，看不出「哪天人多」；柱子一眼
-     就能比高低。粒度由右上角的按天 / 按小时切换，后端分好桶再回来。
-
-     按小时跨多天时标签带上日期（「11-10 14:00」），否则 7 天区间里
-     同一个「14:00」会出现 7 次，去重后只剩零星几个标签，看不出是哪天。 */
-
-  function hourLabel(ts, multi) {
-    var d = new Date(Number(ts) * 1000);
-    if (isNaN(d.getTime())) return '';
-    var hm = pad2(d.getHours()) + ':00';
-    return multi ? (pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + hm) : hm;
-  }
+     就能比高低。固定按天分桶（后端分好再回来），粒度切换随 12h/24h
+     区间选择器一起删了。 */
 
   function drawOnline(d) {
     var box = document.getElementById('mc-ov-players');
     if (!box) return;
     if (!scReady()) { noChart(box); return; }
     var rows = (d && d.series) || [];
-    var multi = rows.length > 1 &&
-      dayLabel(rows[0].ts) !== dayLabel(rows[rows.length - 1].ts);
     var labels = [], vals = [];
     for (var i = 0; i < rows.length; i++) {
-      labels.push(state.view === 'hour'
-        ? hourLabel(rows[i].ts, multi)
-        : dayLabel(rows[i].ts));
+      labels.push(dayLabel(rows[i].ts));
       vals.push(Number(rows[i].players || 0));
     }
     /* 按天看一周只有 7 根柱子，默认 240 的高度会显得又矮又胖；190 更紧凑 */
@@ -149,7 +137,7 @@ _JS = r"""
       var pct = total ? (n / total * 100) : 0;
       var w = maxv ? (n / maxv * 100) : 0;
       rowsHtml +=
-        '<div class="row items-center gap-2" style="padding:7px 0;border-top:1px solid var(--border)">' +
+        '<div class="row items-center gap-2" style="flex:1;border-top:1px solid var(--border)">' +
           /* 标签右对齐：各种字数的标签到进度条的距离一样宽 */
           '<span class="text-sm" style="width:74px;flex:none;text-align:right">' +
             K.esc(String(labels[gi])) + '</span>' +
@@ -164,13 +152,17 @@ _JS = r"""
         '</div>';
     }
     box.innerHTML = rowsHtml
-      ? ('<div style="padding:2px 0 4px">' + rowsHtml + '</div>')
+      /* 行用 flex:1 均分卡体高度（卡是 card--stretch）：旁边「近 7 天」多高，
+         进度条就把间距拉开填满，不留底部空带。 */
+      ? ('<div style="flex:1;min-height:0;display:flex;flex-direction:column;padding:2px 0 4px">'
+         + rowsHtml + '</div>')
       : emptyBox('还没有玩家');
   }
 
-  /* ---------------- 概览：趋势 + 流动 ----------------
+  /* ---------------- 概览：趋势 + 流动（「玩家概况」卡） ----------------
      原来这两块在「玩家概况」页：趋势是时长/挂机的几个数，流动是新玩家
-     转活跃、活跃掉出活跃档两个数。玩家概况页删了，两块并到这儿。
+     转活跃、活跃掉出活跃档两个数。玩家概况页删了，两块并进本页；原来
+     跟在趋势图下面，后来独立成卡（玩家趋势卡只留图）。
 
      「玩家总数」「活跃玩家」没有搬过来 —— 「此刻」卡里已经有了，
      同一页放两份一样的数字没意义。 */
@@ -270,30 +262,6 @@ _JS = r"""
       '</thead><tbody>' + bodyHtml + '</tbody></table></div>';
   }
 
-  /* ---------------- 活动：每日游戏时长 ----------------
-     原来「分布」卡里并排放两张图（上线玩家数 + 游戏时长），还带按天/按小时
-     切换。上线玩家数和上面「近 7 天」的磁贴重复，按小时那套现在归「在线趋势」
-     了，所以只留下这张按天的游戏时长柱状图。 */
-
-  function drawPlaytime(series) {
-    var box = document.getElementById('mc-av-playtime');
-    if (!box) return;
-    if (!scReady()) { noChart(box); return; }
-    series = series || [];
-    var labels = [], hours = [];
-    for (var i = 0; i < series.length; i++) {
-      labels.push(dayLabel(series[i].day));
-      hours.push(Number(series[i].playtime || 0) / 3600);
-    }
-    SC.bars(box, {
-      labels: labels,
-      values: hours,
-      unit: ' 小时',
-      height: 200,
-      color: 'var(--ok)'
-    });
-  }
-
   /* ---------------- 活动：区间概况表 ---------------- */
 
   var BLOCK_ROWS = [
@@ -330,12 +298,11 @@ _JS = r"""
   /* ---------------- 取数 ---------------- */
 
   function loadActivity() {
-    return K.get(ACTIVITY_API, { server: state.server, range: state.range })
+    return K.get(ACTIVITY_API, { server: state.server })
       .then(function (res) {
         if (!K.page()) return;
         if (!res.ok) { failed('活动数据', res); return; }
         var d = res.data || {};
-        drawPlaytime(d.series);
         renderBlocks(d.numbers);
       }).catch(function (err) {
         if (K.page()) WM.toast((err && err.message) || '活动数据读取失败', 'danger');
@@ -343,7 +310,7 @@ _JS = r"""
   }
 
   function loadOverview() {
-    return K.get(OVERVIEW_API, { server: state.server, range: state.range, view: state.view })
+    return K.get(OVERVIEW_API, { server: state.server })
       .then(function (res) {
         if (!K.page()) return;
         if (!res.ok) { failed('概览数据', res); return; }
@@ -370,16 +337,8 @@ _JS = r"""
   }
 
   /* ================= 接线 ================= */
-
-  K.segs('mc-av-seg', function (v) {
-    state.range = v || '7d';
-    loadAll();
-  });
-  /* 粒度只影响「在线趋势」那张图，活动概况（区间表）和每日时长不用重取 */
-  K.segs('mc-ov-view', function (v) {
-    state.view = v || 'day';
-    loadOverview();
-  });
+  /* 统计区间与粒度切换已删：这一页固定「近 7 天」+ 按天，没有别的开关
+     （服务器选择器除外）。 */
 
   /* ================= 启动 ================= */
 
@@ -406,17 +365,10 @@ def _chart_box(cid: str, title: str, unit: str) -> str:
 
 
 def get_html() -> str:
-    # 粒度按钮跟「在线趋势」绑在一起，所以放在那张卡的卡头右上角
-    # （按天 / 按小时，跟原「分布」卡的开关同一个位置和样式）。
-    # 区间按钮跟服务器选择器并排放页面右上角（性能页也是这个排法）：
-    # 区间同时管着上半页和下半页，放页头才不用滚回上面来切。
-    view_seg = seg([("day", "按天"), ("hour", "按小时")],
-                   "粒度", on="day", box_id="mc-ov-view")
-    range_seg = seg([("12h", "12 小时"), ("24h", "24 小时"), ("7d", "7 天"),
-                      ("30d", "30 天"), ("all", "全部")],
-                     "统计区间", on="7d", box_id="mc-av-seg")
+    # 统计区间（12h/24h/7d/30d/全部）与粒度（按天/按小时）选择器已删：
+    # 这一页固定「近 7 天」+ 按天。页头右上角只剩服务器选择器。
 
-    body = page_head("在线活动", actions=range_seg + SERVER_SELECT_HTML)
+    body = page_head("在线活动", actions=SERVER_SELECT_HTML)
     body += (
         '<div id="mc-ov-stale" class="hint" style="margin:-4px 0 12px" hidden></div>'
         + card("此刻", "", icon="dashboard", body_id="mc-ov-now")
@@ -424,21 +376,16 @@ def get_html() -> str:
         # 两列都是「一眼看完的汇总」，高度也接近。
         + '<div class="grid cols-2" style="gap:12px">'
         + card("当前玩家数", "",
-               icon="bar-chart", body_id="mc-ov-current")
+               icon="bar-chart", body_id="mc-ov-current", cls="card--stretch")
         + card("近 7 天", "", icon="calendar", body_id="mc-ov-last7")
         + '</div>'
-        # 「在线趋势」和「玩家趋势」并成一张大卡：图在上面、六个磁贴跟在
-        # 图下面。原来两卡并排时，图的高度得由右边磁贴撑，一换区间就留白。
+        # 「玩家趋势」卡只剩在线趋势柱状图；时长/流动磁贴挪到下面独立成卡
+        # （原「每日游戏时长」的位置），下面两卡都是纯数据。
         + card("玩家趋势", "",
-               icon="line-chart", actions=view_seg,
-               body=_chart_box("mc-ov-players", "在线玩家峰值", "人")
-                    + '<div id="mc-ov-trends" style="margin-top:14px;'
-                      'padding-top:14px;border-top:1px solid var(--border)"></div>')
-        # 左宽右窄：左边是主图（每日游戏时长），右边对比表的数字列窄一点就够。
+               icon="line-chart", body=_chart_box("mc-ov-players", "在线玩家峰值", "人"))
+        # 左宽右窄：左边磁贴是数格子，右边对比表的数字列窄一点就够。
         + '<div class="grid split-r" style="gap:12px">'
-        + card("每日游戏时长", "", icon="bar-chart",
-               actions='<span class="text-xs muted">小时</span>',
-               body='<div id="mc-av-playtime"></div>')
+        + card("玩家概况", "", icon="users", body_id="mc-ov-trends")
         + card("近 7 天对比前 7 天", "", icon="bar-chart", body_id="mc-ov-weeks")
         + '</div>'
         + card("活跃概况", "", icon="tachometer", body_id="mc-av-blocks")

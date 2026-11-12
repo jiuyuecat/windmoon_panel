@@ -55,16 +55,13 @@
 import re
 from typing import Optional
 
-from . import ctx, db, protocol as P, settings
+from . import ctx, db, protocol as P, render, settings
 
 #: 面板本地就能替换的变量。其余 `%xxx%` 一律交给服务器的 PlaceholderAPI。
-#: 「自定义命令」页要把这份清单显示给用户看，所以是公开名字（不带下划线）。
+#: 只在下面 `_fill` 里用 —— 页面上展示的变量示例是 web 那边自己写的，
+#: 两侧并不共享这份清单。
 LOCAL_VARS = ("player_name", "player_uuid", "social_account", "nick",
-              "group_id", "server_name", "server")
-
-#: 命令后面的账号序号：`签到 2` / `签到 2 额外参数`。只认开头的整数，
-#: 后面必须跟空格或直接结束 —— 免得把 `2abc` 这种普通参数当成账号 2。
-_ACCOUNT_ARG_RE = re.compile(r"^(\d+)(?:\s+(.*))?$", re.S)
+              "group_id", "server_name")
 
 
 # ======================================================================
@@ -120,10 +117,10 @@ async def on_group_message(ev) -> None:
     nick = str(sender.get("card") or sender.get("nickname") or "")
 
     # 绑定信息权限档（已绑定的用户）和执行阶段都要用，查一次库两边共用
-    players = await _players_of(uid)
+    players = await ctx.players_of(uid)
 
     # 面板管理员在群里也享受最高权限（和 check_permission 的约定一致）
-    is_admin = await _is_panel_admin(uid)
+    is_admin = await ctx.is_panel_admin(uid)
 
     for cmd, found in hits:
         # EasyBot 风格的触发留痕：谁、在哪个群、触发了哪条命令（权限不够也记）。
@@ -181,8 +178,8 @@ async def on_remote_message(ev) -> None:
     sender = ev.data.get("sender") or {}
     role = str(sender.get("role") or "member")
     nick = str(sender.get("card") or sender.get("nickname") or "")
-    players = await _players_of(uid)
-    is_admin = await _is_panel_admin(uid)
+    players = await ctx.players_of(uid)
+    is_admin = await ctx.is_panel_admin(uid)
 
     blocks = []          # (规则关键词, 服务器名, 回显)
     problems = []
@@ -256,37 +253,9 @@ def permitted(cmd: dict, is_admin: bool, role: str, uid: str,
         group_role=role, has_bound=has_bound)
 
 
-async def _is_panel_admin(uid: str) -> bool:
-    """群里这个人是不是面板管理员。
-
-    面板的账号体系里管理员是**面板用户名**，跟 QQ 号没有天然对应，所以只能靠
-    「社交账号 → 玩家 → …」这条链推。推不出来就当普通群成员 —— 宁可让管理员
-    在群里没有特权（他可以在面板上操作），也不能误放行。
-    """
-    if not uid:
-        return False
-    mapping = await ctx.acfg("command_admin_map")
-    qqs = (mapping or {}).get("qq") or []
-    return str(uid) in [str(q) for q in qqs]
-
-
 # ======================================================================
 # 执行
 # ======================================================================
-
-async def _players_of(uid: str) -> list:
-    """发送者绑定的玩家，按绑定先后排（最早的账号是 1 号）。
-
-    数据库查询本身没有 ORDER BY，这里按 created_at 再按 id 兜底：EasyBot 的
-    「账号序号」就是绑定顺序，不能按游戏名排 —— 改个名就会把 1/2 号对调。
-    """
-    social = await ctx.ablocking(db.find_social_account, "qq", uid)
-    if not social:
-        return []
-    rows = await ctx.ablocking(db.find_players_of_social, "qq", str(social["uuid"])) or []
-    return sorted(rows, key=lambda p: (int(p.get("created_at") or 0),
-                                      int(p.get("id") or 0)))
-
 
 def _pick_accounts(cmd: dict, players: list, arg: str):
     """按 EasyBot 的规则挑这次要执行的账号。
@@ -303,7 +272,7 @@ def _pick_accounts(cmd: dict, players: list, arg: str):
         return (players[:1] or [None], None, arg, "")
 
     wanted, rest = None, arg
-    m = _ACCOUNT_ARG_RE.match(arg or "")
+    m = ctx.ACCOUNT_ARG_RE.match(arg or "")
     if m:
         n = int(m.group(1))
         if not 1 <= n <= total:
@@ -327,7 +296,7 @@ async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str
     servers = [str(s) for s in (scope.get("Servers") or [])]
 
     if players is None:
-        players = await _players_of(uid)
+        players = await ctx.players_of(uid)
     players = list(players or [])
 
     base = {
@@ -372,7 +341,7 @@ async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str
                 text = _fill(template, vars_, arg)
                 resp = await ctx.arequest(sid, P.papi_query(text, vars_["player_name"]))
                 lines.append(_unwrap(resp, text))
-            account_blocks.append("\n".join(l for l in lines if l is not None))
+            account_blocks.append("\n".join(lines))
     else:
         # Type 1：执行命令。每个选中的账号跑一遍（RunOptions.Commands 可以有多条）
         for who in chosen:
@@ -392,7 +361,7 @@ async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str
                         sid, P.run_command(line, player_name=vars_["player_name"],
                                            enable_papi=bool(cmd.get("EnablePapi"))))
                     lines.append(_unwrap(resp, f"{ctx.server_label(sid)}: {line}"))
-            account_blocks.append("\n".join(l for l in lines if l is not None))
+            account_blocks.append("\n".join(lines))
 
     total = len(players)
     all_mode = int(cmd.get("MultipleAccounts") or 0) == 1
@@ -436,29 +405,21 @@ async def _send_result(cmd: dict, body: str, gid: str, base: dict,
 
 
 async def _render_image(cmd: dict, body: str, base: dict) -> str:
-    """按图片模板渲染命令输出。S5 之前渲染器还没接上，这里返回空串表示「渲染不了」，
+    """按图片模板渲染命令输出。渲染器没就绪时返回空串表示「渲染不了」，
     调用方会降级成发文本。"""
-    return await render_or_empty("command_card", cmd=cmd, body=body, base=base)
+    return await render_or_empty(cmd=cmd, body=body, base=base)
 
 
-async def render_or_empty(fn_name: str, **kwargs) -> str:
-    """图片渲染挂钩：S5 的图片模板引擎（core/mc/render.py）提供 `render_*` 函数。
+async def render_or_empty(**kwargs) -> str:
+    """图片渲染挂钩：调 `core/mc/render.py` 的 `command_card` 出图。
 
     没装 / 没配渲染器时返回空串，**这不是错误** —— 调用方会降级成发文本。
     命令不能因为「图渲染不出来」就什么都不发，那等于把「功能没配好」变成「功能坏了」。
-    远程命令（core/rcon.py）也走这个挂钩。
     """
     try:
-        from . import render
-    except ImportError:
-        return ""
-    fn = getattr(render, fn_name, None)
-    if fn is None:
-        return ""
-    try:
-        return await fn(**kwargs) or ""
+        return await render.command_card(**kwargs) or ""
     except Exception as e:
-        ctx.warn(f"[渲染] {fn_name} 失败，已降级为文本: {type(e).__name__}: {e}")
+        ctx.warn(f"[渲染] command_card 失败，已降级为文本: {type(e).__name__}: {e}")
         return ""
 
 
@@ -469,7 +430,7 @@ def _player_vars(player: Optional[dict]) -> dict:
             "player_uuid": str(player.get("uuid") or "")}
 
 
-def _unwrap(resp: Optional[dict], fallback: str) -> Optional[str]:
+def _unwrap(resp: Optional[dict], fallback: str) -> str:
     """把服务器回帧里的文本取出来。
 
     三种回帧字段名都得认：PAPI 查询回 `text`，跑命令回 `result`，

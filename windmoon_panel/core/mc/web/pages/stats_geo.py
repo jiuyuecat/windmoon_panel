@@ -208,7 +208,7 @@ _JS = r"""
                  (p.uuid ? ' <code class="mono text-xs muted">' + K.esc(p.uuid) + '</code>' : '')) +
             cell(K.esc(fmtSec(p.playtime)), 'right') +
             cell(K.esc(f(p.sessions, 0)), 'right') +
-            cell(K.esc(fmtTs(p.registered || p.register))) +
+            cell(K.esc(fmtTs(p.registered))) +
             cell(K.esc(fmtTs(p.last_seen))) +
             cell(K.esc(f(p.ping_avg, 0, ' ms')), 'right') +
           '</tr>';

@@ -22,7 +22,7 @@ import asyncio
 import json
 import logging
 import uuid
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from .async_runtime import AsyncRuntime
 
@@ -30,8 +30,8 @@ from .async_runtime import AsyncRuntime
 # =====================================================================
 # OneBot 11 action 载荷构造
 # =====================================================================
-# 注：plugins/qqbot/core/utils.py 里有一套同源的实现。那份先留着不动，等 qqbot
-# 迁移到本模块之后再删，现在重复这 40 行是为了本次改动不碰任何现有代码路径。
+# 插件侧不再自建 action 字典（qqbot 的同名 builder 已随其改走 QQAPI 门面而
+# 删除），全部 OneBot 请求都从这里的 act_* 构造。
 
 def act_send_group_msg(group_id: int, message: str) -> dict:
     return {"action": "send_group_msg", "params": {"group_id": group_id, "message": message}}
@@ -43,12 +43,6 @@ def act_send_private_msg(user_id: int, message: str) -> dict:
 
 def act_delete_msg(message_id) -> dict:
     return {"action": "delete_msg", "params": {"message_id": message_id}}
-
-
-def act_send_like(user_id: int, times: int = 1) -> dict:
-    # OneBot 11 规定 times 上限 10
-    times = max(1, min(int(times), 10))
-    return {"action": "send_like", "params": {"user_id": user_id, "times": times}}
 
 
 def act_set_group_ban(group_id: int, user_id: int, duration: int = 0) -> dict:
@@ -65,6 +59,12 @@ def act_set_group_kick(group_id: int, user_id: int, reject_add_request: bool = F
     return {"action": "set_group_kick",
             "params": {"group_id": group_id, "user_id": user_id,
                        "reject_add_request": bool(reject_add_request)}}
+
+
+def act_send_like(user_id: int, times: int = 1) -> dict:
+    # OneBot 11 规定 times 上限 10
+    times = max(1, min(int(times), 10))
+    return {"action": "send_like", "params": {"user_id": user_id, "times": times}}
 
 
 def act_set_group_add_request(flag: str, approve: bool = True, reason: str = "") -> dict:
@@ -88,15 +88,6 @@ def act_get_group_list() -> dict:
 def act_get_group_member_info(group_id: int, user_id: int, no_cache: bool = False) -> dict:
     return {"action": "get_group_member_info",
             "params": {"group_id": group_id, "user_id": user_id, "no_cache": bool(no_cache)}}
-
-
-def act_get_group_info(group_id: int, no_cache: bool = False) -> dict:
-    return {"action": "get_group_info",
-            "params": {"group_id": group_id, "no_cache": bool(no_cache)}}
-
-
-def act_get_login_info() -> dict:
-    return {"action": "get_login_info", "params": {}}
 
 
 # ---- 以下几条是 MC 桥接功能要用到的（群名片更改 / 数据管理 / 退群事件）----
@@ -505,26 +496,30 @@ class QQConnection:
                                    timeout=timeout if wait else None)
 
     async def delete_msg(self, message_id, wait: bool = False, timeout: float = 5.0):
+        """撤回一条消息。"""
         return await self.call_api(act_delete_msg(message_id),
                                    timeout=timeout if wait else None)
 
-    async def send_like(self, uid: int, times: int = 1, timeout: float = 5.0) -> Optional[dict]:
-        return await self.call_api(act_send_like(uid, times), timeout=timeout)
-
     async def set_group_ban(self, gid: int, uid: int, duration: int = 0,
                             wait: bool = False, timeout: float = 5.0):
+        """禁言群成员，duration 单位秒（0 = 解除禁言）。"""
         return await self.call_api(act_set_group_ban(gid, uid, duration),
                                    timeout=timeout if wait else None)
 
     async def set_group_whole_ban(self, gid: int, enable: bool = True,
                                   wait: bool = False, timeout: float = 5.0):
+        """全体禁言开关。"""
         return await self.call_api(act_set_group_whole_ban(gid, enable),
                                    timeout=timeout if wait else None)
 
-    async def kick(self, gid: int, uid: int, reject_add_request: bool = False,
-                   wait: bool = False, timeout: float = 5.0):
+    async def set_group_kick(self, gid: int, uid: int, reject_add_request: bool = False,
+                             wait: bool = False, timeout: float = 5.0):
+        """把成员移出群聊。"""
         return await self.call_api(act_set_group_kick(gid, uid, reject_add_request),
                                    timeout=timeout if wait else None)
+
+    async def send_like(self, uid: int, times: int = 1, timeout: float = 5.0) -> Optional[dict]:
+        return await self.call_api(act_send_like(uid, times), timeout=timeout)
 
     async def set_group_add_request(self, flag: str, approve: bool = True, reason: str = "",
                                     wait: bool = False, timeout: float = 5.0):
@@ -539,18 +534,6 @@ class QQConnection:
 
     async def get_group_member_info(self, gid: int, uid: int, timeout: float = 5.0) -> Optional[dict]:
         resp = await self.call_api(act_get_group_member_info(gid, uid), timeout=timeout)
-        if not resp or resp.get("status") != "ok":
-            return None
-        return resp.get("data")
-
-    async def get_group_info(self, gid: int, timeout: float = 5.0) -> Optional[dict]:
-        resp = await self.call_api(act_get_group_info(gid), timeout=timeout)
-        if not resp or resp.get("status") != "ok":
-            return None
-        return resp.get("data")
-
-    async def get_login_info(self, timeout: float = 5.0) -> Optional[dict]:
-        resp = await self.call_api(act_get_login_info(), timeout=timeout)
         if not resp or resp.get("status") != "ok":
             return None
         return resp.get("data")

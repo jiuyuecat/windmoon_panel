@@ -2,11 +2,11 @@
 出图挂钩
 ========
 
-`core/commands.py` 与 `routes/commands.py` 里的 `render_or_empty(...)` 会到这里找
-同名函数，**找不到就返回空串**，调用方降级成发文本。这样「没装渲染器」不会变成
+`core/mc/commands.py` 的图片模式经 `render_or_empty(...)` 调这里的 `command_card(...)`；
+没装 / 没配渲染器时返回空串，调用方降级成发文本。这样「没装渲染器」不会变成
 「命令不能用」。
 
-每个函数返回的是 **CQ 图片码里的那个 file 值**（`core/commands.py` 会拼成
+每个函数返回的是 **CQ 图片码里的那个 file 值**（`core/mc/commands.py` 会拼成
 `[CQ:image,file=...]`），不是 PNG 字节 —— 面板把图写到磁盘再给路径，比塞
 base64 省内存（大图 base64 会把消息撑爆，QQ 那边也有限制）。
 
@@ -119,12 +119,12 @@ def available() -> bool:
 # 样式照 EasyBot 的命令图片卡量出来的：宽度随内容收缩（最长行决定，
 # 上限 1600），高度随内容涨；顶部 60px 命令名条，左下角程序署名、右下角
 # 生图时间。颜色/字号是拿示例图逐像素量的（#252526 头条 / #1e1e1e 底 /
-# 正文 #d4d4d4 / 页脚 #606060）。字体优先用用户上传的 WMCommandFont，
-# 没有就落到系统字体族。
+# 正文 #d4d4d4 / 页脚 #606060）。字体族名引用 fonts.FONT_FAMILY（用户上传的
+# 「命令字体」），没有就落到系统字体族。
 
 _CARD_CSS = """
   * { box-sizing: border-box; }
-  body { margin:0; font-family: 'WMCommandFont', system-ui, "Microsoft YaHei",
+  body { margin:0; font-family: '%s', system-ui, "Microsoft YaHei",
          "PingFang SC", "Noto Sans CJK SC", sans-serif; background:transparent; }
   .mccard { width:max-content; max-width:1600px; background:#1e1e1e; color:#d4d4d4;
             border-radius:6px; overflow:hidden; }
@@ -137,7 +137,7 @@ _CARD_CSS = """
             padding:28px 16px 6px 14px; font-size:16px; line-height:22px;
             color:#606060; white-space:nowrap; }
   .mcfoot span { overflow:hidden; text-overflow:ellipsis; }
-"""
+""" % fonts.FONT_FAMILY
 
 
 def _page(body_html: str, css: str = "") -> str:

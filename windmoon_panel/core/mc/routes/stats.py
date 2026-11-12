@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
 """服务器数据 —— 统计接口。
 
-契约见 `tmp/stats_contract.md`：
-
 * 前缀 `/api/mc/admin/stats/*`，管理守卫按前缀生效，视图里不再鉴权；
 * 统一 `common.ok(**fields)` / `common.fail(msg, code)`，时间一律 unix 秒；
 * 按天/小时分桶统一用 `stats.day_of / stats.hour_of`（面板本地时区）；
@@ -16,16 +14,16 @@
 """
 
 import datetime
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from flask import request
 
 from .. import db, geo, stats, store
 from .common import fail, ok
 
-# 活跃指数阈值 T（秒）与统计窗口：最近 3 周
-ACTIVITY_THRESHOLD = 1800
-ACTIVITY_WINDOW = 21 * 86400
+# 活跃指数阈值 T（秒）与统计窗口：最近 3 周 —— 口径定义在 db.py，这里引用同名常量
+ACTIVITY_THRESHOLD = db.ACTIVITY_THRESHOLD
+ACTIVITY_WINDOW = db.ACTIVITY_WINDOW
 # 指标缺口的判定阈值（秒），与 stats.uptime / downtime 内部保持一致
 STALE_GAP = 180
 # 概览/性能曲线一次最多返回多少个点（前端 SVG 撑不住更多）
@@ -124,10 +122,6 @@ def _ratio(part: int, total: int, digits: int = 1) -> Optional[float]:
     return round(part * 100.0 / total, digits)
 
 
-def _day_label(ts: int) -> str:
-    return datetime.datetime.fromtimestamp(int(ts)).strftime("%m-%d")
-
-
 def _thin(points: List[Dict[str, Any]], limit: int = MAX_POINTS) -> List[Dict[str, Any]]:
     """点太多就等距抽稀，保留首尾。"""
     total = len(points)
@@ -192,16 +186,6 @@ def _sample_count(sids: Sequence[str], since: int, until: int) -> int:
     row = _one("SELECT COUNT(*) AS c FROM server_metric WHERE server_id IN (%s)"
                " AND minute>=? AND minute<=?" % _in(sids), tuple(sids) + (since, until))
     return int((row or {}).get("c") or 0)
-
-
-def _peak_sum(sids: Sequence[str], since: int, until: int) -> Dict[str, int]:
-    """各服求和后的峰值：在合并序列里找 players 最大的一格。"""
-    value, ts = 0, 0
-    for item in _series(sids, since, until, "minute"):
-        cur = int(item.get("players") or 0)
-        if cur > value:
-            value, ts = cur, int(item["ts"])
-    return {"value": value, "ts": ts}
 
 
 def _best_peak(sids: Sequence[str]) -> Dict[str, int]:
@@ -395,6 +379,23 @@ def _index(uuid: str, plays: Dict[str, List[int]]) -> float:
     return float(db.activity_index(plays.get(uuid) or [], ACTIVITY_THRESHOLD))
 
 
+def _index_lookup(plays: Dict[str, List[int]]) -> Callable[[str], float]:
+    """活跃指数的按 uuid 缓存查询。
+
+    同一批 uuid 的指数在一次请求里要算好几遍（当前分组、regular 筛选、
+    新老流动、概况数字），而 `_index` 是纯函数 —— 结果只取决于 plays 里
+    这个 uuid 的会话时长。这里按 uuid 算一次缓存成 dict，之后全走缓存。
+    """
+    cache: Dict[str, float] = {}
+
+    def lookup(uuid: str) -> float:
+        if uuid not in cache:
+            cache[uuid] = _index(uuid, plays)
+        return cache[uuid]
+
+    return lookup
+
+
 # ======================================================================
 # /meta
 # ======================================================================
@@ -423,20 +424,23 @@ def api_meta():
 # /overview
 # ======================================================================
 
-def _last7(sids: Sequence[str]) -> Dict[str, Any]:
-    now = stats.now()
-    since = now - 7 * 86400
-    facts = _session_facts(sids, since, now)
+def _last7(sids: Sequence[str], facts: Dict[str, Any],
+           since: int, until: int) -> Dict[str, Any]:
+    """近 7 天卡。
+
+    facts / since / until 由调用方传入：/overview 里这张卡和 `_week_compare`
+    的 cur 是同一个 7 天窗口，会话事实算一次传引用复用，别扫两遍会话表。
+    """
     return {
         "unique_players": facts["unique_players"],
         "unique_per_day": round(facts["unique_players"] / 7.0, 1),
         "new_players": facts["new_players"],
-        "retention": _retention_rate(facts["rows"], since, now),
+        "retention": _retention_rate(facts["rows"], since, until),
         # 首次进服平均时长：窗口内「第一段会话」的平均时长（秒）。
         # 原来这数在「首次进服」卡里，跟着页面的区间选择器变；挪到这张
         # 「近 7 天」卡后口径得固定成 7 天，所以这里自己算一份。
         "first_session_avg": _first_session_avg(facts["rows"]),
-        "downtime": _downtime(sids, since, now),
+        "downtime": _downtime(sids, since, until),
     }
 
 
@@ -453,10 +457,22 @@ def _first_session_avg(rows: Sequence[Dict[str, Any]]) -> Optional[float]:
 
 
 def _overview_numbers(sids: Sequence[str], since: int, until: int,
-                      latest: Dict[str, Any]) -> Dict[str, Any]:
-    facts = _session_facts(sids, since, until)
-    plays = _activity_playtimes(sids)
-    regular = sum(1 for uuid in plays if _index(uuid, plays) >= 2.0)
+                      latest: Dict[str, Any],
+                      plays: Optional[Dict[str, List[int]]] = None,
+                      index_of: Optional[Callable[[str], float]] = None,
+                      facts: Optional[Dict[str, Any]] = None
+                      ) -> Dict[str, Any]:
+    # facts 不传就自己算；/overview 里与 _last7 / _week_compare 是同一个
+    # 7 天窗口，扫一遍会话表传进来复用。
+    if facts is None:
+        facts = _session_facts(sids, since, until)
+    # plays / index_of 不传就自己算；/overview 里与 _players_base_data 共用
+    # 同一份，别对最近 3 周的会话时长和每个 uuid 的活跃指数重复算。
+    if plays is None:
+        plays = _activity_playtimes(sids)
+    if index_of is None:
+        index_of = _index_lookup(plays)
+    regular = sum(1 for uuid in plays if index_of(uuid) >= 2.0)
     playtime = facts["playtime"]
     sessions = facts["sessions"]
     return {
@@ -465,7 +481,9 @@ def _overview_numbers(sids: Sequence[str], since: int, until: int,
         "regular_players": regular,
         "online": 0 if latest.get("stale") else latest.get("players") or 0,
         "max_players": latest.get("max_players") or 0,
-        "last_peak": _peak_sum(sids, stats.now() - 48 * 3600, stats.now()),
+        # 今天 0 点（本地时区）到现在来过的去重人数 —— 「今日累计上线玩家」。
+        "today_players": _session_facts(sids, stats.day_of(stats.now()),
+                                        stats.now())["unique_players"],
         "best_peak": _best_peak(sids),
         "playtime": playtime,
         "playtime_per_player": round(playtime / facts["unique_players"]) if facts["unique_players"] else None,
@@ -474,17 +492,18 @@ def _overview_numbers(sids: Sequence[str], since: int, until: int,
     }
 
 
-def _week_compare(sids: Sequence[str]) -> Dict[str, Any]:
+def _week_compare(sids: Sequence[str], cur: Dict[str, Any],
+                  cur_start: int, now: int) -> Dict[str, Any]:
     """近 7 天 vs 前 7 天（两个都是完整 7 天，从现在往前数）。
 
     为什么不用「本周 vs 上周」：那种算法从**周一 00:00** 起算，本周最多只有 6 天，
     上周却是完整 7 天 —— 游戏时长、上线次数这类累计值天生就少一截，比值永远是负的，
     看不出到底涨没涨。两个窗口一样长才比得了。
+
+    cur / cur_start / now 由调用方传入 —— 这个「近 7 天」窗口的会话事实
+    `_last7` 也要用，/overview 里算一次传进来，不重复扫会话表。
     """
-    now = stats.now()
-    cur_start = now - 7 * 86400
-    prev_start = now - 14 * 86400
-    cur = _session_facts(sids, cur_start, now)
+    prev_start = cur_start - 7 * 86400
     prev = _session_facts(sids, prev_start, cur_start)
     cur_points = _series(sids, cur_start, now, "hour")
     prev_points = _series(sids, prev_start, cur_start, "hour")
@@ -518,28 +537,33 @@ def _week_compare(sids: Sequence[str]) -> Dict[str, Any]:
 
 def api_overview():
     sids, _server = _selected()
-    since, until, range_name = _range_arg("24h")
-    # 「在线趋势」要按天 / 按小时两种粒度看，分桶交给后端 —— 前端只负责画柱子。
-    # 用小时表 / 天表（保留 400 天），不扫分钟表：30 天以上区间扫分钟表太慢。
-    # 取 players_max 而不是 players_avg：天表里的 avg 是全天平均（0.019 这种
-    # 小数），_series 求和时会被 int() 截成 0，图上整片空白；而且「这一天最多
-    # 多少人在线」本来也比平均值好读。
-    view = (request.args.get("view") or "day").strip()
-    if view not in ("day", "hour"):
-        view = "day"
-    trend = _series(sids, since, until, "hour" if view == "hour" else "day",
-                    "players_max")
+    # 统计区间选择器已删：这一页所有窗口统一「近 7 天」，趋势图固定按天分桶
+    # （小时粒度是配 12h/24h 短区间用的，区间没了它也没了）。
+    now7 = stats.now()
+    since7 = now7 - 7 * 86400
+    # 用天表（保留 400 天）不扫分钟表。取 players_max 而不是 players_avg：
+    # 天表里的 avg 是全天平均（0.019 这种小数），_series 求和时会被 int() 截成 0，
+    # 图上整片空白；而且「这一天最多多少人在线」本来也比平均值好读。
+    trend = _series(sids, since7, now7, "day", "players_max")
+    # 下面几块共用同一份数据，都只算一次：
+    # - 此刻卡的区间数字、「近 7 天」卡（_last7）和周对比的 cur（_week_compare）
+    #   现在是同一个 7 天窗口，会话事实扫一遍会话表就够（facts7 传进
+    #   _overview_numbers 复用）；
+    # - 最近 3 周的每段会话时长（_overview_numbers 和 _players_base_data 都要）；
+    # - 活跃指数按 uuid 缓存（分组 / 筛选 / 对比反复要算同一个 uuid）。
+    facts7 = _session_facts(sids, since7, now7)
+    plays = _activity_playtimes(sids)
+    index_of = _index_lookup(plays)
     # 玩家概况页删掉后，它的「当前玩家数 / 趋势 / 流动」三块并进在线活动页。
-    # 这里直接调 _players_base_data —— 它算的都是「截至现在」的全量口径，跟
-    # 区间选择器无关，放一起算省得前端再发一次请求。
-    base = _players_base_data(sids)
+    # 这里直接调 _players_base_data —— 它算的都是「截至现在」的全量口径，放
+    # 一起算省得前端再发一次请求。
+    base = _players_base_data(sids, plays=plays, index_of=index_of)
     return ok(
-        range=range_name,
-        view=view,
         series=[{"ts": p["ts"], "players": p["players"]} for p in _thin(trend)],
-        last7=_last7(sids),
-        numbers=_overview_numbers(sids, since, until, _latest(sids)),
-        weeks=_week_compare(sids),
+        last7=_last7(sids, facts7, since7, now7),
+        numbers=_overview_numbers(sids, since7, now7, _latest(sids),
+                                  plays=plays, index_of=index_of, facts=facts7),
+        weeks=_week_compare(sids, facts7, since7, now7),
         current=base.get("current"),
         trends=base.get("trends"),
         insights=base.get("insights"),
@@ -550,21 +574,6 @@ def api_overview():
 # ======================================================================
 # /activity
 # ======================================================================
-
-def _day_buckets(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    buckets: Dict[int, Dict[str, Any]] = {}
-    for row in rows:
-        day = stats.day_of(int(row.get("start_ts") or 0))
-        slot = buckets.setdefault(day, {"uuids": set(), "playtime": 0, "sessions": 0})
-        uuid = str(row.get("player_uuid") or "")
-        if uuid:
-            slot["uuids"].add(uuid)
-        slot["playtime"] += int(row.get("playtime") or 0)
-        slot["sessions"] += 1
-    return [{"day": day, "unique_players": len(buckets[day]["uuids"]),
-             "playtime": buckets[day]["playtime"], "sessions": buckets[day]["sessions"]}
-            for day in sorted(buckets)]
-
 
 def _activity_block(sids: Sequence[str], seconds: int) -> Dict[str, Any]:
     now = stats.now()
@@ -586,11 +595,9 @@ def _activity_block(sids: Sequence[str], seconds: int) -> Dict[str, Any]:
 
 def api_activity():
     sids, _server = _selected()
-    since, until, range_name = _range_arg("30d")
-    facts = _session_facts(sids, since, until)
+    # 「每日游戏时长」卡删了，这个接口只剩「活跃概况」表的固定三块
+    # （30 天 / 7 天 / 24 小时，口径固定，跟区间选择无关）。
     return ok(
-        range=range_name,
-        series=_day_buckets(facts["rows"]),
         numbers={
             "30d": _activity_block(sids, 30 * 86400),
             "7d": _activity_block(sids, 7 * 86400),
@@ -619,24 +626,33 @@ def _players_base(sids: Sequence[str]) -> Dict[str, Any]:
     return ok(**_players_base_data(sids))
 
 
-def _players_base_data(sids: Sequence[str]) -> Dict[str, Any]:
+def _players_base_data(sids: Sequence[str],
+                       plays: Optional[Dict[str, List[int]]] = None,
+                       index_of: Optional[Callable[[str], float]] = None
+                       ) -> Dict[str, Any]:
     """`_players_base` 的纯 dict 版 —— 供 `/overview` 直接拼进响应。
 
     路由层的 `ok()` 返回的是 Flask Response，没法再往里塞字段，所以这里把
     数据算成 dict，路由那边自己 `ok(**data)`。
+
+    plays / index_of 由调用方传入时直接复用（/overview 里 _overview_numbers
+    要同一份），不传就自己算。
     """
     groups = list(db.ACTIVITY_GROUPS)
-    plays = _activity_playtimes(sids)
+    if plays is None:
+        plays = _activity_playtimes(sids)
+    if index_of is None:
+        index_of = _index_lookup(plays)
     rows_map = _player_rows_merged(sids)
     current = {str(i): 0 for i in range(len(groups))}
     for uuid in plays:
-        current[str(db.activity_group(_index(uuid, plays)))] += 1
+        current[str(db.activity_group(index_of(uuid)))] += 1
 
     now = stats.now()
     total = len(rows_map)
     playtime = sum(r["playtime"] for r in rows_map.values())
     afk = sum(r["afk"] for r in rows_map.values())
-    regular = [r for uuid, r in rows_map.items() if _index(uuid, plays) >= 2.0]
+    regular = [r for uuid, r in rows_map.items() if index_of(uuid) >= 2.0]
     reg_playtime = sum(r["playtime"] for r in regular)
     reg_afk = sum(r["afk"] for r in regular)
 
@@ -650,14 +666,14 @@ def _players_base_data(sids: Sequence[str]) -> Dict[str, Any]:
     # 新玩家 -> 普通玩家；曾经普通 -> 最近一周没上线
     recent = now - ACTIVITY_WINDOW
     new_uuids = {u for u, r in rows_map.items() if r["first_seen"] >= recent}
-    new_regular = sum(1 for u in new_uuids if _index(u, plays) >= 2.0)
+    new_regular = sum(1 for u in new_uuids if index_of(u) >= 2.0)
     prev_act, cur_act = set(), set()
     for sid in sids:
         for row in db.sessions_between(sid, now - ACTIVITY_WINDOW, now - 7 * 86400) or []:
             prev_act.add(str(row.get("player_uuid") or ""))
         for row in db.sessions_between(sid, now - 7 * 86400, now) or []:
             cur_act.add(str(row.get("player_uuid") or ""))
-    prev_regular = {u for u in prev_act if u and _index(u, plays) >= 2.0}
+    prev_regular = {u for u in prev_act if u and index_of(u) >= 2.0}
     lost = len(prev_regular - cur_act)
 
     return {
@@ -1022,7 +1038,7 @@ def api_players():
     sids, _server = _selected()
     tab = (request.args.get("tab") or "base").strip()
     # tab=base：玩家概况页删了，这块数据并进了在线活动页（/overview 里一起给）。
-    # 这个分支留着是因为它是公开接口，外部脚本可能还在调 —— 内容是精简后的版本。
+    # 这个分支留着是因为它是正式对外接口，外部脚本可能还在调 —— 内容是精简后的版本。
     if tab == "base":
         return _players_base(sids)
     if tab == "joinaddr":
@@ -1103,7 +1119,10 @@ def api_plugins():
     """
     sids, server = _selected()
     names = _server_names()
-    rows = stats.plugins("" if server == "all" else server) or []
+    # 全部服务器的插件清单只查一次：server=all 时 items 就是它，指定单服时
+    # items 再单独查；下面那张「各服插件数」永远按全量算 —— 两处复用同一份。
+    all_rows = stats.plugins("") or []
+    rows = all_rows if server == "all" else (stats.plugins(server) or [])
     items = []
     for row in rows:
         sid = str(row.get("server_id") or "")
@@ -1117,7 +1136,6 @@ def api_plugins():
         })
     items.sort(key=lambda x: (x["server_name"], x["name"]))
     # 各服插件数：固定按全部服务器统计，与 items 的筛选无关
-    all_rows = stats.plugins("") or []
     servers = []
     for s in _servers():
         sid = str(s.get("id"))
@@ -1132,13 +1150,13 @@ def api_plugins():
 # 路由表
 # ======================================================================
 
-def routes():
-    """延迟导入 service，避免与 service 形成循环（同 routes/servers.py）。"""
-    return [
-        (api_meta, "/api/mc/admin/stats/meta", ["GET"]),
-        (api_overview, "/api/mc/admin/stats/overview", ["GET"]),
-        (api_activity, "/api/mc/admin/stats/activity", ["GET"]),
-        (api_players, "/api/mc/admin/stats/players", ["GET"]),
-        (api_performance, "/api/mc/admin/stats/performance", ["GET"]),
-        (api_plugins, "/api/mc/admin/stats/plugins", ["GET"]),
-    ]
+# 静态清单（collect 按模块的 ROUTES 收集）；视图都是本模块的函数，
+# 不需要 servers.py 那种延迟导入的 routes() 写法。
+ROUTES = [
+    (api_meta, "/api/mc/admin/stats/meta", ["GET"]),
+    (api_overview, "/api/mc/admin/stats/overview", ["GET"]),
+    (api_activity, "/api/mc/admin/stats/activity", ["GET"]),
+    (api_players, "/api/mc/admin/stats/players", ["GET"]),
+    (api_performance, "/api/mc/admin/stats/performance", ["GET"]),
+    (api_plugins, "/api/mc/admin/stats/plugins", ["GET"]),
+]

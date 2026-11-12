@@ -7,7 +7,7 @@ Windmoon Panel 插件控制器（下一代）
 1. 依赖解析与拓扑排序 - 自动处理插件依赖关系
 2. 热重载 - 运行时重新加载插件
 3. 单插件加载/卸载 - 独立控制每个插件生命周期
-4. 懒加载 - 按需执行初始化与主函数
+4. 懒加载 - 标记 lazy 的插件只注册模块，不执行初始化与主函数
 5. 向后兼容 - 保持 plugins_loads() 等旧接口
 """
 
@@ -56,7 +56,7 @@ class Plugin:
     持有插件元数据、加载的模块、运行状态
     """
 
-    def __init__(self, plugin_dir: str, config: PluginConfig, controller: "PluginController"):
+    def __init__(self, plugin_dir: str, config: PluginConfig):
         self.plugin_dir = plugin_dir
         self.config = config
         self.name = config.name
@@ -66,7 +66,6 @@ class Plugin:
         self.main_executed = False
         self.error_info: Optional[str] = None
         self._load_time: Optional[float] = None
-        self._controller = controller
 
     def __str__(self) -> str:
         return (f"Plugin(name={self.name}, version={self.config.version}, "
@@ -344,6 +343,7 @@ class PluginController:
             return True
 
         if not hasattr(plugin.module, main_def):
+            self.log.warning(f"插件 {plugin.name} 未找到主函数 {main_def}")
             return False
 
         try:
@@ -399,7 +399,7 @@ class PluginController:
                     return False
 
             # 构建 Plugin 实例
-            plugin = Plugin(plugin_dir, config, self)
+            plugin = Plugin(plugin_dir, config)
 
             # 模块导入
             if not self._load_module(plugin):
@@ -408,9 +408,10 @@ class PluginController:
             # 懒加载模式：只记录，不执行
             if config.lazy:
                 self.log.info(f"插件 {name} 注册为懒加载模式")
-                plugin.loaded = True
+                plugin._load_time = time.time()
                 self.plugin_list.append(plugin)
                 self.plugin_map[name] = plugin
+                self._load_errors.pop(name, None)
                 return True
 
             # 执行生命周期
@@ -641,8 +642,7 @@ class PluginController:
             self.scan_plugins()
 
             # 加载：先上游后下游，否则会被「依赖未加载」挡住。
-            # load_plugin 对非 lazy 插件本来就会跑完整生命周期（init + main），
-            # 这里不需要再补一次 lazy_load。
+            # load_plugin 对非 lazy 插件本来就会跑完整生命周期（init + main）。
             if not self.load_plugin(name):
                 self.log.error(f"插件 {name} 重新加载失败")
                 return False
@@ -654,37 +654,7 @@ class PluginController:
             return True
 
     # =====================================================================
-    # 5. 懒加载
-    # =====================================================================
-
-    def lazy_load(self, name: str) -> bool:
-        """
-        触发懒加载插件的 init + main 执行。
-        对非懒加载插件，若尚未执行 init/main，也会尝试补执行。
-        """
-        with self._lock:
-            plugin = self.plugin_map.get(name)
-            if not plugin:
-                self.log.error(f"插件 {name} 未注册，无法懒加载")
-                return False
-
-            if plugin.initialized and plugin.main_executed:
-                return True
-
-            self.log.info(f"触发懒加载: {name}")
-
-            init_ok = self._execute_init(plugin)
-            main_ok = self._execute_main(plugin)
-
-            if init_ok and main_ok:
-                self.log.info(f"插件 {name} 懒加载完成")
-                return True
-            else:
-                self.log.warning(f"插件 {name} 懒加载部分失败 (init={init_ok}, main={main_ok})")
-                return False
-
-    # =====================================================================
-    # 6. 批量加载（向后兼容）
+    # 5. 批量加载（向后兼容）
     # =====================================================================
 
     def plugins_loads(self):
@@ -715,9 +685,10 @@ class PluginController:
             c for c in sorted_configs if c.load_level not in (0, 1, 2)
         ]
 
-        # 扫描阶段（仅日志通知）
-        for cfg in scan_list:
-            self.log.debug(f"扫描到插件 {cfg.name}")
+        # level=0 的插件只扫描不加载，打一句汇总即可（逐个的「扫描到插件」
+        # scan_plugins 里已经输出过）
+        if scan_list:
+            self.log.debug(f"{len(scan_list)} 个 level=0 插件仅扫描不加载")
 
         # 加载 Lib
         if lib_list:
@@ -740,7 +711,7 @@ class PluginController:
         self.log.debug("所有插件加载完成!")
 
     # =====================================================================
-    # 7. 查询接口
+    # 6. 查询接口
     # =====================================================================
 
     def get_plugin_list(self) -> List[Plugin]:

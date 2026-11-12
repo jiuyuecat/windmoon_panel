@@ -30,21 +30,21 @@
 
 from ..kit import JS_KIT, card, head, seg
 from ..stats_kit import STATS_CSS, STATS_JS
+from .stats_common import common_js
 
 _JS = r'''
 (function () {
   'use strict';
-''' + JS_KIT + r'''
+''' + JS_KIT + common_js() + r'''
   var root = document.getElementById('mc-root');
   if (!root) return;
 
+  /* 公共段注入了一个字符串版 API（玩家数据接口），这里按本页自己的接口表
+     覆盖掉；SERVER_KEY 也来自公共段（和其他统计页记在同一个 localStorage key）。 */
   var API = {
     meta: '/api/mc/admin/stats/meta',
     perf: '/api/mc/admin/stats/performance'
   };
-
-  /* 记住上次选的服务器，换页回来不用重选 */
-  var SERVER_KEY = 'mc-stats-server';
 
   /* 每张小图的高度（px），交给 SC.line 的 opt.height */
   var CHART_H = 170;
@@ -61,19 +61,10 @@ _JS = r'''
   var liveFail = false;
 
   /* ---------------- 格式化 ----------------
-     null 与 0 必须分得清：0 是「真的是 0」，null 是「没采到」。
-     所以判空用 isNum，别写 if (!v)。 */
-
-  function isNum(v) {
-    return v !== null && v !== undefined && v !== '' && isFinite(Number(v));
-  }
-
-  function f(v, digits, unit) {
-    if (!isNum(v)) return '–';
-    var n = Number(v);
-    var s = digits ? n.toFixed(digits) : String(Math.round(n));
-    return unit ? s + unit : s;
-  }
+     isNum / f / fmtSec / pad2 / axisLabel / scReady 这些公共件由
+     stats_common 的 common_js() 注入（拼接在文件顶部），不再各抄一份。
+     约定没变：null 与 0 必须分得清 —— 0 是「真的是 0」，null 是「没采到」，
+     所以判空一律用 isNum，别写 if (!v)。 */
 
   /* 统一按 GB 显示（内存 / 磁盘）。后端给的是 MB，这里换算。
      一律 GB 是因为面板自己就吃几百 MB~几 GB，MB 单位没有可读性。 */
@@ -82,38 +73,6 @@ _JS = r'''
     var g = Number(v) / 1024;
     if (!isFinite(g)) return '–';
     return (Math.abs(g) >= 100 ? g.toFixed(1) : g.toFixed(2)) + 'GB';
-  }
-
-  /* 秒 → 「3天4小时」 */
-  function fmtSec(v) {
-    if (!isNum(v)) return '–';
-    var n = Math.max(0, Math.floor(Number(v)));
-    if (n === 0) return '0秒';
-    var d = Math.floor(n / 86400), h = Math.floor(n % 86400 / 3600);
-    var m = Math.floor(n % 3600 / 60);
-    if (d) return d + '天' + h + '小时';
-    if (h) return h + '小时' + m + '分钟';
-    if (m) return m + '分钟';
-    return (n % 60) + '秒';
-  }
-
-  function pad2(n) { return (n < 10 ? '0' : '') + n; }
-
-  /* x 轴刻度文案：一天以内的区间看钟点，长区间看月-日 */
-  function axisLabel(ts, range) {
-    var d = new Date(Number(ts) * 1000);
-    if (isNaN(d.getTime())) return '';
-    if (range === '24h' || range === '12h' || range === '1h' || range === 'realtime') {
-      return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
-    }
-    return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
-  }
-
-  /* ---------------- 图表库可用性 ----------------
-     SC 由 stats_kit.py 的 STATS_JS 提供。它要是没挂上（那文件还没生成/报错），
-     这页不该整块炸掉，退化成一行提示。 */
-  function scReady() {
-    return typeof SC !== 'undefined' && SC && typeof SC.line === 'function';
   }
 
   /* ---------------- 「当前状态」数字网格 ---------------- */
@@ -158,11 +117,11 @@ _JS = r'''
       pick: function (p) { return p.players; } },
     { id: 'ping', title: '平均延迟', unit: 'ms', digits: 0, color: 'var(--warn)',
       pick: function (p) { return p.ping_avg; } },
-    { id: 'tps', title: 'TPS', unit: 'TPS', digits: 2, color: 'var(--ok)', max: 20,
+    { id: 'tps', title: 'TPS', unit: 'TPS', digits: 2, color: 'var(--ok)',
       pick: function (p) { return p.tps; } },
     { id: 'mspt', title: 'MSPT', unit: 'ms', digits: 1, color: 'var(--warn)',
       pick: function (p) { return p.mspt; } },
-    { id: 'cpu', title: 'CPU', unit: '%', digits: 1, color: 'var(--danger)', max: 100,
+    { id: 'cpu', title: 'CPU', unit: '%', digits: 1, color: 'var(--danger)',
       pick: function (p) { return p.cpu; } },
     /* 温度不是所有平台都读得到：插件拿不到就不上报，这里 pick 返回 null，
        曲线断在那儿（不是画成 0 度）。 */

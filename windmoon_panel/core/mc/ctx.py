@@ -27,6 +27,7 @@ import os
 import re
 from typing import Optional
 
+from . import db
 from . import store
 from . import settings
 from . import protocol as P
@@ -253,6 +254,47 @@ async def ato_server(server_id: str, frame: dict) -> bool:
     if b is None or not b.is_online(server_id):
         return False
     return bool(b.send(server_id, frame))
+
+
+# ======================================================================
+# 群聊身份（管理员判定 / 绑定玩家）
+# ======================================================================
+# 「自定义命令」与「关键词触发出图」共用的一套：谁发的消息、是不是管理员、
+# 他绑了哪些玩家。收在这里只为让两处别再各抄一份、语义走样。
+
+#: 消息后面的账号序号（`签到 2` / `我的资历 2`）：只认开头的整数，后面必须
+#: 跟空格或直接结束 —— 免得把 `2abc` 这种普通参数当成账号 2。
+ACCOUNT_ARG_RE = re.compile(r"^(\d+)(?:\s+(.*))?$", re.S)
+
+
+async def is_panel_admin(uid: str) -> bool:
+    """群里这个人（QQ 号）是不是面板管理员。
+
+    面板的账号体系里管理员是**面板用户名**，跟 QQ 号没有天然对应，所以只能靠
+    `command_admin_map` 这份白名单。推不出来就当普通群成员 —— 宁可让管理员
+    在群里没有特权（他可以在面板上操作），也不能误放行。
+    """
+    if not uid:
+        return False
+    mapping = await acfg("command_admin_map")
+    qqs = (mapping or {}).get("qq") or []
+    return str(uid) in [str(q) for q in qqs]
+
+
+async def players_of(uid: str) -> list:
+    """这个 QQ 号绑定的玩家，按绑定先后排（最早的账号是 1 号）。
+
+    数据库查询本身没有 ORDER BY，这里按 created_at 再按 id 兜底：EasyBot 的
+    「账号序号」就是绑定顺序，不能按游戏名排 —— 改个名就会把 1/2 号对调。
+    **这个顺序不能变**：「自定义命令」的多账号和模板出图的账号选择都靠它
+    对齐「第 N 个账号」的语义。
+    """
+    social = await ablocking(db.find_social_account, "qq", uid)
+    if not social:
+        return []
+    rows = await ablocking(db.find_players_of_social, "qq", str(social["uuid"])) or []
+    return sorted(rows, key=lambda p: (int(p.get("created_at") or 0),
+                                      int(p.get("id") or 0)))
 
 
 async def arequest(server_id: str, frame: dict, timeout: float = 15.0) -> Optional[dict]:

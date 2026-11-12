@@ -34,9 +34,6 @@ SERVER_KEY = "mc-stats-server"
 #: 分组颜色：SC.COLORS 可能还没挂上，留一组 CSS 变量兜底
 GROUP_COLORS = ["var(--muted)", "var(--info)", "var(--warn)", "var(--ok)", "var(--primary)"]
 
-#: 五档分组的显示名。接口的 `groups` 优先，没给就按这个写死。
-DEFAULT_GROUP_LABELS = ["不活跃", "偶尔上线", "经常上线", "活跃", "非常活跃"]
-
 
 # --------------------------------------------------------------------------
 # 公共 JS
@@ -114,11 +111,6 @@ COMMON_JS = JS_KIT + r"""
     var s = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
     if (withTime === false) return s;
     return s + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
-  }
-
-  function fmtIp(v) {
-    if (v === null || v === undefined || v === '') return '–';
-    return String(v);
   }
 
   /* 「2026-11-08」：图轴用；fmtTs 的 yyyy-mm-dd 太长 */
@@ -223,18 +215,6 @@ COMMON_JS = JS_KIT + r"""
   }
 
   /* ================= 分组配色 ================= */
-
-  var GROUP_KIND = ['', 'info', 'warn', 'ok', 'primary'];
-
-  function badgeKind(i) {
-    var n = isNum(i) ? Number(i) : -1;
-    return (n >= 0 && n < GROUP_KIND.length) ? GROUP_KIND[n] : '';
-  }
-
-  function groupBadge(label, idx) {
-    var i = isNum(idx) ? Number(idx) : -1;
-    return K.badge(label == null ? '未知' : label, badgeKind(i));
-  }
 
   function groupColor(i) {
     var pal = (typeof SC !== 'undefined' && SC && SC.COLORS && SC.COLORS.length)

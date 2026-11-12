@@ -76,10 +76,12 @@ async def on_disconnected(ev) -> None:
 
 def install(bus) -> int:
     """挂上所有监听器，返回挂了几条（日志里报一下）。"""
-    def on(event, fn, priority=PRIORITY_NORMAL):
-        bus.register(event, fn, priority=priority, owner=OWNER)
-
     count = 0
+
+    def on(event, fn, priority=PRIORITY_NORMAL):
+        nonlocal count
+        bus.register(event, fn, priority=priority, owner=OWNER)
+        count += 1
 
     # ---- QQ 群消息 ----
     on("qq.group_message", sync.on_group_message, priority=PRIORITY_FIRST)
@@ -92,7 +94,6 @@ def install(bus) -> int:
     on("qq.group_message", binding.on_group_message, priority=PRIORITY_NORMAL)
     on("qq.group_message", binding.on_unbind_message, priority=PRIORITY_NORMAL)
     on("qq.group_message", binding.on_query_message, priority=PRIORITY_NORMAL)
-    count += 7
 
     # ---- QQ 群成员变动 ----
     on("qq.group_decrease", quit_events.on_group_decrease, priority=PRIORITY_NORMAL)
@@ -100,12 +101,10 @@ def install(bus) -> int:
     # 名片/身份变了就把缓存作废 —— 否则「群里有没有同名」会读到旧名单（见 nickname）
     on("qq.group_card", nickname.on_group_card, priority=PRIORITY_NORMAL)
     on("qq.group_admin", nickname.on_group_admin, priority=PRIORITY_NORMAL)
-    count += 4
 
     # ---- MC 侧 ----
     on("mc.player_join", binding.on_player_join, priority=PRIORITY_FIRST)
     on("mc.player_join", nickname.on_player_join, priority=PRIORITY_NORMAL)
-    count += 2
 
     on("mc.chat", sync.on_chat, priority=PRIORITY_NORMAL)
     on("mc.chat", sync.on_chat_broadcast, priority=PRIORITY_LAST)
@@ -123,14 +122,12 @@ def install(bus) -> int:
     on("mc.death", eventlog.on_death, priority=PRIORITY_LAST)
     on("mc.enter", eventlog.on_enter, priority=PRIORITY_LAST)
     on("mc.exit", eventlog.on_exit, priority=PRIORITY_LAST)
-    count += 12
 
     # ---- 服务器上下线群通知 ----
     # 上线：`_ev_server_state` 在明确从离线变在线时 emit；离线：会话断开时 emit。
     # 都排在最后，和别的监听器不抢。
     on("mc.server_online", on_server_online, priority=PRIORITY_LAST)
     on("mc.disconnected", on_disconnected, priority=PRIORITY_LAST)
-    count += 2
 
     return count
 

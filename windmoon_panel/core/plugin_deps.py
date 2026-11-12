@@ -47,7 +47,7 @@ MANIFEST_NAME = "plugin_deps.json"
 PROTECTED_NAMES = {"pip", "setuptools", "wheel"}
 
 
-def _load_pip_mirrors(root: Path):
+def _load_pip_mirrors():
     """返回 core/pip_mirrors 模块（保留这个薄封装，方便测试时替换）。
 
     以前按文件路径加载项目根的 pip_mirrors.py；模块搬进 core/ 后直接相对导入，
@@ -69,7 +69,6 @@ class DepResult:
     ok: bool
     message: str = ""
     installed: List[str] = field(default_factory=list)
-    conflicts: List[str] = field(default_factory=list)
 
 
 class PluginDepManager:
@@ -111,8 +110,16 @@ class PluginDepManager:
         path = self.requirements_path(plugin_dir_name)
         if not path.is_file():
             return DepCheck(ok=True)
+        return self._check_reqs(self._parse_requirements(path))
+
+    def _check_reqs(self, reqs: List[Requirement]) -> DepCheck:
+        """对已解析好的 requirement 列表做本地检查（check() 的实现体）。
+
+        拆出来是为了复用解析结果：ensure_sync 一次调用里要查两遍（进安装锁
+        前后各一次），requirements 文件读盘解析一次就够，重复的只是已装版本核对。
+        """
         problems = []
-        for req in self._parse_requirements(path):
+        for req in reqs:
             try:
                 installed = metadata.version(req.name)
             except metadata.PackageNotFoundError:
@@ -131,15 +138,13 @@ class PluginDepManager:
             if self._indexes_cache is not None:
                 return self._indexes_cache
             try:
-                ranked = _load_pip_mirrors(self.root).rank_indexes(
+                ranked = _load_pip_mirrors().rank_indexes(
                     self.root, log=lambda s: self._say_global(s))
             except Exception as e:
                 if self.log:
                     self.log.warning(f"[插件依赖] 源测速失败，用默认源: {e}")
                 ranked = [{"name": "默认源", "url": self.index_url}]
-            # 环境变量强制指定时以它为准，测速列表只当兜底
-            if os.environ.get("WINDMOON_PIP_INDEX"):
-                ranked = [{"name": "指定的源", "url": self.index_url}]
+            # env 指定源由 pip_mirrors.rank_indexes 统一处理
             self._indexes_cache = ranked
             return ranked
 
@@ -155,7 +160,7 @@ class PluginDepManager:
             return DepResult(ok=True)
 
         reqs = self._parse_requirements(path)
-        check = self.check(plugin_dir_name)
+        check = self._check_reqs(reqs)
         if not check.needs_install:
             # 依赖已满足也要登记归属：插件 B 复用插件 A 装的包时，A 被删不能把 B 的包带走
             self._claim_requirements(plugin_dir_name, reqs)
@@ -164,8 +169,9 @@ class PluginDepManager:
         self._say(plugin_dir_name, "检查到缺包：" + "；".join(check.problems))
 
         with self._install_lock:
-            # 拿到锁后重新检查，避免两个线程同时判断缺包
-            check = self.check(plugin_dir_name)
+            # 拿到锁后重新检查，避免两个线程同时判断缺包（复用上面解析好的 reqs：
+            # 防并发要重查的是已装版本，requirements 文件本身不会变）
+            check = self._check_reqs(reqs)
             if not check.needs_install:
                 self._claim_requirements(plugin_dir_name, reqs)
                 return DepResult(ok=True)
@@ -185,8 +191,7 @@ class PluginDepManager:
                 if conflicts["conflicts"]:
                     msg = "依赖冲突，拒绝安装：" + "；".join(conflicts["conflicts"])
                     self._say(plugin_dir_name, msg)
-                    return DepResult(ok=False, message=msg,
-                                     conflicts=conflicts["conflicts"])
+                    return DepResult(ok=False, message=msg)
                 if conflicts["error"]:
                     # 预检没跑通（多半是这个源连不上），换下一个源，别误报成依赖冲突
                     last_error = f"{label}：{conflicts['error']}"

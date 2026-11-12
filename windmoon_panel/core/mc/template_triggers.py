@@ -23,17 +23,11 @@
 用户看得见「为什么没全出」，而不是以为功能坏了。
 """
 
-import re
-
 from . import ctx, db, render, settings, templates
 from .ctx import plain_text
 
 #: 一条群消息最多出几张图（每个模板一张）
 MAX_IMAGES = 3
-
-#: 消息后面的账号序号：「我的资历 2」。只认开头的整数，后面必须跟空格或直接
-#: 结束 —— 免得把 `2abc` 这种普通参数当成账号 2。
-_ACCOUNT_ARG_RE = re.compile(r"^(\d+)(?:\s+(.*))?$", re.S)
 
 
 # ======================================================================
@@ -46,15 +40,10 @@ async def _accounts_of(uid: str) -> tuple:
     返回 `(players, server_ids)`。没绑账号就是 `([], [])` —— 这时候还能命中的
     只有不挑服务器的关键词（比如在线的群榜单）。
 
-    玩家**按绑定先后排**（最早的账号是 1 号），跟「自定义命令」那边一致：
-    账号序号就是绑定顺序，按游戏名排的话改个名就会把 1/2 号对调。
+    玩家按绑定先后排（`ctx.players_of`，最早的账号是 1 号），跟「自定义命令」
+    那边一致 —— 账号序号就是绑定顺序。
     """
-    social = await ctx.ablocking(db.find_social_account, "qq", uid)
-    if not social:
-        return [], []
-    players = await ctx.ablocking(db.find_players_of_social, "qq", str(social["uuid"])) or []
-    players = sorted(players, key=lambda p: (int(p.get("created_at") or 0),
-                                             int(p.get("id") or 0)))
+    players = await ctx.players_of(uid)
     servers = []
     for player in players:
         for sid in await ctx.ablocking(db.list_player_servers, player["id"]) or []:
@@ -129,7 +118,7 @@ async def on_group_message(ev) -> None:
     # 权限档：跟「自定义命令」共用一套（0 所有人 / 3 已绑定 / 1 群管理 / 2 仅群主）。
     sender = ev.data.get("sender") or {}
     role = str(sender.get("role") or "member")
-    is_admin = await _is_panel_admin(uid)
+    is_admin = await ctx.is_panel_admin(uid)
     allowed = []
     for hit in hits:
         perm = int((hit.get("config") or {}).get("permission") or 0)
@@ -190,7 +179,7 @@ def _pick_account(text: str, hits: list, names: list):
     """
     word = str(hits[0].get("keyword") or "")
     rest = text[len(word):].strip() if word and text.startswith(word) else ""
-    m = _ACCOUNT_ARG_RE.match(rest or "")
+    m = ctx.ACCOUNT_ARG_RE.match(rest or "")
     if m and len(names) > 1:
         n = int(m.group(1))
         if 1 <= n <= len(names):
@@ -218,7 +207,7 @@ async def _maybe_tip_accounts(hits: list, text: str, names: list,
         return
     word = str(hits[0].get("keyword") or "")
     rest = text[len(word):].strip() if word and text.startswith(word) else ""
-    if _ACCOUNT_ARG_RE.match(rest or ""):
+    if ctx.ACCOUNT_ARG_RE.match(rest or ""):
         return
     await ctx.asend_group(
         gid, f"检测到你绑定了 {len(names)} 个账号。"
@@ -244,12 +233,3 @@ def _has_keywords() -> bool:
         if items:
             return True
     return False
-
-
-async def _is_panel_admin(uid: str) -> bool:
-    """群里这个人是不是面板管理员（判定规则与「自定义命令」一致）。"""
-    if not uid:
-        return False
-    mapping = await ctx.acfg("command_admin_map")
-    qqs = (mapping or {}).get("qq") or []
-    return str(uid) in [str(q) for q in qqs]

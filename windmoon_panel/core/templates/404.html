@@ -1,9 +1,27 @@
-<div class="card">
-  <div class="empty">
-    <svg class="ic ic-30"><use href="/static/icons.svg#i-search"></use></svg>
-    <b>页面不存在</b>
-    <p>你访问的页面不存在或已被移除，请检查地址是否正确。</p>
-    <button class="btn btn--primary mt-3" id="go-home" type="button">返回仪表盘</button>
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>页面不存在 · Windmoon Panel</title>
+{% include '_head_common.html' %}
+</head>
+<body>
+
+<!-- 独立访问（Flask 的 handle_404 渲染）时这里是完整页面：.auth 外壳居中一张玻璃卡，
+     风格与登录页一致。作为未知 /page/ 页被 AJAX 注入外壳的 #content-container 时，
+     <head> 里的 <link>/<script> 会被拆进内容区（样式表重复加载无害、主题脚本是幂等的），
+     .auth 照样把卡片在内容区里居中，两种场景都不走样。
+     两边都不引 windmoon.js —— 返回逻辑全在下面这段小脚本里。 -->
+<div class="auth">
+  <div class="auth-card">
+    <div class="empty">
+      <svg class="ic ic-30"><use href="/static/icons.svg#i-search"></use></svg>
+      <b>404 · 页面不存在</b>
+      <p>你访问的页面不存在或已被移除，请检查地址是否正确。</p>
+      <button class="btn btn--primary mt-3" id="go-home" type="button">返回仪表盘</button>
+    </div>
   </div>
 </div>
 
@@ -23,3 +41,5 @@
   });
 })();
 </script>
+</body>
+</html>

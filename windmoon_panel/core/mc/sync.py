@@ -36,7 +36,7 @@ EasyBot 主程序闭源，这四个开关的确切行为只能从字段名和 `n
 开关以及它们各自的模板都有意义的解释。页面上也这么写。
 """
 
-import re
+import time
 from typing import Optional
 
 from . import ctx, db, protocol as P, settings, words
@@ -119,7 +119,7 @@ def check_words(cfg: dict, text: str) -> tuple:
 # 游戏 → 群
 # ======================================================================
 
-async def _targets(cfg: dict) -> tuple:
+def _targets(cfg: dict) -> tuple:
     """这条配置要发到哪些群。notify_groups 里存的是群对象（EasyBot 的格式）。"""
     groups = []
     for item in (cfg.get("notify_groups") or []):
@@ -189,7 +189,7 @@ async def _push(ev, kind: str) -> None:
     if not text.strip():
         return
 
-    for gid in await _targets(cfg):
+    for gid in _targets(cfg):
         if not _allow(sid, gid, kind, player):
             continue
         await ctx.asend_group(gid, text)
@@ -220,7 +220,6 @@ def _allow(server_id: str, gid: str, kind: str, player: str = "") -> bool:
     """
     if kind not in ("enter", "exit"):
         return True
-    import time
     key = (server_id, gid, kind, player)
     now = time.time()
     last = _send_window.get(key)
@@ -267,7 +266,7 @@ async def on_group_message(ev) -> None:
         cfg = _sync_cfg(raw, server_id)
         if not cfg.get("enable_sync_to_server"):
             continue
-        if gid not in await _targets(cfg):
+        if gid not in _targets(cfg):
             continue
         body = match_keyword(text, cfg.get("key_word"), cfg.get("sync_type") or 0)
         if body is None or not body:

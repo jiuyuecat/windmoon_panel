@@ -35,17 +35,12 @@ OP_CALLBACK = 5
 #: 让服务端跑一条命令。命令一律以**控制台身份**执行，回帧的 `result` 是命令回显；
 #: `player_name` 只是 PAPI 变量的解析上下文（`enable_papi=true` 时生效）。
 EXEC_RUN_COMMAND = "RUN_COMMAND"
-EXEC_GET_SERVER_INFO = "GET_SERVER_INFO"
 EXEC_PLAYER_LIST = "PLAYER_LIST"
 EXEC_PAPI_QUERY = "PLACEHOLDER_API_QUERY"
 EXEC_SEND_TO_CHAT = "SEND_TO_CHAT"
-EXEC_SEND_TO_PLAYER = "SEND_TO_PLAYER"
 EXEC_BIND_SUCCESS_NOTIFY = "BIND_SUCCESS_NOTIFY"
 EXEC_UNBIND_NOTIFY = "UN_BIND_NOTIFY"
-EXEC_CROSS_BIND_NOTIFY = "CROSS_BIND_NOTIFY"
 EXEC_SYNC_SETTINGS_UPDATED = "SYNC_SETTINGS_UPDATED"
-EXEC_KICK_PLAYER = "KICK_PLAYER"
-EXEC_GET_PLAYER_SKIN = "GET_PLAYER_SKIN"
 
 # ---- MC 插件 → 面板（`exec_op`）----
 #: 玩家进服。带 callback_id，面板用它回「要不要踢、踢的话显示什么」。
@@ -71,7 +66,6 @@ EXEC_PLUGIN_LIST = "PLUGIN_LIST"
 #: 面板回给 MC 插件的错误码。插件用它区分「面板明确拒绝了」和「网络断了」——
 #: 前者不该重试，后者该重连。
 ERR_BAD_TOKEN = "BAD_TOKEN"
-ERR_NOT_READY = "NOT_READY"
 ERR_UNKNOWN_OP = "UNKNOWN_OP"
 
 
@@ -109,13 +103,8 @@ def identify_success(server_name: str, servers: Optional[list] = None) -> dict:
     return {
         "op": OP_IDENTIFY_SUCCESS,
         "server_name": server_name,
-        "support_get_plugin_list": False,
         "servers": list(servers or []),
     }
-
-
-def heartbeat() -> dict:
-    return {"op": OP_HEARTBEAT}
 
 
 def packet(exec_op: str, callback_id: Optional[str] = None, **fields) -> dict:
@@ -157,10 +146,6 @@ def papi_query(query_text: str, player_name: str = "", callback_id: Optional[str
                   query_text=query_text, player_name=player_name or "")
 
 
-def get_server_info(callback_id: Optional[str] = None) -> dict:
-    return packet(EXEC_GET_SERVER_INFO, callback_id)
-
-
 def get_player_list(callback_id: Optional[str] = None) -> dict:
     return packet(EXEC_PLAYER_LIST, callback_id)
 
@@ -168,11 +153,6 @@ def get_player_list(callback_id: Optional[str] = None) -> dict:
 def send_to_chat(text: str, callback_id: Optional[str] = None) -> dict:
     """往服务端聊天栏广播一条消息（不是玩家发言）。"""
     return packet(EXEC_SEND_TO_CHAT, callback_id, text=text)
-
-
-def send_to_player(player_name: str, text: str, callback_id: Optional[str] = None) -> dict:
-    """只发给某个玩家（绑定成功提示、私聊转发用）。"""
-    return packet(EXEC_SEND_TO_PLAYER, callback_id, player_name=player_name, text=text)
 
 
 def bind_success_notify(player_name: str, account_id: str, account_name: str) -> dict:
@@ -186,22 +166,6 @@ def unbind_notify(player_name: str, kick_message: str = "") -> dict:
     """解绑通知。`kick_message` 非空时插件会把在线玩家踢下线。"""
     return packet(EXEC_UNBIND_NOTIFY, None,
                   player_name=player_name, kick_message=kick_message or "")
-
-
-def cross_bind_notify(player_name: str, code: str, target_platform: str,
-                      origin_platform: str = "qq") -> dict:
-    """跨平台绑定确认码。插件据此提示玩家输 `/easybot confirm <code>`。"""
-    return packet(EXEC_CROSS_BIND_NOTIFY, None,
-                  player_name=player_name, code=code,
-                  target_platform=target_platform, origin_platform=origin_platform)
-
-
-def kick_player(player_name: str, reason: str, callback_id: Optional[str] = None) -> dict:
-    return packet(EXEC_KICK_PLAYER, callback_id, player_name=player_name, reason=reason)
-
-
-def get_player_skin(player_name: str, callback_id: Optional[str] = None) -> dict:
-    return packet(EXEC_GET_PLAYER_SKIN, callback_id, player_name=player_name)
 
 
 # ======================================================================
@@ -228,11 +192,6 @@ def exec_op_of(frame: dict) -> str:
 
 def callback_id_of(frame: dict) -> str:
     return str(frame.get("callback_id") or "")
-
-
-def is_request(frame: dict) -> bool:
-    """带了 callback_id 的 Packet 是请求，对方必须回一帧 CallBack。"""
-    return bool(callback_id_of(frame))
 
 
 def frame_text(resp: Optional[dict], keys=("text", "result")) -> Optional[str]:

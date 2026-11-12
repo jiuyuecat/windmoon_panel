@@ -237,26 +237,37 @@ def _run_one_migration(version: str, script: Path, ctx) -> None:
 
 
 def pending_migrations(workspace: Path, new_version: str,
-                       old_version: str = "0.0.0") -> list[tuple[str, Path]]:
-    """尚未记录、且版本落在 (old_version, new_version] 的迁移脚本。"""
+                       old_version: str = "0.0.0",
+                       applied: list[str] | None = None) -> list[tuple[str, Path]]:
+    """尚未记录、且版本落在 (old_version, new_version] 的迁移脚本。
+
+    `applied` 传调用方已经读过的迁移记录（data/migrations.json），省得同一份文件
+    在一次更新里被反复解析；不传（None）时才自己 load_migration_state。
+    """
+    if applied is None:
+        applied = load_migration_state(workspace)
     old_key = version_key(old_version)
     new_key = version_key(new_version)
-    applied_set = set(load_migration_state(workspace))
+    applied_set = set(applied)
     return [(v, p) for v, p in list_migrations(workspace)
             if old_key < version_key(v) <= new_key and v not in applied_set]
 
 
-def run_migrations(workspace: Path, old_version: str, new_version: str) -> bool:
+def run_migrations(workspace: Path, old_version: str, new_version: str,
+                   applied: list[str] | None = None) -> bool:
     """执行 old_version < v <= new_version 且尚未记录的迁移脚本。
 
+    `applied` 传调用方已读过的迁移记录（见 pending_migrations 同名参数），
+    不传时自己读。
     失败时打印 ERROR、不写入 applied、不再执行后续脚本，返回 False。
     """
     if version_key(old_version) >= version_key(new_version):
         log("INFO", f"版本未跨越（{old_version} -> {new_version}），不执行迁移。")
         return True
 
-    applied = load_migration_state(workspace)
-    pending = pending_migrations(workspace, new_version, old_version)
+    if applied is None:
+        applied = load_migration_state(workspace)
+    pending = pending_migrations(workspace, new_version, old_version, applied=applied)
 
     if not pending:
         log("INFO", f"没有待执行的迁移（{old_version} -> {new_version}）。")
@@ -494,10 +505,12 @@ class Updater:
                         "跳过版本迁移。")
             return sync_code
 
+        # 迁移记录只读这一遍，往下传给 pending_migrations / run_migrations 用
+        applied = load_migration_state(self.workspace)
         if version_key(old_version) == version_key(new_version):
             # 版本没变、却有迁移没跑过：典型情况是上一版 update.py 还没有迁移机制
             # （3.8.1 跑的是老脚本，只同步文件），补跑一遍免得用户卡在「数据没搬」。
-            pending = pending_migrations(self.workspace, new_version)
+            pending = pending_migrations(self.workspace, new_version, applied=applied)
             if not pending:
                 log("INFO", f"版本未变化（{new_version}），没有待执行的迁移。")
                 return sync_code
@@ -511,7 +524,7 @@ class Updater:
         if sync_code != 0:
             log("WARN", "文件同步有失败项（见上面的警告）；仍继续执行迁移，"
                         "迁移只碰 data/，不受影响。")
-        if not run_migrations(self.workspace, migrate_from, new_version):
+        if not run_migrations(self.workspace, migrate_from, new_version, applied=applied):
             log("ERROR", "文件更新已成功，但版本迁移失败（退出码 2）。")
             log("ERROR", "修好上面报错的问题后，在面板根目录重跑迁移即可: "
                          "python update.py --migrate-only")

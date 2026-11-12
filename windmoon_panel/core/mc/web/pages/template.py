@@ -33,6 +33,7 @@
 """
 
 from ..kit import ICON, JS_KIT, head, search_box
+from ..perm_common import PERM_OPTS_JS
 
 _CSS = """
 /* ---------- 列表 ---------- */
@@ -113,14 +114,7 @@ _JS = r'''
 
   /* 上传上限跟后端对齐（80MB）：本地先拦一道，省得传完才被拒 */
   var MAX_UPLOAD = 80 * 1024 * 1024;
-
-  /* 权限档跟「自定义命令」同一套 */
-  var PERM_OPTS = [
-    { v: '0', label: '所有人' },
-    { v: '3', label: '已绑定的用户' },
-    { v: '1', label: '群主及群管理员' },
-    { v: '2', label: '仅群主' }
-  ];
+''' + PERM_OPTS_JS + r'''
 
   var S = {
     items: [], broken: [], renderer: {}, root: '', kw: '',
@@ -223,14 +217,13 @@ _JS = r'''
   function paint() {
     var body = document.getElementById('mc-tpl-body');
     if (!body) return;
-    /* 详情/设置视图里没有列表，搜索框、页面大标题和上传按钮都用不上 —— 藏掉。
-       标题里挂着渲染状态徽章，一起藏；这样「模板详情」那条 bar 就顶到最上面。 */
+    /* 详情/设置视图里没有列表，搜索框、页面大标题都用不上 —— 藏掉。
+       标题里挂着渲染状态徽章，右上角的上传按钮也跟着头部一起藏；
+       这样「模板详情」那条 bar 就顶到最上面。 */
     var toolbar = document.getElementById('mc-tpl-toolbar');
     if (toolbar) toolbar.hidden = (S.view !== 'list');
     var pageHead = root.querySelector('.page-head');
     if (pageHead) pageHead.hidden = (S.view !== 'list');
-    var upload = document.getElementById('mc-tpl-upload');
-    if (upload) upload.hidden = (S.view !== 'list');
     if (S.view !== 'list') {
       var broken = document.getElementById('mc-tpl-broken-card');
       if (broken) broken.hidden = true;
@@ -328,7 +321,6 @@ _JS = r'''
       var d = res.data || {};
       S.servers = d.servers || [];
       S.kvs = {};
-      (d.item || {}).kvs || [];
       ((d.item || {}).kvs || []).forEach(function (x) {
         S.kvs[String(x.key)] = {
           keywords: (x.keywords || []).map(function (w) {

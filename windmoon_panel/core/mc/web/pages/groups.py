@@ -83,14 +83,7 @@ _JS = r'''
       '</div>';
     },
     onData: function (d) {
-      var hint = document.getElementById('mc-groups-hint');
       var qq = document.getElementById('mc-groups-qq');
-      if (hint) {
-        var on = d.items.filter(function (g) { return g.enabled; }).length;
-        hint.textContent = d.items.length
-          ? ('共 ' + d.items.length + ' 个群，启用绑定 ' + on + ' 个')
-          : '面板里还没有群';
-      }
       if (qq) {
         qq.className = d.qq ? 'badge badge--ok' : 'badge badge--danger';
         qq.innerHTML = d.qq
@@ -251,6 +244,5 @@ def get_html() -> str:
         icon="sitemap",
         actions=search_box("mc-groups-q", "搜群名或群号…"),
         body_id="mc-groups", tight=True,
-        foot='<div id="mc-groups-foot" hidden></div>',
     )
     return '<div id="mc-root">%s</div>\n<script>%s</script>' % (body, _JS)

@@ -145,7 +145,7 @@ def get_html():
 
   /* ---------------- 拉取 ---------------- */
 
-  function load(showLoading) {
+  function load() {
     if (!$('mc-servers')) { if (auto) auto.stop(); return; }
     WM.fetchJSON(API.state).then(function (res) {
       // 请求发出后页面可能已经被换掉了，回调里再确认一次
@@ -180,7 +180,7 @@ def get_html():
         if (!res.ok) { WM.toast(res.message || '添加失败', 'danger'); return; }
         m.close();
         showKeyModal(res.data.server, true);
-        load(false);
+        load();
       });
     };
     m.el.querySelector('[data-x="cancel"]').addEventListener('click', m.close);
@@ -238,7 +238,7 @@ def get_html():
         var name = (input.value || '').trim();
         if (!name) { WM.toast('名字不能为空', 'danger'); return; }
         WM.fetchJSON(API.sUpdate, { method: 'POST', body: { id: id, action: 'rename', name: name } })
-          .then(function (res) { WM.toast(res.message, res.ok ? 'ok' : 'danger'); if (res.ok) { m.close(); load(false); } });
+          .then(function (res) { WM.toast(res.message, res.ok ? 'ok' : 'danger'); if (res.ok) { m.close(); load(); } });
       };
       m.el.querySelector('[data-x="cancel"]').addEventListener('click', m.close);
       m.el.querySelector('[data-x="ok"]').addEventListener('click', doIt);
@@ -248,7 +248,7 @@ def get_html():
 
     if (act === 'toggle') {
       WM.fetchJSON(API.sUpdate, { method: 'POST', body: { id: id, action: 'toggle' } })
-        .then(function (res) { WM.toast(res.message, res.ok ? 'ok' : 'danger'); load(false); });
+        .then(function (res) { WM.toast(res.message, res.ok ? 'ok' : 'danger'); load(); });
       return;
     }
 
@@ -262,7 +262,7 @@ def get_html():
           .then(function (res) {
             if (!res.ok) { WM.toast(res.message || '操作失败', 'danger'); return; }
             showKeyModal(res.data.server, false);
-            load(false);
+            load();
           });
       });
       return;
@@ -275,7 +275,7 @@ def get_html():
       }).then(function (yes) {
         if (!yes) return;
         WM.fetchJSON(API.sDelete, { method: 'POST', body: { id: id } })
-          .then(function (res) { WM.toast(res.message, res.ok ? 'ok' : 'danger'); load(false); });
+          .then(function (res) { WM.toast(res.message, res.ok ? 'ok' : 'danger'); load(); });
       });
     }
   }
@@ -295,13 +295,13 @@ def get_html():
   });
 
   $('mc-add').addEventListener('click', addServer);
-  $('mc-refresh').addEventListener('click', function () { load(true); WM.toast('已刷新'); });
+  $('mc-refresh').addEventListener('click', function () { load(); WM.toast('已刷新'); });
 
   /* ---------------- 自动刷新（页面隐藏或开着弹窗时暂停） ---------------- */
 
   // 定时器与 visibilitychange 监听的换页清理由 K.autoTimer 自己登记，
   // 不再需要 window.__mcCleanup 这个和反馈页共用的全局键。
-  auto = K.autoTimer(10000, function () { load(false); },
+  auto = K.autoTimer(10000, function () { load(); },
     function () {
       var el = document.getElementById('mc-auto');
       return !!el && el.checked;
@@ -312,7 +312,7 @@ def get_html():
     else { auto.stop(); WM.toast('已暂停自动刷新'); }
   });
 
-  load(true);
+  load();
   auto.start();
 
 })();

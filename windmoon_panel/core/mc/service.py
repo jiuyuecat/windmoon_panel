@@ -53,7 +53,6 @@ from .web import pages
 # ---- 由 init() 注入 ----
 _runtime = None
 _bus = None
-_qq_sync = None
 _log = None
 _bridge = None      # BridgeServer 实例
 
@@ -200,20 +199,12 @@ def api_state():
             "status": status,
             # 最近上报的内存占用（MB）。仪表盘「MC 服务器状态」表用；没上报过是 None。
             "memory": db.get_server_memory(sid),
-            # 双向桥的实时会话：有值说明插件 2.0 连上来了，能下发命令
-            "bridge": _bridge.session_of(sid) if _bridge else None,
         })
-
-    tickets = list(reversed(store.list_tickets()))   # 新的在前
-    qq_connected = bool(_qq_sync and _qq_sync.is_connected())
 
     return jsonify({
         "success": True,
         "servers": servers,
-        "tickets": tickets,
         "settings": _bridge_cfg(),
-        "qq_connected": qq_connected,
-        "bridge": _bridge.status() if _bridge else {"running": False, "servers": []},
     })
 
 
@@ -478,10 +469,9 @@ def init(app, runtime, bus, qq, qq_sync, render, log,
     核心对象，`data_dir` 是 `<面板根>/data/mc`。启动顺序由 main.py 控制 ——
     `init()` 在插件加载前调，`start_bridge()` 在插件加载后调。
     """
-    global _runtime, _bus, _qq_sync, _log, _bridge
+    global _runtime, _bus, _log, _bridge
     _runtime = runtime
     _bus = bus
-    _qq_sync = qq_sync
     _log = log
 
     core_ctx.bind(runtime, bus, qq, qq_sync, render, log)

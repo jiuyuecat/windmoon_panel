@@ -70,19 +70,6 @@ def write_json(path: str, data: Any, indent: int = 2) -> None:
     原子写 JSON，**失败时抛异常**。
 
     需要区分「没写权限」「磁盘满」这类原因时用这个（比如要回一句「请检查文件
-    属主」给用户）；只是想尽力保存、失败就算了的话用 `save_json`。
+    属主」给用户）。
     """
     atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=indent))
-
-
-def save_json(path: str, data: Any, indent: int = 2) -> bool:
-    """
-    原子写 JSON。成功返回 True，失败返回 False。
-
-    写不进去时**不会**留下半个文件；原文件要么是旧内容，要么是新内容。
-    """
-    try:
-        write_json(path, data, indent=indent)
-        return True
-    except Exception:
-        return False

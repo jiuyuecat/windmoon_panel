@@ -35,9 +35,6 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 __all__ = [
     "CORE_PLUGIN_NAMES",
     "PluginPackageError",
-    "parse_version",
-    "compare_versions",
-    "read_zip_meta",
     "plan_upload",
     "apply_upload",
 ]
@@ -219,7 +216,6 @@ def _meta_from_config(top: str, config: Any) -> Dict[str, Any]:
         "name": name,
         "version": version,
         "version_missing": version_missing,
-        "config": config,
     }
 
 
@@ -263,19 +259,6 @@ def _read_zip_all(zip_path: PathLike) -> Tuple[Dict[str, Any], List[Tuple[zipfil
         raise PluginPackageError(f"读取压缩包失败: {exc}")
 
     return _meta_from_config(top, config), entries
-
-
-def read_zip_meta(zip_path: PathLike) -> Dict[str, Any]:
-    """读取并校验插件包，返回顶层目录、插件名、版本和完整 config。
-
-    返回:
-        {top, name, version, version_missing, config}
-
-    缺 main.name 抛 PluginPackageError；缺 main.version 用 "0.0.0"，
-    并把 version_missing 置为 True（前端/后端可以据此提示）。
-    """
-    meta, _entries = _read_zip_all(zip_path)
-    return meta
 
 
 # ======================================================================
@@ -850,8 +833,6 @@ def apply_upload(zip_path: PathLike, plugin_dir: PathLike, trash_dir: PathLike,
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(extracted), str(target))
     except Exception as exc:
-        if tmp_root is not None:
-            shutil.rmtree(str(tmp_root), ignore_errors=True)
         restored, restore_error = _restore_backup(target, backup)
         note = "已回滚到原版本" if restored else f"回滚失败：{restore_error}"
         return _result(False, f"解压/安装失败：{exc}；{note}", backup,

@@ -11,7 +11,7 @@ from typing import Dict, List, Any
 from core.event_bus import EventBus
 # 实现已挪到 core/plugin_context.py（让框架层不必反向依赖 api 层），
 # 这里重新导出，保持 `from api.state import current_plugin` 这种写法可用。
-from core.plugin_context import current_plugin, set_loading_plugin  # noqa: F401
+from core.plugin_context import current_plugin  # noqa: F401
 
 
 class AppState:
@@ -43,11 +43,6 @@ class AppState:
                 {'name': '仪表盘', 'icon': 'fa-tachometer', 'page': 'dashboard'}
             ]
         }
-
-        # 插件注册的健康检查：{name: {'label': str, 'fn': callable, 'owner': str}}
-        # 主程序的 /api/health 会把它们和内置检查（QQ 连接 / 磁盘 / 内存 / 插件加载）
-        # 汇总成一张体检表，仪表盘的「系统状态」卡显示它的结论。
-        self.health_checks: Dict[str, Dict[str, Any]] = {}
 
     # --- 便捷方法 ---
 

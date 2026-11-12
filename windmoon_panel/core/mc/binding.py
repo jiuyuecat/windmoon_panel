@@ -322,10 +322,9 @@ async def _find_player(row: Optional[dict], name: str) -> Optional[dict]:
 
 
 async def _complete(gid: str, uid: str, basic: dict, messages: dict, *,
-                    row: Optional[dict] = None, name: str = "",
-                    social: Optional[dict] = None) -> None:
+                    row: Optional[dict] = None, name: str = "") -> None:
     """把玩家和社交账号关联起来。验证码绑定和按名字绑定共用这一段。"""
-    social = social or await _social_of(uid)
+    social = await _social_of(uid)
     if social is None:
         await ctx.asend_group(gid, "没能确认你的 QQ 身份，请稍后再试")
         return
@@ -511,23 +510,6 @@ async def confirm_in_game(name: str, uuid: str, code: str, server_id: str) -> di
     return {"success": True, "player_name": name,
             "message": render_message(messages.get("bind_success", ""), user=name,
                                       social=str(social.get("uuid") or ""))}
-
-
-async def issue_code_for(name: str, uuid: str, server_id: str,
-                         social_uuid: str = "") -> Optional[dict]:
-    """给一个玩家发一张码（QQ 主动绑定模式：群里发「绑定 名字」时调）。
-
-    返回 {code, minutes}；这个玩家手上已经有没过期的码就直接复用。
-    """
-    basic = (await ctx.ablocking(settings.get, "bind_config") or {}).get("basic") or {}
-    row = await ctx.ablocking(find_active_code, uuid, name)
-    if row is not None:
-        return {"code": str(row["code"]), "minutes": int(basic.get("code_life_time", 5))}
-    code = make_code(basic.get("code_length", 4), basic.get("code_mode", 1))
-    ttl = max(1, int(basic.get("code_life_time", 5))) * 60
-    await ctx.ablocking(db.create_bind_code, code, name, uuid, server_id, ttl,
-                        social_uuid=social_uuid)
-    return {"code": code, "minutes": int(basic.get("code_life_time", 5))}
 
 
 # ======================================================================

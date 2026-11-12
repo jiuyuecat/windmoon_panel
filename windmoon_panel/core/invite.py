@@ -5,14 +5,13 @@ InviteManager - 邀请码管理系统
 基于 YAML 存储，支持一次性/多次使用邀请码，带有效期。
 """
 
-import os
 import threading
 import yaml
 import secrets
 import string
 from pathlib import Path
 from datetime import datetime, timedelta
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any
 
 
 DATA_DIR = Path(__file__).parent.parent / "data"

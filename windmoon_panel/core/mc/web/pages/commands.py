@@ -28,6 +28,7 @@
 """
 
 from ..kit import ICON, JS_KIT
+from ..perm_common import PERM_OPTS_JS
 
 _CSS = """
 /* 每一列是独立的纵向流：展开一张卡只把它这一列下面的卡往下推，
@@ -134,7 +135,6 @@ _CSS = """
 .mccmd-lop:hover { color: var(--text); background: var(--surface-2); }
 .mccmd-lop.danger:hover { color: var(--danger); background: var(--danger-soft); }
 .mccmd-muted { color: var(--subtle); font-size: 12px; }
-.mccmd-noresult { margin-top: 16px; text-align: center; color: var(--muted); font-size: 13px; }
 
 /* 撤销弹窗 */
 .mccmd-undo-row { display: flex; align-items: center; gap: 12px; padding: 10px 0;
@@ -143,7 +143,6 @@ _CSS = """
 .mccmd-undo-main { flex: 1; min-width: 0; }
 .mccmd-undo-label { font-size: 13px; }
 .mccmd-undo-time { color: var(--muted); font-size: 11.5px; margin-top: 3px; }
-.mccmd-undo-empty { color: var(--muted); font-size: 13px; padding: 18px 0; text-align: center; }
 
 /* 字体管理 */
 .mccmd-font-info { display: flex; align-items: flex-start; gap: 10px; padding: 14px;
@@ -180,14 +179,7 @@ _JS = r'''
 
   var TYPE_BADGE = { 0: '文本', 1: '指令', 2: 'PAPI' };
   var TYPE_ICON = { 0: 'font', 1: 'terminal', 2: 'link' };
-  /* 编辑器只开放这四档。3.9.3 之前存过的 3=自定义角色 / 4=仅面板管理员 /
-     5=旧「已绑定」码，已由 3.9.4 迁移归位到这四档之内 */
-  var PERM_OPTS = [
-    { v: '0', label: '所有人' },
-    { v: '3', label: '已绑定的用户' },
-    { v: '1', label: '群主及群管理员' },
-    { v: '2', label: '仅群主' }
-  ];
+''' + PERM_OPTS_JS + r'''
   var FIELD_LABELS = {
     name: '命令名', text: '文本内容', papitext: 'PAPI 文本',
     img: '图片模式', papi: 'PAPI 解析', macc: '多账号全部执行', other: '允许指定他人'

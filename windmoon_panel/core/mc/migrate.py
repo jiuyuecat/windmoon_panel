@@ -42,7 +42,6 @@ _DP_CONFIGS = {
     "quit_options.json": "quit_options",
     "template_keywords.json": "template_keywords",
     "template_settings.json": "template_settings",
-    "app_options": "app_options",
 }
 
 
@@ -304,12 +303,12 @@ def _migrate_records(conn, report, limit, logger) -> None:
                       str(row["Data"] or ""), db.parse_dotnet_time(row["Time"])))
         total += 1
         if len(batch) >= 2000:
-            db._exec_write(flush)
+            db.exec_write(flush)
             batch = []
             if logger and total % 50000 == 0:
                 _log(logger, f"  历史记录已导入 {total} 条…")
     if batch:
-        db._exec_write(flush)
+        db.exec_write(flush)
 
     report["records"] = total
     _log(logger, f"历史记录: {total}")
@@ -483,7 +482,6 @@ def backup_db() -> Optional[str]:
     src = db.db_path()
     if not src or not os.path.exists(src):
         return None
-    import shutil
     import tempfile
     from datetime import datetime
     folder = os.path.join(tempfile.gettempdir(), "mc_console-backup")
@@ -870,7 +868,7 @@ def _cli(argv=None) -> int:
     if args.clear_records:
         def _clear(conn):
             return conn.execute("DELETE FROM player_record").rowcount
-        removed = db._exec_write(_clear)
+        removed = db.exec_write(_clear)
         logger.info(f"清空历史记录：删了 {removed} 条")
         return 0
 

@@ -242,7 +242,6 @@ _JS = r'''
     root.querySelectorAll('#mc-sync-form [data-k]').forEach(function (el) {
       var k = el.dataset.k;
       if (el.type === 'checkbox') cfg[k] = !!el.checked;
-      else if (el.type === 'number') cfg[k] = el.value === '' ? -1 : Number(el.value);
       else if (el.tagName === 'SELECT') cfg[k] = Number(el.value);
       else cfg[k] = el.value;
     });

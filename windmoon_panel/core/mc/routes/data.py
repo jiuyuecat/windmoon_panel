@@ -19,9 +19,9 @@ from flask import request
 
 from .. import binding, db, settings
 # qq_sync 是同步门面（Flask 线程专用），qq 是异步门面（循环线程里 await），
-# data_dir 是运行时数据目录；其余用 ctx 前缀的（server_name / bridge / …）也来自根 ctx。
-from ..ctx import (bridge, call, data_dir, error, online_players, qq, qq_available,
-                   qq_sync, server_name, server_options, servers)
+# data_dir 是运行时数据目录；其余用 ctx 前缀的（server_name / server_options / …）也来自根 ctx。
+from ..ctx import (call, data_dir, error, qq, qq_available,
+                   qq_sync, server_name, server_options)
 from .common import atoi, body, fail, ok, page_args, truthy
 
 PLATFORM = "qq"
@@ -243,8 +243,11 @@ def player_detail():
     player = db.get_player(pid)
     if player is None:
         return fail("玩家不存在", 404)
-    servers = [{"id": s, "name": server_name(s), "exists": server_name(s) != ""}
-               for s in db.list_player_servers(pid)]
+    # server_name(s) 取一次名字就够：名字空不空就是 exists，别对同一个 id 查两遍
+    servers = []
+    for s in db.list_player_servers(pid):
+        name = server_name(s)
+        servers.append({"id": s, "name": name, "exists": name != ""})
     records, total = db.list_records(player_name=player["name"], limit=20, offset=0)
     for r in records:
         r["type_label"] = record_type_label(r.get("type"))
@@ -363,26 +366,6 @@ def player_unbind():
     return ok(message=f"已解绑「{player['name']}」")
 
 
-def player_servers():
-    """整段覆盖玩家的归属服务器列表。"""
-    payload = body()
-    pid = atoi(payload.get("id"), 0)
-    player = db.get_player(pid)
-    if player is None:
-        return fail("玩家不存在", 404)
-    raw = payload.get("servers")
-    if not isinstance(raw, list):
-        return fail("servers 必须是数组")
-    known = {s["id"] for s in servers()}
-    wanted = [str(s) for s in raw if str(s) in known]
-    dropped = [str(s) for s in raw if str(s) not in known]
-    db.set_player_servers(pid, wanted)
-    message = f"已保存，归属 {len(wanted)} 台服务器"
-    if dropped:
-        message += f"（忽略 {len(dropped)} 个不存在的服务器）"
-    return ok(message=message, servers=db.list_player_servers(pid))
-
-
 def player_server_remove():
     """删掉玩家的一条归属服务器（详情里点垃圾桶）。"""
     payload = body()
@@ -398,36 +381,14 @@ def player_server_remove():
     return ok(message="已删除该归属", servers=db.list_player_servers(pid))
 
 
-def player_online():
-    """实时在线玩家：直接问服务器，不信快照表。
-
-    没传 server_id 就把所有在线服务器问一圈 —— 页面上「在线」标签点开时要看全部。
-    """
-    wanted = (request.args.get("server_id") or "").strip()
-    b = bridge()
-    if b is None:
-        return ok(items=[], bridge=False, message="双向桥未启用")
-
-    targets = [s for s in servers() if s.get("id") == wanted] if wanted else servers()
-    out = []
-    for s in targets:
-        sid = s.get("id")
-        if not b.is_online(sid):
-            continue
-        players = online_players(sid)
-        if players is None:
-            continue
-        out.append({"server_id": sid, "server_name": s.get("name"), "players": players})
-    return ok(items=out, bridge=True)
-
-
 # ======================================================================
 # 群组
 # ======================================================================
 
 def group_list():
-    args = page_args(default_limit=200, max_limit=500)
-    items = db.list_groups(args["keyword"])
+    # db.list_groups 只收关键词、一次返回全量（page_args 取的 limit/offset 它
+    # 根本不看），所以这里只取 q 参数，total 直接用 len(items)。
+    items = db.list_groups((request.args.get("q") or "").strip())
     # 退群事件配置一次读齐再逐群索引（原来每群调一次 settings.quit_of，
     # 每次都开一遍 SQLite）。合并逻辑与 settings.quit_of 保持一致，
     # 包括「早期版本裸群号键」的回退。
@@ -565,9 +526,7 @@ ROUTES = [
     (player_delete, "/api/mc/admin/players/delete", ["POST"]),
     (player_bind, "/api/mc/admin/players/bind", ["POST"]),
     (player_unbind, "/api/mc/admin/players/unbind", ["POST"]),
-    (player_servers, "/api/mc/admin/players/servers", ["POST"]),
     (player_server_remove, "/api/mc/admin/players/server/remove", ["POST"]),
-    (player_online, "/api/mc/admin/players/online", ["GET"]),
 
     (group_list, "/api/mc/admin/groups", ["GET"]),
     (group_update, "/api/mc/admin/groups/update", ["POST"]),

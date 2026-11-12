@@ -63,8 +63,9 @@ from .common import fail, ok
 def proxy_file(pid: str, path: str):
     """原样吐模板包里的文件。
 
-    用 Flask 的 `send_file` 而不是自己读出来 —— 它会带上正确的 MIME、支持
-    `If-Modified-Since`（模板包里的 js/css 都不小，缓存能省不少事）。
+    实现是手写 open+read 把文件字节包进 Response（不走 Flask 的 `send_file`）：
+    Content-Type 要用 `templates.mime_of` 给的字符串 —— 说明见下面写头的注释；
+    缓存策略也在这一个出口自己控制（见 Cache-Control）。
     """
     target = templates.resolve_asset(pid, path)
     if not target:

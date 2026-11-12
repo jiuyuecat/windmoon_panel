@@ -13,7 +13,7 @@ quit_options.json / robot.json 的改名部分），迁移时能直接搬、以�
 """
 
 from .. import db, settings
-from ..ctx import call, server_name, server_options
+from ..ctx import server_options
 from .common import atoi, body, fail, ok, truthy
 
 # 六条消息模板：键名、页面标题、支持的占位符。
@@ -140,51 +140,6 @@ def bind_reset():
     return ok(message="绑定设置已恢复默认")
 
 
-def bind_code():
-    """给「某个玩家 ↔ 某个 QQ」发一张验证码（管理员代发）。
-
-    用途：玩家在群里打不出自己的游戏名（名字带特殊字符 / 大小写总错），
-    或者管理员当面帮人处理。生成的码**带着 QQ 号**，所以玩家可以直接在游戏内
-    `/wm bind <码>` 完成 —— 这条也是游戏内输码唯一的码来源。
-    """
-    from .. import binding
-    payload = body()
-    pid = atoi(payload.get("player_id"), 0, low=0)
-    if not pid:
-        return fail("缺少玩家")
-    player = db.get_player(pid)
-    if player is None:
-        return fail("玩家不存在", 404)
-
-    social_uuid = ""
-    raw = str(payload.get("social") or "").strip()
-    if raw:
-        # 只接 QQ 号（社交账号在平台那边的 id）。面板内部 id 是自增整数，两者都长得
-        # 像数字，混着认迟早绑错人 —— 所以这里只查 QQ 号这一种。
-        acc = db.find_social_account("qq", raw)
-        if acc is None:
-            return fail(f"没找到 QQ「{raw}」，先在「社交账号」页里建一个", 404)
-        social_uuid = str(acc.get("uuid") or "")
-
-    try:
-        row = call(
-            binding.issue_code_for(str(player.get("name") or ""),
-                                   str(player.get("uuid") or ""), "", social_uuid),
-            timeout=10, what="生成验证码")
-    except Exception as e:
-        return fail(f"生成失败：{type(e).__name__}: {e}")
-
-    if not row:
-        return fail("没生成出验证码")
-    code = str(row.get("code") or "")
-    return ok(code=code, minutes=row.get("minutes"),
-              player=player.get("name"),
-              social=social_uuid,
-              message=f"验证码 {code}（{row.get('minutes')} 分钟内有效）"
-                      + ("，让玩家在游戏内输入 /wm bind " + code
-                         if social_uuid else "，让玩家在群里发送：绑定" + code))
-
-
 # ======================================================================
 # 绑定查询
 # ======================================================================
@@ -231,40 +186,6 @@ def bind_query_save():
     return ok(message="绑定查询设置已保存", config=settings.get("bind_query"))
 
 
-def bind_query_do():
-    """在面板上试一次绑定查询：给个 QQ 号或游戏名，看会查到什么。
-
-    这是「绑定查询」页的自检按钮 —— 真的在群里发消息试要切到 QQ，
-    这里走同一份数据，能立刻看出「这个人到底绑没绑」。
-    """
-    payload = body()
-    keyword = str(payload.get("keyword") or "").strip()
-    if not keyword:
-        return fail("请输入 QQ 号或游戏名")
-
-    accounts, players = [], []
-    if keyword.isdigit():
-        acc = db.find_social_account("qq", keyword)
-        if acc:
-            accounts.append(acc)
-            players = db.find_players_of_social("qq", keyword)
-    if not players:
-        matches = db.find_players_by_name(keyword)
-        if matches:
-            players = matches
-            if players[0]["social_account_id"]:
-                acc = db.get_social_account(players[0]["social_account_id"])
-                if acc:
-                    accounts.append(acc)
-
-    for p in players:
-        p["servers"] = [{"id": s, "name": server_name(s) or s}
-                        for s in db.list_player_servers(p["id"])]
-
-    return ok(keyword=keyword, accounts=accounts, players=players,
-              hit=bool(players))
-
-
 # ======================================================================
 # 退群事件
 # ======================================================================
@@ -273,9 +194,14 @@ QUIT_PLACEHOLDERS = "#member_id #names #group_name"
 
 
 def quit_get():
+    # 退群事件配置一次读齐再逐群索引（原来每群调一次 settings.quit_of，
+    # 每次都开一遍 SQLite）。键的合并逻辑与 settings.quit_of 保持一致，
+    # 包括「早期版本裸群号键」的回退。
+    quit_opts = settings.quit_options_all()
     groups = []
     for g in db.list_groups():
-        opt = settings.quit_of(g["group_id"])
+        gid = str(g["group_id"])
+        opt = quit_opts.get(f"qq.{gid}") or quit_opts.get(gid) or {}
         groups.append({
             "group_id": g["group_id"],
             "name": g["name"],
@@ -341,11 +267,9 @@ ROUTES = [
     (bind_get, "/api/mc/admin/bind", ["GET"]),
     (bind_save, "/api/mc/admin/bind/save", ["POST"]),
     (bind_reset, "/api/mc/admin/bind/reset", ["POST"]),
-    (bind_code, "/api/mc/admin/bind/code", ["POST"]),
 
     (bind_query_get, "/api/mc/admin/bind/query", ["GET"]),
     (bind_query_save, "/api/mc/admin/bind/query/save", ["POST"]),
-    (bind_query_do, "/api/mc/admin/bind/query/do", ["POST"]),
 
     (quit_get, "/api/mc/admin/quit", ["GET"]),
     (quit_save, "/api/mc/admin/quit/save", ["POST"]),
