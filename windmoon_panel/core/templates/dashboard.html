@@ -79,6 +79,13 @@
 }
 .res-chart-wrap svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .res-chart-wrap path, .res-chart-wrap line { vector-effect: non-scaling-stroke; }
+/* 时间轴：折线图下面那排「10秒前 / 5秒前 / 实时」——
+   告诉人曲线覆盖的是哪一段时间。三张图共用一套刻度。 */
+.res-time-axis {
+  display: flex; justify-content: space-between; margin-top: -4px;
+  font-size: 11px; color: var(--subtle); font-variant-numeric: tabular-nums;
+}
+.res-time-axis span { flex: none; }
 .res-item[data-chart="cpu"] .res-chart-wrap { --chart-color: var(--chart-cpu); }
 .res-item[data-chart="mem"] .res-chart-wrap { --chart-color: var(--chart-mem); }
 .res-item[data-chart="net"] .res-chart-wrap { --chart-color: var(--chart-net); }
@@ -228,6 +235,7 @@
           <span class="res-val"><b id="res-cpu">–</b></span>
         </div>
         <div class="res-chart-wrap" id="res-cpu-chart" role="img" aria-label="CPU 占用率最近变化"></div>
+        <div class="res-time-axis" id="res-cpu-time"></div>
       </div>
 
       <div class="res-item" data-chart="mem">
@@ -236,6 +244,7 @@
           <span class="res-val"><b id="res-mem">–</b></span>
         </div>
         <div class="res-chart-wrap" id="res-mem-chart" role="img" aria-label="内存占用率最近变化"></div>
+        <div class="res-time-axis" id="res-mem-time"></div>
       </div>
 
       <div class="res-item" data-chart="net">
@@ -244,6 +253,7 @@
           <span class="res-val" style="font-size:14px"><b id="res-net">–</b></span>
         </div>
         <div class="res-chart-wrap" id="res-net-chart" role="img" aria-label="网卡收发速率最近变化"></div>
+        <div class="res-time-axis" id="res-net-time"></div>
       </div>
 
       <div class="res-item">
@@ -319,14 +329,27 @@
     return v >= 1000 ? `（${(v / 1000).toFixed(2)} GHz）` : `（${Math.round(v)} MHz）`;
   }
 
-  const HISTORY = 60;
+  /* 折线图的历史点数 —— 与服务端 main.py 的 SYS_SERIES_LEN 一致。
+     每秒一个点，30 个点 = 30 秒跨度，时间轴标「实时 / 10秒前 / 20秒前 /
+     30秒前」。 */
+  const HISTORY = 30;
   const series = window.__wmSysSeries || (window.__wmSysSeries = {});
   ['cpu', 'mem', 'net'].forEach(k => { if (!Array.isArray(series[k])) series[k] = []; });
 
-  function pushSample(key, value) {
-    const a = series[key];
-    a.push(Math.max(0, Number(value) || 0));
-    if (a.length > HISTORY) a.splice(0, a.length - HISTORY);
+  /* 曲线数据**全部来自服务端**（后台每秒采一次，存在服务端的内存里）。
+     前端不再自己采样 —— 两边都采会互相错位（服务端的 cpu_percent 是
+     「距上次采样以来的平均」，前端再插一个点就把节奏打乱了）。
+
+     serverSeries 已经铺好时不再重复铺；否则（面板刚启动、服务端还没攒够点）
+     用服务端的 series 初始化一次，之后每次轮询都用服务端那份覆盖。 */
+  function applyServerSeries(data) {
+    const src = (data && data.series) || null;
+    if (!src) return false;
+    ['cpu', 'mem', 'net'].forEach(k => {
+      const arr = src[k];
+      if (Array.isArray(arr)) series[k] = arr.slice(-HISTORY);
+    });
+    return true;
   }
 
   function niceMax(v) {
@@ -387,6 +410,40 @@
         ' stroke-linejoin="round" stroke-linecap="round"></path>' +
       '</svg>'
       : '';
+  }
+
+  /* 时间轴：图上每个点对应的时刻。图最右是刚才，最左是 30 秒前。
+
+     服务端每秒采一个点，曲线固定 30 个点，横轴跨度就是 30 秒 —— 标
+     「实时 / 10秒前 / 20秒前 / 30秒前」四个刻度，正好一一对应。
+     点不够时（面板刚起来）按实际点数算跨度，标注跟着少。 */
+  function drawTimeAxis(d) {
+    const n = series.cpu.length;
+    const boxes = ['res-cpu', 'res-mem', 'res-net'];
+    if (!n) {
+      boxes.forEach(b => {
+        const el = document.getElementById(b + '-time');
+        if (el) el.innerHTML = '';
+      });
+      return;
+    }
+    /* 采样间隔：服务端每秒一个点。跨度按「点的个数」算而不是「间隔个数」
+       —— 30 个点覆盖的是 0~30 秒这一段（第一个点是 30 秒前那个），
+       标注才能是整齐的 30/20/10 秒前。 */
+    const step = 1;
+    const span = Math.max(1, n * step);   // 曲线覆盖的总秒数
+    /* 刻度：最右「实时」，往左每 10 秒一个 —— 跨度不足 30 秒时只标得出
+       实际覆盖的那些（10秒前 / 实时），不硬凑。 */
+    const marks = [];
+    for (let v = span; v > 0; v -= 10) marks.push(v);
+    marks.push(0);
+    const labels = marks.map(v => v === 0 ? '实时' : v + '秒前');
+
+    boxes.forEach(b => {
+      const el = document.getElementById(b + '-time');
+      if (!el) return;
+      el.innerHTML = labels.map(l => '<span>' + WM.esc(l) + '</span>').join('');
+    });
   }
 
   function writeIfChanged(el, value) {
@@ -476,29 +533,34 @@
 
       applyChartConfig(d.charts || [], body);
 
+      /* 曲线：先铺服务端的整段历史，再画三张图。
+         换了网卡就清掉网卡那条线（历史速率跟新网卡没关系）。 */
+      if (d.net && window.__wmNetIface !== d.net.interface) {
+        window.__wmNetIface = d.net.interface;
+        series.net.length = 0;
+      }
+      applyServerSeries(d);
+
       const cpu = Math.round(d.cpu_percent || 0);
       setText('res-cpu', cpu + '%' + cpuFreqText(d.cpu_freq_mhz));
-      pushSample('cpu', cpu); drawChart('res-cpu-chart', 'cpu');
+      drawChart('res-cpu-chart', 'cpu');
 
       const memPct = Math.round(d.memory_percent || 0);
       setText('res-mem', WM.fmtBytes(d.memory_used) + ' / ' + WM.fmtBytes(d.memory_total) + `（${memPct}%）`);
-      pushSample('mem', memPct); drawChart('res-mem-chart', 'mem');
+      drawChart('res-mem-chart', 'mem');
 
       const net = d.net;
       if (net) {
-        if (window.__wmNetIface !== net.interface) {
-          window.__wmNetIface = net.interface;
-          series.net.length = 0;
-        }
         setText('res-net-name', net.interface);
         setText('res-net', '发送：' + bps(net.sent_speed) + '  |  接收：' + bps(net.recv_speed));
-        pushSample('net', (Number(net.sent_speed) || 0) + (Number(net.recv_speed) || 0));
       } else {
         setText('res-net-name', '');
         setText('res-net', '没有可用网卡');
-        pushSample('net', 0);
       }
       drawChart('res-net-chart', 'net');
+
+      /* 时间轴：图上每个点对应的时刻（最右是刚才，最左是 N 秒前） */
+      drawTimeAxis(d);
 
       renderDisks(visibleDisks(d.disks || [], d.disks_hidden || []));
 

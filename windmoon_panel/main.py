@@ -747,6 +747,91 @@ def _kernel_version() -> str:
 # 键是网卡名，值是 (采样时刻, 累计发送, 累计接收)。
 _NET_LAST = {}
 
+# ---- 系统资源折线图的后台采样 ----
+#
+# 折线图要画「最近 60 个点」（= 前端 dashboard.html 的 HISTORY），这些点原来
+# 全存在**浏览器**里 —— 一刷新页面就清零，图从空白重新画。用户看到的就是
+# 「每次刷新都要重新等一会儿才有曲线」。
+#
+# 现在改成：面板启动时起一个后台任务按固定节奏采样，采样结果存在**服务端**
+# 内存里（三个 deque，各留 60 个点，几 KB），`/api/system` 一起返回。前端
+# 拿到就画，接着新数据往后滚 —— 刷新页面不用从头再来。
+#
+# 纯内存、不落盘、不读任何历史文件：面板刚启动时曲线是空的（本来就没数据），
+# 重启后又从零开始。
+#
+# 为什么必须由后台固定节奏采样：`psutil.cpu_percent(interval=None)` 取的是
+# 「距上次调用以来的平均占用」，谁调用它就等于把计时器的起点推后 —— 如果让
+# 前端请求来采样，每次刷新页面都会把平均值重置，前端自己轮询还会互相干扰。
+# 固定节奏后台采，值才连续。
+
+#: 采样点数，与前端 dashboard.html 的 HISTORY 一致（不多留，显示不了那么多）。
+#: 每秒一个点，30 个点 = 30 秒跨度 —— 折线图的时间轴标「实时 / 10秒前 /
+#: 20秒前 / 30秒前」四个刻度，正好覆盖这一段。
+SYS_SERIES_LEN = 30
+
+#: 三条曲线各自的采样队列：cpu（百分比）、mem（百分比）、net（收发合计 字节/秒）
+_SYS_SERIES = {
+    'cpu': deque(maxlen=SYS_SERIES_LEN),
+    'mem': deque(maxlen=SYS_SERIES_LEN),
+    'net': deque(maxlen=SYS_SERIES_LEN),
+}
+
+#: 最近一次采样的完整结果（数字部分给「系统资源」卡显示，曲线部分在上面三条队列里）
+_SYS_LATEST = {}
+
+
+def _sample_system():
+    """采一次系统资源，填进队列。返回这一次的完整采样。
+
+    由后台任务按固定节奏调用。`psutil` 读的都是内核里的现成计数，很轻。
+    """
+    mem = psutil.virtual_memory()
+    cpu_percent = psutil.cpu_percent(interval=None)
+
+    # 网卡：沿用仪表盘的选择逻辑（配置里指定的那块，或流量最大的那块）
+    panel_cfg = get_panel_config()
+    interfaces = _net_interfaces()
+    iface = _pick_interface(
+        interfaces, str(panel_cfg.get('dashboard_net_interface') or '').strip())
+    if iface:
+        sent, recv = _net_speed(iface)
+        net = {
+            'interface': iface['name'],
+            'sent_speed': round(sent, 1),
+            'recv_speed': round(recv, 1),
+            'sent_total': iface['sent_total'],
+            'recv_total': iface['recv_total'],
+        }
+    else:
+        net = None
+
+    sample = {
+        'cpu_percent': cpu_percent,
+        'memory_total': mem.total,
+        'memory_used': mem.used,
+        'memory_percent': mem.percent,
+        'net': net,
+    }
+
+    _SYS_SERIES['cpu'].append(float(cpu_percent or 0.0))
+    _SYS_SERIES['mem'].append(float(mem.percent or 0.0))
+    _SYS_SERIES['net'].append(
+        float((net['sent_speed'] if net else 0) + (net['recv_speed'] if net else 0)))
+    _SYS_LATEST.clear()
+    _SYS_LATEST.update(sample)
+    return sample
+
+
+def _system_series():
+    """三条曲线的历史采样，给前端画折线图。"""
+    return {
+        'cpu': list(_SYS_SERIES['cpu']),
+        'mem': list(_SYS_SERIES['mem']),
+        'net': list(_SYS_SERIES['net']),
+    }
+
+
 # 虚拟网卡不进下拉框：服务器上装了 docker 会凭空多出 docker0 / veth* / br-*，
 # 列在「切换仪表盘网卡」里纯属噪声。tun / tap / wg 有可能是用户真在用的 VPN 口，
 # 留着。注意 `lo` 只按**全名**匹配 —— 老 Windows 的网卡叫 "Local Area Connection"，
@@ -878,11 +963,21 @@ def api_system():
     （CPU / 内存 / 磁盘几个数就完事）；本函数是仪表盘专用的大合集 —— 系统信息
     （系统名 / 内核 / CPU 型号）、逐盘清单、网速采样、面板自己的名字版本、
     mc_console 数据简报都在这里，一次请求把仪表盘要画的东西带全。
-    两边 cpu_percent 都用 `interval=None`（不阻塞，取「距上次调用以来的平均
-    占用」，首次调用返回 0.0，之后再问就是正常值）。
+
+    **CPU / 内存 / 网速的数值来自后台采样**（`_sample_system`，每秒一次），
+    本函数只读不采 —— 采样节奏必须固定，否则 `psutil.cpu_percent(interval=None)`
+    的「距上次调用以来的平均」会被请求打乱，前端自己轮询还会互相干扰。
+    顺带把三条曲线的历史采样一起返回，前端刷新页面不用从零开始画折线图。
     """
     try:
-        mem = psutil.virtual_memory()
+        # 后台还没采到第一次（面板刚起来的瞬间）就现采一次，省得显示一片空。
+        latest = _SYS_LATEST or _sample_system()
+        mem_used = latest.get('memory_used')
+        mem_total = latest.get('memory_total')
+        mem_percent = latest.get('memory_percent')
+        net = latest.get('net')
+        cpu_percent = latest.get('cpu_percent')
+
         try:
             uptime = int(time.time() - psutil.boot_time())
         except Exception:
@@ -902,20 +997,6 @@ def api_system():
 
         # 面板配置只读一次：刷新间隔和「看哪块网卡」都在里面，别为了两个键读两遍文件。
         panel_cfg = get_panel_config()
-        interfaces = _net_interfaces()
-        iface = _pick_interface(
-            interfaces, str(panel_cfg.get('dashboard_net_interface') or '').strip())
-        if iface:
-            sent, recv = _net_speed(iface)
-            net = {
-                'interface': iface['name'],
-                'sent_speed': round(sent, 1),
-                'recv_speed': round(recv, 1),
-                'sent_total': iface['sent_total'],
-                'recv_total': iface['recv_total'],
-            }
-        else:
-            net = None
 
         body = {
             'success': True,
@@ -926,12 +1007,12 @@ def api_system():
             'cpu_model': _cpu_model(),
             'python_version': platform.python_version(),
             'cpu_count': psutil.cpu_count(logical=True),
-            'cpu_percent': psutil.cpu_percent(interval=None),
+            'cpu_percent': cpu_percent,
             'cpu_freq_mhz': cpu_freq,
             'load_avg': round(load[0], 2) if load else None,
-            'memory_total': mem.total,
-            'memory_used': mem.used,
-            'memory_percent': mem.percent,
+            'memory_total': mem_total,
+            'memory_used': mem_used,
+            'memory_percent': mem_percent,
             # 磁盘不再折线图显示，所以这里给的是「每块盘一行」的清单而不是单个根分区
             'disks': _disk_list(),
             # 这几块盘里哪些**不显示**（「系统设置 → 仪表盘磁盘」勾的）。空 = 全显示。
@@ -940,6 +1021,10 @@ def api_system():
             # 三条曲线的顺序 / 开关 / 颜色。仪表盘每次轮询都照它排一遍 DOM，
             # 所以在「系统设置」里改完，不用刷新页面就能看到。
             'charts': panel_cfg.get('dashboard_charts') or [],
+            # 三条曲线的历史采样（CPU% / 内存% / 网速收发合计 字节每秒）。
+            # 服务端后台每秒采一次，留在内存里；前端刷新页面时直接拿这段历史
+            # 把折线图铺上，不用从空白重新画。
+            'series': _system_series(),
             # 网速（字节/秒）与网卡 —— 折线图画的是收发合计，文字给发送 / 接收两个数
             'net': net,
             'uptime': uptime,
@@ -1504,6 +1589,18 @@ class MainApplication:
         except Exception as e:
             log.error(f"系统级异步运行时启动失败（面板继续运行，插件将无法使用"
                       f"定时任务与 QQ 功能）: {type(e).__name__}: {e}")
+
+        # ---- 系统资源后台采样 ----
+        # 每秒采一次 CPU / 内存 / 网速，留在服务端内存里（60 个点）。
+        # 仪表盘的折线图从这段历史取数，刷新页面不用从空白重新画。
+        # 采样失败只记日志、不影响面板 —— 采不到数最多是曲线空着。
+        if self.runtime is not None and self.runtime.started:
+            try:
+                self.runtime.schedule_every(
+                    1.0, _sample_system, name="系统资源采样", run_immediately=True)
+            except Exception as e:
+                log.error(f"系统资源采样启动失败（仪表盘曲线将为空）: "
+                          f"{type(e).__name__}: {e}")
 
         # ---- 系统级图片渲染服务 ----
         # 全插件共用一份：找浏览器、起无头进程、等渲染、截图、收尾都是同一件事，
