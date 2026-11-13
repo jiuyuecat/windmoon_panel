@@ -17,6 +17,7 @@ import sys
 import json
 import time
 import gzip
+import socket
 import threading
 from collections import deque
 from functools import wraps, lru_cache
@@ -1646,6 +1647,37 @@ def assignable_plugins() -> list:
 # WSGI 启动辅助
 # =====================================================================
 
+class _NoDelayHandler(pywsgi.WSGIHandler):
+    """关掉 Nagle 算法（TCP_NODELAY）。
+
+    **为什么必须关**：gevent 的 `WSGIHandler._write_with_headers()` 是分两次
+    `sendall` 写的 —— 先发响应头，再发 body：
+
+        self._sendall(towrite)   # HTTP 头
+        self._write(data)        # 响应体
+
+    第一个包（头）发出去后，Nagle 算法会等对端的 ACK 才允许发第二个小包
+    （「攒够一个大包再发」）。内网/本机 ACK 快到看不见；**跨公网就是每请求
+    多出 40~70ms**。实测你那台服务器上一个 480 字节的 svg：
+    TTFB 25~47ms，但 total 80~115ms —— 中间那 60ms 就是卡在这里。
+
+    面板是 AJAX 单页应用，一次切页十几个小请求，每个都多付 60ms，叠起来就是
+    「一直感觉挺慢，而且缓存命中也没变快」—— 因为慢的是连接层，跟数据算得快
+    不快没关系。
+
+    gevent 只在自己的 `backdoor.py` 里设了 NODELAY，`pywsgi` 没设；官方也没
+    提供开关，所以只能自己挂一个 handler_class。
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        try:
+            self.socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except Exception:
+            # 设不上就退回原来的行为（只是慢一点，功能不受影响）
+            pass
+
+
 def wsgi_run(host="0.0.0.0", port=56789, app=None, after_listen=None):
     """
     启动 WSGI 服务器。
@@ -1675,7 +1707,9 @@ def wsgi_run(host="0.0.0.0", port=56789, app=None, after_listen=None):
     else:
         access_log = _NullLog()
         error_log = _FilteredErrorLog()
-    server = pywsgi.WSGIServer((host, int(port)), app, log=access_log, error_log=error_log)
+    server = pywsgi.WSGIServer((host, int(port)), app, log=access_log,
+                               error_log=error_log,
+                               handler_class=_NoDelayHandler)
     if after_listen is not None:
         try:
             after_listen()
