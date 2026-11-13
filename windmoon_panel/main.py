@@ -16,6 +16,7 @@ import re
 import sys
 import json
 import time
+import gzip
 import threading
 from collections import deque
 from functools import wraps, lru_cache
@@ -130,6 +131,70 @@ app_state = AppState()
 app = flask.Flask(__name__, static_folder="core/static", static_url_path="/static",
                   template_folder="core/templates")
 app.secret_key = os.urandom(64)
+
+
+# ---- gzip 压缩（响应体） ----
+# 面板是 AJAX 单页应用：切一次页要拉 70~110KB 的页面片段（每页内联一份 SC 图表
+# 库 + STATS_CSS），性能页的数据接口还有 109KB 的曲线 JSON。这些内容 gzip 后
+# 只剩 10~30KB。本机走 loopback 看不出差别，**远程访问差别很大**（面板常挂在
+# 公网/内网另一端）。
+#
+# 为什么不用现成的中间件：gevent 的 pywsgi 没有 compression 参数，flask-compress
+# 是多一个依赖。这里就三十行，只做三件事：认 Accept-Encoding、按类型判断该不该
+# 压、够大才压。已压缩的格式（png/jpg/woff/zip）跳过，重复压只会白烧 CPU。
+_GZIP_TYPES = (
+    "text/", "application/json", "application/javascript",
+    "application/xml", "image/svg+xml",
+)
+_GZIP_MIN = 1024        # 小于这个就别压了，gzip 头本身 + 抖动不值
+_GZIP_MAX = 4 * 1024 * 1024     # 再大的一次性压会明显卡住请求，跳过
+
+
+@app.after_request
+def _gzip_response(resp):
+    """按 Accept-Encoding 给文本类响应加 gzip。
+
+    只处理：状态码 200、没有 Content-Encoding、Content-Type 在可压缩白名单里
+    的响应。304 之类的空 body 响应直接跳过（没有内容可压）。静态文件
+    （css / js / svg）也走这里 —— 它们只占首次加载，压完靠 `?v=` 缓存住。
+    """
+    try:
+        if resp.status_code != 200:
+            return resp
+        if resp.headers.get("Content-Encoding"):
+            return resp
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        if not any(t in ctype for t in _GZIP_TYPES):
+            return resp
+        accept = (request.headers.get("Accept-Encoding") or "").lower()
+        if "gzip" not in accept:
+            return resp
+        # 静态文件（css / js / svg）是 direct_passthrough：响应体是文件句柄，
+        # `get_data()` 会直接抛错（下面被吞掉，表现就是「静态资源没压」）。
+        # 这里把它关掉、让 Flask 把文件读进内存再压 —— 只影响这一条响应对象，
+        # 文件最大几十 KB，读完就压，代价可以忽略。
+        if resp.direct_passthrough:
+            resp.direct_passthrough = False
+        data = resp.get_data()
+        if len(data) < _GZIP_MIN or len(data) > _GZIP_MAX:
+            return resp
+        packed = gzip.compress(data, 6)
+        # 压不小（比如本来就是高熵的小 JSON）就别换，省得客户端多做一次解压
+        if len(packed) >= len(data) * 0.9:
+            return resp
+        resp.set_data(packed)
+        resp.headers["Content-Encoding"] = "gzip"
+        resp.headers["Content-Length"] = str(len(packed))
+        # Vary 必须带上：中间有缓存/代理时不加会把压缩版发给不支持的客户端
+        vary = resp.headers.get("Vary")
+        if not vary:
+            resp.headers["Vary"] = "Accept-Encoding"
+        elif "accept-encoding" not in vary.lower():
+            resp.headers["Vary"] = vary + ", Accept-Encoding"
+        return resp
+    except Exception:
+        # 压缩是纯优化，任何意外都退回原响应 —— 绝不能让页面因为压缩 500
+        return resp
 
 
 def _static_ver(rel_path: str) -> str:
@@ -314,6 +379,44 @@ class _FilteredErrorLog:
             self._stream.flush()
         except Exception:
             pass
+
+
+# ---- 客户端断开导致的 Broken pipe：静音 ----
+# 面板是单页应用：切页、关标签、刷新、或者「新请求顶掉还在跑的旧请求」时，
+# 浏览器会主动 abort 在途连接。服务器这边算完了往已关闭的 socket 写，就抛
+# BrokenPipeError / ConnectionResetError —— 这是所有 Web 服务器都会遇到的
+# 常态，不是面板的错。
+#
+# **它不走 error_log**：异常从 pywsgi 的 handle() 逃出 greenlet 后，gevent 走
+# 的是 hub.handle_error → hub.print_exception，直接写 sys.stderr。所以上面
+# 那个 _FilteredErrorLog 拦不到它，只能在 hub 这一层拦。
+#
+# 只吞「连接级」错误（断连 / 重置 / 对端不读），其余异常原样交给默认处理 ——
+# 真出问题时该看到的堆栈一条都不会少。
+_CONN_NOISE = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
+
+
+def _install_quiet_disconnect():
+    """把 hub 的异常上报包一层：连接级错误静音，其他照旧打印。"""
+    try:
+        from gevent.hub import get_hub
+        hub = get_hub()
+        original = hub.handle_error
+        if getattr(original, "_wm_quiet", False):
+            return
+
+        def handle_error(context, type_, value, tb):
+            if isinstance(value, _CONN_NOISE):
+                return
+            return original(context, type_, value, tb)
+
+        handle_error._wm_quiet = True
+        # hub.handle_error 是个方法，实例属性会遮住它（gevent 文档明确支持
+        # 这种覆盖写法，签名保持一致即可）
+        hub.handle_error = handle_error
+    except Exception as e:
+        # 装不上不影响功能，只是断连时控制台会多几行噪音
+        log.debug(f"静音断连错误失败（不影响运行）: {type(e).__name__}: {e}")
 
 
 if LOG_FILE_ENABLED:
@@ -1553,6 +1656,10 @@ def wsgi_run(host="0.0.0.0", port=56789, app=None, after_listen=None):
     """
     if not app:
         raise Exception("错误: Flask 实例传参错误")
+    # 客户端断开（切页 / 关标签 / 请求被顶掉）时的 BrokenPipeError 静音，
+    # 见 _install_quiet_disconnect 上方的说明。放在这里而不是模块顶层：
+    # 要到真正开始服务才有意义，且能确保 hub 已就绪。
+    _install_quiet_disconnect()
     # pywsgi 的访问日志（每个请求一行「GET /... 200」）是直接往 log 里 write 的，
     # 不走 logging 系统 —— 面板是 AJAX 单页应用，切一次页十几个请求、仪表盘每秒
     # 轮询一次，控制台全被它刷屏。平时指向垃圾桶；日志级别调成 DEBUG 排查问题时

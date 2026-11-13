@@ -64,14 +64,31 @@ def _server_names() -> Dict[str, str]:
     return {str(s.get("id")): str(s.get("name") or s.get("id")) for s in _servers()}
 
 
-def _online_map() -> Dict[str, bool]:
-    """按最后一条分钟指标判断在线（3 分钟内有数据就算在线）。"""
+def _online_map(sids: Optional[Sequence[str]] = None) -> Dict[str, bool]:
+    """按最后一条分钟指标判断在线（3 分钟内有数据就算在线）。
+
+    一台服一条 `MAX(minute)`，但**共用一条连接**：走的是
+    `sqlite_autoindex_server_metric_1(server_id, minute)` 的覆盖索引，
+    单条 0.02ms；原来每台服各开一次连接（`sqlite3.connect` + 关连接
+    加起来 0.1ms 量级），四台服就是四次建连的固定开销。
+
+    别改成 `GROUP BY server_id` 一次查完 —— 那个要扫全表 5 万行，
+    本机实测 2.3ms，比四条索引查询（合计 0.08ms）慢三十倍。
+
+    `sids` 传了就用它，不传才现读服务器清单（调用方已经读过时别读第二遍）。
+    """
     now = stats.now()
     out: Dict[str, bool] = {}
-    for sid in _server_names():
-        row = _one("SELECT MAX(minute) AS m FROM server_metric WHERE server_id=?", (sid,))
-        last = int((row or {}).get("m") or 0)
-        out[sid] = bool(last and now - last <= STALE_GAP)
+    if sids is None:
+        sids = list(_server_names())
+    if not sids:
+        return out
+    with stats.connect() as conn:
+        for sid in sids:
+            row = conn.execute("SELECT MAX(minute) AS m FROM server_metric"
+                               " WHERE server_id=?", (sid,)).fetchone()
+            last = int((row["m"] if row else 0) or 0)
+            out[str(sid)] = bool(last and now - last <= STALE_GAP)
     return out
 
 
@@ -143,7 +160,24 @@ def _series(sids: Sequence[str], since: int, until: int,
 
     players_col 透传给 `stats.metric_series`（小时/天表可选 players_avg /
     players_max）。求和对两种口径都成立：各服的人加起来就是全服的人。
+
+    **单服走直通**：性能页只允许选一台服，这时「合并」等于把每个字段的平均值
+    算一遍自己（`_avg([v])`），720 点 × 8 个字段 = 5760 次 `_avg` 调用、
+    每次还要建一个临时 list。本机实测这一项在 24 小时档占接口耗时的一大半
+    （45ms 里 30ms 花在这里）。单服直接按行输出、只补一次 round，语义完全
+    一致（`_avg` 的 round(x, 3) 对单值就是同一个数）。
     """
+    if len(sids) == 1:
+        rows = stats.metric_series(sids[0], since, until, bucket, players_col) or []
+        return [
+            {
+                "ts": int(r.get("ts") or 0),
+                "players": int(r.get("players") or 0),
+                **{k: (None if r.get(k) is None else round(float(r[k]), 3))
+                   for k in SERIES_AVG_KEYS},
+            }
+            for r in rows
+        ]
     acc: Dict[int, Dict[str, Any]] = {}
     for sid in sids:
         for row in stats.metric_series(sid, since, until, bucket, players_col) or []:
@@ -199,6 +233,25 @@ def _downtime(sids: Sequence[str], since: int, until: int) -> Optional[int]:
     if not sids or _sample_count(sids, since, until) < 2:
         return None
     return sum(int(stats.downtime(sid, since, until) or 0) for sid in sids)
+
+
+# 「近 7 天停机时长」单独缓一下：它不随区间变，但实时档每 5 秒轮询都要它，
+# 而算一次要扫 7 天的分钟表（每台服约 1 万个点）。停机时长按分钟计，
+# 60 秒内不变 —— 用比主缓存更长的 TTL，轮询基本都命中。
+_DOWNTIME_CACHE: Dict[str, Tuple[float, Optional[int]]] = {}
+_DOWNTIME_TTL = 60.0
+
+
+def _downtime_7d_cached(sids: Sequence[str], now: int) -> Optional[int]:
+    key = ",".join(sorted(sids))
+    hit = _DOWNTIME_CACHE.get(key)
+    if hit and now - hit[0] <= _DOWNTIME_TTL:
+        return hit[1]
+    value = _downtime(sids, now - 7 * 86400, now)
+    if len(_DOWNTIME_CACHE) >= 32:      # 服务器换过/删过会留下旧 key，别攒
+        _DOWNTIME_CACHE.clear()
+    _DOWNTIME_CACHE[key] = (now, value)
+    return value
 
 
 def _latest(sids: Sequence[str]) -> Dict[str, Any]:
@@ -388,9 +441,12 @@ def _index_lookup(plays: Dict[str, List[int]]) -> Callable[[str], float]:
 
 def api_meta():
     """服务器清单 + 数据起点 + 地理库状态。"""
-    online = _online_map()
+    # 服务器清单只读一次：`_online_map()` 内部也要它，原来两边各读一遍
+    # （每次都是一次 SQLite 建连 + JSON 解析）。
+    servers_raw = _servers()
+    online = _online_map([str(s.get("id")) for s in servers_raw])
     servers = []
-    for s in _servers():
+    for s in servers_raw:
         sid = str(s.get("id"))
         servers.append({"id": sid, "name": s.get("name") or sid,
                         "online": bool(online.get(sid))})
@@ -1081,19 +1137,28 @@ def api_players():
 def api_performance():
     sids, _server = _selected()
     since, until, range_name = _range_arg("24h")
-    latest = _latest(sids)
     # 实时档前端每几秒拉一次；30 天 / 7 天 / 24 小时那三档汇总不必跟着重算，
     # 首屏已经画过，轮询带 lite=1 只取曲线和当前状态。
     lite = (request.args.get("lite") or "").strip() in ("1", "true", "yes")
+    # 缓存只给「不轮询」的那几档用（实时档 5 秒一轮，缓存 30 秒会把「实时」冻住）。
+    # 这一页一次要扫 24 小时的分钟表（720 点）+ 近 7 天停机时长，本机实测
+    # 45ms、响应 109KB；重复点进同一档没有理由重算 —— 指标表一分钟一行，
+    # 30 秒内数字本来就不会变。
+    ck = _cache_key("performance")
+    if range_name != "realtime" and not lite:
+        cached = _cache_get(ck)
+        if cached is not None:
+            return ok(**cached)
+    latest = _latest(sids)
     now = stats.now()
-    return ok(
+    payload = dict(
         range=range_name,
         series=_thin(_series(sids, since, until)),
         now={
             "uptime": latest.get("uptime") or 0,
             # 近 7 天的停机时长（固定 7 天，不随区间变）：实时轮询也带着，
             # 「当前状态」那片数字要显示它。
-            "downtime_7d": _downtime(sids, now - 7 * 86400, now),
+            "downtime_7d": _downtime_7d_cached(sids, now),
             "online": 0 if latest.get("stale") else latest.get("players") or 0,
             "max_players": latest.get("max_players") or 0,
             "tps": latest.get("tps"),
@@ -1110,6 +1175,9 @@ def api_performance():
             "stale": bool(latest.get("stale")),
         },
     )
+    if range_name != "realtime" and not lite:
+        _cache_put(ck, payload)
+    return ok(**payload)
 
 
 # ======================================================================
