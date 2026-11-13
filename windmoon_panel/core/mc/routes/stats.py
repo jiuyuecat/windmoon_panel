@@ -484,7 +484,44 @@ def _overview_numbers(sids: Sequence[str], since: int, until: int,
     }
 
 
+# ---------------- 短 TTL 缓存 ----------------
+# 统计接口每个请求都同步扫会话表（/overview 本机实测 ~120ms、/activity ~50ms，
+# gevent 串行下多请求耗时叠加）。这类「报表」数字 30 秒内不变不影响使用 ——
+# 页面又没有自动轮询，数字本来就只在刷新时更新。缓存 30 秒，二次访问直接命中。
+# key 用原始 query string（server / compare 的全组合）；服务器数量有限，条数到
+# 不了上限，上限只是防奇怪参数堆积的保险。
+
+_STATS_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_STATS_CACHE_TTL = 30.0
+_STATS_CACHE_MAX = 64
+
+
+def _cache_key(prefix: str) -> str:
+    return prefix + "?" + (request.query_string or b"").decode("latin-1")
+
+
+def _cache_get(key: str) -> Optional[Dict[str, Any]]:
+    hit = _STATS_CACHE.get(key)
+    if not hit:
+        return None
+    ts, data = hit
+    if stats.now() - ts > _STATS_CACHE_TTL:
+        _STATS_CACHE.pop(key, None)
+        return None
+    return data
+
+
+def _cache_put(key: str, data: Dict[str, Any]) -> None:
+    if len(_STATS_CACHE) >= _STATS_CACHE_MAX:
+        _STATS_CACHE.clear()
+    _STATS_CACHE[key] = (stats.now(), data)
+
+
 def api_overview():
+    ck = _cache_key("overview")
+    cached = _cache_get(ck)
+    if cached is not None:
+        return ok(**cached)
     sids, _server = _selected()
     # 统计区间选择器已删：这一页所有窗口统一「近 7 天」，趋势图固定按天分桶
     # （小时粒度是配 12h/24h 短区间用的，区间没了它也没了）。
@@ -506,7 +543,10 @@ def api_overview():
     # 这里直接调 _players_base_data —— 它算的都是「截至现在」的全量口径，放
     # 一起算省得前端再发一次请求。
     base = _players_base_data(sids, plays=plays, index_of=index_of)
-    return ok(
+    # 活跃概况表的数据一并算进来（compare 固定 7 天 —— 页面打开时的初始档）：
+    # 前端打开本页从「三趟请求（meta + overview + activity）」变成两趟，而且
+    # 当前期窗口跟 facts7 是同一段会话，_activity_data 直接复用不再重扫。
+    data = dict(
         series=[{"ts": p["ts"], "players": p["players"]} for p in _thin(trend)],
         last7=_last7(sids, facts7, since7, now7),
         numbers=_overview_numbers(sids, since7, now7, _latest(sids),
@@ -515,16 +555,25 @@ def api_overview():
         trends=base.get("trends"),
         insights=base.get("insights"),
         groups=base.get("groups"),
+        activity=_activity_data(sids, "7", now=now7, facts7=facts7),
     )
+    _cache_put(ck, data)
+    return ok(**data)
 
 
 # ======================================================================
 # /activity
 # ======================================================================
 
-def _activity_block_at(sids: Sequence[str], since: int, until: int) -> Dict[str, Any]:
-    """指定窗口的活跃概况数据（到 now 为止的一段用 _activity_block 包装）。"""
-    facts = _session_facts(sids, since, until)
+def _activity_block_at(sids: Sequence[str], since: int, until: int,
+                       facts: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """指定窗口的活跃概况数据（到 now 为止的一段用 _activity_block 包装）。
+
+    `facts` 传调用方已经扫好的同窗口会话事实就不再重扫 —— /overview 的
+    7 天窗口（facts7）与 compare=7 的当前期是同一段，复用省一次全表扫。
+    """
+    if facts is None:
+        facts = _session_facts(sids, since, until)
     days = max(1.0, (until - since) / 86400.0)
     return {
         "unique_players": facts["unique_players"],
@@ -567,34 +616,56 @@ def _activity_delta(cur: Dict[str, Any], prev: Dict[str, Any],
     return {"cur": c, "prev": p, "delta": delta, "delta_pct": pct}
 
 
-def api_activity():
-    sids, _server = _selected()
-    # 「每日游戏时长」卡删了，「近 7 天对比前 7 天」卡并进活跃概况表 ——
-    # 这个接口现在给活跃概况表的三块固定口径 + 一列变化。
-    #
-    # compare = 对比前 N 天（1 / 3 / 7，默认 7）。当前期取「近 N 天」，
-    # 对比期取紧挨着的上一个 N 天 —— 两个窗口等长，累计值才可比。
-    cmp_key = (request.args.get("compare") or "7").strip()
+def _activity_data(sids: Sequence[str], cmp_key: str,
+                   now: Optional[int] = None,
+                   facts7: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """活跃概况表的全部数据（/activity 与 /overview 的合并响应共用）。
+
+    compare = 对比前 N 天（1 / 3 / 7，默认 7）。当前期取「近 N 天」，
+    对比期取紧挨着的上一个 N 天 —— 两个窗口等长，累计值才可比。
+
+    「7 天」块与 compare=7 时的当前期是同一个窗口，只算一次；调用方（/overview）
+    把它已扫好的 7 天会话事实传进来，当前期连表都不用再扫。
+    """
     cmp_days = COMPARE_DAYS.get(cmp_key, 7)
-    now = stats.now()
+    now = stats.now() if now is None else now
     span = cmp_days * 86400
-    cur = _activity_block_at(sids, now - span, now)
-    # 对比期：紧挨着的上一个等长窗口 —— [now-2span, now-span]。
-    # （原来这里写成 _activity_block_at(sids, now - span, now - span)，起点终点
-    #   一样，窗口宽度为 0 —— 对比期恒为 0，变化列永远显示成「+全部」。）
-    prev = _activity_block_at(sids, now - 2 * span, now - span)
+    # 30 天 / 7 天 / 24 小时三块固定口径。compare=7 时当前期就是 7 天块，
+    # 算一次两处用；有 facts7 就连这次扫表也省掉。
+    if cmp_days == 7:
+        block7 = _activity_block_at(sids, now - span, now, facts=facts7)
+        cur = block7
+    else:
+        block7 = _activity_block(sids, 7 * 86400)
+        cur = _activity_block_at(sids, now - span, now)
     numbers = {
         "30d": _activity_block(sids, 30 * 86400),
-        "7d": _activity_block(sids, 7 * 86400),
+        "7d": block7,
         "24h": _activity_block(sids, 86400),
     }
-    return ok(
-        compare=cmp_key,
-        compare_days=cmp_days,
-        numbers=numbers,
-        compare_block=cur,
-        prev_block=prev,
-    )
+    # 对比期：紧挨着的上一个等长窗口 —— [now-2span, now-span]。
+    # （3.13.5 之前这里写成 _activity_block_at(sids, now - span, now - span)，
+    #   起点终点一样，窗口宽度为 0 —— 对比期恒为 0，变化列显示成「+全部」。）
+    prev = _activity_block_at(sids, now - 2 * span, now - span)
+    return {
+        "compare": cmp_key,
+        "compare_days": cmp_days,
+        "numbers": numbers,
+        "compare_block": cur,
+        "prev_block": prev,
+    }
+
+
+def api_activity():
+    ck = _cache_key("activity")
+    cached = _cache_get(ck)
+    if cached is not None:
+        return ok(**cached)
+    sids, _server = _selected()
+    cmp_key = (request.args.get("compare") or "7").strip()
+    data = _activity_data(sids, cmp_key)
+    _cache_put(ck, data)
+    return ok(**data)
 
 
 # ======================================================================

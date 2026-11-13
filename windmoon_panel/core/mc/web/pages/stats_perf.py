@@ -32,7 +32,7 @@
 
 from ..kit import JS_KIT, card, head, seg
 from ..stats_kit import STATS_CSS, STATS_JS
-from .skeleton import SKELETON_CSS, skel_brief, skel_lines
+from .skeleton import skel_brief, skel_lines
 from .stats_common import common_js
 
 _JS = r'''
@@ -363,5 +363,5 @@ def get_html() -> str:
 
     # 3) 三档区间汇总表
 
-    return '<div id="mc-root"><style>%s%s</style>%s<script>%s%s</script></div>' % (
-        SKELETON_CSS, STATS_CSS, body, STATS_JS, _JS)
+    return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
+        STATS_CSS, body, STATS_JS, _JS)

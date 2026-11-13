@@ -199,10 +199,26 @@ JS_KIT = r"""
         f.appendChild(pager);
       }
 
+      /* 列表加载期先摆几行骨架占位 —— 数据回来整块替换。比一行「加载中…」
+         文字好读：占位行高跟真数据行接近，到位时页面不怎么跳。 */
+      function skelRows(n) {
+        var rows = '';
+        for (var i = 0; i < (n || 6); i++) {
+          rows += '<div class="sk-row" style="padding:11px 0">'
+                + '<div class="sk" style="width:120px;flex:none"></div>'
+                + '<div class="sk" style="flex:1"></div>'
+                + '<div class="sk" style="width:64px;flex:none"></div>'
+                + '</div>';
+        }
+        return '<div class="sk-table">' + rows + '</div>';
+      }
+
       function load(showLoading) {
         var b = box();
         if (!b) return Promise.resolve();
-        if (showLoading) WM.loadingInto(b, cfg.loadingText || '加载中…');
+        if (showLoading) {
+          b.innerHTML = skelRows(cfg.skelRows);
+        }
         var params = { page: S.page, limit: per };
         if (S.kw) params.q = S.kw;
         for (var k in S.extra) params[k] = S.extra[k];

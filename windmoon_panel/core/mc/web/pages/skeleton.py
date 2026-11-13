@@ -24,75 +24,7 @@ XHR 才有 —— 中间那一帧看着像「页面坏在半路」，而不是�
 # 样式
 # --------------------------------------------------------------------------
 
-SKELETON_CSS = r"""
-/* ==================== 骨架屏 ====================
-   数据到位前先摆占位块。灰块 + 轻微流动动画，不刺眼，也一眼看得出
-   「这里正在加载」而不是「这里没有数据」。 */
-.sk { border-radius: 8px; background: var(--surface-2);
-      position: relative; overflow: hidden; }
-.sk::after { content: ''; position: absolute; inset: 0;
-             background: linear-gradient(90deg, transparent,
-                         var(--sk-shine, rgba(255,255,255,.28)), transparent);
-             transform: translateX(-100%); animation: sk-shine 1.3s infinite; }
-/* 深色主题下高光要弱一点，不然那一道亮扫过去很刺眼 */
-:root[data-theme="dark"] .sk { --sk-shine: rgba(255,255,255,.12); }
-@keyframes sk-shine { to { transform: translateX(100%); } }
-@media (prefers-reduced-motion: reduce) { .sk::after { animation: none; } }
-
-/* 顶部数字简报：跟 .brief-item 一个形状 */
-.sk-brief-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
-.sk-brief-item { padding: 14px 16px; border: 1px solid var(--border);
-                 border-radius: 10px; background: var(--surface-2); }
-.sk-brief-item .sk { height: 26px; border-radius: 6px; }
-.sk-brief-item .sk-lbl { height: 12px; margin-top: 8px; width: 62%; }
-/* 列数跟着各页实际的 .brief-grid--cN 走（在线活动 5 列、性能 4 列） */
-.sk-brief-grid--c5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.sk-brief-grid--c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-@media (max-width: 1200px) {
-  .sk-brief-grid, .sk-brief-grid--c5, .sk-brief-grid--c4 {
-    grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
-@media (max-width: 900px) {
-  .sk-brief-grid, .sk-brief-grid--c5, .sk-brief-grid--c4 {
-    grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@media (max-width: 620px) {
-  .sk-brief-grid, .sk-brief-grid--c5, .sk-brief-grid--c4 {
-    grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-/* 小磁贴：跟 .stat-tile 一个形状（两列） */
-.sk-tile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.sk-tile { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
-           background: var(--surface-2); }
-.sk-tile .sk { height: 18px; border-radius: 5px; }
-.sk-tile .sk-lbl { height: 11px; margin-top: 7px; width: 55%; }
-/* 一列的排法（卡片窄的时候） */
-.sk-tile-grid--1 { grid-template-columns: minmax(0, 1fr); }
-/* 三列（会话页「区间洞察」：3 列 × 2 行） */
-.sk-tile-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-@media (max-width: 620px) { .sk-tile-grid--3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-
-/* 「标签 + 进度条 + 数字」的行 */
-.sk-row { display: flex; align-items: center; gap: 8px; padding: 9px 0; }
-.sk-row .sk-lbl { height: 12px; width: 74px; flex: none; }
-.sk-row .sk-bar { height: 8px; flex: 1 1 auto; border-radius: 4px; }
-.sk-row .sk-num { height: 12px; width: 40px; flex: none; }
-
-/* 图表占位：几条竖着的影子 */
-.sk-chart { display: flex; align-items: flex-end; gap: 10px; padding: 8px 4px 0; }
-.sk-chart .sk { flex: 1 1 0; border-radius: 4px 4px 0 0; }
-/* 折线图的占位：一段横着的影子 + 几个点 */
-.sk-line { height: 8px; border-radius: 4px; margin: 0 6px; }
-
-/* 表格占位 */
-.sk-table { display: flex; flex-direction: column; gap: 1px; }
-.sk-tr { display: flex; gap: 14px; padding: 9px 0; align-items: center; }
-.sk-tr .sk { height: 12px; border-radius: 4px; }
-
-/* 一整块的占位（地图、日历这种没有固定形状的） */
-.sk-block { width: 100%; height: 100%; min-height: 120px; border-radius: 8px; }
-"""
+# SKELETON_CSS 已挪到 core/static/css/windmoon.css（全站公共，含 Jinja 模板页）
 
 
 # --------------------------------------------------------------------------

@@ -1,19 +1,5 @@
 <style>
-/* 曲线行：预览 + 名字 + 上下移 + 开关一行；颜色球直接平铺在第二行，
-   点一下即选中（没有弹层）。自定义色号输入框和「默认」也放在同一行末尾。 */
-.lay-item[data-chart-row] { flex-direction: column; align-items: stretch; gap: 0; }
-.lay-item[data-chart-row] .lay-name { flex: 1 1 auto; min-width: 0; }
-.chart-swatches {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  margin-top: 9px; padding-top: 10px; border-top: 1px dashed var(--border);
-}
-.chart-swatches .chart-swatch { width: 22px; height: 22px; }
-.chart-swatches .chart-color-input { width: 110px; height: 28px; font-size: 12px; }
-/* 「默认」是文字按钮，别被上面的宽高压成正方形（两字会竖排） */
-.chart-swatches .chart-swatch--reset {
-  width: auto; height: 26px; padding: 0 12px; font-size: 12px;
-}
-/* 「从 EasyBot 导入数据」卡：状态 + 上传按钮一行；预览/结果是统一的统计小卡
+/* 「从 EasyBot 导入数据」：状态 + 上传按钮一行；预览/结果是统一的统计小卡
    （原来这套样式在「MC 服务器」页，3.12.10 那张卡搬过来时一起搬过来） */
 .mig-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .mig-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
@@ -28,42 +14,46 @@
     <h1>系统设置</h1>
   </div>
   <div class="actions">
-    <!-- 编辑侧边栏是立即生效的动作（不参与下面的「保存」），放页头跟「保存」并排；
-         编辑态下侧边栏有自己的「保存布局 / 退出编辑」，按钮状态经 wm:layedit 事件同步。 -->
-    <button class="btn btn--sm" id="sys-layedit" type="button"
-            title="开启后左侧栏进入编辑状态：拖动或用箭头调顺序、开关控制显示/隐藏，改完点侧边栏里的「保存布局」">
-      <svg class="ic ic-13"><use href="/static/icons.svg#i-th-large"></use></svg>编辑侧边栏
-    </button>
+    <!-- 各组设置有改动才出现，一次提交全部脏组。「编辑侧边栏」在下面的
+         「通用设置」卡里（立即生效，不参与保存）。 -->
     <button class="btn btn--sm btn--primary" id="sys-save" type="button" hidden>保存</button>
   </div>
 </div>
 
 <div class="stack">
-<!-- ===================== 仪表盘曲线 + 仪表盘磁盘 ===================== -->
+<!-- 行1：通用设置 | 仪表盘磁盘 -->
 <div class="grid cols-2">
+<!-- ===================== 通用设置 ===================== -->
+<!-- 原来的「仪表盘曲线」卡删了（曲线顺序 / 开关 / 颜色的配置入口一并删除，
+     仪表盘照 panel.yaml 里已有的 dashboard_charts 继续画）。这张卡收拢
+     面板层的杂项：仪表盘的两个下拉、编辑侧边栏入口、EasyBot 数据导入。 -->
   <div class="card">
     <div class="card-head">
-      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-line-chart"></use></svg>
-      <div><h3>仪表盘曲线</h3></div>
-      <div class="actions">
-        <button class="btn btn--sm" id="sys-chart-reset" type="button">
-          <svg class="ic ic-13"><use href="/static/icons.svg#i-undo"></use></svg>恢复默认
-        </button>
-      </div>
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-cog"></use></svg>
+      <div><h3>通用设置</h3></div>
     </div>
     <div class="card-body">
-      <div class="row wrap gap-3 items-center" style="margin-bottom:12px;padding-bottom:12px;border-bottom:1px dashed var(--border)">
+      <div class="row wrap gap-3 items-center">
         <span class="grow"><b>自动刷新间隔</b></span>
         <select class="select" id="sys-interval" style="width:auto" aria-label="自动刷新间隔"></select>
       </div>
-      <div id="sys-charts"></div>
       <div class="row wrap gap-3 items-center" style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--border)">
         <span class="grow"><b>网卡</b> <span class="hint" id="sys-net-hint"></span></span>
         <select class="select" id="sys-net" style="width:auto" aria-label="仪表盘网卡"></select>
       </div>
+      <div class="row between items-center" style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--border)">
+        <b>编辑侧边栏</b>
+        <button class="btn btn--sm" id="sys-layedit" type="button"
+                title="开启后左侧栏进入编辑状态：拖动或用箭头调顺序、开关控制显示/隐藏，改完点侧边栏里的「保存布局」">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-th-large"></use></svg>编辑侧边栏
+        </button>
+      </div>
+      <div style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--border)">
+        <b>从 EasyBot 导入数据</b>
+        <div id="mc-mig-body" style="margin-top:10px"></div>
+      </div>
     </div>
   </div>
-
   <div class="card">
     <div class="card-head">
       <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
@@ -75,12 +65,14 @@
       </div>
     </div>
     <div class="card-body">
-      <div class="disk-pick" id="sys-disks"></div>
+      <div class="disk-pick" id="sys-disks"><div class="sk-row"><div class="sk" style="width:14px;height:14px;flex:none"></div><div class="sk" style="width:180px;flex:none"></div><div class="sk" style="width:120px;flex:none;margin-left:auto"></div></div><div class="sk-row"><div class="sk" style="width:14px;height:14px;flex:none"></div><div class="sk" style="width:180px;flex:none"></div><div class="sk" style="width:120px;flex:none;margin-left:auto"></div></div><div class="sk-row"><div class="sk" style="width:14px;height:14px;flex:none"></div><div class="sk" style="width:180px;flex:none"></div><div class="sk" style="width:120px;flex:none;margin-left:auto"></div></div></div>
     </div>
   </div>
 </div>
 
-<!-- ===================== 图片渲染 ===================== -->
+<!-- ===================== 图片渲染 + 转发设置 ===================== -->
+<!-- 两张半宽卡并排：图片渲染原来独占一行，右边的「转发设置」刚好填上。 -->
+<div class="grid cols-2">
 <div class="card">
   <div class="card-head">
     <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-eye"></use></svg>
@@ -121,7 +113,7 @@
         <b>下载浏览器核心</b>
         <select class="select" id="sys-render-mirror" style="width:auto;min-width:150px"
                 aria-label="下载源"></select>
-        <input class="input" id="sys-render-version" type="text" style="width:215px"
+        <input class="input" id="sys-render-version" type="text" style="width:150px"
                placeholder="版本（留空用推荐）" aria-label="内核版本号">
         <button class="btn btn--sm" id="sys-render-install" type="button">
           <svg class="ic ic-13"><use href="/static/icons.svg#i-download"></use></svg>下载
@@ -184,16 +176,7 @@
   </div>
 </div>
 
-<!-- ===================== 从 EasyBot 导入数据 ===================== -->
-<!-- 从「MC 服务器」页搬过来的（3.12.10）。导入是一次性动作，跟系统设置没关系，
-     但它跟「转发设置」一样是 mc_console 的东西，放一起比散在服务器页好找。 -->
-<div class="card">
-  <div class="card-head">
-    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-download"></use></svg>
-    <div><h3>从 EasyBot 导入数据</h3></div>
-  </div>
-  <div class="card-body" id="mc-mig-body"></div>
-</div>
+</div><!-- /图片渲染 | 转发设置 两列 -->
 
 </div><!-- /stack -->
 
@@ -206,7 +189,7 @@
   // 卡片上没有保存按钮：任何一组设置有改动，右上角出现「保存」，一次把改过的
   // 组一起提交（/api/admin/panel 的 POST 本来就按「给的键才写」处理，合并无副作用）。
 
-  var dirty = {};            // {net, interval, charts, disks, render}
+  var dirty = {};            // {net, interval, disks, render}
 
   function markDirty(group, on) {
     dirty[group] = !!on;
@@ -222,12 +205,11 @@
     if (btn) btn.hidden = true;
   }
 
-  /* ==================== 仪表盘（网卡 / 曲线 / 磁盘 / 刷新间隔） ==================== */
+  /* ==================== 仪表盘（网卡 / 磁盘 / 刷新间隔） ==================== */
   // 这些都记在服务端（config/panel.yaml 的 dashboard_*），谁登录面板看到的都是
   // 同一套；改动先标脏，点右上角「保存」一次性提交。
 
   var loadedIface = '';       // 服务端存的网卡，空字符串 = 自动
-  var chartsDefault = [];     // 服务端给的出厂曲线配置，「恢复默认」直接提交它
 
   /* ---------- 网卡 ---------- */
 
@@ -281,161 +263,6 @@
   }
 
   $('sys-interval').addEventListener('change', function () { markDirty('interval', true); });
-
-  /* ---------- 曲线：顺序 / 开关 / 颜色 ---------- */
-
-  var CHART_LABEL = { cpu: 'CPU', mem: '内存', net: '网卡' };
-  // 预设色只是「随手能点到的几个」。想回到面板内置的颜色就点那颗「默认」——
-  // 它提交空字符串，让曲线重新用 windmoon.css 里的内置色（浅色 / 深色两套）。
-  var PRESETS = ['#60a5fa', '#2563eb', '#22c55e', '#eab308', '#f97316',
-                 '#ef4444', '#ec4899', '#8b5cf6', '#06b6d4', '#64748b'];
-  var COLOR_RE = /^#?(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
-
-  /** 面板内置的那条颜色（读 CSS 变量，浅色 / 深色各一套）。 */
-  function defaultColor(key) {
-    return getComputedStyle(document.documentElement)
-      .getPropertyValue('--chart-' + key).trim().toLowerCase();
-  }
-
-  function rowHtml(item) {
-    var key = item.key, label = CHART_LABEL[key] || key;
-    // 第一行：预览 + 名字 + 上下移 + 开关；第二行：颜色球平铺（点一下即选中）。
-    return '<div class="lay-item" data-chart-row="' + WM.esc(key) + '">' +
-        '<div class="chart-cfg-main">' +
-          '<span class="chart-preview chart--' + WM.esc(key) + '"></span>' +
-          '<span class="truncate lay-name">' + WM.esc(label) + '</span>' +
-          '<button class="btn btn--sm btn--ghost btn--icon lay-move" type="button"' +
-            ' data-move="-1" aria-label="上移">' +
-            '<svg class="ic ic-13"><use href="/static/icons.svg#i-chevron-up"></use></svg></button>' +
-          '<button class="btn btn--sm btn--ghost btn--icon lay-move" type="button"' +
-            ' data-move="1" aria-label="下移">' +
-            '<svg class="ic ic-13"><use href="/static/icons.svg#i-chevron-down"></use></svg></button>' +
-          '<label class="switch switch--sm shrink-0" title="显示 / 隐藏">' +
-            '<input type="checkbox" data-on' + (item.enabled ? ' checked' : '') + '><i></i></label>' +
-        '</div>' +
-        // 颜色球直接摊开，不用点开弹层。末尾保留自定义色号输入（提交空串 = 回内置色）。
-        '<div class="chart-swatches">' +
-          PRESETS.map(function (hex) {
-            return '<button class="chart-swatch" type="button" data-hex="' + hex +
-                   '" style="--swatch:' + hex + '" title="' + hex + '"' +
-                   ' aria-label="' + hex + '"></button>';
-          }).join('') +
-          '<input class="input mono chart-color-input" type="text" data-color maxlength="7"' +
-            ' spellcheck="false" autocomplete="off" placeholder="' +
-            WM.esc(defaultColor(key)) + '" aria-label="' + WM.esc(label) + '的颜色">' +
-          '<button class="chart-swatch chart-swatch--reset" type="button" data-reset>默认</button>' +
-        '</div>' +
-    '</div>';
-  }
-
-  /** 把一行控件的样式跟它的值对上：预览色、色板高亮、关掉时压暗、色号写错标红。 */
-  function syncRow(row) {
-    var input = row.querySelector('[data-color]');
-    var on = row.querySelector('[data-on]').checked;
-    var text = (input.value || '').trim();
-    var valid = !text || COLOR_RE.test(text);
-    row.classList.toggle('off', !on);
-    input.classList.toggle('bad', !valid);
-    // 预览块跟着当前生效色走：填了合法自定义色用它，否则交回 CSS 里的内置色。
-    var preview = row.querySelector('.chart-preview');
-    if (text && valid) preview.style.setProperty('--chart-color', text);
-    else preview.style.removeProperty('--chart-color');
-    row.querySelectorAll('[data-hex]').forEach(function (b) {
-      b.classList.toggle('on', valid && b.dataset.hex.toLowerCase() === text.toLowerCase());
-    });
-  }
-
-  function refreshArrows() {
-    var rows = [].slice.call($('sys-charts').children);
-    rows.forEach(function (row, i) {
-      row.querySelector('[data-move="-1"]').disabled = (i === 0);
-      row.querySelector('[data-move="1"]').disabled = (i === rows.length - 1);
-    });
-  }
-
-  function fillCharts(list) {
-    var box = $('sys-charts');
-    if (!box) return;
-    box.innerHTML = list.map(rowHtml).join('');
-    [].slice.call(box.children).forEach(syncRow);
-    refreshArrows();
-  }
-
-  $('sys-charts').addEventListener('click', function (e) {
-    var row = e.target.closest('[data-chart-row]');
-    if (!row) return;
-
-    // 色球：点一下直接选中，写进本行的隐藏色号输入框
-    var swatch = e.target.closest('[data-hex]');
-    if (swatch) {
-      row.querySelector('[data-color]').value = swatch.dataset.hex;
-      syncRow(row); markDirty('charts', true);
-      return;
-    }
-    if (e.target.closest('[data-reset]')) {
-      row.querySelector('[data-color]').value = '';       // 空 = 用面板内置色
-      syncRow(row); markDirty('charts', true);
-      return;
-    }
-    var btn = e.target.closest('[data-move]');
-    if (!btn || btn.disabled) return;
-    var box = $('sys-charts');
-    var rows = [].slice.call(box.children);
-    var i = rows.indexOf(row), j = i + parseInt(btn.dataset.move, 10);
-    if (j < 0 || j >= rows.length) return;
-    // 往上挪 = 插到前一行的前面；往下挪 = 插到后一行的后面
-    box.insertBefore(row, btn.dataset.move < 0 ? rows[j] : rows[j].nextSibling);
-    refreshArrows();
-    markDirty('charts', true);
-  });
-
-  $('sys-charts').addEventListener('input', function (e) {
-    if (!e.target.matches('[data-color]')) return;
-    syncRow(e.target.closest('[data-chart-row]'));
-    markDirty('charts', true);
-  });
-
-  $('sys-charts').addEventListener('change', function (e) {
-    if (!e.target.matches('[data-on]')) return;
-    syncRow(e.target.closest('[data-chart-row]'));
-    markDirty('charts', true);
-  });
-
-  /** 把界面上的顺序 / 开关 / 颜色收集成要提交的配置。 */
-  function collectCharts() {
-    var bad = null;
-    var list = [].slice.call($('sys-charts').children).map(function (row) {
-      var input = row.querySelector('[data-color]');
-      var text = (input.value || '').trim();
-      if (text && !COLOR_RE.test(text) && !bad) bad = input;
-      return { key: row.dataset.chartRow,
-               enabled: row.querySelector('[data-on]').checked,
-               // 3 位简写不用在这转，#f00 服务端会归一化成 #ff0000
-               color: text };
-    });
-    return { list: list, bad: bad };
-  }
-
-  $('sys-chart-reset').addEventListener('click', function () {
-    WM.confirm({
-      title: '恢复默认曲线', danger: true, okText: '恢复默认',
-      body: '三条曲线的顺序、开关和自定义颜色都会还原成面板内置的样子。'
-    }).then(function (yes) {
-      if (!yes) return;
-      var restore = WM.busy($('sys-chart-reset'), '恢复中');
-      // 提交服务端给的出厂配置（不是前端另写一份），两边不会各说各话
-      WM.fetchJSON('/api/admin/panel',
-        { method: 'POST', body: { dashboard_charts: chartsDefault } })
-        .then(function (res) {
-          restore();
-          WM.toast(res.message, res.ok ? 'ok' : 'danger');
-          if (res.ok) {
-            fillCharts(res.data.panel.dashboard_charts || []);
-            markDirty('charts', false);
-          }
-        });
-    });
-  });
 
   /* ---------- 磁盘 ---------- */
 
@@ -654,15 +481,6 @@
     var body = {}, groups = [];
     if (dirty.net) {
       body.dashboard_net_interface = $('sys-net').value; groups.push('网卡');
-    }
-    if (dirty.charts) {
-      var picked = collectCharts();
-      if (picked.bad) {
-        WM.toast('颜色要写成 #RRGGBB 或 #RGB，比如 #FF0000', 'danger');
-        picked.bad.focus();
-        return;
-      }
-      body.dashboard_charts = picked.list; groups.push('曲线');
     }
     if (dirty.interval) {
       var sec = parseInt($('sys-interval').value, 10);
@@ -916,16 +734,13 @@
       if (!res.ok) {
         $('sys-net').disabled = true;
         $('sys-net-hint').textContent = res.message || '读取失败';
-        WM.errorInto($('sys-charts'), res.message || '读取失败');
         WM.errorInto($('sys-disks'), res.message || '读取失败');
         return;
       }
       var p = res.data.panel || {};
       loadedIface = p.dashboard_net_interface || '';
-      chartsDefault = res.data.charts_default || [];
       fillOptions(res.data.net || {});
       fillInterval(Number(p.dashboard_refresh_seconds) || 0);
-      fillCharts(p.dashboard_charts || []);
       fillDisks(res.data.disks || [], p.dashboard_disks_hidden || []);
       fillRender(p, res.data.renderer);
       // 「下载浏览器核心」那块的控件与任务状态在另一个接口里

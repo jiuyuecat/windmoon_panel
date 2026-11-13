@@ -18,7 +18,15 @@
           <th>用户名</th><th>角色</th><th>插件权限</th><th>注册时间</th><th class="right">操作</th>
         </tr>
       </thead>
-      <tbody id="user-body"></tbody>
+      <tbody id="user-body">
+        <tr><td colspan="5"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="5"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="5"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="5"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="5"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="5"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="5"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+      </tbody>
     </table>
   </div>
 </div>
@@ -55,7 +63,15 @@
           <th>状态</th><th class="right">操作</th>
         </tr>
       </thead>
-      <tbody id="invite-body"></tbody>
+      <tbody id="invite-body">
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+      </tbody>
     </table>
   </div>
 </div>
@@ -278,7 +294,6 @@
   }
 
   function loadUsers() {
-    WM.loadingInto($('user-body'), '加载用户...');
     WM.fetchJSON('/api/admin/users').then(function (res) {
       if (!res.ok) { WM.errorInto($('user-body'), res.message); return; }
       catalog = res.data.plugins || [];
@@ -329,7 +344,6 @@
   }
 
   function loadInvites() {
-    WM.loadingInto($('invite-body'), '加载邀请码...');
     WM.fetchJSON('/api/admin/invites').then(function (res) {
       if (!res.ok) { WM.errorInto($('invite-body'), res.message); return; }
       renderInvites(res.data.invites || {});

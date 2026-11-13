@@ -13,15 +13,17 @@
 前 7 天、区间概况表。统计区间选择器已删 —— 这一页所有窗口统一
 「近 7 天」，趋势图固定按天。
 
-用两个接口：
-- `/api/mc/admin/stats/overview` —— 此刻 + 当前玩家数 + 在线趋势 + 概况磁贴
-  + 近 7 天 + 对比
-- `/api/mc/admin/stats/activity` —— 区间概况（30天/7天/24小时三列固定口径）
+接口：
+- `/api/mc/admin/stats/overview` —— 打开页面只发这一趟：此刻 + 当前玩家数 +
+  在线趋势 + 概况磁贴 + 近 7 天 + 活跃概况表（响应里的 `activity` 字段）。
+  后端带 30 秒内存缓存，二次访问直接命中。
+- `/api/mc/admin/stats/activity` —— 只在切换对比期（前 1 / 3 / 7 天）时单独
+  重取活跃概况表，同样的 30 秒缓存。
 """
 
 from ..kit import card, seg
 from ..stats_kit import STATS_CSS, STATS_JS
-from .skeleton import SKELETON_CSS, skel_brief, skel_chart, skel_rows, skel_table, skel_tiles
+from .skeleton import skel_brief, skel_chart, skel_rows, skel_table, skel_tiles
 from .stats_common import SERVER_SELECT_HTML, common_js, page_head
 
 _JS = r"""
@@ -253,25 +255,21 @@ _JS = r"""
         return '<td>' + K.esc(r.fmt(block[r.key])) + '</td>';
       }).join('') + '<td>' + blockDelta(r, cur, prev) + '</td></tr>';
     }).join('');
-    box.innerHTML = '<div class="table-wrap"><table class="table av-table"><thead>' + headHtml +
-      '</thead><tbody>' + bodyHtml + '</tbody></table></div>';
+    /* 列宽比例写死（配合 .av-table 的 table-layout:fixed）：指标 20%、
+       三列数据各 17%、变化列 29%（它的内容最长：「+3天11小时（+1629.6%）」）。
+       切对比期只换数字，列框不动。 */
+    box.innerHTML = '<div class="table-wrap"><table class="table av-table">' +
+      '<colgroup><col style="width:20%"><col style="width:17%"><col style="width:17%">' +
+      '<col style="width:17%"><col style="width:29%"></colgroup>' +
+      '<thead>' + headHtml + '</thead><tbody>' + bodyHtml + '</tbody></table></div>';
   }
 
   /* ---------------- 取数 ---------------- */
 
-  function loadActivity() {
-    return K.get(ACTIVITY_API, { server: state.server, compare: state.compare })
-      .then(function (res) {
-        if (!K.page()) return;
-        if (!res.ok) { failed('活动数据', res); return; }
-        var d = res.data || {};
-        renderBlocks(d);
-      }).catch(function (err) {
-        if (K.page()) WM.toast((err && err.message) || '活动数据读取失败', 'danger');
-      });
-  }
-
-  function loadOverview() {
+  /* 打开页面只发一趟请求：/overview 的响应里已经带上活跃概况表的数据
+     （后端字段 activity），概览和表格一帧画齐 —— 不再有「磁贴出来了、
+     表格还是骨架」的半成品帧。对比期切换才单独请求 /activity。 */
+  function loadAll() {
     return K.get(OVERVIEW_API, { server: state.server })
       .then(function (res) {
         if (!K.page()) return;
@@ -281,8 +279,21 @@ _JS = r"""
         drawOnline(o);
         drawCurrent(o);
         renderLast7(o.last7);
+        if (o.activity) renderBlocks(o.activity);
       }).catch(function (err) {
         if (K.page()) WM.toast((err && err.message) || '概览数据读取失败', 'danger');
+      });
+  }
+
+  /* 对比期切换：只影响活跃概况表的变化列，单独重取一次活跃概况。 */
+  function loadActivity() {
+    return K.get(ACTIVITY_API, { server: state.server, compare: state.compare })
+      .then(function (res) {
+        if (!K.page()) return;
+        if (!res.ok) { failed('活动数据', res); return; }
+        renderBlocks(res.data || {});
+      }).catch(function (err) {
+        if (K.page()) WM.toast((err && err.message) || '活动数据读取失败', 'danger');
       });
   }
 
@@ -290,10 +301,6 @@ _JS = r"""
   function failed(tag, res) {
     if (!K.page()) return;
     WM.toast((res && res.message) || (tag + '读取失败'), 'danger');
-  }
-
-  function loadAll() {
-    return Promise.all([loadOverview(), loadActivity()]);
   }
 
   /* ================= 接线 ================= */
@@ -353,5 +360,5 @@ def get_html() -> str:
                body=skel_table(9, 5))
     )
 
-    return '<div id="mc-root"><style>%s%s</style>%s<script>%s%s</script></div>' % (
-        SKELETON_CSS, STATS_CSS, body, STATS_JS, _JS)
+    return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
+        STATS_CSS, body, STATS_JS, _JS)

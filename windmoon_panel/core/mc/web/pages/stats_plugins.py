@@ -20,7 +20,7 @@
 
 from ..kit import JS_KIT, card, head, search_box, seg
 from ..stats_kit import STATS_CSS, STATS_JS
-from .skeleton import SKELETON_CSS, skel_chart, skel_table
+from .skeleton import skel_chart, skel_table
 
 _JS = r'''
 (function () {
@@ -239,5 +239,5 @@ def get_html() -> str:
     body += card("插件列表", "", icon="list", actions=tools, body_id="mc-pl-table",
                  title_id="mc-pl-list-title", body=skel_table(8, 4))
 
-    return '<div id="mc-root"><style>%s%s</style>%s<script>%s%s</script></div>' % (
-        SKELETON_CSS, STATS_CSS, body, STATS_JS, _JS)
+    return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
+        STATS_CSS, body, STATS_JS, _JS)

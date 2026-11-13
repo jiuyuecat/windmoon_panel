@@ -74,7 +74,7 @@ from core import plugin_update as _plugin_update
 from config import (
     get_config, get_server_config, get_logging_config, get_qqbot_config,
     get_layout_config, save_layout_config,
-    get_panel_config, save_panel_config, default_panel_settings, as_bool,
+    get_panel_config, save_panel_config, as_bool,
 )
 from config import loader as _config_loader
 
@@ -1348,12 +1348,13 @@ SIDEBAR_REQUIRED = {
 #   dashboard_refresh_seconds —— 「布局管理」页，仪表盘多久刷一次
 #   dashboard_net_interface   —— 「系统设置」页，仪表盘的网速曲线看哪块网卡，
 #                                空字符串 = 自动（挑流量最大的那块）
-#   dashboard_charts          —— 「系统设置」页，三条曲线的顺序 / 开关 / 颜色
 #   dashboard_disks_hidden    —— 「系统设置」页，磁盘那几行里藏起来哪几块
 #   renderer                  —— 「系统设置」页，图片渲染用哪个引擎 / 哪个浏览器 /
 #                                并发数 / 超时 / 倍率。**全插件共用**（core/render.py）
+# （dashboard_charts 的网页配置入口已随「仪表盘曲线」卡删除 —— 曲线顺序 / 开关 /
+#   颜色只能改 panel.yaml，仪表盘照读。）
 _PANEL_KEYS = ("dashboard_refresh_seconds", "dashboard_net_interface",
-               "dashboard_charts", "dashboard_disks_hidden", "renderer")
+               "dashboard_disks_hidden", "renderer")
 
 
 def _sidebar_group_of(item) -> str:
@@ -2127,12 +2128,11 @@ class MainApplication:
 
         # ---- 面板全局设置（「布局管理」的刷新间隔、「系统设置」的仪表盘那几项）----
         def _admin_panel_get():
-            """面板全局设置 + 网卡清单 + 实际生效的那块 + 磁盘清单 + 出厂曲线配置 +
-            渲染器状态。「系统设置」页要拿网卡清单填下拉框、拿磁盘清单填勾选框，
-            还要告诉用户「自动」时到底挑中了谁；「恢复默认」按钮直接提交
-            charts_default，默认顺序 / 默认开关就只用在这里写一份。
-            渲染器那一段是**运行时状态**（探测到的浏览器、实际引擎、最近错误），
-            和配置一起回，页面一次请求就能把那一块画全。"""
+            """面板全局设置 + 网卡清单 + 实际生效的那块 + 磁盘清单 + 渲染器状态。
+            「系统设置」页要拿网卡清单填下拉框、拿磁盘清单填勾选框，还要告诉
+            用户「自动」时到底挑中了谁。渲染器那一段是**运行时状态**（探测到的
+            浏览器、实际引擎、最近错误），和配置一起回，页面一次请求就能把
+            那一块画全。"""
             cfg = get_panel_config()
             interfaces = _net_interfaces()
             want = str(cfg.get('dashboard_net_interface') or '').strip()
@@ -2147,7 +2147,6 @@ class MainApplication:
                 },
                 # 这里是**全部**真实分区（不管有没有被藏起来），勾选框要照它列
                 'disks': _disk_list(),
-                'charts_default': default_panel_settings()['dashboard_charts'],
                 'renderer': self.render_service.status(),
             })
 

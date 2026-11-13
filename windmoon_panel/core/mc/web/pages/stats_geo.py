@@ -27,7 +27,7 @@
 
 from ..kit import card
 from ..stats_kit import STATS_CSS, STATS_JS
-from .skeleton import SKELETON_CSS, skel_block, skel_chart, skel_table
+from .skeleton import skel_block, skel_chart, skel_table
 from .stats_common import SERVER_SELECT_HTML, common_js, page_head
 
 _JS = r"""
@@ -295,5 +295,5 @@ def get_html() -> str:
         + '</div>'
     )
 
-    return '<div id="mc-root"><style>%s%s</style>%s<script>%s%s</script></div>' % (
-        SKELETON_CSS, STATS_CSS, body, STATS_JS, _JS)
+    return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
+        STATS_CSS, body, STATS_JS, _JS)

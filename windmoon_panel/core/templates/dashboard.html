@@ -80,7 +80,7 @@
 
 /* 磁盘：两列小格 */
 .disk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
-  margin-top: 20px; border-top: 1px solid var(--border); padding-top: 20px; }
+  margin-top: 20px; }
 .disk-item { background: var(--surface-2); padding: 12px; border-radius: 8px;
   border: 1px solid var(--border); }
 .disk-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 8px; }
@@ -197,8 +197,17 @@
           <span class="res-title">CPU</span>
           <span class="res-val"><b id="res-cpu">–</b></span>
         </div>
-        <div class="res-chart-wrap" id="res-cpu-chart" role="img" aria-label="CPU 占用率最近变化"></div>
-        <div class="res-time-axis" id="res-cpu-time"></div>
+        <!-- 骨架屏：drawChart/drawTimeAxis 首次写入是 innerHTML 整块替换，占位随之清掉 -->
+        <div class="res-chart-wrap" id="res-cpu-chart" role="img" aria-label="CPU 占用率最近变化">
+          <div style="display:flex;flex-direction:column;gap:18px;justify-content:center;height:100%;padding:8px 0">
+            <div class="sk sk-line" style="width:95%"></div>
+            <div class="sk sk-line" style="width:72%"></div>
+          </div>
+        </div>
+        <div class="res-time-axis" id="res-cpu-time">
+          <div class="sk" style="height:12px;width:44px"></div>
+          <div class="sk" style="height:12px;width:24px"></div>
+        </div>
       </div>
 
       <div class="res-item" data-chart="mem">
@@ -206,8 +215,16 @@
           <span class="res-title">内存</span>
           <span class="res-val"><b id="res-mem">–</b></span>
         </div>
-        <div class="res-chart-wrap" id="res-mem-chart" role="img" aria-label="内存占用率最近变化"></div>
-        <div class="res-time-axis" id="res-mem-time"></div>
+        <div class="res-chart-wrap" id="res-mem-chart" role="img" aria-label="内存占用率最近变化">
+          <div style="display:flex;flex-direction:column;gap:18px;justify-content:center;height:100%;padding:8px 0">
+            <div class="sk sk-line" style="width:95%"></div>
+            <div class="sk sk-line" style="width:72%"></div>
+          </div>
+        </div>
+        <div class="res-time-axis" id="res-mem-time">
+          <div class="sk" style="height:12px;width:44px"></div>
+          <div class="sk" style="height:12px;width:24px"></div>
+        </div>
       </div>
 
       <div class="res-item" data-chart="net">
@@ -215,15 +232,26 @@
           <span class="res-title">网卡 <span class="mono" id="res-net-name" style="font-size:12px;font-weight:400;color:var(--muted)"></span></span>
           <span class="res-val" style="font-size:14px"><b id="res-net">–</b></span>
         </div>
-        <div class="res-chart-wrap" id="res-net-chart" role="img" aria-label="网卡收发速率最近变化"></div>
-        <div class="res-time-axis" id="res-net-time"></div>
+        <div class="res-chart-wrap" id="res-net-chart" role="img" aria-label="网卡收发速率最近变化">
+          <div style="display:flex;flex-direction:column;gap:18px;justify-content:center;height:100%;padding:8px 0">
+            <div class="sk sk-line" style="width:95%"></div>
+            <div class="sk sk-line" style="width:72%"></div>
+          </div>
+        </div>
+        <div class="res-time-axis" id="res-net-time">
+          <div class="sk" style="height:12px;width:44px"></div>
+          <div class="sk" style="height:12px;width:24px"></div>
+        </div>
       </div>
 
       <div class="res-item">
         <div class="res-header">
-          <span class="res-title">磁盘 <span class="hint" id="res-disk-hint"></span></span>
+          <span class="res-title">磁盘</span>
         </div>
-        <div class="disk-grid" id="res-disks"></div>
+        <div class="disk-grid" id="res-disks">
+          <div class="sk-tile"><div class="sk"></div><div class="sk" style="height:6px;margin-top:8px;border-radius:3px"></div></div>
+          <div class="sk-tile"><div class="sk"></div><div class="sk" style="height:6px;margin-top:8px;border-radius:3px"></div></div>
+        </div>
       </div>
     </div>
   </div>
@@ -438,7 +466,6 @@
       const bar = item.querySelector('.disk-progress div');
       if (bar) bar.style.width = Math.max(0, Math.min(100, d.percent || 0)) + '%';
     });
-    setText('res-disk-hint', list.length ? `共 ${list.length} 块` : '');
   }
 
   function visibleDisks(list, hidden) {

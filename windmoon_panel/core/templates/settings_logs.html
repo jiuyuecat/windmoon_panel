@@ -1,7 +1,6 @@
 <div class="page-head">
   <div>
     <h1>实时日志</h1>
-    <p>面板后台的运行日志，驻留在内存里，面板一重启就从头开始</p>
   </div>
 </div>
 
@@ -25,12 +24,7 @@
     </div>
   </div>
   <div class="card-body">
-    <div class="console console--wrap" id="log-view" role="log" aria-live="polite"></div>
-  </div>
-  <div class="card-foot">
-    <span class="hint">
-      每 2 秒取一次新日志，最新的在最下面。「清屏」只清掉屏幕上已有的，之后的新日志照常进来。
-    </span>
+    <div class="console console--wrap" id="log-view" role="log" aria-live="polite"><div class="sk sk-line" style="width:92%"></div><div class="sk sk-line" style="width:78%"></div><div class="sk sk-line" style="width:85%"></div><div class="sk sk-line" style="width:64%"></div><div class="sk sk-line" style="width:88%"></div><div class="sk sk-line" style="width:72%"></div></div>
   </div>
 </div>
 
@@ -100,7 +94,7 @@
     box.innerHTML = shown.length ? shown.map(lineHtml).join('')
                                  : '<div class="t">' + (items.length ? '当前筛选下没有日志' : '暂无日志') + '</div>';
     box.scrollTop = box.scrollHeight;
-    updateNote(shown.length);
+    updateNote();
   }
 
   /** 空占位那一行没有子元素，靠这个认出来，追加第一行日志时好把它撤掉。 */
@@ -125,16 +119,17 @@
     if (follow) box.scrollTop = box.scrollHeight;
   }
 
-  function updateNote(shownCount) {
+  /* 卡头那行 note 只在**异常态**露面（已暂停 / 读取失败 / 无权限）——
+     正常刷新时没有任何要说的，收起来不占位。 */
+  function updateNote() {
     var note = $('log-note');
     if (!note) return;
-    if (typeof shownCount !== 'number') shownCount = items.filter(matches).length;
     if (paused) {
-      note.textContent = '已暂停刷新 · 屏幕上 ' + shownCount + ' 条';
+      note.hidden = false;
+      note.textContent = '已暂停刷新';
       return;
     }
-    note.textContent = '每 2 秒刷新一次 · 屏幕上 ' + shownCount + ' 条' +
-      (shownCount === items.length ? '' : '（本次进入本页后共收到 ' + items.length + ' 条）');
+    note.hidden = true;
   }
 
   function poll() {
@@ -146,12 +141,12 @@
           stop();
           WM.errorInto($('log-view'), res.message || '没有查看日志的权限');
           var note = $('log-note');
-          if (note) note.textContent = '无权读取后台日志';
+          if (note) { note.hidden = false; note.textContent = '无权读取后台日志'; }
           return;
         }
         // 网络抖动 / 后端一时没响应：下次轮询自己会好，只提示一句
         var n = $('log-note');
-        if (n) n.textContent = '读取失败，正在重试：' + (res.message || '未知错误');
+        if (n) { n.hidden = false; n.textContent = '读取失败，正在重试：' + (res.message || '未知错误'); }
         return;
       }
       var added = res.data.items || [];

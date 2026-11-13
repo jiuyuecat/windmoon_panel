@@ -372,11 +372,6 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
    右边放键值对（太宽反而松散）。 */
 .grid.split-r { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 
-/* 三条曲线的内置色，挂在系统设置页的 .chart-preview 预览块上
-   （settings_system.html 动态拼 chart--cpu/--mem/--net），没自定义过就自动用它。 */
-.chart--cpu { --chart-color: var(--chart-cpu); }
-.chart--mem { --chart-color: var(--chart-mem); }
-.chart--net { --chart-color: var(--chart-net); }
 /* 一条资源 = 一行文字 + 一个方框折线，包成一个 .res-item。
    包这一层是因为这一条要能整体挪位置 / 整体关掉（「系统设置 → 仪表盘曲线」）——
    标题行和它的曲线必须一起走，不能让「内存」的标签配着 CPU 的线。
@@ -549,9 +544,14 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 /* 活跃概况表：五列（指标 / 30天 / 7天 / 24小时 / 变化），数字**居左**对齐。
    列间距比通用表格紧一档 —— 五列挤在一起，16px 的左右内边距会让表格显得
    松散。第一列（指标名）留宽一点，数字列等宽。 */
+/* 列宽锁死（table-layout: fixed + colgroup 定比例）：切换对比期时数字位数会变
+   （+11 → -100.0%），自适应布局下每列宽度跟着内容重排，整张表左右晃。
+   fixed 之后列位置只跟卡片宽度走。数字列 nowrap，防长内容换行顶高行。 */
+.av-table { table-layout: fixed; width: 100%; }
 .av-table th, .av-table td { padding: 9px 14px; }
-.av-table th:first-child, .av-table td:first-child { padding-left: 4px; min-width: 130px; }
-.av-table th:not(:first-child), .av-table td:not(:first-child) { text-align: left; }
+.av-table th:first-child, .av-table td:first-child { padding-left: 4px; }
+.av-table th:not(:first-child), .av-table td:not(:first-child) {
+  text-align: left; white-space: nowrap; }
 
 /* 通用列表项 */
 .list-item {
@@ -952,33 +952,6 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .lay-editbar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .lay-empty { font-size: 13px; color: var(--muted); padding: 10px 4px; }
 
-/* ---- 系统设置：仪表盘曲线管理 ----
-   复用 .lay-item 那一行的壳（同样是「一条一行 + 上移下移 + 开关」），
-   颜色球平铺在行内的第二行（见 settings_system.html 的内联样式）。 */
-.chart-cfg-main { display: flex; align-items: center; gap: 10px; }
-/* 当前颜色的预览块：颜色走 --chart-color，和仪表盘上那条线是同一个变量 ——
-   .chart--cpu / --mem / --net 挂在它身上，没自定义过就自动是内置色。 */
-.chart-preview {
-  width: 26px; height: 16px; border-radius: 3px; flex: none;
-  background: var(--chart-color); border: 1px solid var(--border-strong);
-}
-.chart-swatch {
-  width: 18px; height: 18px; border-radius: 50%; flex: none; padding: 0;
-  border: 1px solid var(--border-strong); background: var(--swatch);
-  cursor: pointer; transition: transform .1s, box-shadow .1s;
-}
-.chart-swatch:hover { transform: scale(1.18); }
-.chart-swatch.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--primary); }
-/* 「默认」那颗不是颜色，是个能把自定义清掉的按钮 */
-.chart-swatch--reset {
-  width: auto; height: 18px; border-radius: 999px; padding: 0 8px;
-  background: var(--surface-2); color: var(--muted);
-  font-size: 11px; line-height: 1;
-}
-.chart-color-input { width: 104px; }
-/* 色号写错了：红框标出来，保存时也会拦下来 */
-.chart-color-input.bad { border-color: var(--danger); }
-
 /* ---- 系统设置：仪表盘磁盘勾选 ----
    行的壳复用 .check-row，这里只补「这块盘此刻不在」的虚线框。 */
 .disk-pick { display: flex; flex-direction: column; gap: 2px; }
@@ -1153,3 +1126,75 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
   .content { padding: 0; max-width: none; }
   .card { box-shadow: none; border-color: #ccc; }
 }
+
+/* ==================== 骨架屏（全站公共） ====================
+   页面骨架比数据先到，容器里先摆跟最终形态差不多大的占位块，
+   数据到位时被 JS 整块替换。所有页面（Jinja 模板 / MC 页面 / 插件页面）
+   共用这一份 —— core/mc/web/pages/skeleton.py 只负责生成占位 HTML。 */
+/* ==================== 骨架屏 ====================
+   数据到位前先摆占位块。灰块 + 轻微流动动画，不刺眼，也一眼看得出
+   「这里正在加载」而不是「这里没有数据」。 */
+.sk { border-radius: 8px; background: var(--surface-2);
+      position: relative; overflow: hidden; }
+.sk::after { content: ''; position: absolute; inset: 0;
+             background: linear-gradient(90deg, transparent,
+                         var(--sk-shine, rgba(255,255,255,.28)), transparent);
+             transform: translateX(-100%); animation: sk-shine 1.3s infinite; }
+/* 深色主题下高光要弱一点，不然那一道亮扫过去很刺眼 */
+:root[data-theme="dark"] .sk { --sk-shine: rgba(255,255,255,.12); }
+@keyframes sk-shine { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .sk::after { animation: none; } }
+
+/* 顶部数字简报：跟 .brief-item 一个形状 */
+.sk-brief-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.sk-brief-item { padding: 14px 16px; border: 1px solid var(--border);
+                 border-radius: 10px; background: var(--surface-2); }
+.sk-brief-item .sk { height: 26px; border-radius: 6px; }
+.sk-brief-item .sk-lbl { height: 12px; margin-top: 8px; width: 62%; }
+/* 列数跟着各页实际的 .brief-grid--cN 走（在线活动 5 列、性能 4 列） */
+.sk-brief-grid--c5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.sk-brief-grid--c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1200px) {
+  .sk-brief-grid, .sk-brief-grid--c5, .sk-brief-grid--c4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .sk-brief-grid, .sk-brief-grid--c5, .sk-brief-grid--c4 {
+    grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .sk-brief-grid, .sk-brief-grid--c5, .sk-brief-grid--c4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* 小磁贴：跟 .stat-tile 一个形状（两列） */
+.sk-tile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sk-tile { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
+           background: var(--surface-2); }
+.sk-tile .sk { height: 18px; border-radius: 5px; }
+.sk-tile .sk-lbl { height: 11px; margin-top: 7px; width: 55%; }
+/* 一列的排法（卡片窄的时候） */
+.sk-tile-grid--1 { grid-template-columns: minmax(0, 1fr); }
+/* 三列（会话页「区间洞察」：3 列 × 2 行） */
+.sk-tile-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 620px) { .sk-tile-grid--3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* 「标签 + 进度条 + 数字」的行 */
+.sk-row { display: flex; align-items: center; gap: 8px; padding: 9px 0; }
+.sk-row .sk-lbl { height: 12px; width: 74px; flex: none; }
+.sk-row .sk-bar { height: 8px; flex: 1 1 auto; border-radius: 4px; }
+.sk-row .sk-num { height: 12px; width: 40px; flex: none; }
+
+/* 图表占位：几条竖着的影子 */
+.sk-chart { display: flex; align-items: flex-end; gap: 10px; padding: 8px 4px 0; }
+.sk-chart .sk { flex: 1 1 0; border-radius: 4px 4px 0 0; }
+/* 折线图的占位：一段横着的影子 + 几个点 */
+.sk-line { height: 8px; border-radius: 4px; margin: 0 6px; }
+
+/* 表格占位 */
+.sk-table { display: flex; flex-direction: column; gap: 1px; }
+.sk-tr { display: flex; gap: 14px; padding: 9px 0; align-items: center; }
+.sk-tr .sk { height: 12px; border-radius: 4px; }
+
+/* 一整块的占位（地图、日历这种没有固定形状的） */
+.sk-block { width: 100%; height: 100%; min-height: 120px; border-radius: 8px; }
