@@ -599,9 +599,11 @@
 
     function loadContent(page) {
       runPageCleanups();      // 先让上一页收尾（清定时器 / 摘监听器）
-      shownPage = null;       // 内容马上被换成「加载中」，DOM 里已经没有原来那页了
+      shownPage = null;
       content.setAttribute('aria-busy', 'true');
-      loadingInto(content, '页面加载中...');
+      // 旧页面留在屏幕上，等 /page/ 到了直接整块换掉 —— 中间不闪转圈、不闪
+      // 通用占位。新页面 HTML 自带骨架（数据位置的灰块），切换后数据到位填充。
+      // /page/ 本机十几毫秒，用户只感觉「唰」地换页。
       fetch('/page/' + encodeURIComponent(page))
         .then(function (r) {
           return r.text().then(function (body) {
