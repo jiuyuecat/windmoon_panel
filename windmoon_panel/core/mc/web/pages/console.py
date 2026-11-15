@@ -384,15 +384,17 @@ _JS = r'''
 
   /* ---------------- 增量刷新与清理 ---------------- */
 
-  // 每 3 秒只问「比最后一条更新的记录」，有新行就追加；页面隐藏 / 开着弹窗时跳过。
-  // 换页时由 WM.onPageCleanup 统一清掉，来回切不会留下多个定时器。
-  var pollTimer = setInterval(function () {
-    if (document.hidden) return;
-    if (document.querySelector('.overlay')) return;
-    if (!document.getElementById('mc-con-out')) return;
-    load(false, lastId());
-  }, 3000);
-  WM.onPageCleanup(function () { clearInterval(pollTimer); });
+  /* 原来每 3 秒问一次「比最后一条更新的记录」；3.13.8 起走 SSE —— 命令输出
+     一追加（本地命令执行 / 桥回显）后端就推信号，页面收到才拉增量。
+     后端还有 5 秒兜底信号，信号丢了也不会永远不刷。 */
+  WM.stream('console-out', {
+    onEvent: function () {
+      if (document.hidden) return;
+      if (document.querySelector('.overlay')) return;
+      if (!document.getElementById('mc-con-out')) return;
+      load(false, lastId());
+    }
+  });
 
   K.get(API.opt).then(function (res) {
     if (!K.page()) return;

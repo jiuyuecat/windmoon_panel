@@ -552,6 +552,38 @@
     });
   }
 
+  /* ==================== SSE 订阅 ==================== */
+  /* 面板 → 浏览器的实时推送（/api/stream，Server-Sent Events）。
+     周期性轮询（仪表盘 1 秒 / MC 服务器页 10 秒 / 性能页 5 秒 / 日志页 2 秒 /
+     远程命令页 3 秒 / 反馈页 15 秒）的延迟全是「两次轮询之间的空窗」，
+     SSE 让数据一有变化就被推过来。
+
+     WM.stream(topics, {onEvent, onOpen, onError})：
+     - topics：逗号分隔的主题串（'sys' / 'mc-state' / 'perf' / 'log' /
+       'console-out' / 'feedback'），普通用户订阅管理员主题会被后端静默忽略；
+     - onEvent(topic, data)：每条更新回调，data 已 JSON.parse；
+     - EventSource 自带断线重连（页面隐藏时不重连也能活，回来时数据已是最新 ——
+       这正是推送比轮询好的地方：轮询空窗期错过的事件靠下一次轮询补，SSE 则
+       每条事件都送到了）；
+     - 连接登记进 WM.onPageCleanup，换页自动 close，不会留下一堆僵尸连接。 */
+  function stream(topics, handlers) {
+    handlers = handlers || {};
+    var es = new EventSource('/api/stream?topics=' + encodeURIComponent(topics));
+    var topicList = String(topics).split(',');
+    topicList.forEach(function (topic) {
+      es.addEventListener(topic, function (ev) {
+        if (typeof handlers.onEvent !== 'function') return;
+        var data = null;
+        try { data = JSON.parse(ev.data); } catch (e) { data = null; }
+        try { handlers.onEvent(topic, data); } catch (e) { console.warn('SSE 处理失败', topic, e); }
+      });
+    });
+    if (typeof handlers.onOpen === 'function') es.onopen = handlers.onOpen;
+    if (typeof handlers.onError === 'function') es.onerror = handlers.onError;
+    onPageCleanup(function () { es.close(); });
+    return es;
+  }
+
   /* ==================== 主面板外壳 ==================== */
   /* 侧边栏渲染 + hash 路由 + 用户信息 + 主题 + 窄屏抽屉。
      base.html 只留一个空壳，逻辑在这里，避免模板里堆 200 行脚本。 */
@@ -1197,6 +1229,7 @@
     pagination: pagination,
     groupControl: groupControl,
     onPageCleanup: onPageCleanup,
+    stream: stream,
     initShell: initShell,
     layoutEditor: { isEnabled: editEnabled, setEnabled: setEditEnabled },
   };

@@ -118,12 +118,36 @@ class EventBus:
 
     def __init__(self, log: Optional[logging.Logger] = None):
         self._listeners: Dict[str, List[_Listener]] = {}
+        self._watchers: List[Callable] = []
         self._lock = threading.RLock()
         self.log = log
 
     # ------------------------------------------------------------------
     # 注册 / 注销
     # ------------------------------------------------------------------
+
+    def watch(self, fn: Callable) -> None:
+        """注册一个**旁观者**：任何事件 emit 时都会被同步调用（不管该事件
+        有没有监听器、监听器有没有拦下它）。
+
+        跟 `register` 的区别：旁观者不参与事件的**处理**（拿不到 stop 的权力、
+        不受优先级管），只是「发生了什么」的观察口 —— 目前给 SSE 转发用
+        （`core/sse_hub.py`：把 `mc.*` 事件转成浏览器更新信号）。
+
+        回调签名 `fn(event_name, data)`，**同步**调用，在 emit 所在线程上跑。
+        回调里不许做重活/阻塞 —— 会拖慢整条事件派发链。回调抛异常一律吞掉，
+        绝不影响业务监听器。
+        """
+        with self._lock:
+            if fn not in self._watchers:
+                self._watchers.append(fn)
+
+    def unwatch(self, fn: Callable) -> None:
+        with self._lock:
+            try:
+                self._watchers.remove(fn)
+            except ValueError:
+                pass
 
     def register(self, event_name: str, fn: Callable,
                  priority: int = PRIORITY_NORMAL, owner: str = "") -> None:
@@ -201,6 +225,13 @@ class EventBus:
            `core_api.run_blocking()` 丢线程池，否则会卡住整个面板的异步运行时。
         """
         event = Event(event_name, data)
+        # 旁观者先走：SSE 转发这类观察口关心的是「事件发生了」，不参与处理。
+        # 一律吞异常 —— 旁观者炸了不能影响业务监听器。
+        for watcher in self._watchers:
+            try:
+                watcher(event_name, data)
+            except Exception:
+                pass
         # 先快照：派发期间插件卸载/重载会改这个列表，遍历快照才安全
         listeners = self.listeners_of(event_name)
         if not listeners:

@@ -227,7 +227,17 @@ class AsyncRuntime:
         qqbot 内部存在的这个问题会扩散到每个插件。
 
         用法：`words = await core_api.run_blocking(jieba.lcut, text)`
+
+        **停机兜底**：`shutdown()` 之后线程池已经关掉，再往里投任务会抛
+        `RuntimeError: cannot schedule new futures after shutdown`。但退出流程
+        恰恰会触发一批「收尾型」run_blocking —— 桥断开回调里的
+        `db.close_stale()`（收尾未结束会话）、`_mark_offline`（写离线标记）。
+        这些丢了不是小事：离线标记没写进去，下次启动前这几台服一直是旧状态。
+        所以 `self._closed` 时直接在**当前线程**同步执行 —— 此时事件循环马上
+        就要停了，没有任何并发任务，同步跑既不会卡别人、也不会丢收尾。
         """
+        if self._closed:
+            return fn(*args, **kwargs)
         loop = asyncio.get_running_loop()
         if kwargs:
             return await loop.run_in_executor(None, functools.partial(fn, *args, **kwargs))

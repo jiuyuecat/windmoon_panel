@@ -151,7 +151,7 @@ _JS = r"""
       var pct = total ? (n / total * 100) : 0;
       var w = maxv ? (n / maxv * 100) : 0;
       rowsHtml +=
-        '<div class="row items-center gap-2" style="flex:1;border-top:1px solid var(--border)">' +
+        '<div class="row items-center gap-2" style="flex:1">' +
           /* 标签右对齐：各种字数的标签到进度条的距离一样宽 */
           '<span class="text-sm" style="width:74px;flex:none;text-align:right">' +
             K.esc(String(labels[gi])) + '</span>' +
@@ -530,7 +530,7 @@ _JS = r"""
       var wid = maxv ? (v / maxv * 100) : 0;
       var wname = String(w.world || '未知');
       html +=
-        '<div class="row items-center gap-2" style="padding:8px 0;border-top:1px solid var(--border)">' +
+        '<div class="row items-center gap-2" style="padding:8px 0">' +
           '<span class="text-sm" style="width:96px;flex:none;overflow:hidden;' +
             'text-overflow:ellipsis;white-space:nowrap" title="' + K.esc(wname) + '">' +
             K.esc(wname) + '</span>' +

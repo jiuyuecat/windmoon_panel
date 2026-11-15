@@ -457,12 +457,22 @@
     });
   }
 
-  function loadSystem(armPolling) {
+  /* 3.13.8 起系统数据走 SSE（/api/stream?topics=sys，每秒推送）——
+     原来的 setInterval 1 秒轮询删了。推送的 payload 就是 /api/system 的
+     响应体，渲染函数两处共用（初次加载也拉一次接口，铺历史曲线）。 */
+  function loadSystem() {
     WM.fetchJSON('/api/system').then(res => {
       const body = $('res-body');
       if (!body) return;
       if (!res.ok) return;
-      const d = res.data;
+      renderSystem(res.data);
+    });
+  }
+
+  function renderSystem(d) {
+      {
+      const body = $('res-body');
+      if (!body) return;
 
       const brief = d.mc;
       const briefCard = $('mc-brief-card');
@@ -524,28 +534,7 @@
       setText('info-panel-uptime', WM.fmtDur(d.panel_uptime || 0));
       setText('info-python', d.python_version);
       setText('info-version', 'v' + d.panel.version);
-
-      if (armPolling) startSysPolling(d.refresh_seconds);
-    });
-  }
-
-  let sysTimer = null;
-  let sysSec = 1;
-  function startSysPolling(sec) {
-    stopSysPolling();
-    sysSec = Number(sec) || 0;
-    if (sysSec <= 0) return;
-    sysTimer = setInterval(() => {
-      if (document.hidden) return;
-      if (!$('res-cpu')) { stopSysPolling(); return; }
-      loadSystem();
-    }, sysSec * 1000);
-  }
-  function stopSysPolling() { if (sysTimer) { clearInterval(sysTimer); sysTimer = null; } }
-
-  function onVisibility() {
-    if (document.hidden) stopSysPolling();
-    else if ($('res-cpu')) { loadSystem(); startSysPolling(sysSec); }
+      }
   }
 
   /* ==================== QQ 连接（只读展示） ==================== */
@@ -764,20 +753,23 @@
   /* ==================== 绑定 ==================== */
 
   function bind() {
-    loadSystem(true);
+    loadSystem();
     loadQqStatus();
     loadMcServers();
 
     const qqSettingsBtn = $('qq-toggle-settings');
     if (qqSettingsBtn) qqSettingsBtn.addEventListener('click', qqModalOpen);
-    // MC 服务器表 5 秒刷一次（资源是 1 秒，这个不需要那么频）
-    const mcTimer = setInterval(() => {
-      if (document.hidden) return;
-      if (!$('mc-servers')) { clearInterval(mcTimer); return; }
-      loadMcServers();
-    }, 5000);
 
-    document.addEventListener('visibilitychange', onVisibility);
+    /* 系统资源每秒推送（sys）+ MC 状态有变化即时推送（mc-state：桥上线/掉线/
+       状态帧/玩家进出都会触发）。页面隐藏时跳过渲染 —— 连接还在，数据不会丢，
+       回到页面下一次推送就是最新的。 */
+    WM.stream('sys,mc-state', {
+      onEvent: function (topic, data) {
+        if (document.hidden) return;
+        if (topic === 'sys' && data) renderSystem(data);
+        else if (topic === 'mc-state') loadMcServers();
+      }
+    });
 
     // 「管理服务器」链接触发侧边栏跳转
     const navBtn = document.querySelector('[data-nav]');
@@ -788,12 +780,6 @@
         else window.dispatchEvent(new Event('hashchange'));
       });
     }
-
-    WM.onPageCleanup(function () {
-      stopSysPolling();
-      clearInterval(mcTimer);
-      document.removeEventListener('visibilitychange', onVisibility);
-    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);

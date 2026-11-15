@@ -57,8 +57,7 @@ _JS = r'''
   /* 实时档：窗口由后端 range=realtime 决定（最近 15 分钟），前端定时重拉。
      指标本身一分钟一行，拉太勤不会多出新点；5 秒是让「当前这一分钟」跟着
      桥的上报走。轮询带 lite=1，三档汇总表不重算。 */
-  var LIVE_MS = 5000;
-  var liveTimer = null;
+
   /* 实时轮询连续失败时只弹一次错：5 秒一次的红色提示会盖满屏幕，
      等哪一轮成功再复位。 */
   var liveFail = false;
@@ -227,27 +226,14 @@ _JS = r'''
 
   /* ---------------- 取数 ---------------- */
 
-  function stopLive() {
-    if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
-  }
-
-  /* 实时档：上一轮请求结束才排下一轮，慢的时候不会堆请求 */
-  function scheduleLive() {
-    stopLive();
-    if (state.range !== 'realtime' || !K.page()) return;
-    liveTimer = setTimeout(function () {
-      liveTimer = null;
-      if (!K.page()) return;
-      if (document.hidden) { scheduleLive(); return; }
-      load(true);
-    }, LIVE_MS);
-  }
-
+  /* 实时档：3.13.8 起走 SSE —— 后端每 5 秒推一个信号（桥状态帧到达时也会
+     推），页面收到才拉 lite 数据。原来的 setTimeout 递归循环删了：
+     信号丢了后端还有兜底，不会永远不刷；页面隐藏时收到信号就跳过，
+     回到标签页再拉。 */
   function load(lite) {
     /* 还没选到具体服务器就先不发请求：性能页不接受「全部」，
        传空后端会按全部汇总，出来的数是各服平均，没有意义。 */
     if (!state.server) return Promise.resolve();
-    stopLive();
     return K.get(API.perf, {
       server: state.server,
       range: state.range,
@@ -270,8 +256,6 @@ _JS = r'''
         WM.toast((err && err.message) || '性能数据读取失败', 'danger');
       }
       liveFail = true;
-    }).then(function () {
-      scheduleLive();
     });
   }
 
@@ -286,14 +270,13 @@ _JS = r'''
     load();
   });
 
-  /* 切回标签页时立刻补一次，别等定时器 */
-  function onVisibility() {
-    if (!document.hidden && state.range === 'realtime') load();
-  }
-  document.addEventListener('visibilitychange', onVisibility);
-  WM.onPageCleanup(function () {
-    stopLive();
-    document.removeEventListener('visibilitychange', onVisibility);
+  /* 实时档订阅 perf 信号：每 5 秒兜底 + 桥状态帧到达即时。信号到达时
+     处于实时档才拉数据；切回标签页时 stream 还在，下一次信号就是最新的。 */
+  WM.stream('perf', {
+    onEvent: function () {
+      if (document.hidden) return;
+      if (state.range === 'realtime') load(true);
+    }
   });
 
   K.get(API.meta).then(function (res) {

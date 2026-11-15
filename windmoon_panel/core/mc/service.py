@@ -490,6 +490,11 @@ def init(app, runtime, bus, qq, qq_sync, render, log,
     # 数据文件是 <面板根>/data/mc/mc_core.db。从老插件目录搬过来的那次迁移由
     # update/migrations/3.9.0.py 负责，本文件不做迁移。
     db.bind(core_ctx.data_dir(), _log)
+    # 远程命令输出追加 → SSE「console-out」信号（core/sse_hub.py）。
+    # 回调为 None 时（SSEHub 没建好）不影响任何功能。
+    from core import sse_hub
+    db.set_console_notify(
+        lambda: sse_hub.hub.notify('console-out', {}))
 
     # ---- 统计库 + 地理库（服务器数据栏目用） ----
     # 统计库 mc_stats.db 与业务库分开的理由见 stats.py 文件头。这里必须接上：

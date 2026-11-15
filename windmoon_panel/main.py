@@ -24,11 +24,12 @@ from functools import wraps, lru_cache
 from typing import Optional
 from flask import (
     redirect, render_template, jsonify, session,
-    request
+    request, stream_with_context, Response
 )
 import flask
 import logging
 from datetime import datetime
+import gevent
 from gevent import pywsgi
 
 # 系统资源采样（仪表盘的 CPU/内存/磁盘/网卡）。api/core.py 本来就在模块级导入它，
@@ -52,6 +53,7 @@ from core.invite import InviteManager
 # 只用到标准库，模块级导入是安全的。真正的重量级依赖（websockets）由
 # QQConnection.start() 内部延迟导入 —— 它出问题只会让 QQ 连不上，不会让面板起不来。
 from core.async_runtime import AsyncRuntime
+from core import sse_hub
 from core.qq_connection import QQConnection
 
 # ---------- 系统级图片渲染服务 ----------
@@ -165,6 +167,14 @@ def _gzip_response(resp):
         if resp.headers.get("Content-Encoding"):
             return resp
         ctype = (resp.headers.get("Content-Type") or "").lower()
+        # **SSE 流式响应必须放行**：`text/event-stream` 以 `text/` 开头会命中
+        # 白名单，但下面的 `get_data()` 会去**耗尽响应生成器** —— /api/stream
+        # 的生成器是无限循环，一耗尽就永远不返回，响应永远发不出去，
+        # 浏览器的 EventSource 停在 CONNECTING（实测就是这个表现：
+        # curl 不发 Accept-Encoding 走不到这里所以能正常收流，
+        # 浏览器发 gzip 头就卡死）。流式响应也不该压 —— 压缩要攒够数据块。
+        if 'text/event-stream' in ctype:
+            return resp
         if not any(t in ctype for t in _GZIP_TYPES):
             return resp
         accept = (request.headers.get("Accept-Encoding") or "").lower()
@@ -473,13 +483,24 @@ class _RingLogHandler(logging.Handler):
             return
         with self._lock:
             self._seq += 1
+            seq = self._seq
             self._items.append({
-                'seq': self._seq,
+                'seq': seq,
                 'time': record.created,
                 'level': record.levelname,
                 'name': record.name,
                 'msg': msg,
             })
+        # SSE「有新日志」信号（带最新 seq，日志页拿它增量拉）。notify 全程
+        # 非阻塞且覆盖式 —— 日志爆发时也是每条一次轻量写，队列不积压。
+        try:
+            sse_hub.hub.notify('log', {'seq': seq})
+        except Exception:
+            pass
+
+    def last_seq(self) -> int:
+        with self._lock:
+            return self._seq
 
     def snapshot(self, since=0):
         """返回 (seq 大于 since 的条目, 当前最大 seq)。"""
@@ -1089,6 +1110,117 @@ def api_system():
     顺带把三条曲线的历史采样一起返回，前端刷新页面不用从零开始画折线图。
     """
     try:
+        body = _system_body()
+        return jsonify(body)
+    except Exception as e:
+        log.error(f"读取系统资源失败: {type(e).__name__}: {e}")
+        return jsonify({'success': False, 'message': f'读取失败: {type(e).__name__}: {e}'}), 500
+
+
+# =====================================================================
+# SSE：面板 → 浏览器的实时推送
+# =====================================================================
+# 浏览器侧原来全是 HTTP 轮询（仪表盘 1 秒 / MC 服务器页 10 秒 / 性能页 5 秒 /
+# 日志页 2 秒 / 远程命令页 3 秒 / 反馈页 15 秒）。这些延迟全是「两次轮询之间的
+# 空窗」，不是传输慢。SSE 是一条长连接，面板随时往里写事件，浏览器
+# EventSource 收到即刷新。
+#
+# topics（浏览器按需订阅，/api/stream?topics=sys,mc-state）：
+#   sys          1 秒  —— 仪表盘全量数据（= /api/system 的响应体，推数据）
+#   mc-state     15 秒兜底 + 桥的 mc.* 事件即时 —— 信号，页面拉 /api/mc/admin/state
+#   perf          5 秒 —— 信号，性能页实时档拉 lite 数据
+#   log          15 秒兜底 + 新日志即时 —— 信号（带最新 seq），日志页拉增量
+#   console-out   5 秒兜底 + 新命令输出即时 —— 信号，远程命令页拉增量
+#   feedback     15 秒兜底 + 工单事件即时 —— 信号，反馈页刷新
+#
+# 非管理员订阅管理员专属 topic 会被静默忽略（见 sse_hub.ADMIN_TOPICS）。
+
+#: 每个 topic 的兜底推信号间隔（秒）。SSE 信号丢了 / 页面刚连上，靠它保证
+#: 最终一定刷新。数据型 sys 每秒推（本身就是采样节奏）。
+_SSE_INTERVALS = {
+    'sys': 1.0,
+    'perf': 5.0,
+    'console-out': 5.0,
+    'mc-state': 15.0,
+    'log': 15.0,
+    'feedback': 15.0,
+}
+
+
+def _sse_payload(topic: str) -> dict:
+    """一个 topic 推给浏览器的数据。信号型 topic 只带「拉取用的游标」。"""
+    if topic == 'sys':
+        body = _system_body()
+        return body or {}
+    if topic == 'log':
+        return {'seq': log_capture.last_seq()}
+    return {}
+
+
+@app.route('/api/stream')
+@require_auth
+def api_stream():
+    """SSE 端点。见上方大注释。
+
+    gevent 未打 monkey patch，每个连接是一个 greenlet —— 生成器里只允许
+    非阻塞操作（gevent.sleep、内存读、hub 的 drain）。任何 SQL / 文件 IO
+    都会卡住整个 WSGI 服务，所以数据型 payload 的构造（_system_body）
+    虽有 SQLite 读，但量级是毫秒级、且原来 1 秒轮询就在跑同样的活。
+    """
+    raw = (request.args.get('topics') or '').strip()
+    is_admin = session.get('role') == 'admin'
+    topics = []
+    for part in raw.split(','):
+        part = part.strip()
+        # 管理员专属 topic 对普通用户静默忽略（数据里有密钥/命令回显/工单内容）
+        if part in sse_hub.ADMIN_TOPICS and not is_admin:
+            continue
+        if part in sse_hub.TOPICS and part not in topics:
+            topics.append(part)
+    if not topics:
+        return jsonify({'success': False,
+                        'message': '没有可订阅的主题（topics 为空或无权限）'}), 400
+
+    client = sse_hub.hub.register(topics)
+
+    def generate():
+        try:
+            # 注释行不是事件，浏览器会忽略 —— 但能让中间的代理别断这条空闲连接
+            yield ': connected\n\n'
+            last_sent = {}          # topic -> 上次推的时刻
+            while True:
+                now = time.time()
+                # 1) 队列里积压的更新（事件/兜底 notify 写进来的）
+                pending = {topic: payload for topic, payload in client.drain()}
+                # 2) 各 topic 的兜底节奏到了也推一次
+                for topic in topics:
+                    if now - last_sent.get(topic, 0.0) >= _SSE_INTERVALS[topic]:
+                        pending[topic] = _sse_payload(topic)
+                for topic, payload in sorted(pending.items()):
+                    last_sent[topic] = now
+                    data = json.dumps(payload, ensure_ascii=False)
+                    yield f'event: {topic}\ndata: {data}\n\n'
+                gevent.sleep(0.2)
+        finally:
+            sse_hub.hub.unregister(client)
+
+    resp = Response(stream_with_context(generate()),
+                    mimetype='text/event-stream',
+                    headers={'Cache-Control': 'no-cache',
+                             'X-Accel-Buffering': 'no'})
+    return resp
+
+
+def _system_body() -> dict:
+    """仪表盘的完整数据快照（/api/system 的响应体）。
+
+    原来这段构造直接写在 api_system 视图里；SSE 的 `sys` topic 每秒推同一份
+    数据给浏览器，抽成纯函数两处共用 —— 口径只有一份，不会漂移。
+
+    纯读：psutil 现成计数、内存里的采样队列、mc_console 的数据简报。
+    每秒被 SSE 调一次，开销与原来的 1 秒轮询完全一样。
+    """
+    try:
         # 后台还没采到第一次（面板刚起来的瞬间）就现采一次，省得显示一片空。
         latest = _SYS_LATEST or _sample_system()
         mem_used = latest.get('memory_used')
@@ -1163,10 +1295,12 @@ def api_system():
             body['mc'] = mc_console.dashboard_stats()
         except Exception:
             pass
-        return jsonify(body)
+        return body
     except Exception as e:
+        # SSE 的生成器也调它 —— 单次构造失败不致命，返回 None 让那一帧跳过。
+        # /api/system 视图层自己有 try 包着（返回 500）。
         log.error(f"读取系统资源失败: {type(e).__name__}: {e}")
-        return jsonify({'success': False, 'message': f'读取失败: {type(e).__name__}: {e}'}), 500
+        return None
 
 
 # ---- AJAX 接口（公开） ----
@@ -1798,6 +1932,13 @@ class MainApplication:
         except Exception as e:
             log.error(f"{mc_console.NAME} 初始化失败（模块不可用，面板继续运行）: "
                       f"{type(e).__name__}: {e}")
+        else:
+            # SSE 转发：把 bus 上的 mc.* 事件转成「mc-state 有更新」的信号 ——
+            # MC 服务器页/仪表盘的事件实时到达（桥上线/掉线/状态帧不用等轮询）。
+            try:
+                sse_hub.install_event_forwarder(app_state.event_bus)
+            except Exception as e:
+                log.warning(f"SSE 事件转发注册失败（浏览器只能轮询）: {e}")
 
         # 插件依赖管理器：读各插件目录的 requirements.txt，缺包时装进面板 .venv。
         # 记录写在 data/plugin_deps.json（运行时数据，不进仓库、更新不覆盖）。

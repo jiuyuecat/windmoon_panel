@@ -22,6 +22,7 @@ MC 双向桥（面板侧服务端）
 """
 
 import asyncio
+import concurrent.futures
 import json
 import time
 from typing import Any, Dict, List, Optional
@@ -125,6 +126,16 @@ class BridgeServer:
 
     def start(self) -> bool:
         """起服务端。返回是否成功（失败只记日志，不能让插件加载失败）。"""
+        # 面板刚启动，桥上没有任何会话 —— 把上次运行留下的 connected_since
+        # 全部清掉。不清的话没重连的服务器会显示「已连接 6小时」这种旧值
+        # （那是上一次运行时的连接时长，跟现在没关系）。
+        try:
+            from . import store
+            for s in store.list_servers():
+                if s.get("connected_since"):
+                    store.update_server(s.get("id"), connected_since=None)
+        except Exception as exc:
+            self._warn(f"清理上次的连接计时失败: {exc}")
         if self._server is not None or self._starting:
             return True
         self._starting = True
@@ -204,13 +215,26 @@ class BridgeServer:
             except Exception as exc:
                 self._warn(f"心跳清理出错: {type(exc).__name__}: {exc}")
 
-    def stop(self) -> None:
-        """停服务端并断开所有会话。幂等。"""
+    def stop(self, timeout: float = 10.0) -> None:
+        """停服务端并断开所有会话。幂等。
+
+        **同步等待**关闭协程跑完（原先是 `_deliver` 投递就走，不等）——
+        退出流程紧接着就会停掉异步运行时（线程池一并关闭），不等的话
+        `_shutdown` 里的会话收尾（`db.close_stale` / `_mark_offline`，都走
+        `run_blocking`）会跟线程池的关闭赛跑，跑输了就是
+        「收尾未结束会话失败: cannot schedule new futures after shutdown」，
+        而且离线标记被静默吞掉。带超时兜底：会话挂住时最多等 timeout 秒，
+        不让停机流程卡死。"""
         if self._loop is None or self._server is None:
             self._server = None
             return
         try:
-            self._deliver(self._shutdown(), "MC桥接停止")
+            fut = asyncio.run_coroutine_threadsafe(self._shutdown(), self._loop)
+            try:
+                fut.result(timeout=timeout)
+            except concurrent.futures.TimeoutError:
+                self._warn(f"停止 MC 桥接超时（{timeout:g}s），继续退出流程")
+                fut.cancel()
         except Exception as exc:
             self._warn(f"停止 MC 桥接失败: {exc}")
 

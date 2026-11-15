@@ -220,26 +220,28 @@ _JS = r'''
     });
   }
 
-  /* ---------------- 自动刷新（页面隐藏时暂停） ---------------- */
+  /* ---------------- 自动刷新（SSE，3.13.8 起替代 15 秒轮询） ---------------- */
 
   // 定时器与 visibilitychange 监听的换页清理由 K.autoTimer 自己登记，
   // 不再需要 window.__mcCleanup 这类全局键（那是和主页共用一个键的隐式耦合）。
-  var auto = K.autoTimer(15000, function () { L.refresh(); },
-    function () {
+  /* 现在走 SSE：工单有变化（玩家提交 / 状态更新）即时推信号，还有 15 秒
+     兜底信号。「自动刷新」开关保留 —— 关掉就只收信号不刷。 */
+  var auto = WM.stream('feedback', {
+    onEvent: function () {
       var el = document.getElementById('mc-fb-auto');
-      return !!el && el.checked;
-    });
+      if (el && !el.checked) return;
+      L.refresh();
+    }
+  });
   var autoSwitch = document.getElementById('mc-fb-auto');
   if (autoSwitch) {
     autoSwitch.addEventListener('change', function () {
-      if (this.checked) { auto.start(); WM.toast('已开启自动刷新'); }
-      else { auto.stop(); WM.toast('已暂停自动刷新'); }
+      WM.toast(this.checked ? '已开启自动刷新' : '已暂停自动刷新');
     });
   }
 
   reload();          // 首次加载也把 filter 带上，别依赖服务端的默认值
   loadBridge();
-  auto.start();
 })();
 '''
 

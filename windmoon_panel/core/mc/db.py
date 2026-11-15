@@ -41,6 +41,9 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 # ---- 由 main.init() 注入 ----
 _DB_PATH: Optional[str] = None
 _log = None
+# 远程命令输出追加后的回调（SSE「console-out」信号用）。函数式注入而不是
+# 让数据层 import UI 层 —— db 不该知道 SSE 的存在。
+_console_notify = None
 
 # 写操作串行化。SQLite 的 WAL 允许「一写多读」，但同一进程里两个线程同时写
 # 会拿到 SQLITE_BUSY（除非开 busy_timeout 并容忍重试）。这里自己排队更干净：
@@ -58,6 +61,12 @@ def bind(data_dir: str, log=None) -> None:
 
 def db_path() -> str:
     return _DB_PATH or ""
+
+
+def set_console_notify(fn) -> None:
+    """注入「命令输出追加了」的回调（SSE 广播用）。传 None 清掉。"""
+    global _console_notify
+    _console_notify = fn
 
 
 # ======================================================================
@@ -1157,6 +1166,13 @@ def add_console(server_id: str, kind: str, content: str, operator: str = "",
             "VALUES(?,?,?,?,?)",
             (server_id, kind, operator or "", content or "", int(time_ or now())))
     _exec_write(_run)
+    # SSE「远程命令页有新输出」信号。回调丢了没关系（页面还有 5 秒兜底信号，
+    # 且拉取接口是 after_id 增量的），所以这里吞掉一切异常。
+    if _console_notify is not None:
+        try:
+            _console_notify()
+        except Exception:
+            pass
 
 
 def list_console(server_id: str = "", limit: int = 200,

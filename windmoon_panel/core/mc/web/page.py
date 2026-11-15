@@ -60,7 +60,7 @@ def get_html():
   };
 
   var S = { servers: [], settings: {} };
-  var auto = null;   // 自动刷新定时器（K.autoTimer），load() 里页面没了时停掉它
+  var auto = null;   // SSE 订阅句柄（WM.stream），换页时由 onPageCleanup 自动关闭
 
   /* ---------------- 服务器卡片 ---------------- */
 
@@ -157,10 +157,10 @@ def get_html():
   /* ---------------- 拉取 ---------------- */
 
   function load() {
-    if (!$('mc-servers')) { if (auto) auto.stop(); return; }
+    if (!$('mc-servers')) { return; }   // SSE 由 onPageCleanup 统一关闭
     WM.fetchJSON(API.state).then(function (res) {
       // 请求发出后页面可能已经被换掉了，回调里再确认一次
-      if (!$('mc-servers')) { if (auto) auto.stop(); return; }
+      if (!$('mc-servers')) { return; }   // SSE 由 onPageCleanup 统一关闭
       if (!res.ok) { WM.toast(res.message || '读取失败', 'danger'); return; }
       S.servers = res.data.servers || [];
       /* settings 只留桥端口（密钥弹窗里拼 ws 地址要用），转发设置那张卡
@@ -308,23 +308,27 @@ def get_html():
   $('mc-add').addEventListener('click', addServer);
   $('mc-refresh').addEventListener('click', function () { load(); WM.toast('已刷新'); });
 
-  /* ---------------- 自动刷新（页面隐藏或开着弹窗时暂停） ---------------- */
+  /* ---------------- 实时更新（SSE，3.13.8 起替代 10 秒轮询） ----------------
 
-  // 定时器与 visibilitychange 监听的换页清理由 K.autoTimer 自己登记，
-  // 不再需要 window.__mcCleanup 这个和反馈页共用的全局键。
-  auto = K.autoTimer(10000, function () { load(); },
-    function () {
+     原来每 10 秒拉一次 /api/mc/admin/state；现在订阅 mc-state 主题 ——
+     桥上线 / 掉线 / 状态帧（30 秒一帧）/ 玩家进出都会即时推送一条信号，
+     页面收到才拉接口。还有一个 15 秒的兜底信号（后台定时发，信号丢了也不
+     会永远不刷）。「自动刷新」开关保留：关掉就是只手动刷新。 */
+
+  auto = WM.stream('mc-state', {
+    onEvent: function () {
       var el = document.getElementById('mc-auto');
-      return !!el && el.checked;
-    });
+      if (el && !el.checked) return;       // 自动刷新关着就只收不刷
+      if (document.querySelector('.overlay')) return;   // 弹窗编辑中，别刷
+      load();
+    }
+  });
 
   $('mc-auto').addEventListener('change', function () {
-    if (this.checked) { auto.start(); WM.toast('已开启自动刷新'); }
-    else { auto.stop(); WM.toast('已暂停自动刷新'); }
+    WM.toast(this.checked ? '已开启自动刷新' : '已暂停自动刷新');
   });
 
   load();
-  auto.start();
 
 })();
 </script>
