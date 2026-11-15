@@ -13,7 +13,7 @@
   只是历史图表没了，重新积累即可。导入 EasyBot 时的自动备份只备份业务库。
 
 **3.12.6 起这里只剩服务器指标**：`server_metric` / `server_metric_hour` /
-`server_metric_day`（性能页、在线活动的在线趋势）和 `plugin_info`（插件概览页）。
+`server_metric_day`（性能页、玩家会话页的在线趋势）和 `plugin_info`（插件概览页）。
 
 玩家的会话明细（`player_session`）和地理位置（`player_geo`）搬去了
 `mc_core.db` —— 它们是**玩家**的数据，玩家管理页要显示活跃指数、连接时长、

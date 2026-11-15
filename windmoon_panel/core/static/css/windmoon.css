@@ -1173,11 +1173,6 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
            background: var(--surface-2); }
 .sk-tile .sk { height: 18px; border-radius: 5px; }
 .sk-tile .sk-lbl { height: 11px; margin-top: 7px; width: 55%; }
-/* 一列的排法（卡片窄的时候） */
-.sk-tile-grid--1 { grid-template-columns: minmax(0, 1fr); }
-/* 三列（会话页「区间洞察」：3 列 × 2 行） */
-.sk-tile-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-@media (max-width: 620px) { .sk-tile-grid--3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* 「标签 + 进度条 + 数字」的行 */
 .sk-row { display: flex; align-items: center; gap: 8px; padding: 9px 0; }

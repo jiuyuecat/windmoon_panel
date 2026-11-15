@@ -196,6 +196,12 @@ def api_state():
             "ever_reported": s.get("online") is not None,
             "last_seen": last_seen,
             "seen_ago": (now - last_seen) if last_seen else None,
+            # 「已连接时长」：本次桥连接的开始时间 + 已持续秒数。
+            # 桥会话建立时记（bridge._authorize），断开时清掉（_mark_offline）——
+            # 所以 None 表示「现在没连着」或「从来没连上过」。
+            "connected_since": s.get("connected_since") or None,
+            "connected_ago": (now - int(s["connected_since"]))
+                             if s.get("connected_since") else None,
             "status": status,
             # 最近上报的内存占用（MB）。仪表盘「MC 服务器状态」表用；没上报过是 None。
             "memory": db.get_server_memory(sid),

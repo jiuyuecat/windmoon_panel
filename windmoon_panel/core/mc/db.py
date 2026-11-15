@@ -1675,22 +1675,3 @@ def activity_group(index: float) -> int:
     if index < 3.75:
         return 3
     return 4
-
-
-def distinct_players(server_ids: Sequence[str], since: int,
-                     until: Optional[int] = None) -> int:
-    """一批服务器合起来的去重玩家数（会话表在业务库里，这里按 server_id 过滤）。"""
-    ids = [str(s) for s in (server_ids or []) if str(s or "").strip()]
-    if not ids:
-        return 0
-    until = int(until or now())
-
-    def _run(conn):
-        marks = ",".join("?" for _ in ids)
-        row = conn.execute(
-            "SELECT COUNT(DISTINCT player_uuid) AS c FROM player_session"
-            " WHERE server_id IN (%s) AND player_uuid<>'' AND start_ts>=? AND start_ts<=?"
-            % marks, tuple(ids) + (int(since), until)).fetchone()
-        return int(row["c"] if row else 0)
-
-    return _exec_read(_run) or 0

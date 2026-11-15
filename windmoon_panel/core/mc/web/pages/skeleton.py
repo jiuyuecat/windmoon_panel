@@ -42,12 +42,23 @@ def skel_brief(count: int, cols: int = 5) -> str:
     return '<div class="%s">%s</div>' % (cls, cells * count)
 
 
-def skel_tiles(count: int, cols: int = 2) -> str:
-    """小磁贴的占位（count 个）。cols 传 1 / 2 / 3。"""
+def skel_tiles(count: int, flat: bool = False) -> str:
+    """小磁贴的占位（count 个），两列。
+
+    以前第二个参数是列数（1 / 2 / 3），3.13.7 起两个调用点都不再传 ——
+    「区间洞察」改成 2 列 × 3 行、「近 7 天」本来就是 2 列 —— 于是这个
+    参数成了死参数，配套的 `.sk-tile-grid--1` / `--3` CSS 也没人用了，
+    一并删掉。
+
+    `flat=True` 不套 `.sk-tile-grid` 外壳，直接吐 count 个 `.sk-tile` ——
+    给「容器自己就是栅格」的场合用（区间洞察卡的两个分段：容器带
+    `grid ses-insight-grid`，磁贴必须是它的直接子元素才排得对）。
+    """
     cells = ('<div class="sk-tile"><div class="sk"></div>'
              '<div class="sk sk-lbl"></div></div>')
-    cls = 'sk-tile-grid' + (('--%d' % cols) if cols in (1, 3) else '')
-    return '<div class="%s">%s</div>' % (cls, cells * count)
+    if flat:
+        return cells * count
+    return '<div class="sk-tile-grid">%s</div>' % (cells * count)
 
 
 def skel_rows(count: int) -> str:

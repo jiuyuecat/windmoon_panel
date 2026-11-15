@@ -197,7 +197,9 @@
           <span class="res-title">CPU</span>
           <span class="res-val"><b id="res-cpu">–</b></span>
         </div>
-        <!-- 骨架屏：drawChart/drawTimeAxis 首次写入是 innerHTML 整块替换，占位随之清掉 -->
+        <!-- 骨架屏：drawChart 首次写入是 innerHTML 整块替换，占位随之清掉。
+             时间轴的四个刻度是静态的，直接写在 HTML 里（不随点数变），
+             所以这里不需要骨架。 -->
         <div class="res-chart-wrap" id="res-cpu-chart" role="img" aria-label="CPU 占用率最近变化">
           <div style="display:flex;flex-direction:column;gap:18px;justify-content:center;height:100%;padding:8px 0">
             <div class="sk sk-line" style="width:95%"></div>
@@ -205,8 +207,7 @@
           </div>
         </div>
         <div class="res-time-axis" id="res-cpu-time">
-          <div class="sk" style="height:12px;width:44px"></div>
-          <div class="sk" style="height:12px;width:24px"></div>
+          <span>30秒前</span><span>20秒前</span><span>10秒前</span><span>实时</span>
         </div>
       </div>
 
@@ -222,8 +223,7 @@
           </div>
         </div>
         <div class="res-time-axis" id="res-mem-time">
-          <div class="sk" style="height:12px;width:44px"></div>
-          <div class="sk" style="height:12px;width:24px"></div>
+          <span>30秒前</span><span>20秒前</span><span>10秒前</span><span>实时</span>
         </div>
       </div>
 
@@ -239,8 +239,7 @@
           </div>
         </div>
         <div class="res-time-axis" id="res-net-time">
-          <div class="sk" style="height:12px;width:44px"></div>
-          <div class="sk" style="height:12px;width:24px"></div>
+          <span>30秒前</span><span>20秒前</span><span>10秒前</span><span>实时</span>
         </div>
       </div>
 
@@ -403,40 +402,6 @@
       : '';
   }
 
-  /* 时间轴：图上每个点对应的时刻。图最右是刚才，最左是 30 秒前。
-
-     服务端每秒采一个点，曲线固定 30 个点，横轴跨度就是 30 秒 —— 标
-     「实时 / 10秒前 / 20秒前 / 30秒前」四个刻度，正好一一对应。
-     点不够时（面板刚起来）按实际点数算跨度，标注跟着少。 */
-  function drawTimeAxis(d) {
-    const n = series.cpu.length;
-    const boxes = ['res-cpu', 'res-mem', 'res-net'];
-    if (!n) {
-      boxes.forEach(b => {
-        const el = document.getElementById(b + '-time');
-        if (el) el.innerHTML = '';
-      });
-      return;
-    }
-    /* 采样间隔：服务端每秒一个点。跨度按「点的个数」算而不是「间隔个数」
-       —— 30 个点覆盖的是 0~30 秒这一段（第一个点是 30 秒前那个），
-       标注才能是整齐的 30/20/10 秒前。 */
-    const step = 1;
-    const span = Math.max(1, n * step);   // 曲线覆盖的总秒数
-    /* 刻度：最右「实时」，往左每 10 秒一个 —— 跨度不足 30 秒时只标得出
-       实际覆盖的那些（10秒前 / 实时），不硬凑。 */
-    const marks = [];
-    for (let v = span; v > 0; v -= 10) marks.push(v);
-    marks.push(0);
-    const labels = marks.map(v => v === 0 ? '实时' : v + '秒前');
-
-    boxes.forEach(b => {
-      const el = document.getElementById(b + '-time');
-      if (!el) return;
-      el.innerHTML = labels.map(l => '<span>' + WM.esc(l) + '</span>').join('');
-    });
-  }
-
   function writeIfChanged(el, value) {
     if (!el) return;
     const next = value || '–';
@@ -548,9 +513,6 @@
         setText('res-net', '没有可用网卡');
       }
       drawChart('res-net-chart', 'net');
-
-      /* 时间轴：图上每个点对应的时刻（最右是刚才，最左是 N 秒前） */
-      drawTimeAxis(d);
 
       renderDisks(visibleDisks(d.disks || [], d.disks_hidden || []));
 

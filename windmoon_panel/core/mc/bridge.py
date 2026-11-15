@@ -296,6 +296,12 @@ class BridgeServer:
                                    servers=[{"id": s.get("id"), "name": s.get("name")}
                                             for s in servers if s.get("name")]),
                 ensure_ascii=False))
+            # 记下「这次连接」的开始时间 —— 服务器卡片上的「已连接时长」
+            # 就是 now - connected_since。每次重连都重置（显示的是当前会话的
+            # 时长，不是历史累计）；断开时清掉（_mark_offline）。
+            await self.runtime.run_blocking(
+                store.update_server, session.server_id,
+                connected_since=int(time.time()))
             self._info(f"服务器「{session.server_name}」已接入 MC 桥"
                        f"（插件版本 {session.plugin_version or '未知'}，来自 {peer}）")
             await self.bus.emit("mc.connected", session=session.describe(),
@@ -402,7 +408,10 @@ class BridgeServer:
         # 只有当前没有别的连接占着这台服务器时才标离线
         if sid in self._sessions:
             return
-        store.update_server(sid, online=False, last_seen=int(time.time()))
+        # connected_since 一并清掉 —— 「已连接时长」只在连接存续期间有意义，
+        # 断开后界面上显示「–」，不然就是拿一段过去的连接冒充现在的。
+        store.update_server(sid, online=False, last_seen=int(time.time()),
+                            connected_since=None)
 
     # ==================================================================
     # 收帧

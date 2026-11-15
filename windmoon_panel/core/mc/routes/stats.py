@@ -209,6 +209,48 @@ def _min_of(points: Sequence[Dict[str, Any]], key: str) -> Optional[float]:
     return round(min(vals), 3) if vals else None
 
 
+def _day_start(ts: int, days_ago: int = 0) -> int:
+    """`ts` 所在那天的 00:00，再往前推 `days_ago` 个自然日。
+
+    给「按天分桶」的图表用。天表查询的边界是**闭区间**（`day >= ? AND
+    day <= ?`），两端还会各自向下取整到当天 00:00 —— 所以起点得给准，否则
+    会多出一天。
+
+    直接减 `days_ago * 86400` 秒：中国全境不实行夏令时，UTC+8 每年都是 24
+    小时不变，「6 天前的 00:00」就是「现在减 6×86400 秒取整到 00:00」。
+    """
+    return stats.day_of(int(ts) - int(days_ago) * 86400)
+
+
+def _fill_days(points: List[Dict[str, Any]], since_day: int, until_day: int
+               ) -> List[Dict[str, Any]]:
+    """把按天分桶的序列补齐成「每天一个点」，缺的那天标 `no_data=True`。
+
+    天表里某天没有行，是因为那天**根本没有上报**（桥插件没连上 / 服务器关机）。
+    原来这些天直接被跳过，图上就少几根柱子 —— 看着像「昨天以前都是 6 天」，
+    而实际窗口是 7 天，用户分不清是「没数据」还是「窗口只有 6 天」。
+
+    补成 0 并带上 `no_data` 标记：柱子照样占位（高度 0），x 轴照样有标签，
+    前端把标签写成「11-14（暂未上报）」。
+
+    只在**天**粒度用（`since_day` / `until_day` 都是当天 00:00）。
+    """
+    by_ts = {int(p.get("ts") or 0): p for p in points}
+    out: List[Dict[str, Any]] = []
+    ts = int(since_day)
+    step = 86400
+    while ts <= int(until_day):
+        hit = by_ts.get(ts)
+        if hit is None:
+            out.append({"ts": ts, "players": 0, "no_data": True})
+        else:
+            item = dict(hit)
+            item.setdefault("no_data", False)
+            out.append(item)
+        ts += step
+    return out
+
+
 def _sample_count(sids: Sequence[str], since: int, until: int) -> int:
     if not sids:
         return 0
@@ -359,12 +401,6 @@ def _retention_rate(rows: Sequence[Dict[str, Any]], since: int, until: int) -> O
     if not new_uuids:
         return None
     return round(len(new_uuids & later) * 100.0 / len(new_uuids), 1)
-
-
-def _distinct_players(sids: Sequence[str], since: int = 0,
-                      until: Optional[int] = None) -> int:
-    # 会话表在业务库 mc_core.db（3.12.6 搬过来的），不能用 stats 的连接查。
-    return db.distinct_players(sids, int(since), until)
 
 
 def _activity_playtimes(sids: Sequence[str]) -> Dict[str, List[int]]:
@@ -518,25 +554,24 @@ def _overview_numbers(sids: Sequence[str], since: int, until: int,
     regular = sum(1 for uuid in plays if index_of(uuid) >= 2.0)
     playtime = facts["playtime"]
     sessions = facts["sessions"]
+    # 3.13.7：前端磁贴删了「当前在线」「累计玩家数」「上线次数」「总游戏时长」
+    # 「今日累计上线玩家」，这五个键跟着去掉 ——
+    # 「累计玩家数」本来就要一次 distinct_players 的 SQL 扫会话表，
+    # 「今日累计上线玩家」还要**再多扫一遍**（当天那一段的 _session_facts），
+    # 前端不用了，这两次扫描一起省掉。
+    # 「平均每次在线」还在用（搬进了「区间洞察」卡），所以 playtime /
+    # sessions 照旧算，只是不再往外传。
     return {
         "uptime": latest.get("uptime") or 0,
-        "total_players": _distinct_players(sids),
         "regular_players": regular,
-        "online": 0 if latest.get("stale") else latest.get("players") or 0,
-        "max_players": latest.get("max_players") or 0,
         # 数据过期标记 + 最后上报时间：前端靠这两个显示「桥插件可能没连上，
         # 上面的数字是那一刻的」。不传的话前端那句提示永远不显示（一直是
         # undefined），指标采样一停，面板就成了「当前在线 0 人」却毫无说明。
         "stale": bool(latest.get("stale")),
         "last_ts": latest.get("last_ts") or None,
-        # 今天 0 点（本地时区）到现在来过的去重人数 —— 「今日累计上线玩家」。
-        "today_players": _session_facts(sids, stats.day_of(stats.now()),
-                                        stats.now())["unique_players"],
         "best_peak": _best_peak(sids),
-        "playtime": playtime,
         "playtime_per_player": round(playtime / facts["unique_players"]) if facts["unique_players"] else None,
         "avg_session": round(playtime / sessions) if sessions else None,
-        "sessions": sessions,
     }
 
 
@@ -586,7 +621,20 @@ def api_overview():
     # 用天表（保留 400 天）不扫分钟表。取 players_max 而不是 players_avg：
     # 天表里的 avg 是全天平均（0.019 这种小数），_series 求和时会被 int() 截成 0，
     # 图上整片空白；而且「这一天最多多少人在线」本来也比平均值好读。
-    trend = _series(sids, since7, now7, "day", "players_max")
+    #
+    # **趋势图的窗口单独算，不复用 since7**：天表查询会把两个边界各自向下
+    # 取整到当天 00:00，而且是闭区间（`day >= ? AND day <= ?`）。按秒算的
+    # 7×86400 起点落在「7 天前的 21:09」，取整后变成「7 天前的 00:00」，
+    # 闭区间就多包了 7 天前那一整天 —— 图上画出来是 **8 根**柱子。
+    #
+    # 这里改成「含今天在内的 7 个自然日」：今天往前数第 6 天的 00:00 起，
+    # 到今天 00:00 止，闭区间正好 7 天（图上是 7 根柱子）。
+    trend_start = _day_start(now7, 6)
+    trend = _series(sids, trend_start, now7, "day", "players_max")
+    # 补成「每天一个点」：天表里没有的那天 = 那天没上报（桥没连上 / 关机），
+    # 补 0 并标 no_data，前端画成 0 高柱子 + 标签写「（暂未上报）」。
+    # 不补的话图上少几根柱子，看着像窗口不是 7 天。
+    trend = _fill_days(trend, trend_start, _day_start(now7, 0))
     # 下面几块共用同一份数据，都只算一次：
     # - 此刻卡的区间数字和「近 7 天」卡（_last7）是同一个 7 天窗口，
     #   会话事实扫一遍会话表就够（facts7 传进 _overview_numbers 复用）；
@@ -595,7 +643,8 @@ def api_overview():
     facts7 = _session_facts(sids, since7, now7)
     plays = _activity_playtimes(sids)
     index_of = _index_lookup(plays)
-    # 玩家概况页删掉后，它的「当前玩家数 / 趋势 / 流动」三块并进在线活动页。
+    # 玩家概况页删掉后，它的「当前玩家数 / 趋势 / 流动」三块并进了在线活动页
+    # （3.13.7 起在线活动页又整页并进了玩家会话页）。
     # 这里直接调 _players_base_data —— 它算的都是「截至现在」的全量口径，放
     # 一起算省得前端再发一次请求。
     base = _players_base_data(sids, plays=plays, index_of=index_of)
@@ -603,7 +652,8 @@ def api_overview():
     # 前端打开本页从「三趟请求（meta + overview + activity）」变成两趟，而且
     # 当前期窗口跟 facts7 是同一段会话，_activity_data 直接复用不再重扫。
     data = dict(
-        series=[{"ts": p["ts"], "players": p["players"]} for p in _thin(trend)],
+        series=[{"ts": p["ts"], "players": p["players"],
+                 "no_data": bool(p.get("no_data"))} for p in _thin(trend)],
         last7=_last7(sids, facts7, since7, now7),
         numbers=_overview_numbers(sids, since7, now7, _latest(sids),
                                   plays=plays, index_of=index_of, facts=facts7),
@@ -652,7 +702,7 @@ def _activity_block(sids: Sequence[str], seconds: int) -> Dict[str, Any]:
 
 #: 活跃概况表的对比期：键是接口参数 compare 的值，值是「对比前 N 天」。
 #: 前端右上角三个按钮就是这三个。
-COMPARE_DAYS = {"1": 1, "3": 3, "7": 7}
+COMPARE_DAYS = {"1": 1, "3": 3, "7": 7, "30": 30}
 
 
 def _activity_delta(cur: Dict[str, Any], prev: Dict[str, Any],
@@ -677,7 +727,7 @@ def _activity_data(sids: Sequence[str], cmp_key: str,
                    facts7: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """活跃概况表的全部数据（/activity 与 /overview 的合并响应共用）。
 
-    compare = 对比前 N 天（1 / 3 / 7，默认 7）。当前期取「近 N 天」，
+    compare = 对比前 N 天（1 / 3 / 7 / 30，默认 7）。当前期取「近 N 天」，
     对比期取紧挨着的上一个 N 天 —— 两个窗口等长，累计值才可比。
 
     「7 天」块与 compare=7 时的当前期是同一个窗口，只算一次；调用方（/overview）
@@ -686,17 +736,21 @@ def _activity_data(sids: Sequence[str], cmp_key: str,
     cmp_days = COMPARE_DAYS.get(cmp_key, 7)
     now = stats.now() if now is None else now
     span = cmp_days * 86400
-    # 30 天 / 7 天 / 24 小时三块固定口径。compare=7 时当前期就是 7 天块，
-    # 算一次两处用；有 facts7 就连这次扫表也省掉。
+    # 四列固定口径（30 天 / 7 天 / 3 天 / 24 小时）。compare=7 时当前期就是
+    # 7 天块，算一次两处用；有 facts7 就连这次扫表也省掉。
     if cmp_days == 7:
         block7 = _activity_block_at(sids, now - span, now, facts=facts7)
         cur = block7
     else:
         block7 = _activity_block(sids, 7 * 86400)
         cur = _activity_block_at(sids, now - span, now)
+    # 四列固定口径：30 天 / 7 天 / 3 天 / 24 小时。
+    # 3 天列是 3.13.7 加的（用户要求放在 7 天和 24 小时中间）——
+    # 7 天到 24 小时跨度太大，中间插一档更好看趋势。
     numbers = {
         "30d": _activity_block(sids, 30 * 86400),
         "7d": block7,
+        "3d": _activity_block(sids, 3 * 86400),
         "24h": _activity_block(sids, 86400),
     }
     # 对比期：紧挨着的上一个等长窗口 —— [now-2span, now-span]。
@@ -731,11 +785,12 @@ def api_activity():
 def _players_base(sids: Sequence[str]) -> Dict[str, Any]:
     """当前玩家数（五档分组）+ 趋势 + 流动。
 
-    3.12.10 起这张卡并进了「在线活动」页，玩家概况页整页删掉。原先这接口
-    还算一份「玩家发展」（最近 8 周每周重算活跃指数），那是全接口里最重的一段
-    —— 8 周 × 每台服全量会话扫一遍。现在没人看它了，整块去掉。
+    3.12.10 起这张卡并进了「在线活动」页（3.13.7 起那一页又并进了玩家会话页），
+    玩家概况页整页删掉。原先这接口还算一份「玩家发展」（最近 8 周每周重算活跃
+    指数），那是全接口里最重的一段 —— 8 周 × 每台服全量会话扫一遍。现在没人看
+    它了，整块去掉。
 
-    「玩家总数」「活跃玩家」也不在这里算了：在线活动页的「此刻」卡已经有了，
+    「玩家总数」「活跃玩家」也不在这里算了：概览的「此刻」区已经有了，
     同一页放两份一样的数字没意义。
 
     真正的计算在 `_players_base_data`（纯 dict 版）—— `/overview` 也要用同一份，
@@ -1012,14 +1067,6 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
     # 数），和同卡里其它随区间变的数字对不上，看着别扭。
     day_ratio = _day_online_ratio(sids, sel_since, sel_until)
 
-    # ---- 当天上线的玩家按活跃档分组 ----
-    # 活跃指数是「最近三周每段会话时长」算出来的，跟日期无关；所以这里回答的是
-    # 「今天来的这些人，各自处在什么档」，不是「今天表现算什么档」。
-    plays = _activity_playtimes(sids)
-    groups = [0] * len(db.ACTIVITY_GROUPS)
-    for uuid in players:
-        groups[db.activity_group(_index(uuid, plays))] += 1
-
     return ok(
         calendar=calendar,
         month=cal_since,
@@ -1039,8 +1086,6 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
             # 当天在线率（%）：选中那一天服务器在线的时长占比
             "day_online_ratio": day_ratio,
             "servers": len(sids),
-            "groups": groups,
-            "group_names": db.ACTIVITY_GROUPS,
         },
         worlds=[{"world": w, "playtime": t}
                 for w, t in sorted(world_time.items(), key=lambda kv: -kv[1])],
@@ -1117,7 +1162,7 @@ def _players_geo(sids: Sequence[str]) -> Dict[str, Any]:
 def api_players():
     sids, _server = _selected()
     tab = (request.args.get("tab") or "base").strip()
-    # tab=base：玩家概况页删了，这块数据并进了在线活动页（/overview 里一起给）。
+    # tab=base：玩家概况页删了，这块数据并进了概览区（/overview 里一起给）。
     # 这个分支留着是因为它是正式对外接口，外部脚本可能还在调 —— 内容是精简后的版本。
     if tab == "base":
         return _players_base(sids)

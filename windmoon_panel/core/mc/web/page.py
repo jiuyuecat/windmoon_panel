@@ -77,6 +77,14 @@ def get_html():
     return '最后上报 ' + (secs < 5 ? '刚刚' : WM.fmtDur(secs) + '前');
   }
 
+  /* 已连接时长：本次桥连接持续了多久。
+     离线 / 从来没连上过时后端给 null —— 显示「–」。
+     用 WM.fmtDur 跟「最后上报」同一套时长格式（3天8小时 这种）。 */
+  function connText(s) {
+    if (!s.online || s.connected_ago == null) return '–';
+    return WM.fmtDur(s.connected_ago);
+  }
+
   function tpsText(v) {
     if (v == null || v < 0) return '–';
     return String(v);
@@ -126,6 +134,9 @@ def get_html():
               '<div><div class="text-xs muted">TPS</div><div class="bold">' + WM.esc(tpsText(st.tps)) + '</div></div>' +
               '<div><div class="text-xs muted">内存</div><div class="bold">' + WM.esc(memText(s.memory)) + '</div></div>' +
             '</div>' +
+            // 已连接时长单独一行 —— 三列网格塞不下第四格（内存文本太长会挤），
+            // 而且它是连接状态信息，跟下面的版本 / MOTD 一样属于「一行一条」。
+            '<p class="hint mt-1">已连接 ' + WM.esc(connText(s)) + '</p>' +
             // 版本和 MOTD 各占一行 —— 塞进三列网格里会被挤成「Paper 1.2…」，等于没显示
             (st.version ? '<p class="hint mt-1 truncate" title="' + WM.esc(st.version) + '">' +
               WM.esc(st.version) + '</p>' : '') +

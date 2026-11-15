@@ -16,7 +16,7 @@ mc_console 的页面与侧边栏
 """
 
 from . import (bind_settings, commands, console, feedback,
-               groups, nickname, players, social, stats_activity,
+               groups, nickname, players, social,
                stats_geo, stats_perf, stats_plugins,
                stats_sessions, sync, template)  # noqa: F401
 from ..page import get_html as servers_html
@@ -25,15 +25,12 @@ from ..page import get_html as servers_html
 _LOADERS = {
     "mc_home": servers_html,
 
-    # 「服务器数据」下的四块拆成了四个独立页面（原来挤在「玩家数据」页的四个
+    # 「服务器数据」下的几块拆成了独立页面（原来挤在「玩家数据」页的几个
     # tab 里）。老的书签 / 记住的上次页面还指着这些 key，别让 page_html()
     # 返回 None —— 指到最接近的那个页面去。
     #
-    # 3.12.10：玩家概况页删了（它的「当前玩家数 / 玩家趋势」两块并进了
-    # 在线活动页），老书签指到在线活动页去。
-    "mc_page_stats_overview": stats_activity.get_html,
-    "mc_page_stats_activity": stats_activity.get_html,
-    "mc_page_stats_players": stats_activity.get_html,
+    # 3.13.7：「在线活动」页整页并进了「玩家会话」页（顶部简报 + 四张卡都
+    # 搬过去了），这一页本身删掉。老书签指到玩家会话页。
     "mc_page_stats_sessions": stats_sessions.get_html,
     "mc_page_stats_geo": stats_geo.get_html,
     "mc_page_stats_perf": stats_perf.get_html,
@@ -55,11 +52,13 @@ _LOADERS = {
     "mc_page_ext_sync": sync.get_html,
 }
 
-# 上面三个历史 key 都指到在线活动页：它们共享同一份缓存（_PAGE_CACHE 只存
-# 正名 key 那一项），别把同一份几万字符的大字符串存三份。
+# 上面三个历史 key 都指到玩家会话页：3.13.7 起「在线活动」页并进了它。
+# 它们共享同一份缓存（_PAGE_CACHE 只存正名 key 那一项），别把同一份几万
+# 字符的大字符串存三份。
 _PAGE_ALIASES = {
-    "mc_page_stats_overview": "mc_page_stats_activity",
-    "mc_page_stats_players": "mc_page_stats_activity",
+    "mc_page_stats_overview": "mc_page_stats_sessions",
+    "mc_page_stats_activity": "mc_page_stats_sessions",
+    "mc_page_stats_players": "mc_page_stats_sessions",
 }
 
 # 侧边栏结构：一级 = 分类（只开合）或直接的功能页，二级 = 功能页。
@@ -74,7 +73,7 @@ TREE = [
         # 图标 sprite 里没有，渲染出来是空白，所以这一栏之前看着像「没图标」。
         "name": "服务器数据", "icon": "fa-dashboard", "page": "mc_page_stats",
         "children": [
-            {"name": "在线活动", "icon": "fa-line-chart", "page": "mc_page_stats_activity"},
+            # 3.13.7：「在线活动」页整页并进了「玩家会话」页，这一项删掉。
             {"name": "玩家会话", "icon": "fa-clock", "page": "mc_page_stats_sessions"},
             {"name": "地理位置", "icon": "fa-globe", "page": "mc_page_stats_geo"},
             {"name": "性能状态", "icon": "fa-tachometer", "page": "mc_page_stats_perf"},
