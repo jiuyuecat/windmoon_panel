@@ -59,6 +59,16 @@ PAGE_NAME_PREFIX = "gc_"
 ROUTE_PATH = "/api/group_control/<feature>"
 CONFIG_SECTION = "group_control"
 
+#: 进程内唯一的管理器实例（`CoreAPI.__init__` 里建）。
+#: 给「群组管理」页那两条按群读写的路由用 —— 它们属于 mc_console 模块，
+#: 拿不到 CoreAPI 实例，只能走这个模块级引用。面板没起来时为 None。
+_manager: Optional["GroupControlManager"] = None
+
+
+def manager() -> Optional["GroupControlManager"]:
+    """当前生效的群控管理器；面板未初始化时返回 None。"""
+    return _manager
+
 
 class GroupControlManager:
     """
@@ -68,12 +78,14 @@ class GroupControlManager:
 
     def __init__(self, core_api, log: Optional[logging.Logger] = None,
                  cache_path: Optional[str] = None):
+        global _manager
         self.core = core_api
         self.log = log
         self.cache_path = cache_path or _DEFAULT_CACHE_PATH
         self._features: Dict[str, Dict[str, Any]] = {}
         self._lock = threading.RLock()
         self._routes_registered = False
+        _manager = self
         # 插件 config.json 的进程内缓存：config_path -> (mtime, 解析后的 dict)。
         # 每条群消息都会经 is_enabled() 查白名单，直读文件的话一次消息风暴
         # 就是几百次磁盘读。mtime 没变直接用缓存，变了（面板写回、手改）重读。
@@ -190,6 +202,106 @@ class GroupControlManager:
         if gids is None:
             return sorted(allowed)
         return [g for g in gids if _safe_int(g) in allowed]
+
+    # =================================================================
+    # 按群视角（「群组管理」页的插件管理弹窗用）
+    # =================================================================
+    # 白名单本身是按「功能」存的（每个插件 config.json 的 group_control 段），
+    # 但管理员实际是按「群」来想的：「这个群里要开哪些功能」。
+    # 这两个方法提供按群读写的视图，写的时候仍然是逐 feature 落到各自的插件配置里。
+
+    def features(self) -> List[Dict[str, Any]]:
+        """所有已注册的群控功能（供「群组管理」页渲染勾选列表）。
+
+        只返回元信息，不带群白名单 —— 白名单用 `groups_of()` 现取。
+        """
+        with self._lock:
+            metas = list(self._features.values())
+        out = []
+        for meta in metas:
+            out.append({
+                "feature": meta["feature"],
+                "title": meta["title"],
+                "description": meta["description"],
+                "icon": meta["icon"],
+                "plugin": meta["plugin"],
+            })
+        out.sort(key=lambda x: (x["plugin"], x["feature"]))
+        return out
+
+    def set_group_features(self, gid, features: List[str]):
+        """把「某群启用哪些功能」整体写回各插件的配置。
+
+        语义是**覆盖式**：`features` 里没有的功能，就从该功能的白名单里删掉这个群。
+        返回 `(ok, message, changed)`，`changed` 是真正发生变化的 feature 列表。
+
+        为什么是覆盖式而不是增量：弹窗里是一组勾选框，用户按「确定」表达的是
+        「这个群最终要开这些」，不是「再额外开这些」。增量语义会让取消勾选失效。
+        """
+        gid_int = _safe_int(gid)
+        if gid_int is None:
+            return False, "群号不合法", []
+
+        wanted = set()
+        unknown = []
+        for f in (features or []):
+            f = str(f).strip()
+            if not f:
+                continue
+            if f in self._features:
+                wanted.add(f)
+            else:
+                unknown.append(f)
+        if unknown:
+            return False, "未注册的功能: %s" % ", ".join(unknown[:5]), []
+
+        changed = []
+        errors = []
+        with self._lock:
+            metas = list(self._features.items())
+
+        for feature, meta in metas:
+            current = set(self.groups_of(feature))
+            should_on = feature in wanted
+            if should_on == (gid_int in current):
+                continue                      # 状态一致，不写盘
+            if should_on:
+                current.add(gid_int)
+            else:
+                current.discard(gid_int)
+            ok, msg = self._write_feature_groups(meta, sorted(current))
+            if ok:
+                changed.append(feature)
+            else:
+                errors.append("%s: %s" % (feature, msg))
+
+        if errors:
+            return False, "；".join(errors[:3]), changed
+        if not changed:
+            return True, "没有变化", []
+        return True, "已更新 %d 个功能" % len(changed), changed
+
+    def _write_feature_groups(self, meta: Dict[str, Any], groups: List[int]):
+        """把某功能的群白名单写回它所属插件的 config.json。返回 (ok, message)。"""
+        config_path = meta["config_path"]
+        try:
+            data = _read_json(config_path, None)
+            if not isinstance(data, dict):
+                return False, "插件配置读不出来: %s" % config_path
+            section = data.get(CONFIG_SECTION)
+            if not isinstance(section, dict):
+                section = {}
+            section["groups"] = groups
+            section["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            data[CONFIG_SECTION] = section
+            _atomic_write_json(config_path, data)
+            # 写回后同步进程内缓存，is_enabled() 立刻生效
+            self._plugin_config(config_path, fresh_data=data)
+            return True, ""
+        except PermissionError:
+            return False, "没有写权限，请检查 %s 的属主/权限" % config_path
+        except OSError as e:
+            return False, "写入失败: %s" % e
 
     # =================================================================
     # 群名缓存

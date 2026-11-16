@@ -43,7 +43,9 @@ _JS = r'''
     refresh: '/api/mc/admin/groups/refresh',
     upload:  '/api/mc/admin/groups/upload-image',
     quit:    '/api/mc/admin/quit',
-    quitSave: '/api/mc/admin/quit/save'
+    quitSave: '/api/mc/admin/quit/save',
+    features: '/api/mc/admin/groups/features',
+    featuresSave: '/api/mc/admin/groups/features/save'
   };
 
   var L = K.list({
@@ -75,6 +77,10 @@ _JS = r'''
           '<button class="btn btn--sm' + (g.enabled ? ' mcg-on' : '') + '" data-g="toggle" ' +
             'data-gid="' + K.esc(g.group_id) + '" type="button">' +
             (g.enabled ? '停用绑定' : '启用绑定') + '</button>' +
+          /* 插件管理：这个群里要开哪些功能插件。群勾选统一收到这里，
+             插件自己的页面不再各嵌一份（2026-11-16）。 */
+          '<button class="btn btn--sm" data-g="plugins" ' +
+            'data-gid="' + K.esc(g.group_id) + '" type="button">插件管理</button>' +
           '<button class="btn btn--sm' + (quitOn ? ' mcg-on mcg-hold' : '') + '" data-g="quit" ' +
             'data-gid="' + K.esc(g.group_id) + '" type="button">退群事件</button>' +
           '<button class="btn btn--sm' + (welOn ? ' mcg-on mcg-hold' : '') + '" data-g="welcome" ' +
@@ -116,6 +122,67 @@ _JS = r'''
       if (String(rows[i].group_id) === String(gid)) return rows[i];
     }
     return null;
+  }
+
+  /* 插件管理弹窗：这个群里要开哪些功能插件。
+
+     白名单本身按「功能」存在各插件 config.json 的 group_control 段里，
+     但管理员是按群来配的 —— 这里列出**所有已注册的功能插件**，勾选后
+     覆盖式写回（没勾的从该功能白名单里删掉这个群）。
+
+     默认全关：新装的插件不会自动在群里开口，跟「空列表 = 全都不生效」
+     的既有语义一致。 */
+  function editPlugins(g) {
+    K.get(API.features, { group_id: g.group_id }).then(function (res) {
+      if (!res.ok) { WM.toast(res.message || '读取失败', 'danger'); return; }
+      var feats = (res.data || {}).features || [];
+      if (!feats.length) {
+        WM.toast('还没有插件注册群聊控制', 'danger');
+        return;
+      }
+      var body = '<div class="text-sm muted" style="margin-bottom:12px">' +
+        '勾选要在这个群启用的功能。没勾的 = 不生效。</div>' +
+        '<div style="display:flex;flex-direction:column;gap:2px">';
+      for (var i = 0; i < feats.length; i++) {
+        var f = feats[i];
+        body +=
+          '<label class="row between items-center" style="padding:10px 2px;cursor:pointer;' +
+            (i ? 'border-top:1px solid var(--border)' : '') + '">' +
+            '<span style="min-width:0">' +
+              '<b class="text-sm">' + K.esc(f.title || f.feature) + '</b>' +
+              '<span class="hint" style="margin-left:8px">' + K.esc(f.plugin) + '</span>' +
+            '</span>' +
+            '<span class="switch shrink-0"><input type="checkbox" data-feat="' +
+              K.esc(f.feature) + '"' + (f.enabled ? ' checked' : '') + '><i></i></span>' +
+          '</label>';
+      }
+      body += '</div>';
+
+      var m = WM.modal({
+        title: '插件管理 · ' + (g.name || g.group_id),
+        icon: 'puzzle-piece', body: body, size: 'lg',
+        footer: '<div class="flex gap-2">' +
+                  '<button class="btn" data-x="cancel" type="button">取消</button>' +
+                  '<button class="btn btn--primary" data-x="ok" type="button">保存</button>' +
+                '</div>'
+      });
+      m.el.querySelector('[data-x="cancel"]').addEventListener('click', m.close);
+      m.el.querySelector('[data-x="ok"]').addEventListener('click', function () {
+        var picked = [];
+        var boxes = m.el.querySelectorAll('[data-feat]');
+        for (var j = 0; j < boxes.length; j++) {
+          if (boxes[j].checked) picked.push(boxes[j].dataset.feat);
+        }
+        var btn = this;
+        K.run(btn, function () {
+          return K.post(API.featuresSave, { group_id: g.group_id, features: picked })
+            .then(function (r) {
+              WM.toast(r.message, r.ok ? 'ok' : 'danger');
+              if (r.ok) m.close();
+            });
+        });
+      });
+    });
   }
 
   /* 欢迎语弹窗：开关 + 文本 + 上传图片（图片存进 data，自动插成 #image(路径)） */
@@ -226,6 +293,7 @@ _JS = r'''
     }
     if (act === 'quit') { editQuit(g); return; }
     if (act === 'welcome') { editWelcome(g); return; }
+    if (act === 'plugins') { editPlugins(g); return; }
   });
 })();
 '''

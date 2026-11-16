@@ -1,12 +1,16 @@
 """
-QQ 连接设置的后台接口
-=====================
+OneBot v11 QQ 连接的后台接口
+============================
 
-给面板「仪表盘 → QQ 连接」卡片用。三个路由，都挂了管理员校验：
+QQ 连接（OneBot v11 协议）的 HTTP 管理接口，三个路由都挂了管理员校验：
 
     GET  /api/admin/qq             读设置 + 当前连接状态
     POST /api/admin/qq             保存设置（可选择保存后立即重连）
     POST /api/admin/qq/reconnect   不保存，只重新连一次
+
+**只做 HTTP 适配**：路由本身不碰连接实现，`get_status` / `restart` 两个
+回调由 `main.py` 注入（实现见 `core/qq_connection.py`）。界面放在哪张卡片
+由前端决定，这里不关心。
 
 设置存在 `config/qqbot.yaml`，由 `config.loader` 读写（见那里的说明：
 为什么不塞进 config.yaml、为什么注释不会丢）。

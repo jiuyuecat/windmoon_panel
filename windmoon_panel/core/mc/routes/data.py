@@ -427,6 +427,75 @@ def group_update():
     return ok(message="已保存", group=db.get_group(gid))
 
 
+# ----------------------------------------------------------------------
+# 群 × 插件 矩阵（「群组管理」页的「插件管理」弹窗）
+# ----------------------------------------------------------------------
+# 白名单本体按「功能」存在各插件 config.json 的 group_control 段里（见
+# api/group_control.py），但管理员是按群来配的，所以这里提供按群的读写视图。
+
+def _group_control():
+    """取群控管理器（模块级单例，见 api/group_control.manager()）。
+
+    mc_console 拿不到 CoreAPI 实例，所以走 `api.group_control.manager()`。
+    面板还没初始化完时返回 None。
+    """
+    try:
+        from api.group_control import manager as _mgr
+    except Exception:
+        return None
+    return _mgr()
+
+
+def group_features():
+    """GET /api/mc/admin/groups/features?group_id=<群号>
+
+    不给 group_id 时只返回功能清单（弹窗首次打开用）；
+    给了就顺带返回该群当前启用了哪些。
+    """
+    mgr = _group_control()
+    if mgr is None:
+        return fail("群聊控制组件不可用（面板可能还在启动中）", 503)
+
+    gid = str(request.args.get("group_id") or "").strip()
+    feats = mgr.features()
+    # 每个功能当前是否在这个群启用 —— 一次算完，前端直接用
+    for f in feats:
+        try:
+            f["enabled"] = bool(gid) and mgr.is_enabled(f["feature"], gid)
+        except Exception:
+            f["enabled"] = False
+    return ok(features=feats, group_id=gid or None,
+              total=len(feats))
+
+
+def group_features_save():
+    """POST /api/mc/admin/groups/features
+
+    请求体 {"group_id": "619473451", "features": ["qqbot", "wordcloud"]}
+    语义是**覆盖式**：没列出来的功能在这个群就是关掉的。
+    """
+    mgr = _group_control()
+    if mgr is None:
+        return fail("群聊控制组件不可用（面板可能还在启动中）", 503)
+
+    payload = body()
+    gid = str(payload.get("group_id") or "").strip()
+    if not gid:
+        return fail("缺少群号")
+    if db.get_group(gid) is None:
+        return fail("群不存在", 404)
+    raw = payload.get("features")
+    if not isinstance(raw, list):
+        return fail("features 必须是数组")
+
+    ok_flag, message, changed = mgr.set_group_features(gid, raw)
+    if not ok_flag:
+        # 「未注册的功能」是调用方传错了参数（400），写盘失败才是服务端问题（500）
+        code = 400 if "未注册的功能" in message else 500
+        return fail(message, code)
+    return ok(message=message, group_id=gid, changed=changed)
+
+
 def group_refresh():
     """从 QQ 拉群列表写进面板。
 
@@ -531,6 +600,11 @@ ROUTES = [
     (group_list, "/api/mc/admin/groups", ["GET"]),
     (group_update, "/api/mc/admin/groups/update", ["POST"]),
     (group_refresh, "/api/mc/admin/groups/refresh", ["POST"]),
+    # 群 × 插件矩阵：「群组管理」页每行的「插件管理」按钮用
+    (group_features, "/api/mc/admin/groups/features", ["GET"]),
+    # 注意：POST 不能和上面的 GET 用同一个 URL —— routes/__init__.py 的
+    # _endpoint() 只按 URL 生成 endpoint 名，同 URL 第二条会被 Flask 静默忽略。
+    (group_features_save, "/api/mc/admin/groups/features/save", ["POST"]),
     (group_upload_welcome_image, "/api/mc/admin/groups/upload-image", ["POST"]),
 
     (options, "/api/mc/admin/options", ["GET"]),
