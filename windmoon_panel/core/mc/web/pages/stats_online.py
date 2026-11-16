@@ -155,10 +155,10 @@ _JS = r"""
 
   /* ---------------- 近 7 天 ---------------- */
 
-  /* 9 个磁贴，全部近 7 天口径：前六个来自 last7 的会话事实，
-     「会话数」也是 last7（窗口内 join→quit 段数，跨服去重），
-     「人均游戏时长」= numbers.playtime_per_player、
-     「挂机占比」= last7.afk_pct —— 同一个 /overview 的 7 天窗口算的。
+  /* 6 个磁贴（3×2），全部近 7 天口径：
+     上线玩家数 / 会话数 / 挂机占比、新增玩家 / 首次进服平均时长 / 人均游戏时长。
+     「留存率」「日均上线玩家数」「停机时长」2026-11-17 随磁贴一起删
+     （留存率的口径有毛病 —— 首段落在窗口后半段的新玩家会被自动算成留存）。
      活跃指数那 4 个在下面的「活跃玩家（近 30 天）」卡。 */
   function renderLast7(o) {
     o = o || {};
@@ -166,26 +166,23 @@ _JS = r"""
     var n = o.numbers || {};
     tiles('mc-ov-last7', [
       ['上线玩家数', K.esc(f(d.unique_players, 0, '人'))],
-      ['日均上线玩家数', K.esc(f(d.unique_per_day, 1))],
-      ['新增玩家', K.esc(f(d.new_players, 0, '人'))],
-      ['留存率', K.esc(f(d.retention, 1, '%'))],
-      ['首次进服平均时长', K.esc(fmtSec(d.first_session_avg))],
-      ['停机时长', K.esc(fmtSec(d.downtime))],
       ['会话数', K.esc(f(d.sessions, 0))],
-      ['人均游戏时长', K.esc(fmtSec(n.playtime_per_player))],
-      ['挂机占比', fmtPct(d.afk_pct)]
+      ['挂机占比', fmtPct(d.afk_pct)],
+      ['新增玩家', K.esc(f(d.new_players, 0, '人'))],
+      ['首次进服平均时长', K.esc(fmtSec(d.first_session_avg))],
+      ['人均游戏时长', K.esc(fmtSec(n.playtime_per_player))]
     ]);
     renderStale(n);
   }
 
   /* ---------------- 活跃玩家（近 30 天） ---------------- */
 
-  /* 4 个磁贴都挂在活跃指数上，指数的公式（对窗口内每段会话求平均，
-     db.activity_index）需要足够长的样本窗口 —— 7 天窗口下低频玩家大概率
+  /* 6 个磁贴（3×2）。前两个 + 中间两个挂在活跃指数上，指数的公式
+     （db.activity_index）需要足够长的样本窗口 —— 7 天窗口下低频玩家大概率
      一段会话都抓不到，指数直接归零；「新转活 / 活转不活」的语义本来就是
-     跨周期的。窗口 = db.ACTIVITY_WINDOW（2026-11-16 起 30 天，原 21 天），
-     所以进不了上面那张纯 7 天的卡，单独一张，卡标题把窗口写出来。
-     「活跃玩家挂机占比」已删（用户要求），用不到 trends.regular_afk_pct。 */
+     跨周期的。窗口 = db.ACTIVITY_WINDOW（2026-11-16 起 30 天，原 21 天）。
+     同时在线玩家数是此刻各服在线人数之和（numbers.online_now，live 值）；
+     挂机占比用 afk_pct_30（后端按 30 天窗口算的），跟卡标题同一个口径。 */
   function renderActive(o) {
     o = o || {};
     var n = o.numbers || {};
@@ -194,8 +191,10 @@ _JS = r"""
     tiles('mc-on-active', [
       ['活跃玩家', K.esc(f(n.regular_players, 0, '人'))],
       ['活跃玩家人均游戏时长', K.esc(fmtSec(t.regular_playtime_avg))],
+      ['同时在线玩家数', K.esc(f(n.online_now, 0, '人'))],
       ['新玩家转为活跃玩家', K.esc(f(gi.new_to_regular, 0))],
-      ['活跃玩家转为不活跃', K.esc(f(gi.regular_to_inactive, 0))]
+      ['活跃玩家转为不活跃', K.esc(f(gi.regular_to_inactive, 0))],
+      ['挂机占比', fmtPct(o.afk_pct_30)]
     ]);
   }
 
@@ -208,7 +207,6 @@ _JS = r"""
     { label: '日均上线玩家数',  key: 'unique_per_day',  fmt: function (v) { return f(v, 1); } },
     { label: '新增玩家',      key: 'new_players',     fmt: function (v) { return f(v, 0); } },
     { label: '日均新增',      key: 'new_per_day',     fmt: function (v) { return f(v, 1); } },
-    { label: '留存率',        key: 'retention',       fmt: function (v) { return f(v, 1, '%'); } },
     { label: '游戏时长',      key: 'playtime',        fmt: fmtSec },
     { label: '日均时长',      key: 'playtime_per_day', fmt: fmtSec },
     { label: '平均每次在线',      key: 'avg_session',     fmt: fmtSec },
@@ -231,8 +229,6 @@ _JS = r"""
     var text;
     if (r.key === 'playtime' || r.key === 'playtime_per_day' || r.key === 'avg_session') {
       text = fmtSecSigned(d);
-    } else if (r.key === 'retention') {
-      text = (up ? '+' : '') + f(d, 1, '%');
     } else {
       text = (up ? '+' : '') + f(d, r.key === 'unique_per_day' || r.key === 'new_per_day' ? 1 : 0);
     }
@@ -324,7 +320,7 @@ _JS = r"""
 _CSS = r"""
 /* ---- 两行两列布局（2026-11-16 用户指定顺序）----
    第一行：近 7 天 | 活跃玩家（近 30 天）
-     两张都是磁贴卡：近 7 天 9 个（3 列）、活跃玩家 4 个（2 列）。
+     两张都是磁贴卡：各 6 个（3 列 × 2 行）。
    第二行：当前玩家数 | 在线玩家峰值
      五档进度条 + 峰值柱状图，各占一半。 */
 .on-row-a { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -351,13 +347,14 @@ _CSS = r"""
   font-size: 10.5px;
 }
 
-/* 近 7 天卡 9 个磁贴：半行宽的卡里 cols-auto 的 260px 下限只排得出 2 列，
-   收窄磁贴改排 3 列（9 = 3×3 正好三整行）。窄屏退回 2 列。 */
+/* 近 7 天卡 6 个磁贴：半行宽的卡里排 3 列（6 = 3×2 两整行）。
+   窄屏退回 2 列。 */
 #mc-ov-last7 .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 1000px) { #mc-ov-last7 .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-/* 活跃玩家卡：4 个磁贴排 2 列 × 2 行（删掉挂机占比后从 5 个变 4 个）。 */
-#mc-on-active .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* 活跃玩家卡 6 个磁贴：同样 3 列 × 2 行。窄屏退回 2 列。 */
+#mc-on-active .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1000px) { #mc-on-active .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 620px) { #mc-on-active .grid { grid-template-columns: 1fr; } }
 """
 
@@ -377,9 +374,9 @@ def get_html() -> str:
         # ---- 第一行：近 7 天 | 活跃玩家（近 30 天）----
         + '<div class="grid on-row-a" style="gap:12px">'
         + card("近 7 天", "", icon="calendar", body_id="mc-ov-last7",
-               body=skel_tiles(9))
+               body=skel_tiles(6))
         + card("活跃玩家（近 30 天）", "", icon="users",
-               body_id="mc-on-active", body=skel_tiles(4))
+               body_id="mc-on-active", body=skel_tiles(6))
         + '</div>'
         # ---- 第二行：当前玩家数 | 在线玩家峰值 ----
         + '<div class="grid on-row-b" style="gap:12px">'
@@ -392,7 +389,7 @@ def get_html() -> str:
         # ---- 活跃概况（整行）----
         + card("活跃概况", "", icon="tachometer",
                actions=cmp_seg, body_id="mc-av-blocks",
-               body=skel_table(9, 5))
+               body=skel_table(8, 5))
     )
 
     return '<div id="mc-root"><style>%s%s</style>%s<script>%s%s</script></div>' % (

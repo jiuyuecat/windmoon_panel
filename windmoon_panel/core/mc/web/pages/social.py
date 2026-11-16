@@ -5,8 +5,11 @@
 一列已绑定的 QQ 号。列表直接显示「绑了几个玩家」，因为管理员来这里多半是为了
 两件事：找出某个人的 QQ 号，或者给某人解绑。
 
-点一行开详情：这个 QQ 号绑的全部玩家、各自的归属服务器、以及「解绑 / 改昵称 /
-刷新资料 / 删除」几个动作。删除和解绑是两个不同的语义，按钮上写清楚区别。
+点一行开详情：这个 QQ 号绑的全部玩家、各自的归属服务器、以及「解绑 / 刷新资料 /
+删除」几个动作。删除和解绑是两个不同的语义，按钮上写清楚区别。
+
+昵称不给手改：它来自 QQ，手改过一次之后下次「从 QQ 刷新资料」就会被覆盖回去，
+留着只会让人以为改坏了。要更新就点刷新。
 """
 
 from ..kit import JS_KIT, card, head, search_box
@@ -21,7 +24,6 @@ _JS = r'''
   var API = {
     list:   '/api/mc/admin/social',
     detail: '/api/mc/admin/social/detail',
-    update: '/api/mc/admin/social/update',
     del:    '/api/mc/admin/social/delete',
     refresh:'/api/mc/admin/social/refresh',
     refreshAll: '/api/mc/admin/social/refresh-all'
@@ -146,7 +148,6 @@ _JS = r'''
         title: '社交账号详情', icon: 'user-circle', body: body,
         footer: '<div class="flex gap-2 wrap">' +
                   '<button class="btn btn--sm" data-x="refresh" type="button">从 QQ 刷新资料</button>' +
-                  '<button class="btn btn--sm" data-x="rename" type="button">改昵称</button>' +
                   '<button class="btn btn--sm btn--danger-ghost" data-x="del" type="button">删除账号</button>' +
                   '<button class="btn btn--primary btn--sm" data-x="close" type="button" style="margin-left:auto">关闭</button>' +
                 '</div>'
@@ -163,22 +164,6 @@ _JS = r'''
             m.close();
             L.refresh();
           });
-        });
-      });
-
-      m.el.querySelector('[data-x="rename"]').addEventListener('click', function () {
-        m.close();
-        K.formModal({
-          title: '改昵称', icon: 'pencil', size: 'sm',
-          fields: [{ k: 'name', label: '昵称', value: a.name || '' }],
-          onSubmit: function (v) {
-            return K.post(API.update, { id: id, name: v.name }).then(function (res) {
-              if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return false; }
-              WM.toast('已保存', 'ok');
-              L.refresh();
-              return true;
-            });
-          }
         });
       });
 

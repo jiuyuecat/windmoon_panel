@@ -78,9 +78,38 @@
 .res-item[data-chart="mem"] .res-chart-wrap { --chart-color: var(--chart-mem); }
 .res-item[data-chart="net"] .res-chart-wrap { --chart-color: var(--chart-net); }
 
-/* 磁盘：两列小格 */
-.disk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
-  margin-top: 20px; }
+/* 三张图横排成三列（3.13.12）：CPU / 内存 / 网卡各占一个框，和下面磁盘的
+   小格子同一套视觉（--surface-2 底 + 发丝边）。用 flex 而不是 grid ——
+   设置页可以把某张图关掉，[hidden] 的元素在 flex 里直接不占位，剩一两张时
+   自动铺满整行；grid 的 auto-fit + minmax(0,1fr) 没有内在最小宽度，浏览器
+   会算出一堆零宽轨道，关掉一张也不会重排成两列。
+   flex 那条 `flex: 1 1 auto` 是接 windmoon.css 里
+   `.card--fill > .card-body > .res-item` 的班：三条现在不直接挂在 body 下，
+   撑高要由这一行来吃。 */
+.res-row3 { display: flex; gap: 14px; flex: 1 1 auto; }
+.res-row3 .res-item {
+  display: flex; flex-direction: column; gap: 8px; margin-bottom: 0;
+  flex: 1 1 0; min-width: 0; padding: 12px 13px 10px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+}
+/* 关掉的图连框一起消失（hidden 在 flex 里不占位，剩下的自己铺满整行） */
+.res-row3 .res-item[hidden] { display: none; }
+/* 框内的图要换底色：--surface-2 已经是框的底，图再用同一层就糊成一片 */
+.res-row3 .res-chart-wrap { background: var(--surface); height: auto;
+  flex: 1; min-height: 56px; }
+/* 标题在左、数值在右，同一行。放得下就并排（CPU 的「10%（1.90 GHz）」），
+   放不下时数值自己折到下一行、仍然靠右 —— 用 flex-wrap 兜住，不裁也不藏。
+   title 设 flex:none 让标题永远完整；数值 min-width:0 才允许收缩。 */
+.res-row3 .res-header { display: flex; flex-wrap: wrap;
+  justify-content: space-between; align-items: baseline; gap: 2px 8px; }
+.res-row3 .res-title { font-size: 13px; flex: none; }
+.res-row3 .res-val { font-size: 12.5px; margin-left: auto; text-align: right;
+  min-width: 0; }
+.res-row3 .res-time-axis { font-size: 10px; }
+
+/* 磁盘：两列小格。「磁盘」那行标题删了，所以不再需要给它留 20px 间距 ——
+   上面那行图自己带 margin-bottom，这里不用再加。 */
+.disk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .disk-item { background: var(--surface-2); padding: 12px; border-radius: 8px;
   border: 1px solid var(--border); }
 .disk-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 8px; }
@@ -93,7 +122,10 @@
 .info-list { display: flex; flex-direction: column; }
 .info-row { display: flex; justify-content: space-between; align-items: baseline;
   padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 13px; gap: 16px; }
-.info-row:last-child { border: none; padding-bottom: 0; }
+/* 最后一行只去掉分隔线，上下内边距照留 —— 卡片 body 的上下 padding 是 0
+   （见模板里的内联样式），原来最后一行连下内边距也去掉，文字就贴着卡片
+   底边；上面每行上下都有 12px，最后一行只剩上半截，看着像被裁了。 */
+.info-row:last-child { border: none; }
 .info-row .k { color: var(--muted); flex: none; }
 .info-row .v { font-weight: 500; text-align: right; word-break: break-all; }
 .info-row .v.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
@@ -192,6 +224,7 @@
       <h3>系统资源</h3>
     </div>
     <div class="card-body" id="res-body">
+      <div class="res-row3">
       <div class="res-item" data-chart="cpu">
         <div class="res-header">
           <span class="res-title">CPU</span>
@@ -207,7 +240,7 @@
           </div>
         </div>
         <div class="res-time-axis" id="res-cpu-time">
-          <span>30秒前</span><span>20秒前</span><span>10秒前</span><span>实时</span>
+          <span>30秒前</span><span>实时</span>
         </div>
       </div>
 
@@ -223,14 +256,14 @@
           </div>
         </div>
         <div class="res-time-axis" id="res-mem-time">
-          <span>30秒前</span><span>20秒前</span><span>10秒前</span><span>实时</span>
+          <span>30秒前</span><span>实时</span>
         </div>
       </div>
 
       <div class="res-item" data-chart="net">
         <div class="res-header">
-          <span class="res-title">网卡 <span class="mono" id="res-net-name" style="font-size:12px;font-weight:400;color:var(--muted)"></span></span>
-          <span class="res-val" style="font-size:14px"><b id="res-net">–</b></span>
+          <span class="res-title">网卡 <span class="mono" id="res-net-name" style="font-size:11px;font-weight:400;color:var(--muted)"></span></span>
+          <span class="res-val"><b id="res-net">–</b></span>
         </div>
         <div class="res-chart-wrap" id="res-net-chart" role="img" aria-label="网卡收发速率最近变化">
           <div style="display:flex;flex-direction:column;gap:18px;justify-content:center;height:100%;padding:8px 0">
@@ -239,14 +272,12 @@
           </div>
         </div>
         <div class="res-time-axis" id="res-net-time">
-          <span>30秒前</span><span>20秒前</span><span>10秒前</span><span>实时</span>
+          <span>30秒前</span><span>实时</span>
         </div>
+      </div>
       </div>
 
       <div class="res-item">
-        <div class="res-header">
-          <span class="res-title">磁盘</span>
-        </div>
         <div class="disk-grid" id="res-disks">
           <div class="sk-tile"><div class="sk"></div><div class="sk" style="height:6px;margin-top:8px;border-radius:3px"></div></div>
           <div class="sk-tile"><div class="sk"></div><div class="sk" style="height:6px;margin-top:8px;border-radius:3px"></div></div>
@@ -419,13 +450,18 @@
     return list.filter(d => off.indexOf(String(d.name).toLowerCase()) < 0);
   }
 
+  /* 三张图现在都在 .res-row3 里（横排），顺序和显隐按设置页那份 charts 配置来。
+     关掉的图用 hidden 摘掉 —— 那一行是 flex，隐藏的元素不占位，剩一两张时
+     会自己铺满整行。排序也在 row3 内部做：原来那套「插到磁盘前面」是给竖排
+     写的，横排里不适用。 */
   function applyChartConfig(list, body) {
     const sig = list.map(c => c.key + (c.enabled ? '1' : '0') + (c.color || '')).join('|');
     if (body.dataset.charts === sig) return;
     body.dataset.charts = sig;
-    const tail = body.querySelector(':scope > .res-item:not([data-chart])');
+    const row = body.querySelector('.res-row3');
+    if (!row) return;
     list.forEach(c => {
-      const item = body.querySelector('.res-item[data-chart="' + c.key + '"]');
+      const item = row.querySelector('.res-item[data-chart="' + c.key + '"]');
       if (!item) return;
       item.hidden = !c.enabled;
       const chart = item.querySelector('.res-chart-wrap');
@@ -433,7 +469,7 @@
         if (c.color) chart.style.setProperty('--chart-color', c.color);
         else chart.style.removeProperty('--chart-color');
       }
-      body.insertBefore(item, tail);
+      row.appendChild(item);      // 按配置顺序重排，appendChild 会把已有的挪到末尾
     });
   }
 
@@ -486,6 +522,9 @@
       }
       applyServerSeries(d);
 
+      /* 框里的数值用完整写法（8%（1.28 GHz） / 21.1 GB / 31.2 GB（68%） /
+         发送：5.3Kbps | 接收：3.3Kbps）—— 标题和数值上下两行排，1/3 宽度
+         也放得下，放不下会自己折行。 */
       const cpu = Math.round(d.cpu_percent || 0);
       setText('res-cpu', cpu + '%' + cpuFreqText(d.cpu_freq_mhz));
       drawChart('res-cpu-chart', 'cpu');
@@ -497,7 +536,7 @@
       const net = d.net;
       if (net) {
         setText('res-net-name', net.interface);
-        setText('res-net', '发送：' + bps(net.sent_speed) + '  |  接收：' + bps(net.recv_speed));
+        setText('res-net', '发送：' + bps(net.sent_speed) + ' | 接收：' + bps(net.recv_speed));
       } else {
         setText('res-net-name', '');
         setText('res-net', '没有可用网卡');

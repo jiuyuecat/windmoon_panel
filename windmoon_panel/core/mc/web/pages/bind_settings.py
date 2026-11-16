@@ -50,13 +50,10 @@ _JS = r'''
               return '<option value="' + o.value + '"' +
                 (String(o.value) === String(basic.mode) ? ' selected' : '') + '>' + o.label + '</option>';
             }).join('') +
-          '</select>' +
-          '<p class="hint mt-1">验证码模式：进服被拦下，踢出提示里带着码，玩家在群里发「绑定 &lt;码&gt;」；' +
-            '游戏名模式：进服被拦下，提示玩家在群里发「绑定 &lt;游戏名&gt;」。</p></div>' +
-        '<div><label class="text-sm">验证码长度</label>' +
+          '</select></div>' +
+        '<div><label class="text-sm">验证码长度（3-8位）</label>' +
           '<input class="input mt-1" id="mc-bind-len" type="number" min="3" max="8" value="' +
-            (basic.code_length || 4) + '">' +
-          '<p class="hint mt-1">3-8 位</p></div>' +
+            (basic.code_length || 4) + '"></div>' +
         '<div><label class="text-sm">验证码字符</label>' +
           '<select class="input mt-1" id="mc-bind-codemode">' +
             codeOpts.map(function (o) {
@@ -67,10 +64,9 @@ _JS = r'''
         '<div><label class="text-sm">验证码有效期（分钟）</label>' +
           '<input class="input mt-1" id="mc-bind-life" type="number" min="1" max="120" value="' +
             (basic.code_life_time || 5) + '"></div>' +
-        '<div><label class="text-sm">一个 QQ 最多绑定几个玩家</label>' +
+        '<div><label class="text-sm">一个 QQ 最多绑定几个玩家（0为不限制）</label>' +
           '<input class="input mt-1" id="mc-bind-max" type="number" min="0" max="100" value="' +
-            (basic.max_bind_count || 0) + '">' +
-          '<p class="hint mt-1">0 = 不限制。超限时面板会拒绝绑定并说明原因。</p></div>' +
+            (basic.max_bind_count || 0) + '"></div>' +
         '<div><label class="text-sm">绑定指令前缀</label>' +
           '<input class="input mt-1" id="mc-bind-prefix" value="' + K.esc(basic.general_prefix || '') + '" ' +
             'placeholder="留空则用「绑定」"></div>' +
@@ -85,32 +81,38 @@ _JS = r'''
                     '<span>' + K.esc(s.name) + '</span></label>';
                 }).join('')
               : '<span class="hint">面板里还没有服务器</span>') +
-          '</div>' +
-          '<p class="hint mt-1">勾上的服务器里，没绑定的玩家进服会被拦下并收到验证码。</p></div>' +
+          '</div></div>' +
         '<div style="grid-column:1/-1"><div class="row between items-center">' +
-          '<div><div class="text-sm">允许玩家自助解绑</div>' +
-            '<p class="hint">关闭后只能由管理员在面板上解绑</p></div>' +
+          '<div class="text-sm">允许玩家自助解绑</div>' +
           '<span class="switch shrink-0"><input type="checkbox" id="mc-bind-allowunbind"' +
             (basic.allow_unbind ? ' checked' : '') + '><i></i></span>' +
         '</div></div>' +
       '</div>';
   }
 
+  /* 七条消息分两列：左列前四条（绑定/解绑的成功与失败），右列后三条
+     （未绑定提示、被解绑时的踢出提示）。一列排下来太长，滚动麻烦。 */
   function paintMessages(msgs) {
     var box = document.getElementById('mc-bind-msgs');
-    box.innerHTML = S.data.fields.map(function (f) {
-      return '<div style="margin-bottom:14px">' +
-        '<div class="row gap-2 items-center">' +
-          '<label class="text-sm" for="mc-msg-' + f.key + '">' + K.esc(f.label) + '</label>' +
-          (f.placeholders
-            ? '<span class="hint">占位符 <code class="mono">' + K.esc(f.placeholders) + '</code></span>'
-            : '') +
-        '</div>' +
-        '<textarea class="input mt-1" id="mc-msg-' + f.key + '" rows="' +
-          (String(msgs[f.key] || '').length > 60 ? 6 : 3) + '">' +
-          K.esc(msgs[f.key] || '') + '</textarea>' +
+    var cols = [S.data.fields.slice(0, 4), S.data.fields.slice(4)];
+    box.innerHTML =
+      '<div class="grid cols-2" style="gap:0 24px; align-items:start">' +
+        cols.map(function (list) {
+          return '<div>' + list.map(function (f) {
+            return '<div style="margin-bottom:14px">' +
+              '<div class="row gap-2 items-center">' +
+                '<label class="text-sm" for="mc-msg-' + f.key + '">' + K.esc(f.label) + '</label>' +
+                (f.placeholders
+                  ? '<span class="hint">占位符 <code class="mono">' + K.esc(f.placeholders) + '</code></span>'
+                  : '') +
+              '</div>' +
+              '<textarea class="input mt-1" id="mc-msg-' + f.key + '" rows="' +
+                (String(msgs[f.key] || '').length > 60 ? 6 : 3) + '">' +
+                K.esc(msgs[f.key] || '') + '</textarea>' +
+            '</div>';
+          }).join('') + '</div>';
+        }).join('') +
       '</div>';
-    }).join('');
   }
 
   function load() {

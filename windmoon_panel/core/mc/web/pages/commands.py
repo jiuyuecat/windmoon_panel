@@ -303,6 +303,7 @@ _JS = r'''
       Permissions: Number(card.dataset.perm || 0),
       ImageMode: g('[data-f="img"]').checked,
       EnablePapi: g('[data-f="papi"]').checked,
+      MultiAccountTip: g('[data-f="tip"]').checked,
       SpecifyOther: g('[data-f="other"]').checked,
       MultipleAccounts: g('[data-f="macc"]').checked ? 1 : 0,
       Scopes: scopes,
@@ -330,6 +331,7 @@ _JS = r'''
       Permissions: Number(c.Permissions || 0),
       ImageMode: !!c.ImageMode,
       EnablePapi: !!c.EnablePapi,
+      MultiAccountTip: c.MultiAccountTip == null ? true : !!c.MultiAccountTip,
       SpecifyOther: !!c.SpecifyOther,
       MultipleAccounts: Number(c.MultipleAccounts || 0) === 1 ? 1 : 0,
       Scopes: scopes,
@@ -497,8 +499,14 @@ _JS = r'''
     });
   }
 
-  function sw(f, label, on, title) {
-    return '<div class="row between items-center">' +
+  /* only：这个开关只在哪些模式下显示，写成类型值的字符串（"01" = Type 0 和 1；
+     不填 = 一直显示）。「执行时先解析 PAPI」和「提示多账号」共用一个格位：
+     PAPI 模式本来就要解析，那个开关在那儿没有意义，所以只在另外两种模式出现，
+     PAPI 模式下换成提示开关。切换类型时由 setType 重新算显隐。 */
+  function sw(f, label, on, title, only, curType) {
+    var hidden = only && only.indexOf(curType) < 0;
+    return '<div class="row between items-center"' +
+      (only ? ' data-only="' + only + '"' : '') + (hidden ? ' hidden' : '') + '>' +
       '<div class="text-sm"' + (title ? ' title="' + K.esc(title) + '"' : '') + '>' +
         K.esc(label) + '</div>' +
       '<span class="switch shrink-0"><input type="checkbox" data-f="' + f + '"' +
@@ -587,7 +595,7 @@ _JS = r'''
           '<button class="mccmd-addline" data-addline type="button">+ 添加命令</button></div>' +
         '<div data-tpane="2"' + (type === '2' ? '' : ' hidden') + '>' +
           '<textarea class="input" data-f="papitext" rows="4" ' +
-            'placeholder="例如：大厅玩家(%server_online%/%server_max_players%)：%playerlist_players_list%">' +
+            'placeholder="例如：风月小镇#server服务器(%server_online%/%server_max_players%)：%playerlist_players_list%">' +
             K.esc((c.PapiOptions || {}).Text || '') + '</textarea></div>' +
         '<button class="mccmd-fold' + (open ? ' open' : '') + '" data-fold type="button">' +
           '<span class="arr">' + K.icon('chevron-right') + '</span>权限与触发器' +
@@ -597,7 +605,12 @@ _JS = r'''
             '<div class="segmented mccmd-perms">' + perms + '</div></div>' +
           '<div class="mccmd-sec grid cols-2" style="gap:10px 18px">' +
             sw('img', '图片模式', c.ImageMode) +
-            sw('papi', '执行时先解析 PAPI', c.EnablePapi) +
+            /* 「执行时先解析 PAPI」只在另外两种模式显示 —— PAPI 模式本来就要解析，
+               那个开关在那儿没有意义。它在 DOM 里排在「提示多账号」前面，隐藏后
+               提示开关正好落进它原来那个格位。 */
+            sw('papi', '执行时先解析 PAPI', c.EnablePapi, '', '01', type) +
+            sw('tip', '提示多账号', c.MultiAccountTip == null ? true : !!c.MultiAccountTip,
+               '关闭后不再追加「输入 xxx 2 查看其他账号」那句提示', '2', type) +
             sw('macc', '多账号全部执行', macc,
                '开启后每个绑定账号各执行一次；关闭时只使用第 1 个账号') +
             sw('other', '允许指定他人', c.SpecifyOther) +
@@ -757,6 +770,11 @@ _JS = r'''
     headEl.classList.remove('t0', 't1', 't2');
     headEl.classList.add('t' + v);
     card.querySelector('[data-badge]').textContent = TYPE_BADGE[v] || '?';
+    /* 共用格位的两个开关：PAPI 模式显示「提示多账号」，另外两种显示「执行时先解析
+       PAPI」。只是前端换脸，EnablePapi 的值原样留着，切回去还在。 */
+    Array.prototype.forEach.call(card.querySelectorAll('[data-only]'), function (el) {
+      el.hidden = el.dataset.only.indexOf(v) < 0;
+    });
     markDirty(card);
   }
 
@@ -1162,7 +1180,8 @@ _JS = r'''
     if (S.view === 'list') setView('tile');
     var before = snapshotItems();
     var draft = { id: '', CommandName: '', Type: 0, Permissions: 0,
-      ImageMode: false, EnablePapi: false, MultipleAccounts: 0, SpecifyOther: false,
+      ImageMode: false, EnablePapi: false, MultiAccountTip: true,
+      MultipleAccounts: 0, SpecifyOther: false,
       Scopes: [{ KeyWord: '', Servers: [], EnableRegex: false }],
       TextOptions: { Text: '' }, PapiOptions: { Text: '' }, RunOptions: { Commands: [] } };
     S.items = currentItems();

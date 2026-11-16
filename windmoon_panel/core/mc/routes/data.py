@@ -57,23 +57,6 @@ def social_detail():
     return ok(account=acc, players=players)
 
 
-def social_update():
-    payload = body()
-    sid = atoi(payload.get("id"), 0)
-    acc = db.get_social_account(sid)
-    if acc is None:
-        return fail("社交账号不存在", 404)
-    fields = {}
-    if "name" in payload:
-        fields["name"] = str(payload.get("name") or "").strip()
-    if "avatar_url" in payload:
-        fields["avatar_url"] = str(payload.get("avatar_url") or "").strip()
-    if not fields:
-        return fail("没有要改的内容")
-    db.update_social_account(sid, **fields)
-    return ok(message="已保存", account=db.get_social_account(sid))
-
-
 def social_delete():
     sid = atoi(body().get("id"), 0)
     acc = db.get_social_account(sid)
@@ -583,7 +566,6 @@ def _max_bind() -> int:
 ROUTES = [
     (social_list, "/api/mc/admin/social", ["GET"]),
     (social_detail, "/api/mc/admin/social/detail", ["GET"]),
-    (social_update, "/api/mc/admin/social/update", ["POST"]),
     (social_delete, "/api/mc/admin/social/delete", ["POST"]),
     (social_refresh, "/api/mc/admin/social/refresh", ["POST"]),
     (social_refresh_all, "/api/mc/admin/social/refresh-all", ["POST"]),

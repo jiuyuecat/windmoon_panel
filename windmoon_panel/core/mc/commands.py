@@ -37,6 +37,9 @@
 
     SpecifyOther          允许在命令后面指定「替谁执行」（页面保留开关，暂未接）
 
+    MultiAccountTip       **面板自己加的字段，EasyBot 没有**：关闭后不再在结果末尾
+                          追加「💡 提示: 输入 "关键词 2" 查看其他账号」。缺省按开启算。
+
 绑定多个账号时，整条结果只在最前面 @ 一次发送者：
 
   - 「根据选择」默认只用第 1 个账号，发 `关键词 2` 才切到第 2 个；
@@ -62,6 +65,13 @@ from . import ctx, db, protocol as P, render, settings
 #: 两侧并不共享这份清单。
 LOCAL_VARS = ("player_name", "player_uuid", "social_account", "nick",
               "group_id", "server_name")
+
+#: `#` 开头的短变量（不带结尾 `%`，也不经过 PAPI）。值和 `%server_name%` 是同一个，
+#: 只是短 —— 一条命令勾了几台服时结果会逐台各出一段，正文里要标出「这段是哪台服
+#: 的」，写成 `%server_name%` 太长。
+#: 顺序有意义：长的排前面，否则 `#server_name` 会先被 `#server` 吃掉，变成
+#: 「大厅_name」。
+SHORT_VARS = (("#server_name", "server_name"), ("#server", "server_name"))
 
 
 # ======================================================================
@@ -378,8 +388,10 @@ async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str
     if not body:
         body = "（没有输出）"
 
-    # 多账号提醒自动判断：只有「根据选择」且确实有多个账号时才追加。
-    if total > 1 and not all_mode:
+    # 多账号提醒：只有「根据选择」、确实有多个账号、并且这条命令没关掉提示时才追加。
+    # `MultiAccountTip` 缺省（老数据没这个字段）按开启算，和加开关之前的行为一致。
+    tip_on = cmd.get("MultiAccountTip")
+    if total > 1 and not all_mode and (tip_on is None or bool(tip_on)):
         other = (index + 1) if index and index < total else 1
         tip_kw = keyword or str(cmd.get("CommandName") or "").strip()
         body += f'\n💡 提示: 输入 "{tip_kw} {other}" 查看其他账号。'
@@ -452,7 +464,7 @@ def _unwrap(resp: Optional[dict], fallback: str) -> str:
 
 
 def _fill(template: str, vars_: dict, arg: str = "") -> str:
-    """替换 `%xxx%` 变量与 `{arg}`（命令后面跟的参数）。
+    """替换 `%xxx%` 变量、`#xxx` 短变量与 `{arg}`（命令后面跟的参数）。
 
     `%xxx%` 里认不出来的**原样留着** —— 那是要给服务器上的 PlaceholderAPI 解析的
     （`%server_online%` 这类面板根本不知道的东西）。
@@ -461,4 +473,9 @@ def _fill(template: str, vars_: dict, arg: str = "") -> str:
     for key in LOCAL_VARS:
         if key in vars_:
             out = out.replace(f"%{key}%", str(vars_.get(key) or ""))
+    # 短变量：按 SHORT_VARS 的顺序换，长的在前，免得 `#server_name` 被 `#server`
+    # 啃成「大厅_name」。空值也照换 —— 正文里留个 `#server` 比留空更莫名其妙。
+    for token, key in SHORT_VARS:
+        if key in vars_:
+            out = out.replace(token, str(vars_.get(key) or ""))
     return out

@@ -378,25 +378,6 @@ def _session_facts(sids: Sequence[str], since: int, until: int) -> Dict[str, Any
     }
 
 
-def _retention_rate(rows: Sequence[Dict[str, Any]], since: int, until: int) -> Optional[float]:
-    """留存率：窗口内新玩家中，窗口后半段还有会话的比例（%）。"""
-    if until <= since:
-        return None
-    mid = since + (until - since) / 2.0
-    new_uuids, later = set(), set()
-    for row in rows:
-        uuid = str(row.get("player_uuid") or "")
-        if not uuid:
-            continue
-        if int(row.get("first_session") or 0) == 1:
-            new_uuids.add(uuid)
-        if int(row.get("start_ts") or 0) >= mid:
-            later.add(uuid)
-    if not new_uuids:
-        return None
-    return round(len(new_uuids & later) * 100.0 / len(new_uuids), 1)
-
-
 def _activity_playtimes(sids: Sequence[str]) -> Dict[str, List[int]]:
     """最近 30 天每段会话时长，跨服合并后算活跃指数。"""
     since = stats.now() - ACTIVITY_WINDOW
@@ -501,21 +482,25 @@ def api_meta():
 # /overview
 # ======================================================================
 
-def _last7(sids: Sequence[str], facts: Dict[str, Any],
-           since: int, until: int) -> Dict[str, Any]:
-    """近 7 天卡。
+def _last7(facts: Dict[str, Any]) -> Dict[str, Any]:
+    """近 7 天卡，6 个磁贴（3×2）：上线玩家数 / 会话数 / 挂机占比、
+    新增玩家 / 首次进服平均时长 / 人均游戏时长。
 
-    facts / since / until 由调用方传入：/overview 里这张卡和「近 7 天」卡
-    （_last7）是同一个 7 天窗口，扫一遍会话表就够
-    的 cur 是同一个 7 天窗口，会话事实算一次传引用复用，别扫两遍会话表。
+    `facts` 是调用方扫好的 7 天窗口会话事实 —— 活跃概况表的 compare=7
+    当前期和这里是同一段会话，算一次传引用复用，别扫两遍。
+
+    「日均上线玩家数」「留存率」「停机时长」2026-11-17 随磁贴一起删：
+    - 留存率的口径有毛病（首段落在窗口后半段的新玩家会被自动算成留存，
+      只来了一次的也计为「留下来」），用户要求删 —— 活跃概况表里按
+      30d/7d/3d/24h 各窗口算的那份和 `_retention_rate` 函数一起清了；
+    - 剩下两个是跟着这批磁贴一起下的，没人要了。停机时长的计算函数
+      （_downtime / _downtime_7d_cached）性能页还在用，不删。
     """
     return {
         "unique_players": facts["unique_players"],
-        "unique_per_day": round(facts["unique_players"] / 7.0, 1),
         "new_players": facts["new_players"],
         # 会话数：窗口内 join→quit 的段数（跨服按 (uuid, 开始时间) 去重）。
         "sessions": facts["sessions"],
-        "retention": _retention_rate(facts["rows"], since, until),
         # 首次进服平均时长：窗口内「第一段会话」的平均时长（秒）。
         # 原来这数在「首次进服」卡里，跟着页面的区间选择器变；挪到这张
         # 「近 7 天」卡后口径得固定成 7 天，所以这里自己算一份。
@@ -523,7 +508,6 @@ def _last7(sids: Sequence[str], facts: Dict[str, Any],
         # 挂机占比（近 7 天口径）：这张卡标题叫「近 7 天」，占比就得跟着窗口
         # 走 —— 原来前端用的是 trends.afk_pct，那是全历史聚合，口径不符。
         "afk_pct": _ratio(facts["afk"], facts["playtime"]),
-        "downtime": _downtime(sids, since, until),
     }
 
 
@@ -570,6 +554,10 @@ def _overview_numbers(sids: Sequence[str], since: int, until: int,
     # _latest()，玩家会话页没有任何磁贴用 numbers.uptime。
     return {
         "regular_players": regular,
+        # 同时在线玩家数：各服最后一条分钟指标的 players 之和 —— 此刻有多少人
+        # 同时在线。桥一停采样就停，这个数是最后一次采到的；stale / last_ts
+        # 两个键就是给前端提醒「数字可能是旧的」用的。
+        "online_now": int(latest.get("players") or 0),
         # 数据过期标记 + 最后上报时间：前端靠这两个显示「桥插件可能没连上，
         # 上面的数字是那一刻的」。不传的话前端那句提示永远不显示（一直是
         # undefined），指标采样一停，面板就成了「当前在线 0 人」却毫无说明。
@@ -645,6 +633,10 @@ def api_overview():
     # - 最近 30 天的每段会话时长（_overview_numbers 和 _players_base_data 都要）；
     # - 活跃指数按 uuid 缓存（分组 / 筛选 / 对比反复要算同一个 uuid）。
     facts7 = _session_facts(sids, since7, now7)
+    # 近 30 天的挂机占比：「活跃玩家（近 30 天）」卡里也要一个挂机占比，
+    # 口径跟着卡标题走（30 天，ACTIVITY_WINDOW）。跟 facts7 一样是一次
+    # 带索引的区间扫（idx_session_server_start），/overview 本身有 30 秒缓存。
+    facts30 = _session_facts(sids, now7 - ACTIVITY_WINDOW, now7)
     plays = _activity_playtimes(sids)
     index_of = _index_lookup(plays)
     # 玩家概况页删掉后，它的「当前玩家数 / 趋势 / 流动」三块并进了在线活动页
@@ -658,9 +650,11 @@ def api_overview():
     data = dict(
         series=[{"ts": p["ts"], "players": p["players"],
                  "no_data": bool(p.get("no_data"))} for p in _thin(trend)],
-        last7=_last7(sids, facts7, since7, now7),
+        last7=_last7(facts7),
         numbers=_overview_numbers(sids, since7, now7, _latest(sids),
                                   plays=plays, index_of=index_of, facts=facts7),
+        # 近 30 天挂机占比：「活跃玩家（近 30 天）」卡的磁贴，口径跟卡标题走。
+        afk_pct_30=_ratio(facts30["afk"], facts30["playtime"]),
         current=base.get("current"),
         trends=base.get("trends"),
         insights=base.get("insights"),
@@ -690,7 +684,6 @@ def _activity_block_at(sids: Sequence[str], since: int, until: int,
         "unique_per_day": round(facts["unique_players"] / days, 1),
         "new_players": facts["new_players"],
         "new_per_day": round(facts["new_players"] / days, 1),
-        "retention": _retention_rate(facts["rows"], since, until),
         "playtime": facts["playtime"],
         "playtime_per_day": round(facts["playtime"] / days),
         "avg_session": round(facts["playtime"] / facts["sessions"]) if facts["sessions"] else None,

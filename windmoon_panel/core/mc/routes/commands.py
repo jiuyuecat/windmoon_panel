@@ -133,6 +133,9 @@ def command_save():
         "RunOptions": {"Commands": runs},
         "PapiOptions": {"Text": str((payload.get("PapiOptions") or {}).get("Text") or "")},
         "MultipleAccounts": atoi(payload.get("MultipleAccounts"), 0, low=0, high=1),
+        # 请求里没带这个字段时按开启算（和加开关之前的行为一致），
+        # 不能直接 truthy(payload.get(...)) —— 那会把「没传」当成「关掉」。
+        "MultiAccountTip": truthy(payload.get("MultiAccountTip", True)),
         "SpecifyOther": truthy(payload.get("SpecifyOther")),
         "Sort": _next_sort(commands_map) if is_new
                 else int(commands_map.get(cid, {}).get("Sort") or 0),
