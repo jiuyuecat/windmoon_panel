@@ -255,7 +255,7 @@
     </div>
   </div>
 
-  <!-- 右侧：系统信息 + QQ 连接 -->
+  <!-- 右侧：系统信息 -->
   <div style="display:flex;flex-direction:column;gap:20px;">
     <div class="card">
       <div class="card-head">
@@ -271,26 +271,6 @@
           <div class="info-row"><span class="k">面板运行时长</span><span class="v" id="info-panel-uptime">–</span></div>
           <div class="info-row"><span class="k">Python 版本</span><span class="v mono" id="info-python">–</span></div>
           <div class="info-row"><span class="k">面板版本</span><span class="v mono" id="info-version">–</span></div>
-        </div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-head">
-        <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-plug"></use></svg>
-        <h3>QQ 连接</h3>
-        <div class="actions">
-          <span id="qq-badge" class="badge badge--muted"><span class="badge-dot"></span>加载中</span>
-          <button id="qq-toggle-settings" class="btn btn--sm" type="button">
-            <svg class="ic ic-13"><use href="/static/icons.svg#i-cog"></use></svg>设置
-          </button>
-        </div>
-      </div>
-      <div class="card-body" style="padding:0 20px;">
-        <div class="info-list">
-          <div class="info-row"><span class="k">地址</span><span class="v mono" id="qq-summary-url">–</span></div>
-          <div class="info-row" id="qq-summary-reconnect-row" style="display:none"><span class="k">重连</span><span class="v" id="qq-summary-reconnect">–</span></div>
-          <div class="info-row" id="qq-summary-error-row" style="display:none"><span class="k">最后错误</span><span class="v" style="color:var(--danger)" id="qq-summary-error">–</span></div>
         </div>
       </div>
     </div>
@@ -537,140 +517,6 @@
       }
   }
 
-  /* ==================== QQ 连接（只读展示） ==================== */
-
-  function qqBadge(text, kind) {
-    const el = $('qq-badge');
-    if (!el) return;
-    el.className = 'badge' + (kind ? ' badge--' + kind : ' badge--muted');
-    el.innerHTML = '<span class="badge-dot"></span>' + WM.esc(text);
-  }
-
-  function renderQq(data) {
-    const s = data.settings || {};
-    if (!s.enabled) qqBadge('未启用', 'muted');
-    else if (data.connected) qqBadge('已连接', 'ok');
-    else if (data.running) qqBadge('断开重连中', 'warn');
-    else qqBadge('未连接', 'danger');
-
-    const t = (id, v) => { const e = $(id); if (e) e.textContent = v; };
-    t('qq-summary-url', s.url || '–');
-
-    const rec = $('qq-summary-reconnect');
-    const recRow = $('qq-summary-reconnect-row');
-    if (rec && recRow) {
-      if (data.reconnect_count) {
-        rec.textContent = `已重连 ${data.reconnect_count} 次` +
-          (s.reconnect_delay != null ? ` · 间隔 ${s.reconnect_delay}s` : '');
-        recRow.style.display = '';
-      } else {
-        recRow.style.display = 'none';
-      }
-    }
-
-    const errRow = $('qq-summary-error-row');
-    if (errRow) {
-      if (s.enabled && data.last_error) {
-        errRow.style.display = '';
-        t('qq-summary-error', data.last_error);
-      } else {
-        errRow.style.display = 'none';
-      }
-    }
-  }
-
-  function loadQqStatus() {
-    WM.fetchJSON('/api/admin/qq').then(res => {
-      if (!res.ok) { qqBadge('读取失败', 'danger'); return; }
-      renderQq(res.data);
-    });
-  }
-
-  /* ==================== QQ 连接设置（弹窗，功能保留原样） ==================== */
-
-  function qqSettingsHtml() {
-    return '' +
-      '<div class="field" style="margin-bottom:14px">' +
-        '<label class="switch-row" style="cursor:pointer">' +
-          '<span class="switch"><input id="qq-enabled" type="checkbox"><i></i></span>' +
-          '<span class="txt"><b>启用 QQ 连接</b><span>关掉则完全不连 QQ</span></span>' +
-        '</label>' +
-      '</div>' +
-      '<div class="grid cols-2">' +
-        '<div class="field"><label for="qq-url">WebSocket 地址</label>' +
-          '<input id="qq-url" class="input mono" type="text" placeholder="ws://localhost:3002"></div>' +
-        '<div class="field"><label for="qq-token">访问令牌</label>' +
-          '<input id="qq-token" class="input mono" type="text" placeholder="没有就留空"></div>' +
-        '<div class="field"><label for="qq-reconnect">断线重连间隔（秒）</label>' +
-          '<input id="qq-reconnect" class="input" type="number" min="1" step="1"></div>' +
-        '<div class="field"><label for="qq-heartbeat">心跳间隔（秒）</label>' +
-          '<input id="qq-heartbeat" class="input" type="number" min="1" step="1" placeholder="留空 = 不主动 ping"></div>' +
-      '</div>' +
-      '<div id="qq-note" class="alert alert--info" style="display:none;margin-top:12px"></div>';
-  }
-
-  function qqModalOpen() {
-    WM.fetchJSON('/api/admin/qq').then(res => {
-      if (!res.ok) { WM.toast(res.message || '读取设置失败', 'danger'); return; }
-      const data = res.data;
-      const s = data.settings || {};
-      const bodyEl = document.createElement('div');
-      bodyEl.innerHTML = qqSettingsHtml();
-      const foot = document.createElement('div');
-      foot.className = 'flex gap-2';
-      const reconnectBtn = WM.el('button', 'btn', '仅重连'); reconnectBtn.type = 'button';
-      foot.appendChild(reconnectBtn);
-      const saveBtn = WM.el('button', 'btn btn--primary', '保存并重连'); saveBtn.type = 'button';
-      foot.appendChild(saveBtn);
-      const m = WM.modal({ title: 'QQ 连接设置', size: 'lg', icon: 'plug', body: bodyEl, footer: foot });
-
-      const $m = id => bodyEl.querySelector('#' + id);
-      $m('qq-enabled').checked = !!s.enabled;
-      const v = (id, val) => { const e = $m(id); if (e) e.value = val == null ? '' : val; };
-      v('qq-url', s.url); v('qq-token', s.token);
-      v('qq-reconnect', s.reconnect_delay);
-      v('qq-heartbeat', s.heartbeat == null ? '' : s.heartbeat);
-
-      function collect() {
-        const g = id => { const e = $m(id); return e ? e.value.trim() : ''; };
-        const hb = g('qq-heartbeat');
-        const delay = parseInt(g('qq-reconnect'), 10);
-        return { enabled: !!$m('qq-enabled').checked, url: g('qq-url'), token: g('qq-token'),
-                 reconnect_delay: isNaN(delay) ? 5 : delay,
-                 heartbeat: hb === '' ? null : (parseFloat(hb) || null) };
-      }
-      function showNote(msg) {
-        const note = $m('qq-note');
-        if (!note) return;
-        note.style.display = 'block';
-        note.textContent = msg;
-      }
-      function afterSave() {
-        loadQqStatus();
-        setTimeout(loadQqStatus, 1500);
-      }
-      reconnectBtn.addEventListener('click', () => {
-        const restore = WM.busy(reconnectBtn, '重连中...');
-        WM.fetchJSON('/api/admin/qq/reconnect', { method: 'POST', body: {} }).then(res => {
-          restore();
-          showNote(res.message || '');
-          afterSave();
-        });
-      });
-      saveBtn.addEventListener('click', () => {
-        const body = collect();
-        if (!body) return;
-        const restore = WM.busy(saveBtn, '保存中...');
-        WM.fetchJSON('/api/admin/qq', { method: 'POST', body }).then(res => {
-          restore();
-          if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
-          showNote(res.message || '已保存');
-          afterSave();
-        });
-      });
-    });
-  }
-
   /* ==================== MC 服务器状态（/api/mc/admin/state） ==================== */
 
   function fmtMem(mb) {
@@ -754,11 +600,7 @@
 
   function bind() {
     loadSystem();
-    loadQqStatus();
     loadMcServers();
-
-    const qqSettingsBtn = $('qq-toggle-settings');
-    if (qqSettingsBtn) qqSettingsBtn.addEventListener('click', qqModalOpen);
 
     /* 系统资源每秒推送（sys）+ MC 状态有变化即时推送（mc-state：桥上线/掉线/
        状态帧/玩家进出都会触发）。页面隐藏时跳过渲染 —— 连接还在，数据不会丢，

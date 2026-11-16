@@ -513,6 +513,8 @@ def _last7(sids: Sequence[str], facts: Dict[str, Any],
         "unique_players": facts["unique_players"],
         "unique_per_day": round(facts["unique_players"] / 7.0, 1),
         "new_players": facts["new_players"],
+        # 会话数：窗口内 join→quit 的段数（跨服按 (uuid, 开始时间) 去重）。
+        "sessions": facts["sessions"],
         "retention": _retention_rate(facts["rows"], since, until),
         # 首次进服平均时长：窗口内「第一段会话」的平均时长（秒）。
         # 原来这数在「首次进服」卡里，跟着页面的区间选择器变；挪到这张
@@ -826,15 +828,15 @@ def _players_base_data(sids: Sequence[str],
     now = stats.now()
     regular = [r for uuid, r in rows_map.items() if index_of(uuid) >= 2.0]
     reg_playtime = sum(r["playtime"] for r in regular)
-    reg_afk = sum(r["afk"] for r in regular)
 
     # 「playtime_avg」（全历史人均时长）删了 —— 没有任何页面渲染过它，
     # 「人均游戏时长」磁贴用的是 numbers.playtime_per_player（近 7 天口径）。
     # 「afk_pct」（全历史挂机占比）也删了 —— 「近 7 天」卡的挂机占比改用
     # last7.afk_pct（同窗口口径），全历史这份没人要了。
+    # 「regular_afk_pct」（活跃玩家挂机占比）2026-11-16 随磁贴一起删，连
+    # 只伺候它的 reg_afk 求和也去掉。trends 现在只剩一个键。
     trends = {
         "regular_playtime_avg": round(reg_playtime / len(regular)) if regular else None,
-        "regular_afk_pct": _ratio(reg_afk, reg_playtime),
     }
 
     # 新玩家 -> 普通玩家；曾经普通 -> 最近一周没上线

@@ -51,6 +51,17 @@ _JS = r"""
 
      按天分桶固定近 7 天。柱状图比折线好读 —— 这图大部分时间只有十几个点，
      中间停机的空档会把线拉成长斜线；柱子一眼就能比高低。 */
+
+  /* 「11.10（周二）」—— 峰值图 x 轴用这个格式。
+     跟 common_js 的 dayLabel（「11-10」）不同：这里要多带星期几，一眼能看出
+     哪天是周末。日期和星期用「.」和全角括号连成一行，不换行。 */
+  var WEEK_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  function peakDayLabel(ts) {
+    var d = new Date(Number(ts) * 1000);
+    if (isNaN(d.getTime())) return '';
+    return (d.getMonth() + 1) + '.' + pad2(d.getDate()) + '（' + WEEK_CN[d.getDay()] + '）';
+  }
+
   function drawOnline(d) {
     var box = document.getElementById('mc-ov-players');
     if (!box) return;
@@ -59,20 +70,26 @@ _JS = r"""
     var labels = [], vals = [];
     for (var i = 0; i < rows.length; i++) {
       /* 后端把「那天没上报」的天也补成 0 了，带 no_data 标记 ——
-         标签后面缀上「（暂未上报）」，让人分得清「0 人」和「没数据」。
+         日期照常显示，「（暂未上报）」另起一行写在下面（用 \n + CSS 的
+         pre-line 换行），让人分得清「0 人」和「没数据」，又不把日期挤走。
          柱子照样占位（高度 0），x 轴日期不会缺。 */
-      var day = dayLabel(rows[i].ts);
-      labels.push(rows[i].no_data ? (day + '（暂未上报）') : day);
+      var day = peakDayLabel(rows[i].ts);
+      labels.push(rows[i].no_data ? (day + '\n（暂未上报）') : day);
       vals.push(Number(rows[i].players || 0));
     }
-    /* 按天看一周只有 7 根柱子，默认 240 的高度会显得又矮又胖；190 更紧凑 */
+    /* 按天看一周只有 7 根柱子，默认 240 的高度会显得又矮又胖；190 更紧凑。
+       labelWidth：标签「11.10（周二）」实测宽 70px，默认预算 62px 会让相邻
+       标签互相压住（实测间距 68px < 70px）。取 70 是实测出来的下限：
+       绘图区约 514px / 70 = 7.3 → 7 根柱子都有标签，间距 73px 刚好不撞。
+       （写 74 会算出 6 个、少画一天；写 62 会重叠。） */
     SC.bars(box, {
       labels: labels,
       values: vals,
       unit: '人',
       height: 190,
       color: 'var(--primary)',
-      yInt: true
+      yInt: true,
+      labelWidth: 70
     });
   }
 
@@ -138,11 +155,11 @@ _JS = r"""
 
   /* ---------------- 近 7 天 ---------------- */
 
-  /* 8 个磁贴全部是近 7 天口径：前六个来自 last7，后两个
-     （人均游戏时长 = numbers.playtime_per_player、挂机占比 = last7.afk_pct）
-     也是同一个 /overview 的 7 天窗口算的 —— 挂机占比原来用 trends.afk_pct，
-     那是全历史聚合，跟卡标题对不上，改成 last7 里同窗口的那份。
-     活跃指数那 5 个在下面的「活跃玩家（近 30 天）」卡。 */
+  /* 9 个磁贴，全部近 7 天口径：前六个来自 last7 的会话事实，
+     「会话数」也是 last7（窗口内 join→quit 段数，跨服去重），
+     「人均游戏时长」= numbers.playtime_per_player、
+     「挂机占比」= last7.afk_pct —— 同一个 /overview 的 7 天窗口算的。
+     活跃指数那 4 个在下面的「活跃玩家（近 30 天）」卡。 */
   function renderLast7(o) {
     o = o || {};
     var d = o.last7 || {};
@@ -154,6 +171,7 @@ _JS = r"""
       ['留存率', K.esc(f(d.retention, 1, '%'))],
       ['首次进服平均时长', K.esc(fmtSec(d.first_session_avg))],
       ['停机时长', K.esc(fmtSec(d.downtime))],
+      ['会话数', K.esc(f(d.sessions, 0))],
       ['人均游戏时长', K.esc(fmtSec(n.playtime_per_player))],
       ['挂机占比', fmtPct(d.afk_pct)]
     ]);
@@ -162,11 +180,12 @@ _JS = r"""
 
   /* ---------------- 活跃玩家（近 30 天） ---------------- */
 
-  /* 5 个磁贴都挂在活跃指数上，指数的公式（对窗口内每段会话求平均，
+  /* 4 个磁贴都挂在活跃指数上，指数的公式（对窗口内每段会话求平均，
      db.activity_index）需要足够长的样本窗口 —— 7 天窗口下低频玩家大概率
      一段会话都抓不到，指数直接归零；「新转活 / 活转不活」的语义本来就是
      跨周期的。窗口 = db.ACTIVITY_WINDOW（2026-11-16 起 30 天，原 21 天），
-     所以进不了上面那张纯 7 天的卡，单独一张，卡标题把窗口写出来。 */
+     所以进不了上面那张纯 7 天的卡，单独一张，卡标题把窗口写出来。
+     「活跃玩家挂机占比」已删（用户要求），用不到 trends.regular_afk_pct。 */
   function renderActive(o) {
     o = o || {};
     var n = o.numbers || {};
@@ -175,7 +194,6 @@ _JS = r"""
     tiles('mc-on-active', [
       ['活跃玩家', K.esc(f(n.regular_players, 0, '人'))],
       ['活跃玩家人均游戏时长', K.esc(fmtSec(t.regular_playtime_avg))],
-      ['活跃玩家挂机占比', fmtPct(t.regular_afk_pct)],
       ['新玩家转为活跃玩家', K.esc(f(gi.new_to_regular, 0))],
       ['活跃玩家转为不活跃', K.esc(f(gi.regular_to_inactive, 0))]
     ]);
@@ -304,31 +322,43 @@ _JS = r"""
 """
 
 _CSS = r"""
-/* ---- 两行两列布局 ----
-   第一行：当前玩家数 | 近 7 天
-     五档进度条不用太宽；近 7 天是 3 列磁贴，给它多一点。
-   第二行：在线玩家峰值 | 活跃玩家（近 30 天）
-     峰值图一周 7 根柱子；活跃玩家 5 个磁贴排 3 列（3+2）。 */
-.on-row-a { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+/* ---- 两行两列布局（2026-11-16 用户指定顺序）----
+   第一行：近 7 天 | 活跃玩家（近 30 天）
+     两张都是磁贴卡：近 7 天 9 个（3 列）、活跃玩家 4 个（2 列）。
+   第二行：当前玩家数 | 在线玩家峰值
+     五档进度条 + 峰值柱状图，各占一半。 */
+.on-row-a { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .on-row-b { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 @media (max-width: 1000px) {
   .on-row-a, .on-row-b { grid-template-columns: 1fr; }
 }
 
-/* 峰值图的「11-14（暂未上报）」标签很长 —— 连续两天没上报时，两个长标签
-   会互相压住（.sc-xlab 是 nowrap，且按短日期 62px 一个预算位置）。
-   放开换行、限宽：日期一行、「（暂未上报）」一行，相邻就不撞了。
-   只作用于本页这张图，不动全局的 SC 库。 */
-#mc-ov-players .sc-xlab { white-space: normal; text-align: center; max-width: 76px; }
+/* 峰值图 x 轴标签：「11.10（周二）」比原来的「11-10」宽，没数据时还要在
+   下面多一行「（暂未上报）」。.sc-xlab 默认 nowrap，这里放开换行并让
+   标签按 pre-line 解析 \n（SC.xLabel 用 textContent 写入，\n 会原样保留）。
 
-/* 近 7 天卡 8 个磁贴：半行宽的卡里 cols-auto 的 260px 下限只排得出 2 列，
-   收窄磁贴改排 3 列（8 = 3+3+2）。窄屏退回 2 列。 */
+   **必须写 width: max-content**：标签是绝对定位的 shrink-to-fit 元素，最右
+   那个（frac≈1）离容器右边缘只剩几个像素，可用宽度被压到很窄，pre-line
+   就会在「11.16」和「（周一）」之间硬断行，变成三行。max-content 让标签
+   先按内容取宽（不被容器边缘压），再由 max-width 兜上限。
+
+   **字号 10.5px**：7 根柱子在半行宽卡里中心间距只有 68px，而 11px 的
+   「11.10（周二）」实测宽 70px —— 会互相压住 2px。缩到 10.5px 后宽度约
+   67px < 68px，7 个日期全显示且不重叠（全局 .sc-xlab 的 11px 不动）。 */
+#mc-ov-players .sc-xlab {
+  white-space: pre-line; text-align: center; line-height: 1.35;
+  width: max-content; max-width: 80px;
+  font-size: 10.5px;
+}
+
+/* 近 7 天卡 9 个磁贴：半行宽的卡里 cols-auto 的 260px 下限只排得出 2 列，
+   收窄磁贴改排 3 列（9 = 3×3 正好三整行）。窄屏退回 2 列。 */
 #mc-ov-last7 .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 1000px) { #mc-ov-last7 .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-/* 活跃玩家卡：5 个磁贴在半行宽里排 3 列（3+2），跟左边峰值图的高度齐平。 */
-#mc-on-active .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-@media (max-width: 1000px) { #mc-on-active .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* 活跃玩家卡：4 个磁贴排 2 列 × 2 行（删掉挂机占比后从 5 个变 4 个）。 */
+#mc-on-active .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 620px) { #mc-on-active .grid { grid-template-columns: 1fr; } }
 """
 
 
@@ -344,20 +374,20 @@ def get_html() -> str:
         # 桥断连提示：指标采样一停，这一页的数字会一直是旧的。
         '<div id="mc-ov-stale" class="hint" style="margin:-4px 0 12px" hidden></div>'
 
-        # ---- 第一行：当前玩家数 | 近 7 天 ----
+        # ---- 第一行：近 7 天 | 活跃玩家（近 30 天）----
         + '<div class="grid on-row-a" style="gap:12px">'
+        + card("近 7 天", "", icon="calendar", body_id="mc-ov-last7",
+               body=skel_tiles(9))
+        + card("活跃玩家（近 30 天）", "", icon="users",
+               body_id="mc-on-active", body=skel_tiles(4))
+        + '</div>'
+        # ---- 第二行：当前玩家数 | 在线玩家峰值 ----
+        + '<div class="grid on-row-b" style="gap:12px">'
         + card("当前玩家数", "",
                icon="bar-chart", body_id="mc-ov-current", cls="card--stretch",
                body=skel_rows(5))
-        + card("近 7 天", "", icon="calendar", body_id="mc-ov-last7",
-               body=skel_tiles(8))
-        + '</div>'
-        # ---- 第二行：在线玩家峰值 | 活跃玩家（近 30 天）----
-        + '<div class="grid on-row-b" style="gap:12px">'
         + card("在线玩家峰值", "", icon="bar-chart",
                body='<div id="mc-ov-players">' + skel_chart(190) + '</div>')
-        + card("活跃玩家（近 30 天）", "", icon="users",
-               body_id="mc-on-active", body=skel_tiles(5))
         + '</div>'
         # ---- 活跃概况（整行）----
         + card("活跃概况", "", icon="tachometer",

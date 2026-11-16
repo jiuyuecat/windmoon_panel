@@ -359,12 +359,14 @@ var SC = (function () {
     return out;
   };
 
-  /* x 轴标签最多画几个：按容器宽度算，每个标签至少留 ~62px。
-     窄屏（两列变一列 / 弹窗里）不再把 8 个日期叠在一起。 */
-  SC.labelCount = function (plot, cap) {
+  /* x 轴标签最多画几个：按容器宽度算，每个标签至少留 ~62px（`perLabel` 可改）。
+     窄屏（两列变一列 / 弹窗里）不再把 8 个日期叠在一起。
+     `perLabel`：调用方标签比默认的「11-10」宽时传更大的值（如峰值图的
+     「11.10（周二）」约 70px），否则相邻标签会挤在一起。 */
+  SC.labelCount = function (plot, cap, perLabel) {
     var w = plot && plot.clientWidth ? plot.clientWidth : 0;
     if (!w) return cap || 8;                       /* 还没布局（隐藏 tab）就别乱猜 */
-    var n = Math.floor(w / 62);
+    var n = Math.floor(w / (perLabel || 62));
     return Math.max(2, Math.min(cap || 8, n));
   };
 
@@ -885,7 +887,7 @@ var SC = (function () {
     }
 
     /* x 轴标签：按文字去重（时间序列的标签会重复，见 pickLabelIdx） */
-    SC.pickLabelIdx(n, SC.labelCount(f.plot), labels).forEach(function (i) {
+    SC.pickLabelIdx(n, SC.labelCount(f.plot, 0, opt.labelWidth), labels).forEach(function (i) {
       var text = labels[i] != null ? String(labels[i]) : '';
       if (text !== '') SC.xLabel(A.layer, (i + 0.5) / n, text);
     });
@@ -965,7 +967,7 @@ var SC = (function () {
     }
 
     /* x 轴标签：按文字去重（见 pickLabelIdx） */
-    SC.pickLabelIdx(n, SC.labelCount(f.plot), labels).forEach(function (idx) {
+    SC.pickLabelIdx(n, SC.labelCount(f.plot, 0, opt.labelWidth), labels).forEach(function (idx) {
       var text = labels[idx] != null ? String(labels[idx]) : '';
       if (text !== '') SC.xLabel(A.layer, (idx + 0.5) / n, text);
     });

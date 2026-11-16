@@ -141,12 +141,10 @@ _JS = r"""
          第二次更小），永远追不上卡片。 */
       var host = box.querySelector('.sc-wrap') || box;
       var total = host.getBoundingClientRect().height;
-      /* 容器异常矮时**不要写行高**：这一行的高度由右边的会话列表撑出来，
-         列表刚被换成空态（只剩一行提示文字）的那一帧，容器只有两百多像素，
-         算出来的行高会撞 Math.max(34, …) 的下限被钉死在 34px —— 之后列表
-         恢复 10 行、卡片重新变高，行高也涨不回来（用户报的「切回本月整张
-         卡变小」）。这里保留上一次的行高，等列表画完 / ResizeObserver
-         下次触发再按正常高度算。 */
+      /* 容器异常矮时不写行高：布局稳定时日历卡固定 470px，这里不会触发；
+         它防的是「卡片刚插入 DOM、还没布局完」那一帧 —— 那时量到的高度
+         接近 0，算出来会撞 Math.max(34, …) 下限并被钉死。留旧值等
+         requestAnimationFrame / ResizeObserver 下次按真实高度算。 */
       if (!(total > 300)) return;
       var thead = table.querySelector('thead');
       var headH = thead ? thead.getBoundingClientRect().height : 0;
@@ -331,10 +329,9 @@ _JS = r"""
       }
       var d = res.data || {};
       SES.month = Number(d.month) || SES.month;
-      /* 列表**先画**：日历卡是 card--stretch，高度由同一行右边的列表撑出来，
-         而 fitCalendarRows() 读的正是容器当前高度。反过来的话，日历会按
-         「上一帧」的高度算行高 —— 列表从 10 行变空态那一帧还算得对，但下一帧
-         容器已经很矮，行高就会被钉在 34px 下限涨不回来（整张卡变小）。 */
+      /* 列表先画只是沿用旧顺序 —— 日历卡 2026-11-16 起高度由 CSS 写死
+         （`.ses-cal-card { height: 470px }`），不再跟列表同行、也不受列表内容
+         影响，所以两个渲染函数谁先谁后都不影响行高。 */
       drawSessionList(d);
       drawSessionCalendar(d);
       drawSessionInsights(d);
@@ -423,8 +420,11 @@ _JS = r"""
 
 
 _CSS = r"""
-/* 日历卡撑满：同行的「会话列表」是 10 行表 + 分页，比日历高得多。
-   不撑满的话日历格子只占上半截、下面空一大片（用户报的就是这个）。
+/* 日历卡：固定高度，撑满第一行。
+   2026-11-16 起日历移到左上角、和区间洞察同一行 —— 不再跟会话列表同行，
+   所以高度**不再由列表内容决定**（以前列表 10 行 / 空态会让整卡忽高忽低，
+   这是「切回本月整张卡变小」那个 bug 的根源）。现在由 CSS 写死高度：
+   6 行月份的格子高度稳定，点日历换月不会让页面跳动。
 
    高度链路：`.card--stretch` 的 card-body（display:flex）→ `.sc-wrap`
    用 `flex:1` 拿确定高度 → `<table>` 用 `height:100%`。
@@ -432,30 +432,27 @@ _CSS = r"""
    `tr { height: calc(100%/6) }`：百分比相对 tbody 解析，第一行吃掉全部高度；
    `tbody { display:grid }`：tr 高度变 0 且把卡片撑爆）。行高由 JS 的
    `fitCalendarRows()` 算：可用高度 ÷ 周数，写成内联 px。 */
+.ses-cal-card { height: 470px; }
 .ses-cal-card .card-body { min-height: 0; }
-/* 空列表时的高度兜底：列表只剩一行「这段时间还没有会话记录」时，整行会塌到
-   三百多像素，日历格子被压到 34px 下限。给日历卡一个最小高度，保证 6 行月份
-   每格至少还有正常的高度（6 行 × 34px + 表头 + 间距 ≈ 260，这里留出余量）。 */
-.ses-cal-card { min-height: 420px; }
 .ses-cal-card .sc-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ses-cal-card .sc-mcal { height: 100%; }
 .ses-cal-card .sc-mcal td { padding: 0; }
 .ses-cal-card .sc-mcal-cell { min-height: 34px; }
 
-/* ---- 两行两列 ----
+/* ---- 两行两列，每格等宽 ----
 
-   第一行：区间洞察 | 世界时长
-     两张都跟着日历选中的那天走。洞察 6 个磁贴 3 列 × 2 行，
-     世界时长要放世界名 + 进度条 + 时长 + 百分比，1:1 正好。
-
-   第二行：会话日历（窄）| 会话列表（宽）
-     日历固定窄 —— 它只有 7 列格子，宽了全是空；列表 6 列的表，给宽一点。
-     列表 10 行 + 分页比日历高，日历卡靠 card--stretch 撑满同行高度。 */
+   第一行：会话日历 | 区间洞察
+     日历在左上（控制器），洞察跟着选中的那天走。日历固定 470px 高，
+     洞察卡靠 grid 默认 stretch 跟着同高。
+   第二行：会话列表 | 世界时长
+     列表 6 列的表，世界时长放世界名 + 进度条 + 时长 + 百分比，1:1 够用。 */
 .ses-row-a { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.ses-row-b { grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.15fr); }
+.ses-row-b { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 
 @media (max-width: 1000px) {
   .ses-row-a, .ses-row-b { grid-template-columns: 1fr; }
+  /* 窄屏收成一列时日历不再需要固定高度，让内容自己撑 */
+  .ses-cal-card { height: auto; min-height: 420px; }
 }
 
 /* 区间洞察卡：6 个磁贴排 3 列 × 2 行。 */
@@ -488,21 +485,12 @@ _CSS = r"""
 def get_html() -> str:
     body = page_head("玩家会话", actions=SERVER_SELECT_HTML)
     body += (
-        # ---- 第一行：区间洞察 | 世界时长 ----
-        # 两张都跟着日历选中的那天走：洞察是那天的汇总数字，世界时长是
-        # 那天各世界的时间分布。跟日历无关的卡 2026-11-15 拆去了「上线状况」页。
+        # ---- 第一行：会话日历 | 区间洞察 ----
+        # 日历放左上角（原来区间洞察在这）。日历是控制器（点格子选那天），
+        # 洞察跟着那天走。日历卡 card--stretch 撑满本行高度，行高由它自己的
+        # min-height 决定 —— 不再和会话列表同行，也就不会被列表内容（10 行 /
+        # 空态）拉高拉矮。
         '<div class="grid ses-row-a" style="gap:12px">'
-        + card("区间洞察", "", icon="tachometer",
-               actions='<span class="hint" id="mc-ses-range"></span>',
-               body='<div id="mc-ses-insight-body">' + skel_tiles(4) + '</div>')
-        + card("世界时长", "",
-               icon="globe", body_id="mc-ses-worlds",
-               body=skel_rows(4))
-        + '</div>'
-        # ---- 第二行：会话日历 | 会话列表 ----
-        # 日历是控制器（点格子选那天），列表跟着那天走。列表 10 行 + 分页
-        # 比日历高，日历卡 card--stretch 撑满（行高由 fitCalendarRows 算）。
-        + '<div class="grid ses-row-b" style="gap:12px">'
         + card("会话日历", "",
                icon="calendar",
                cls="ses-cal-card card--stretch",
@@ -518,11 +506,21 @@ def get_html() -> str:
                         '</div>'),
                body_id="mc-ses-cal",
                body=skel_block(220))
+        + card("区间洞察", "", icon="tachometer",
+               actions='<span class="hint" id="mc-ses-range"></span>',
+               body='<div id="mc-ses-insight-body">' + skel_tiles(4) + '</div>')
+        + '</div>'
+        # ---- 第二行：会话列表 | 世界时长 ----
+        # 列表放左下角（原来在右边），世界时长放右下角。列表 6 列的表，给宽一点。
+        + '<div class="grid ses-row-b" style="gap:12px">'
         + card("会话列表", "",
                icon="list", body_id="mc-ses-list", tight=True,
                body=skel_table(8, 4),
                foot='<div id="mc-ses-count" class="row items-center" '
                     'style="padding:8px 2px;gap:8px"></div>')
+        + card("世界时长", "",
+               icon="globe", body_id="mc-ses-worlds",
+               body=skel_rows(4))
         + '</div>'
     )
 
