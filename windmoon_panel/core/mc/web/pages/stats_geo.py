@@ -5,7 +5,8 @@
 原来这是「玩家数据」页的最后一个 tab，现在拆成独立页面。
 
 内容：中国地图（按省份上色）、省份列表（点行看玩家明细）、进服地址分布、
-进服地址总计。
+进服地址总计。右上角有时间档（今天 / 近三天 / 近七天 / 近一月 / 所有），
+地图、省份列表、进服地址都跟着这个窗口切，弹窗明细也是同一窗口。
 
 用两个接口（各自独立，失败也各自提示）：
 - `/api/mc/admin/stats/players?tab=geo` —— 省份
@@ -25,7 +26,7 @@
    把中文省份名映射成地图 key 上色，映射不到的落在列表末尾的「未知」里。
 """
 
-from ..kit import card
+from ..kit import card, seg
 from ..stats_kit import STATS_CSS, STATS_JS
 from .skeleton import skel_block, skel_chart, skel_table
 from .stats_common import SERVER_SELECT_HTML, common_js, page_head
@@ -37,11 +38,13 @@ _JS = r"""
   var root = document.getElementById('mc-root');
   if (!root) return;
 
-  var state = { server: 'all', meta: null };
+  var state = { server: 'all', meta: null, range: '7d' };
 
   /* ================= 进服地址 ================= */
 
-  /* 稀疏字典 → 完整矩阵：以 addresses（已按次数降序）为列，缺的补 0 */
+  /* 稀疏字典 → 完整矩阵：以 addresses（已按次数降序）为列，缺的补 0。
+     x 轴标签由后端按时间档给好（天=「11-15」、周=「第一周」、月=「11月」），
+     前端不再自己格式化日期。 */
   function fillMatrix(series, addresses) {
     var labels = [];
     var matrix = [];
@@ -49,7 +52,7 @@ _JS = r"""
     for (i = 0; i < addresses.length; i++) matrix.push([]);
     for (i = 0; i < series.length; i++) {
       var row = series[i] || {};
-      labels.push(fmtDay(row.day));
+      labels.push(String(row.label || ''));
       var addrs = row.addresses || {};
       for (j = 0; j < addresses.length; j++) {
         var v = addrs[addresses[j]];
@@ -187,7 +190,12 @@ _JS = r"""
     });
     m.el.querySelector('[data-x="close"]').addEventListener('click', m.close);
 
-    K.get(API, { tab: 'geo', server: state.server, province: province }).then(function (res) {
+    /* 明细跟省份列表同一个时间档 —— 列表说「近七天 5 人」，弹窗里也得是
+       这 5 个人，不能一打开变成全历史名单。窗口模式下「注册时间」实际是
+       「区间内首次进服」，列名跟着换。 */
+    var ranged = state.range && state.range !== 'all';
+    K.get(API, { tab: 'geo', server: state.server, province: province,
+                 range: state.range }).then(function (res) {
       if (!K.page()) return;
       var box = m.el.querySelector('.modal-body') || m.el;
       if (!res.ok) {
@@ -202,7 +210,7 @@ _JS = r"""
         return;
       }
       box.innerHTML = tableBox(
-        ['玩家', '游戏时长', '上线次数', '注册时间', '最后在线', '延迟'],
+        ['玩家', '游戏时长', '上线次数', ranged ? '首次进服' : '注册时间', '最后在线', '延迟'],
         players.map(function (p) {
           return '<tr>' +
             cell('<b>' + K.esc(nameOf(p)) + '</b>' +
@@ -221,8 +229,10 @@ _JS = r"""
 
   /* ================= 取数 ================= */
 
+  /* 两个请求都带 range（今天 / 3d / 7d / 30d / all）—— 省份聚合和进服地址
+     跟着右上角的时间档一起切。 */
   function load() {
-    var geoReq = K.get(API, { tab: 'geo', server: state.server }).then(function (res) {
+    var geoReq = K.get(API, { tab: 'geo', server: state.server, range: state.range }).then(function (res) {
       if (!K.page()) return;
       if (!res.ok) {
         WM.toast(res.message || '地理数据读取失败', 'danger');
@@ -233,7 +243,7 @@ _JS = r"""
       if (K.page()) WM.toast((err && err.message) || '地理数据读取失败', 'danger');
     });
 
-    var addrReq = K.get(API, { tab: 'joinaddr', server: state.server }).then(function (res) {
+    var addrReq = K.get(API, { tab: 'joinaddr', server: state.server, range: state.range }).then(function (res) {
       if (!K.page()) return;
       if (!res.ok) {
         WM.toast(res.message || '进服地址数据读取失败', 'danger');
@@ -248,6 +258,13 @@ _JS = r"""
   }
 
   /* ================= 接线 ================= */
+
+  /* 时间档切换：地图 / 省份列表 / 进服地址都跟着重取。
+     按钮顺序从短到长，跟性能状态页的右上角同一套摆法。 */
+  K.segs('mc-geo-seg', function (v) {
+    state.range = v || '7d';
+    load();
+  });
 
   /* 省份列表行：点了看这个省份的玩家明细 */
   root.addEventListener('click', function (e) {
@@ -267,7 +284,15 @@ _JS = r"""
 
 
 def get_html() -> str:
-    body = page_head("地理位置", actions=SERVER_SELECT_HTML)
+    # 页头：时间档分段按钮 + 服务器选择器，都放右上角（跟性能状态页同款）。
+    # 默认「近七天」—— 地图 / 省份列表 / 进服地址统一这一个窗口。
+    actions = (
+        seg([("today", "今天"), ("3d", "近三天"), ("7d", "近七天"),
+             ("30d", "近一月"), ("all", "所有")],
+            "统计区间", on="7d", box_id="mc-geo-seg")
+        + SERVER_SELECT_HTML
+    )
+    body = page_head("地理位置", actions=actions)
     # 第一行：地图和进服地址分布并排。
     # 两张卡直接当网格项 —— 网格默认 stretch，同一行的卡片底边自动对齐。
     # 右边那张的图用 height='fill' 撑满卡片：地图高 360 多像素，图表写死 260

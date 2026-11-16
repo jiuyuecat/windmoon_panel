@@ -21,7 +21,7 @@ from flask import request
 from .. import db, geo, stats, store
 from .common import fail, ok
 
-# 活跃指数阈值 T（秒）与统计窗口：最近 3 周 —— 口径定义在 db.py，这里引用同名常量
+# 活跃指数阈值 T（秒）与统计窗口：最近 30 天 —— 口径定义在 db.py，这里引用同名常量
 ACTIVITY_THRESHOLD = db.ACTIVITY_THRESHOLD
 ACTIVITY_WINDOW = db.ACTIVITY_WINDOW
 # 指标缺口的判定阈值（秒），与 stats.uptime / downtime 内部保持一致
@@ -37,6 +37,7 @@ RANGE_SECONDS = {
     "1h": 3600,
     "12h": 12 * 3600,
     "24h": 24 * 3600,
+    "3d": 3 * 86400,
     "7d": 7 * 86400,
     "30d": 30 * 86400,
     "all": 0,
@@ -103,11 +104,15 @@ def _selected() -> Tuple[List[str], str]:
 
 def _range_arg(default: str = "24h") -> Tuple[int, int, str]:
     name = (request.args.get("range") or default).strip()
-    if name not in RANGE_SECONDS:
+    if name not in RANGE_SECONDS and name != "today":
         name = default
-    span = RANGE_SECONDS[name]
     until = stats.now()
-    since = 0 if not span else until - span
+    if name == "today":
+        # 「今天」不是固定秒数 —— 从本地零点起算
+        since = stats.day_of(until)
+    else:
+        span = RANGE_SECONDS[name]
+        since = 0 if not span else until - span
     return since, until, name
 
 
@@ -259,17 +264,6 @@ def _sample_count(sids: Sequence[str], since: int, until: int) -> int:
     return int((row or {}).get("c") or 0)
 
 
-def _best_peak(sids: Sequence[str]) -> Dict[str, int]:
-    """历史最高：单服取真峰值，多服把各服峰值相加（同一分钟未必同时达到）。"""
-    value, ts = 0, 0
-    for sid in sids:
-        peak, when = stats.peak_players(sid) or (0, 0)
-        if int(peak or 0) > 0:
-            value += int(peak)
-            ts = max(ts, int(when or 0))
-    return {"value": value, "ts": ts}
-
-
 def _downtime(sids: Sequence[str], since: int, until: int) -> Optional[int]:
     """区间停机时长；样本少于 2 条时按契约给 null。"""
     if not sids or _sample_count(sids, since, until) < 2:
@@ -404,7 +398,7 @@ def _retention_rate(rows: Sequence[Dict[str, Any]], since: int, until: int) -> O
 
 
 def _activity_playtimes(sids: Sequence[str]) -> Dict[str, List[int]]:
-    """最近 3 周每段会话时长，跨服合并后算活跃指数。"""
+    """最近 30 天每段会话时长，跨服合并后算活跃指数。"""
     since = stats.now() - ACTIVITY_WINDOW
     out: Dict[str, List[int]] = {}
     for sid in sids:
@@ -413,12 +407,17 @@ def _activity_playtimes(sids: Sequence[str]) -> Dict[str, List[int]]:
     return out
 
 
-def _player_rows_merged(sids: Sequence[str]) -> Dict[str, Dict[str, Any]]:
-    """玩家级聚合（跨服合并）：会话数/时长/afk/首末在线/最近 30 天延迟。"""
+def _player_rows_merged(sids: Sequence[str], since: int = 0) -> Dict[str, Dict[str, Any]]:
+    """玩家级聚合（跨服合并）：会话数/时长/afk/首末在线/最近 30 天延迟。
+
+    `since` > 0 时只统计那个时刻之后开始的会话 —— 地理位置页的时间档用它，
+    窗口里没玩过的人不会出现在结果里；0（默认）= 全部历史。
+    延迟照旧只看最近 30 天（ping 窗口跟时间档无关）。
+    """
     since_ping = stats.now() - 30 * 86400
     out: Dict[str, Dict[str, Any]] = {}
     for sid in sids:
-        for row in db.session_player_rows(sid, 0, since_ping) or []:
+        for row in db.session_player_rows(sid, 0, since_ping, since=since) or []:
             uuid = str(row.get("player_uuid") or "")
             if not uuid:
                 continue
@@ -519,6 +518,9 @@ def _last7(sids: Sequence[str], facts: Dict[str, Any],
         # 原来这数在「首次进服」卡里，跟着页面的区间选择器变；挪到这张
         # 「近 7 天」卡后口径得固定成 7 天，所以这里自己算一份。
         "first_session_avg": _first_session_avg(facts["rows"]),
+        # 挂机占比（近 7 天口径）：这张卡标题叫「近 7 天」，占比就得跟着窗口
+        # 走 —— 原来前端用的是 trends.afk_pct，那是全历史聚合，口径不符。
+        "afk_pct": _ratio(facts["afk"], facts["playtime"]),
         "downtime": _downtime(sids, since, until),
     }
 
@@ -546,32 +548,32 @@ def _overview_numbers(sids: Sequence[str], since: int, until: int,
     if facts is None:
         facts = _session_facts(sids, since, until)
     # plays / index_of 不传就自己算；/overview 里与 _players_base_data 共用
-    # 同一份，别对最近 3 周的会话时长和每个 uuid 的活跃指数重复算。
+    # 同一份，别对最近 30 天的会话时长和每个 uuid 的活跃指数重复算。
     if plays is None:
         plays = _activity_playtimes(sids)
     if index_of is None:
         index_of = _index_lookup(plays)
     regular = sum(1 for uuid in plays if index_of(uuid) >= 2.0)
     playtime = facts["playtime"]
-    sessions = facts["sessions"]
     # 3.13.7：前端磁贴删了「当前在线」「累计玩家数」「上线次数」「总游戏时长」
     # 「今日累计上线玩家」，这五个键跟着去掉 ——
     # 「累计玩家数」本来就要一次 distinct_players 的 SQL 扫会话表，
     # 「今日累计上线玩家」还要**再多扫一遍**（当天那一段的 _session_facts），
     # 前端不用了，这两次扫描一起省掉。
-    # 「平均每次在线」还在用（搬进了「区间洞察」卡），所以 playtime /
-    # sessions 照旧算，只是不再往外传。
+    # 「best_peak」（历史最高在线）搬去了「MC 服务器」页的服务器卡片，
+    # 由 api_state 按服各算各的（service._peak_cached），不再在这里算。
+    # 「avg_session」（平均每次在线）删除 —— 活跃概况表还有一份按
+    # 30 天 / 7 天 / 3 天 / 24 小时算的（_activity_block_at）。
+    # 「uptime」（已运行时长）也是死键 —— 性能页的「已运行时长」直接读
+    # _latest()，玩家会话页没有任何磁贴用 numbers.uptime。
     return {
-        "uptime": latest.get("uptime") or 0,
         "regular_players": regular,
         # 数据过期标记 + 最后上报时间：前端靠这两个显示「桥插件可能没连上，
         # 上面的数字是那一刻的」。不传的话前端那句提示永远不显示（一直是
         # undefined），指标采样一停，面板就成了「当前在线 0 人」却毫无说明。
         "stale": bool(latest.get("stale")),
         "last_ts": latest.get("last_ts") or None,
-        "best_peak": _best_peak(sids),
         "playtime_per_player": round(playtime / facts["unique_players"]) if facts["unique_players"] else None,
-        "avg_session": round(playtime / sessions) if sessions else None,
     }
 
 
@@ -638,7 +640,7 @@ def api_overview():
     # 下面几块共用同一份数据，都只算一次：
     # - 此刻卡的区间数字和「近 7 天」卡（_last7）是同一个 7 天窗口，
     #   会话事实扫一遍会话表就够（facts7 传进 _overview_numbers 复用）；
-    # - 最近 3 周的每段会话时长（_overview_numbers 和 _players_base_data 都要）；
+    # - 最近 30 天的每段会话时长（_overview_numbers 和 _players_base_data 都要）；
     # - 活跃指数按 uuid 缓存（分组 / 筛选 / 对比反复要算同一个 uuid）。
     facts7 = _session_facts(sids, since7, now7)
     plays = _activity_playtimes(sids)
@@ -822,16 +824,15 @@ def _players_base_data(sids: Sequence[str],
         current[str(db.activity_group(index_of(uuid)))] += 1
 
     now = stats.now()
-    total = len(rows_map)
-    playtime = sum(r["playtime"] for r in rows_map.values())
-    afk = sum(r["afk"] for r in rows_map.values())
     regular = [r for uuid, r in rows_map.items() if index_of(uuid) >= 2.0]
     reg_playtime = sum(r["playtime"] for r in regular)
     reg_afk = sum(r["afk"] for r in regular)
 
+    # 「playtime_avg」（全历史人均时长）删了 —— 没有任何页面渲染过它，
+    # 「人均游戏时长」磁贴用的是 numbers.playtime_per_player（近 7 天口径）。
+    # 「afk_pct」（全历史挂机占比）也删了 —— 「近 7 天」卡的挂机占比改用
+    # last7.afk_pct（同窗口口径），全历史这份没人要了。
     trends = {
-        "playtime_avg": round(playtime / total) if total else None,
-        "afk_pct": _ratio(afk, playtime),
         "regular_playtime_avg": round(reg_playtime / len(regular)) if regular else None,
         "regular_afk_pct": _ratio(reg_afk, reg_playtime),
     }
@@ -859,6 +860,75 @@ def _players_base_data(sids: Sequence[str],
 
 
 
+def _joinaddr_day_label(day: int) -> str:
+    """「11-15」—— 只有月日，不带年份。"""
+    dt = datetime.datetime.fromtimestamp(day)
+    return "%d-%02d" % (dt.month, dt.day)
+
+
+def _joinaddr_week_buckets(start_day: int, end_day: int, n: int,
+                           by_day: Dict[int, Dict[str, int]]) -> List[Dict[str, Any]]:
+    """把 [start_day, end_day]（本地日 0 点，含两端）均分成 n 段聚合计数。
+
+    段长尽量均摊（31 天分 4 段 = 8/8/8/7），不留出「最后一周只有 2 天」的
+    短尾巴；每段一天不落全部出桶，没会话的段也给空桶（图上画 0，x 轴不缺位）。
+    """
+    total = int((end_day - start_day) // 86400) + 1
+    n = max(1, min(n, total))
+    base, rem = divmod(total, n)
+    out: List[Dict[str, Any]] = []
+    lo = start_day
+    for i in range(n):
+        size = base + (1 if i < rem else 0)
+        hi = lo + size * 86400          # 不含
+        addrs: Dict[str, int] = {}
+        for d, counts in by_day.items():
+            if lo <= d < hi:
+                for a, c in counts.items():
+                    addrs[a] = addrs.get(a, 0) + c
+        out.append({"label": "第%s周" % "一二三四五六"[i], "addresses": addrs})
+        lo = hi
+    return out
+
+
+def _joinaddr_month_buckets(by_day: Dict[int, Dict[str, int]]) -> List[Dict[str, Any]]:
+    """按自然月聚拢，标签「11月」（跨年也不带年份 —— 用户点名不要）。"""
+    months: Dict[Tuple[int, int], Dict[str, int]] = {}
+    for d in sorted(by_day):
+        dt = datetime.datetime.fromtimestamp(d)
+        key = (dt.year, dt.month)
+        bucket = months.setdefault(key, {})
+        for a, c in by_day[d].items():
+            bucket[a] = bucket.get(a, 0) + c
+    return [{"label": "%d月" % m[1], "addresses": months[m]} for m in sorted(months)]
+
+
+def _joinaddr_series(since: int, until: int, range_name: str,
+                     by_day: Dict[int, Dict[str, int]]) -> List[Dict[str, Any]]:
+    """进服地址分布的 x 轴分桶，粗细跟时间档走：
+
+      today / 3d / 7d   每天一根，标签「11-15」
+      30d               均分 4 段，「第一周 ~ 第四周」
+      all               看真实数据跨度：<=7 天按天；8~30 天按周（最多 4 段，
+                        段长均分，标签同上）；更长按自然月，「11月」「12月」
+    """
+    days = sorted(by_day)
+    if not days:
+        return []
+    if range_name == "all":
+        total = (days[-1] - days[0]) // 86400 + 1
+        if total <= 7:
+            return [{"label": _joinaddr_day_label(d), "addresses": by_day[d]}
+                    for d in days]
+        if total <= 30:
+            return _joinaddr_week_buckets(days[0], days[-1], -(-total // 7), by_day)
+        return _joinaddr_month_buckets(by_day)
+    if range_name == "30d":
+        return _joinaddr_week_buckets(stats.day_of(since), stats.day_of(until), 4, by_day)
+    # today / 3d / 7d：每天一根（稀疏日不补 0，跟老行为一致）
+    return [{"label": _joinaddr_day_label(d), "addresses": by_day[d]} for d in days]
+
+
 def _players_joinaddr(sids: Sequence[str]) -> Dict[str, Any]:
     since, until, range_name = _range_arg("30d")
     by_day: Dict[int, Dict[str, int]] = {}
@@ -872,7 +942,7 @@ def _players_joinaddr(sids: Sequence[str]) -> Dict[str, Any]:
     ordered = sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))
     return ok(
         range=range_name,
-        series=[{"day": d, "addresses": by_day[d]} for d in sorted(by_day)],
+        series=_joinaddr_series(since, until, range_name, by_day),
         addresses=[a for a, _ in ordered],
         totals=dict(ordered),
     )
@@ -923,12 +993,13 @@ def _player_province(geo_map: Dict[str, Dict[str, str]], uuid: str) -> str:
     return _province_name((geo_map.get(uuid) or {}).get("province"))
 
 
-def _province_buckets(sids: Sequence[str]):
+def _province_buckets(sids: Sequence[str], since: int = 0):
     """按归一化省份聚合玩家：人数、平均/最小/最大延迟、最后在线。
 
+    `since` 传时间档起点（0 = 全部历史）：只统计窗口内玩过的玩家。
     返回 (buckets, rows_map)：明细模式也要用同一套「该玩家算哪个省」的判定。
     """
-    rows_map = _player_rows_merged(sids)
+    rows_map = _player_rows_merged(sids, since)
     geo_map = db.player_geo_map() or {}
     buckets: Dict[str, Dict[str, Any]] = {}
     for uuid, row in rows_map.items():
@@ -1026,7 +1097,6 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
     seen = set()
     items = []
     world_time: Dict[str, int] = {}
-    playtime = afk = 0
     players = set()
     new_uuids = set()
     for row in rows:
@@ -1038,8 +1108,6 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
         dur = _clip_playtime(row, sel_since, sel_until)
         world = str(row.get("world") or "").strip() or "未知"
         world_time[world] = world_time.get(world, 0) + dur
-        playtime += dur
-        afk += int(row.get("afk") or 0)
         if uuid:
             players.add(uuid)
         # first_session = 这段会话是「这个人在这台服的第一段」，也就是「新来的」。
@@ -1059,13 +1127,12 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
         })
     items.sort(key=lambda x: -x["start"])
 
-    # ---- 洞察：当天在线率 ----
-    # 「选中那一天」里服务器在线的时长占整天的比例。跟区间洞察里其它数字
-    # 一样跟着日历选中的那天走 —— 点日历上的某天，这里就显示那天的在线率。
+    # ---- 洞察：停机时长 ----
+    # 选中区间内服务器停机的时长。跟其它数字一样跟着日历选中的那天 / 那段走。
     #
-    # 原来这里显示的是「开服至今的在线天数」（跟选中哪天无关，一直是那个
-    # 数），和同卡里其它随区间变的数字对不上，看着别扭。
-    day_ratio = _day_online_ratio(sids, sel_since, sel_until)
+    # 原来这里有「当天在线率」（有上报的分钟数 ÷ 总分钟数），它和停机时长是
+    # 同一个数据源的正反面 —— 用户要求只留停机时长这一个更直观的口径。
+    downtime = _downtime(sids, sel_since, sel_until)
 
     return ok(
         calendar=calendar,
@@ -1079,13 +1146,8 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
             "players": len(players),
             "sessions": len(items),
             "new_players": len(new_uuids),
-            "playtime": playtime,
-            "avg_playtime": round(playtime / len(players)) if players else None,
-            "afk": afk,
-            "afk_pct": _ratio(afk, playtime),
-            # 当天在线率（%）：选中那一天服务器在线的时长占比
-            "day_online_ratio": day_ratio,
-            "servers": len(sids),
+            # 停机时长（秒）：选中区间内服务器没在跑的时长。样本不足时 null。
+            "downtime": downtime,
         },
         worlds=[{"world": w, "playtime": t}
                 for w, t in sorted(world_time.items(), key=lambda kv: -kv[1])],
@@ -1093,35 +1155,10 @@ def _sessions_tab(sids: Sequence[str]) -> Dict[str, Any]:
     )
 
 
-def _day_online_ratio(sids: Sequence[str], since: int, until: int) -> Optional[float]:
-    """某一天里服务器在线的时长占整天的比例（%）。
-
-    口径：**当天有上报的分钟数** ÷ 一天的总分钟数。多台服取**并集**
-    （同一分钟有两台服在报，也只算一分钟）—— 和「在线天数」那个口径一致。
-
-    为什么用分钟表而不是秒级的时间差：分钟表每条代表「这一分钟有上报」，
-    直接数条数就是在线分钟数，不用算时间差（跨零点、跨采样断档都更准）。
-    数据源只取分钟表（保留 30 天）：这个指标本来就是看「最近某一天」的，
-    更早的月份表/小时表分辨率不够（分不出一天里的具体哪些分钟）。
-    """
-    if not sids or until <= since:
-        return None
-    # 当天的总分钟数（按实际区间长度，不是固定 1440 —— 区间可能不是整天）
-    total_minutes = max(1, int((until - since) // 60))
-    # 分钟表没有 online 列 —— 有采样就是「这一分钟服务器在跑」，
-    # 用 players > 0 更准（采到了但一个人没有也算服务器活着，所以这里
-    # 不按 players 过滤，只按「有没有采样」算）。
-    row = _one(
-        "SELECT COUNT(DISTINCT minute) AS c FROM server_metric"
-        " WHERE server_id IN (%s) AND minute>=? AND minute<?" % _in(sids),
-        tuple(sids) + (since, until))
-    online_minutes = int((row or {}).get("c") or 0)
-    if not online_minutes:
-        return 0.0
-    return round(min(100.0, online_minutes * 100.0 / total_minutes), 1)
-
-
 def _players_geo(sids: Sequence[str]) -> Dict[str, Any]:
+    # 时间档：页面右上角的分段按钮（今天 / 3d / 7d / 30d / all）。
+    # 不给参数时是「全部历史」—— 老的书签 / 外部脚本还能拿到原来的口径。
+    since, _until, range_name = _range_arg("all")
     # 明细模式：前端传的是归一化后的省名全称，但也让它对简称幂等
     # （「广西」和「广西壮族自治区」命中同一条），省得接口对拼法敏感。
     # 空参数是「看汇总」，不能直接过 _province_name —— 它会把空串归成「未知」。
@@ -1129,7 +1166,7 @@ def _players_geo(sids: Sequence[str]) -> Dict[str, Any]:
     province = _province_name(raw) if raw else ""
     ready = bool(geo.available())
     if province:
-        rows_map = _player_rows_merged(sids)
+        rows_map = _player_rows_merged(sids, since)
         geo_map = db.player_geo_map() or {}
         plays = _activity_playtimes(sids)
         players = []
@@ -1152,10 +1189,10 @@ def _players_geo(sids: Sequence[str]) -> Dict[str, Any]:
             })
         players.sort(key=lambda p: -p["playtime"])
         return ok(province=province, players=players, total=len(players),
-                  geo_ready=ready)
-    provinces, _rows = _province_buckets(sids)
+                  geo_ready=ready, range=range_name)
+    provinces, _rows = _province_buckets(sids, since)
     known = sum(p["players"] for p in provinces if p["province"] != "未知")
-    return ok(provinces=provinces, geo_ready=ready,
+    return ok(provinces=provinces, geo_ready=ready, range=range_name,
               resolved=known, total=sum(p["players"] for p in provinces))
 
 

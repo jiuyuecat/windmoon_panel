@@ -1526,8 +1526,12 @@ def sessions_between(server_id: str, since: int, until: Optional[int] = None,
     return _exec_read(_run) or []
 
 
-#: 活跃指数的观察窗口（秒）：最近 3 周的每段会话时长。
-ACTIVITY_WINDOW = 21 * 86400
+#: 活跃指数的观察窗口（秒）：最近 30 天的每段会话时长。
+#: 原来 21 天（3 周），2026-11-16 按用户要求改成 30 天（近 30 天）。
+#: 窗口越长低频玩家的样本越足，指数越稳定（7 天窗口下段数太少，指数会在
+#: 0 和 3 之间反复跳）。这个常量同时决定「活跃玩家」人数、「新玩家转为
+#: 活跃玩家」的「新玩家」判定、以及「活跃玩家转为不活跃」的「曾经活跃」区间。
+ACTIVITY_WINDOW = 30 * 86400
 
 #: 活跃指数算不算「达到阈值」的时长（秒）。
 ACTIVITY_THRESHOLD = 1800
@@ -1625,29 +1629,36 @@ def player_activity_summary(uuids: Iterable[str],
 
 
 def session_player_rows(server_id: str, since_activity: int,
-                         since_ping: int = 0) -> List[Dict[str, Any]]:
+                         since_ping: int = 0, since: int = 0) -> List[Dict[str, Any]]:
     """会话表按玩家聚合：每玩家一行（供 Python 计算活跃指数/分页）。
+
+    `since` > 0 时只统计那个时刻之后开始的会话（地理位置页的时间档用）；
+    0（默认）= 全部历史。ping 三列照旧只看 since_ping 之后的会话。
 
     注意跟 `list_players` 区分开：那个是读 `player` 表（玩家档案），
     这个是读 `player_session`（会话明细），按 server_id 分服聚合。
     """
     def _run(conn):
-        rows = conn.execute(
-            "SELECT player_uuid, MAX(player_name) AS player_name,"
-            " COUNT(*) AS sessions, COALESCE(SUM(playtime),0) AS playtime,"
-            " COALESCE(SUM(afk),0) AS afk, MIN(start_ts) AS first_seen,"
-            " MAX(COALESCE(NULLIF(end_ts,0), start_ts)) AS last_seen,"
-            " AVG(CASE WHEN start_ts>=? THEN ping_avg END) AS ping_avg,"
-            " MIN(CASE WHEN start_ts>=? THEN ping_min END) AS ping_min,"
-            " MAX(CASE WHEN start_ts>=? THEN ping_max END) AS ping_max"
-            " FROM player_session WHERE server_id=? AND player_uuid<>''"
-            " GROUP BY player_uuid", (since_ping, since_ping, since_ping, server_id)).fetchall()
+        sql = ("SELECT player_uuid, MAX(player_name) AS player_name,"
+               " COUNT(*) AS sessions, COALESCE(SUM(playtime),0) AS playtime,"
+               " COALESCE(SUM(afk),0) AS afk, MIN(start_ts) AS first_seen,"
+               " MAX(COALESCE(NULLIF(end_ts,0), start_ts)) AS last_seen,"
+               " AVG(CASE WHEN start_ts>=? THEN ping_avg END) AS ping_avg,"
+               " MIN(CASE WHEN start_ts>=? THEN ping_min END) AS ping_min,"
+               " MAX(CASE WHEN start_ts>=? THEN ping_max END) AS ping_max"
+               " FROM player_session WHERE server_id=? AND player_uuid<>''")
+        params = [since_ping, since_ping, since_ping, server_id]
+        if since > 0:
+            sql += " AND start_ts>=?"
+            params.append(since)
+        sql += " GROUP BY player_uuid"
+        rows = conn.execute(sql, tuple(params)).fetchall()
         return [dict(r) for r in rows]
 
     return _exec_read(_run) or []
 
 def recent_playtimes(server_id: str, since: int) -> Dict[str, List[int]]:
-    """最近 3 周每个玩家的每段会话时长，用来算活跃指数。"""
+    """最近 30 天每个玩家的每段会话时长，用来算活跃指数。"""
     def _run(conn):
         rows = conn.execute(
             "SELECT player_uuid, playtime FROM player_session WHERE server_id=?"
@@ -1667,7 +1678,7 @@ def player_geo_map() -> Dict[str, Dict[str, str]]:
     return _exec_read(_run) or {}
 
 def activity_index(playtimes: Iterable[int], threshold: int = 1800) -> float:
-    """Plan 的活跃指数公式：最近 3 周每段会话的游戏时长越接近阈值，指数越高。
+    """Plan 的活跃指数公式：最近 30 天每段会话的游戏时长越接近阈值，指数越高。
 
     `A = 5 - 5 * avg(1 / (π/2 * (t/T) + 1))`
     t=0 时约 0，t=T 时约 2.5，t 很大时趋近 5。

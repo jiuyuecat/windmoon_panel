@@ -17,7 +17,7 @@ mc_console 的页面与侧边栏
 
 from . import (bind_settings, commands, console, feedback,
                groups, nickname, players, social,
-               stats_geo, stats_perf, stats_plugins,
+               stats_geo, stats_online, stats_perf, stats_plugins,
                stats_sessions, sync, template)  # noqa: F401
 from ..page import get_html as servers_html
 
@@ -29,9 +29,11 @@ _LOADERS = {
     # tab 里）。老的书签 / 记住的上次页面还指着这些 key，别让 page_html()
     # 返回 None —— 指到最接近的那个页面去。
     #
-    # 3.13.7：「在线活动」页整页并进了「玩家会话」页（顶部简报 + 四张卡都
-    # 搬过去了），这一页本身删掉。老书签指到玩家会话页。
+    # 3.13.7：「在线活动」页整页并进了「玩家会话」页。2026-11-15 又按
+    # 「是否跟着日历变」拆开：跟日历无关的卡（当前玩家数 / 在线玩家峰值 /
+    # 近 7 天 / 活跃玩家 / 活跃概况）回到「上线状况」页（stats_online）。
     "mc_page_stats_sessions": stats_sessions.get_html,
+    "mc_page_stats_online": stats_online.get_html,
     "mc_page_stats_geo": stats_geo.get_html,
     "mc_page_stats_perf": stats_perf.get_html,
     "mc_page_stats_plugins": stats_plugins.get_html,
@@ -52,12 +54,13 @@ _LOADERS = {
     "mc_page_ext_sync": sync.get_html,
 }
 
-# 上面三个历史 key 都指到玩家会话页：3.13.7 起「在线活动」页并进了它。
+# 历史书签 key 指到最接近的现役页：overview / activity（老「在线活动」页）
+# 2026-11-15 起指「上线状况」（那批固定窗口卡回了这一页），players 指玩家会话。
 # 它们共享同一份缓存（_PAGE_CACHE 只存正名 key 那一项），别把同一份几万
 # 字符的大字符串存三份。
 _PAGE_ALIASES = {
-    "mc_page_stats_overview": "mc_page_stats_sessions",
-    "mc_page_stats_activity": "mc_page_stats_sessions",
+    "mc_page_stats_overview": "mc_page_stats_online",
+    "mc_page_stats_activity": "mc_page_stats_online",
     "mc_page_stats_players": "mc_page_stats_sessions",
 }
 
@@ -73,7 +76,10 @@ TREE = [
         # 图标 sprite 里没有，渲染出来是空白，所以这一栏之前看着像「没图标」。
         "name": "服务器数据", "icon": "fa-dashboard", "page": "mc_page_stats",
         "children": [
-            # 3.13.7：「在线活动」页整页并进了「玩家会话」页，这一项删掉。
+            # 2026-11-15：「上线状况」从玩家会话页拆出来（跟日历无关的固定
+            # 窗口卡）。fa-line-chart 在图标 sprite 里有（老的 fa-chart-line
+            # 拼反了，渲染出来是空白）。
+            {"name": "上线状况", "icon": "fa-line-chart", "page": "mc_page_stats_online"},
             {"name": "玩家会话", "icon": "fa-clock", "page": "mc_page_stats_sessions"},
             {"name": "地理位置", "icon": "fa-globe", "page": "mc_page_stats_geo"},
             {"name": "性能状态", "icon": "fa-tachometer", "page": "mc_page_stats_perf"},

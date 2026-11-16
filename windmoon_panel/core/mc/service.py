@@ -178,6 +178,27 @@ def _body():
     return payload if isinstance(payload, dict) else {}
 
 
+# 「历史最高在线」按服缓存。api_state 被仪表盘和「MC 服务器」页高频拉取，
+# 每次都扫一遍 server_metric 的 players 峰值太贵；峰值极少变（只有打出
+# 新高才变），60 秒缓存足够新鲜。删服攒下的旧 key 攒多了整表清掉 ——
+# 跟 routes/stats.py 的 _STATS_CACHE 同一套路。
+_PEAK_CACHE: dict = {}
+_PEAK_TTL = 60.0
+
+
+def _peak_cached(sid):
+    """(峰值人数, 峰值时刻)。查统计库 server_metric 里 players 最高的一行。"""
+    now = time.time()
+    hit = _PEAK_CACHE.get(sid)
+    if hit and now - hit[0] <= _PEAK_TTL:
+        return hit[1], hit[2]
+    peak, ts = stats.peak_players(sid)
+    if len(_PEAK_CACHE) >= 64:
+        _PEAK_CACHE.clear()
+    _PEAK_CACHE[sid] = (now, int(peak or 0), int(ts or 0))
+    return int(peak or 0), int(ts or 0)
+
+
 def api_state():
     servers = []
     now = int(time.time())
@@ -185,6 +206,7 @@ def api_state():
         status = s.get("status") if isinstance(s.get("status"), dict) else {}
         last_seen = int(s.get("last_seen") or 0)
         sid = s.get("id")
+        peak_value, peak_ts = _peak_cached(sid)
         servers.append({
             "id": sid,
             "name": s.get("name"),
@@ -205,6 +227,9 @@ def api_state():
             "status": status,
             # 最近上报的内存占用（MB）。仪表盘「MC 服务器状态」表用；没上报过是 None。
             "memory": db.get_server_memory(sid),
+            # 历史最高在线（含时刻）：MC 服务器页的服务器卡片显示。统计库里
+            # 还没有这台服的采样行时 value 是 0 —— 界面对 0 不显示这一行。
+            "peak": {"value": peak_value, "ts": peak_ts},
         })
 
     return jsonify({

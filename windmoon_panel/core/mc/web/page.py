@@ -90,6 +90,16 @@ def get_html():
     return String(v);
   }
 
+  /* 历史最高在线：这台服有史以来同一时刻最多的在线人数（含出现的时刻）。
+     原来在「玩家会话」页的区间洞察里（多台服相加），现在每台服各显各的。
+     统计库里还没有这台服的采样行时 value 是 0 —— 不显示这一行。 */
+  function peakText(s) {
+    var p = s.peak || {};
+    if (!p.value) return '';
+    return '<p class="hint mt-1">历史最高在线 <b>' + WM.esc(String(p.value)) +
+      '</b> 人（' + WM.esc(WM.fmtTime(p.ts)) + '）</p>';
+  }
+
   /* 内存：后端给 MB，界面上大了就换 GB */
   function memText(m) {
     if (!m || !m.memory_used) return '–';
@@ -134,6 +144,9 @@ def get_html():
               '<div><div class="text-xs muted">TPS</div><div class="bold">' + WM.esc(tpsText(st.tps)) + '</div></div>' +
               '<div><div class="text-xs muted">内存</div><div class="bold">' + WM.esc(memText(s.memory)) + '</div></div>' +
             '</div>' +
+            // 历史最高在线单独一行 —— 跟「已连接」一样塞不进三列网格（内存
+            // 文本太长会挤），一行一条反而读得清。
+            peakText(s) +
             // 已连接时长单独一行 —— 三列网格塞不下第四格（内存文本太长会挤），
             // 而且它是连接状态信息，跟下面的版本 / MOTD 一样属于「一行一条」。
             '<p class="hint mt-1">已连接 ' + WM.esc(connText(s)) + '</p>' +
