@@ -2438,8 +2438,33 @@ class MainApplication:
             patch = {k: body[k] for k in _PANEL_KEYS if k in body}
             if not patch:
                 return flask.jsonify({'success': False, 'message': '没有可保存的设置'}), 400
-            saved = save_panel_config({**get_panel_config(), **patch})
-            log.info(f"面板配置已更新: {saved}")
+
+            def _fmt(v):
+                """值的人话版：[{key,enabled}] 压成 cpu开 mem开 net开，
+                列表压成 a, b；空值写成（空），别让「→ wlan0」左边空一截。
+                （空）的判定只吃 None/空串/空列表，不能吃 0 ——
+                dashboard_refresh_seconds 的 0 是「关闭自动刷新」，合法值。"""
+                if v is None or v == '' or (isinstance(v, (list, dict)) and not v):
+                    return '（空）'
+                if isinstance(v, list) and v and all(isinstance(i, dict) for i in v):
+                    return ' '.join(
+                        f"{i.get('key')}{'开' if i.get('enabled') else '关'}"
+                        for i in v if isinstance(i, dict))
+                if isinstance(v, list):
+                    return ', '.join(str(i) for i in v)
+                return str(v)
+
+            old = get_panel_config()
+            saved = save_panel_config({**old, **patch})
+            # 日志只记「变了什么」：整份配置打出来是一面墙，而一次保存真正动的
+            # 往往就一项（连存两次时第二份和第一份几乎全同，纯噪音）。
+            # 没有任何键变化就不记 —— 存了个寂寞，日志里不该有这一行。
+            diff = '；'.join(
+                f"{k}：{_fmt(o)} → {_fmt(n)}"
+                for k, o, n in ((k, old.get(k), nv)
+                                for k, nv in patch.items() if old.get(k) != nv))
+            if diff:
+                log.info(f"面板配置已更新{{blue}}{diff}{{/}}")
             return flask.jsonify({
                 'success': True,
                 'message': '设置已保存',

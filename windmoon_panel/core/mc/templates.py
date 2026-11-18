@@ -498,21 +498,13 @@ def mime_of(path: str) -> str:
 # ======================================================================
 
 def _canonical_server_token(token: str) -> str:
-    """把 EasyBot 时代的关键词服务器 token 换成面板的服务器 id。
+    """把关键词里的服务器 token 归一成面板的服务器 id。
 
-    `template_keywords` 是从 EasyBot 原样搬过来的，里面的 `token` 是 EasyBot
-    的服务器标识；面板迁移服务器时把原 token 记在 `easybot_token` 字段里。
-    这里读到旧值时换一下，页面下拉框和运行时匹配才对得上。已经是面板 id 的
-    原样返回；对不上的保留原值（页面保存时会被 `clean_keywords` 丢掉）。
+    迁移时 `template_keywords` 里的旧 Token 已经换成面板 id，所以这里只需
+    原样返回；只有手改配置留下旧值时才对不上，保存时会被 `clean_keywords`
+    丢掉。
     """
-    token = str(token or "")
-    if not token:
-        return ""
-    for server in ctx.servers():
-        sid = str(server.get("id") or "")
-        if token == sid or token == str(server.get("easybot_token") or ""):
-            return sid
-    return token
+    return str(token or "")
 
 
 def _normalize_keyword_item(item: dict) -> dict:

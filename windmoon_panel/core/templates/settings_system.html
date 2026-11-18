@@ -8,6 +8,13 @@
   border-radius: 8px; padding: 10px 14px;
 }
 
+/* 迁移确认使用原生 dialog，复用既有模态框外观，不另造焦点陷阱。 */
+.mig-dialog { padding: 0; color: var(--text); width: min(760px, calc(100% - 32px)); }
+.mig-dialog:not([open]) { display: none; }
+.mig-dialog:modal { overscroll-behavior: contain; }
+.mig-dialog::backdrop { background: rgba(16,24,40,.45); overflow: hidden; overscroll-behavior: contain; }
+html:has(.mig-dialog:modal) { overscroll-behavior: none; }
+
 /* QQ 连接卡（2026-11-16 从仪表盘搬来）：信息行 + 徽标圆点。
    仪表盘那边这两套样式还留着（MC 状态徽标在用），这里复制一份，
    页面之间不共享 <style>。 */
@@ -663,7 +670,9 @@
           migChip('社交账号', rep.social_accounts) +
           migChip('玩家', rep.players) +
           migChip('群组', rep.groups) +
-          (rep.records ? migChip('历史记录', rep.records) : '') +
+          migChip('历史记录新增', rep.records || 0) +
+          migChip('已导入历史跳过', rep.records_skipped || 0) +
+          migChip('已导入配置', (rep.configs || []).length) +
         '</div>' +
         (rep.backup ? '<p class="hint" style="margin-top:12px">导入前已备份到 ' +
           WM.esc(rep.backup) + '</p>' : '') +
@@ -671,47 +680,95 @@
       '</div></div>';
   }
 
+  var migDialog = null;
+
   function migPreview(plan, file) {
     var c = plan.counts || {};
-    var records = c.PlayerRecords || 0;
+    var files = plan.dp_files || [];
+    var missing = plan.config_missing || [];
+    var expected = files.length + missing.length;
+    var configFound = !!plan.configs_recognized && files.length > 0;
+    var hasDatabase = plan.mode !== 'config' && !!plan.db;
     var bodyEl = document.createElement('div');
+    bodyEl.className = 'modal-body';
     bodyEl.innerHTML =
       '<div class="row gap-2 items-center" style="margin-bottom:14px">' +
-        '<span class="badge badge--ok">已识别数据库</span>' +
-        '<span class="text-sm truncate" title="' + WM.esc(plan.name || file.name) + '">' +
-          WM.esc(plan.name || file.name) + '</span></div>' +
-      '<div class="mig-chips">' +
-        migChip('服务器', c.ServerInfo) + migChip('社交账号', c.SocialAccount) +
-        migChip('玩家', c.Player) + migChip('群组', c.Group) + migChip('历史记录', records) +
+        '<span class="badge' + (hasDatabase ? ' badge--ok' : '') + '">' +
+          (hasDatabase ? '已识别数据库' : '未识别数据库') + '</span>' +
+        (hasDatabase ? '<span class="text-sm truncate" title="' + WM.esc(plan.name || file.name) + '">' +
+          WM.esc(plan.name || file.name) + '</span>' :
+          '<span class="hint">仅导入面板配置，不涉及玩家和历史数据。</span>') + '</div>' +
+      (hasDatabase ? '<div class="mig-chips">' +
+        migChip('服务器', c.ServerInfo || 0) + migChip('社交账号', c.SocialAccount || 0) +
+        migChip('玩家', c.Player || 0) + migChip('群组', c.Group || 0) +
+        migChip('进服/聊天/死亡历史', c.PlayerRecords || 0) +
+      '</div>' : '') +
+      '<div style="margin-top:16px;padding-top:14px;border-top:1px dashed var(--border)">' +
+        '<span class="badge' + (configFound ? ' badge--ok' : '') + '">' +
+          (configFound ? '已识别面板配置文件' : '未识别面板配置文件') + '</span>' +
+        (configFound && expected
+          ? '<span class="hint" style="margin-left:8px">已识别 ' + files.length +
+            ' / ' + expected + ' 个推荐文件</span>' : '') +
+        (configFound ? '<ul class="text-sm">' + files.map(function (name) {
+          return '<li>' + WM.esc('dp/' + name) + '</li>';
+        }).join('') + '</ul>' : '<p class="hint">' + WM.esc(plan.config_reason ||
+          '没有有效的受支持 dp/ 配置，仅导入数据库。') + '</p>') +
+        (missing.length
+          ? '<p class="hint">缺少以下推荐配置文件（不影响导入，这些配置本次不会更新）：</p>' +
+            '<ul class="text-sm muted">' + missing.map(function (name) {
+              return '<li>' + WM.esc('dp/' + name) + '</li>';
+            }).join('') + '</ul>' : '') +
+        (plan.config_errors || []).map(function (message) {
+          return '<p class="hint">' + WM.esc(message) + '</p>';
+        }).join('') +
       '</div>' +
-      (plan.has_dp ? '' : '<p class="hint" style="margin-top:12px">' +
-        '只上传了数据库，没有 dp/ 配置；绑定设置、自定义命令等配置不会导入。</p>') +
-      (records ? '<label class="row gap-2 items-center text-sm" style="margin-top:14px;cursor:pointer">' +
-        '<span class="switch switch--sm"><input type="checkbox" id="mc-mig-records"><i></i></span>' +
-        '<span>连历史记录一起导（' + records + ' 条，会慢）</span></label>' : '');
+      '<p class="hint">' + (hasDatabase
+        ? '历史固定导入进服、聊天、死亡，排除成就及其他类型；重复导入会跳过已导入历史。'
+        : '只会导入下列面板配置，不改玩家、服务器或历史数据。') +
+      '确认后先备份，再更新同名设置，可能覆盖已有配置。</p>' +
+      '<p id="mc-mig-feedback" class="hint" role="status" aria-live="polite"></p>';
 
-    var foot = document.createElement('div');
-    foot.className = 'flex gap-2';
+    var dialog = document.createElement('dialog');
+    dialog.className = 'modal mig-dialog';
+    dialog.setAttribute('aria-labelledby', 'mc-mig-title');
+    var head = document.createElement('div'); head.className = 'modal-head';
+    head.innerHTML = '<h3 id="mc-mig-title">确认导入 EasyBot 数据</h3>';
+    var foot = document.createElement('div'); foot.className = 'modal-foot';
     var cancel = WM.el('button', 'btn', '取消'); cancel.type = 'button';
-    foot.appendChild(cancel);
-    var okBtn = WM.el('button', 'btn btn--primary', '开始导入'); okBtn.type = 'button';
-    foot.appendChild(okBtn);
-
-    var m = WM.modal({ title: '导入 EasyBot 数据', icon: 'database', size: 'lg',
-                       body: bodyEl, footer: foot });
-    cancel.addEventListener('click', m.close);
+    cancel.autofocus = true;
+    var okBtn = WM.el('button', 'btn btn--primary', '确认导入'); okBtn.type = 'button';
+    foot.appendChild(cancel); foot.appendChild(okBtn);
+    dialog.appendChild(head); dialog.appendChild(bodyEl); dialog.appendChild(foot);
+    if (migDialog) { migDialog.close(); migDialog.remove(); }
+    document.body.appendChild(dialog); migDialog = dialog;
+    dialog.addEventListener('close', function () {
+      dialog.remove();
+      if (migDialog === dialog) migDialog = null;
+      var pick = $('mc-mig-pick'); if (pick) pick.focus();
+    });
+    cancel.addEventListener('click', function () { dialog.close(); });
+    dialog.showModal();
     okBtn.addEventListener('click', function () {
-      var rec = bodyEl.querySelector('#mc-mig-records');
-      var withRecords = !!(rec && rec.checked);
+      var feedback = bodyEl.querySelector('#mc-mig-feedback');
+      feedback.textContent = '正在备份并导入，请勿重复提交。';
+      bodyEl.setAttribute('aria-busy', 'true');
       var restore = WM.busy(okBtn, '导入中…');
-      WM.fetchJSON(MIG_API.run, { method: 'POST',
-        body: { token: plan.token, include_records: withRecords } }).then(function (res) {
-        restore();
-        if (!res.ok) { WM.toast(res.message || '导入失败', 'danger'); return; }
-        m.close();
+      WM.fetchJSON(MIG_API.run, { method: 'POST', body: { token: plan.token } }).then(function (res) {
+        restore(); bodyEl.removeAttribute('aria-busy');
+        if (!res.ok) {
+          feedback.textContent = res.message || '导入失败，未提交任何更改。';
+          WM.toast(feedback.textContent, 'danger'); return;
+        }
+        dialog.close();
         paintMigResult(res.data.report || {}, res.message);
-        paintMigStatus({ migrated: true, migrated_at: Math.floor(Date.now() / 1000),
-                         source: plan.name || file.name });
+        if (hasDatabase) {
+          paintMigStatus({ migrated: true, migrated_at: Math.floor(Date.now() / 1000),
+                           source: plan.name || file.name });
+        } else {
+          WM.fetchJSON(MIG_API.about).then(function (statusRes) {
+            if (statusRes.ok) paintMigStatus((statusRes.data || {}).migration || {});
+          });
+        }
         WM.toast(res.message || '导入完成', 'ok');
       });
     });
@@ -736,11 +793,12 @@
       '<div class="mig-head">' +
         '<div id="mc-mig-status" class="grow" style="min-width:0"></div>' +
         '<button class="btn btn--primary shrink-0" id="mc-mig-pick" type="button">' +
-          '<svg class="ic ic-13"><use href="/static/icons.svg#i-upload"></use></svg>上传数据库' +
+          '<svg class="ic ic-13"><use href="/static/icons.svg#i-upload"></use></svg>上传 EasyBot.db / ZIP' +
         '</button>' +
         '<input id="mc-mig-file" type="file" accept=".db,.sqlite,.db3,.zip" hidden>' +
       '</div>' +
-      '<div id="mc-mig-result" style="margin-top:14px"></div>';
+      '<p class="hint" style="margin-top:8px">上传单个 EasyBot.db、包含 EasyBot.db + dp/ 的 ZIP，或仅含 dp/ 支持配置的 ZIP；识别后需确认，不会自动导入。</p>' +
+      '<div id="mc-mig-result" role="status" aria-live="polite" style="margin-top:14px"></div>';
 
     var fileInput = $('mc-mig-file');
     $('mc-mig-pick').addEventListener('click', function () { fileInput.click(); });
@@ -764,6 +822,7 @@
   // wm:layedit 挂在 document 上，也得摘。
   WM.onPageCleanup(function () {
     stopInstallPoll();
+    if (migDialog) { migDialog.close(); migDialog.remove(); migDialog = null; }
     document.removeEventListener('wm:layedit', onLayEditEvt);
   });
 

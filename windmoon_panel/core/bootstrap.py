@@ -19,7 +19,10 @@
 
 import importlib
 import importlib.metadata as metadata
+from collections import deque
+from datetime import datetime
 import os
+import shlex
 import re
 import subprocess
 import sys
@@ -111,12 +114,88 @@ def _relaunch(venv_python: Path, script: Path, root: Path) -> None:
     raise SystemExit(code)
 
 
+def _pip_failure(output: list[str]) -> tuple[str, bool]:
+    """返回简短原因与是否值得换源；只对明确的本地错误停止重试。"""
+    text = "\n".join(output).lower()
+    local_errors = (
+        (("unicodedecodeerror", "unicodeencodeerror"),
+         "依赖文件或安装输出存在编码错误，请确认文件使用 UTF-8 编码"),
+        (("invalid requirement", "could not open requirements file"),
+         "依赖文件格式错误或无法读取，请检查 requirements.txt"),
+        (("permission denied", "access is denied", "winerror 5"),
+         "没有文件写入权限，请检查 .venv 和临时目录的权限或文件占用"),
+        (("no space left on device", "not enough space on the disk", "winerror 112"),
+         "磁盘空间不足，请清理虚拟环境所在盘及临时目录所在盘"),
+        (("no module named pip",),
+         "虚拟环境缺少 pip，请使用 .venv 的 Python 执行 -m ensurepip --upgrade"),
+        (("resolutionimpossible", "conflicting dependencies"),
+         "依赖版本存在冲突，请检查 requirements.txt 中的版本约束"),
+        (("microsoft visual c++", "failed building wheel", "could not build wheels"),
+         "依赖编译失败，请检查 Python 版本、平台及编译工具，详见安装日志"),
+    )
+    for markers, reason in local_errors:
+        if any(marker in text for marker in markers):
+            return reason, False
+    if "traceback (most recent call last)" in text:
+        errors = [line.strip() for line in output
+                  if re.match(r"^[\w.]+(?:Error|Exception):", line)]
+        reason = errors[-1] if errors else "pip 执行异常，详细原因见安装日志"
+        return reason[:400], True
+    errors = [line.strip() for line in output if line.lstrip().startswith("ERROR:")]
+    reason = errors[-1] if errors else next((line.strip() for line in reversed(output)
+                                          if line.strip()), "pip 未输出具体原因")
+    return reason[:400], True
+
+
+def _write_pip_log(log, text: str) -> None:
+    if log is None or log.closed:
+        return
+    try:
+        log.write(text)
+        log.flush()
+    except OSError as e:
+        try:
+            log.close()
+        except OSError:
+            pass
+        print(f"[自举] 安装日志写入失败：{e}；将继续安装，可用手动命令查看完整输出。",
+              flush=True)
+
+
+def _run_pip_install(cmd: list[str], root: Path, log) -> tuple[int, list[str]]:
+    """正常进度照常显示，错误和 traceback 只写完整日志。"""
+    output = deque(maxlen=200)
+    _write_pip_log(log, f"\n[{datetime.now().isoformat(timespec='seconds')}] {shlex.join(cmd)}\n")
+    with subprocess.Popen(
+        cmd, cwd=str(root), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, encoding="utf-8", errors="replace", bufsize=1,
+    ) as proc:
+        failed = False
+        try:
+            for raw in proc.stdout:
+                _write_pip_log(log, raw)
+                line = raw.rstrip()
+                output.append(line)
+                if line.lstrip().startswith(("ERROR:", "Traceback (most recent call last)")):
+                    failed = True
+                if not failed and line:
+                    print(line, flush=True)
+            return proc.wait(), list(output)
+        except KeyboardInterrupt:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            raise SystemExit("[自举] 安装已取消，下次启动会继续检查缺少的依赖。")
+
+
 def _install_missing(venv_python: Path, requirements: Path, root: Path,
                      missing: list[str]) -> None:
     print(f"[自举] .venv 里缺少 {len(missing)} 个包：{', '.join(missing)}", flush=True)
 
-    # 国内几个源速度差十几倍（同一台机器上阿里云 0.5 MB/s、华为云 4 MB/s 很常见），
-    # 所以先测速挑最快的；测完把结果缓存 12 小时，下次启动不再等。
+    # 先测速挑最快的；测完缓存 12 小时，只有真的缺包时才联网。
     try:
         from . import pip_mirrors
         ranked = pip_mirrors.rank_indexes(
@@ -125,27 +204,51 @@ def _install_missing(venv_python: Path, requirements: Path, root: Path,
         print(f"[自举] 测速失败（{e}），直接用默认源", flush=True)
         ranked = [{"name": "默认源", "url": DEFAULT_INDEX}]
 
-    last_error = ""
-    for item in ranked:
-        index = item["url"]
-        print(f"[自举] 正在从 {index} 安装（只有缺包时才会执行这一步）…", flush=True)
-        cmd = [str(venv_python), "-m", "pip", "install",
-               "-r", str(requirements), "-i", index,
-               "--disable-pip-version-check", "--no-cache-dir"]
-        try:
-            subprocess.check_call(cmd, cwd=str(root))
-            # 让当前进程也能立刻看到新装的包（一般用不到，稳妥起见）。
-            importlib.invalidate_caches()
-            return
-        except (subprocess.CalledProcessError, OSError) as e:
-            last_error = str(e)
-            print(f"[自举] {item.get('name') or index} 安装失败，换下一个源…", flush=True)
+    log_path = root / "logs" / "bootstrap-pip.log"
+    log = None
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log = log_path.open("a", encoding="utf-8")
+    except OSError as e:
+        print(f"[自举] 无法写入安装日志：{e}", flush=True)
 
-    manual = subprocess.list2cmdline(cmd) if os.name == "nt" else " ".join(cmd)
-    raise SystemExit(
-        "[自举] 所有源都装失败了，请检查网络后重试。\n"
-        f"  最后一次错误：{last_error}\n"
-        f"  手动安装命令：{manual}")
+    try:
+        for attempt, item in enumerate(ranked):
+            index = item["url"]
+            print(f"[自举] 正在从 {index} 安装…", flush=True)
+            cmd = [str(venv_python), "-X", "utf8", "-m", "pip", "install",
+                   "-r", str(requirements), "-i", index,
+                   "--disable-pip-version-check", "--no-cache-dir",
+                   "--progress-bar", "off"]
+            try:
+                code, output = _run_pip_install(cmd, root, log)
+            except OSError as e:
+                code, output = 1, [str(e)]
+                reason, retry = f"无法执行安装或写入日志：{e}", False
+            else:
+                if code == 0:
+                    importlib.invalidate_caches()
+                    print("[自举] 依赖安装完成。", flush=True)
+                    return
+                reason, retry = _pip_failure(output)
+
+            print(f"[自举] 安装失败：{reason}", flush=True)
+            if retry and attempt + 1 < len(ranked):
+                print(f"[自举] 尝试下一个源（{attempt + 2}/{len(ranked)}）…", flush=True)
+                continue
+
+            manual = subprocess.list2cmdline(cmd) if os.name == "nt" else shlex.join(cmd)
+            details = (f"\n  完整日志：{log_path}" if log is not None and not log.closed else
+                       "\n  诊断输出：" + " | ".join(output[-8:]))
+            message = ("[自举] 已尝试所有源，依赖仍未安装成功；请根据上述原因处理。"
+                       if retry else "[自举] 检测到非镜像源错误，已停止重复安装。")
+            raise SystemExit(f"{message}{details}\n  手动安装命令：{manual}")
+    finally:
+        if log:
+            try:
+                log.close()
+            except OSError:
+                pass
 
 
 def ensure_runtime(script_path: str) -> None:
@@ -173,6 +276,11 @@ def ensure_runtime(script_path: str) -> None:
     requirements = root / "requirements.txt"
     if not requirements.is_file():
         return
-    missing = _missing_packages(requirements)
+    try:
+        missing = _missing_packages(requirements)
+    except UnicodeError:
+        raise SystemExit(f"[自举] 依赖文件编码错误，请将 {requirements} 保存为 UTF-8 后重试。")
+    except OSError as e:
+        raise SystemExit(f"[自举] 无法读取依赖文件 {requirements}：{e}")
     if missing:
         _install_missing(venv_python, requirements, root, missing)

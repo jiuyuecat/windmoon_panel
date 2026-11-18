@@ -162,25 +162,67 @@ _JS = r'''
   /* ---------------- 详情 ---------------- */
 
   function openDetail(id) {
-    K.get(API.detail, { id: id }).then(function (res) {
+    K.get(API.detail, { id: id, record_page: 1 }).then(function (res) {
+      if (!root.isConnected) return;
       if (!res.ok) { WM.toast(res.message || '打不开详情', 'danger'); return; }
       var d = res.data || {};
       var p = d.player || {};
       var servers = d.servers || [];
-      var records = d.records || [];
       var sameName = d.same_name || [];
-      var total = d.record_total || records.length;
+      var RECORD_LIMIT = 10;
+      // 每个弹窗各自持有状态；关闭或后发请求都会使旧响应失效。
+      var recState = { page: 1, total: 0, seq: 0, closed: false };
 
-      var recRows = records.length ? records.map(function (r) {
-        return '<div class="list-item" style="padding:9px 14px;align-items:flex-start">' +
-          K.badge(r.type_label || '记录') +
-          '<div class="grow" style="min-width:0">' +
-            '<div class="text-sm" style="word-break:break-word">' +
-              K.esc(r.data || '（无内容）') + '</div>' +
-            '<div class="hint">' + K.esc(r.server_name || r.server_id || '未知服务器') +
-              ' · ' + K.esc(K.ts(r.time)) + '</div>' +
-          '</div></div>';
-      }).join('') : '<p class="text-sm muted" style="padding:10px 14px">还没有历史记录。</p>';
+      function recordsAlive(seq) {
+        return !recState.closed && root.isConnected && m.el.isConnected &&
+          seq === recState.seq;
+      }
+
+      function paintRecords(data) {
+        var records = data.records || [];
+        recState.page = Number(data.record_page) || 1;
+        recState.total = Math.max(0, Number(data.record_total) || 0);
+        var box = m.el.querySelector('[data-player-records]');
+        box.querySelector('[data-record-rows]').innerHTML = records.length ? records.map(function (r) {
+          return '<div class="list-item" style="padding:9px 14px;align-items:flex-start">' +
+            K.badge(r.type_label || '记录') +
+            '<div class="grow" style="min-width:0">' +
+              '<div class="text-sm" style="word-break:break-word;white-space:pre-wrap">' +
+                K.esc(r.data || '（无内容）') + '</div>' +
+              '<div class="hint">' + K.esc(r.server_name || r.server_id || '未知服务器') +
+                ' · ' + K.esc(K.ts(r.time)) + '</div>' +
+            '</div></div>';
+        }).join('') : '<p class="text-sm muted" style="padding:10px 14px">还没有历史记录。</p>';
+        var foot = box.querySelector('[data-record-foot]');
+        foot.innerHTML = '';
+        foot.appendChild(WM.el('span', 'text-sm muted', '共 ' + recState.total + ' 条'));
+        if (recState.total > RECORD_LIMIT) {
+          var pager = WM.pagination({
+            page: recState.page, total: recState.total, perPage: RECORD_LIMIT,
+            onChange: loadRecords
+          });
+          pager.style.marginLeft = 'auto';
+          foot.appendChild(pager);
+        }
+      }
+
+      function loadRecords(page) {
+        if (recState.closed || !root.isConnected || !m.el.isConnected) return;
+        var seq = ++recState.seq;
+        var box = m.el.querySelector('[data-player-records]');
+        box.setAttribute('aria-busy', 'true');
+        K.get(API.detail, { id: id, record_page: page }).then(function (res) {
+          if (!recordsAlive(seq)) return;
+          box.setAttribute('aria-busy', 'false');
+          if (!res.ok) { WM.toast(res.message || '读取记录失败', 'danger'); return; }
+          // 不重建弹窗，也不重画玩家信息和归属列表（包括刚删除的归属）。
+          paintRecords(res.data || {});
+        }).catch(function () {
+          if (!recordsAlive(seq)) return;
+          box.setAttribute('aria-busy', 'false');
+          WM.toast('读取记录失败，请重试', 'danger');
+        });
+      }
 
       /* 归属服务器：只读列表 + 每行一个删除按钮。记录由玩家进服时自动写入 */
       var srvBox = servers.length ? servers.map(function (s) {
@@ -226,11 +268,16 @@ _JS = r'''
         '<h4 class="text-sm" style="margin:16px 0 6px">归属服务器</h4>' +
         '<div class="card" style="box-shadow:none"><div class="card-body tight" id="mc-player-srv-list">' +
           srvBox + '</div></div>' +
-        '<h4 class="text-sm" style="margin:16px 0 6px">最近记录（共 ' + total + ' 条）</h4>' +
-        '<div class="card" style="box-shadow:none"><div class="card-body tight">' + recRows + '</div></div>';
+        '<h4 class="text-sm" style="margin:16px 0 6px">最近记录</h4>' +
+        '<div class="card" data-player-records aria-busy="false" style="box-shadow:none">' +
+          '<div class="card-body tight" data-record-rows></div>' +
+          '<div class="card-foot"><div class="row items-center" data-record-foot ' +
+            'style="padding:8px 2px;gap:8px;flex-wrap:wrap" aria-live="polite"></div></div>' +
+        '</div>';
 
       var m = WM.modal({
         title: p.name, icon: 'user', body: body,
+        onClose: function () { recState.closed = true; ++recState.seq; },
         footer: '<div class="flex gap-2 wrap">' +
           '<button class="btn btn--sm" data-x="edit" type="button">编辑</button>' +
           '<button class="btn btn--sm" data-x="bind" type="button">' +
@@ -240,6 +287,8 @@ _JS = r'''
           '<button class="btn btn--sm btn--danger-ghost" data-x="del" type="button">删除</button>' +
         '</div>'
       });
+
+      paintRecords(d);
 
       /* 归属列表里的垃圾桶：删掉这一条归属，立即生效 */
       m.el.addEventListener('click', function (e) {

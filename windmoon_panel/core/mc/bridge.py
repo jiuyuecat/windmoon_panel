@@ -650,11 +650,24 @@ class BridgeServer:
 
     async def _ev_sync_message(self, session: Session, frame: dict) -> Optional[dict]:
         info = frame.get("player") if isinstance(frame.get("player"), dict) else {}
+        name = str(info.get("player_name") or "")
+        message = str(frame.get("message") or "")
+        # 当前 Java 的游戏聊天只发 SYNC_MESSAGE，不另发 DATA_RECORD。
+        # 在桥接入口落库，独立于群服互通开关；相同的连续发言也逐条保留。
+        if name.strip() and message.strip():
+            try:
+                from . import db
+                await self.runtime.run_blocking(
+                    db.add_record, player_name=name.strip(), server_id=session.server_id,
+                    type_=2, data=message)
+            except Exception as exc:
+                self._warn(f"[{session.server_name}] 保存游戏聊天记录失败: "
+                           f"{type(exc).__name__}: {exc}")
         await self.bus.emit(
             "mc.chat", server_id=session.server_id, server_name=session.server_name,
-            name=str(info.get("player_name") or ""),
+            name=name,
             uuid=str(info.get("player_uuid") or ""),
-            message=str(frame.get("message") or ""),
+            message=message,
             raw=frame)
         return None
 

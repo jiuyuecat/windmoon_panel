@@ -49,6 +49,7 @@ _console_notify = None
 # 会拿到 SQLITE_BUSY（除非开 busy_timeout 并容忍重试）。这里自己排队更干净：
 # 写操作不重，排队几乎不影响吞吐，但彻底避免了「偶发 database is locked」。
 _write_lock = threading.RLock()
+_transaction_state = threading.local()
 
 
 def bind(data_dir: str, log=None) -> None:
@@ -78,6 +79,10 @@ def connect():
     """开一个短连接。行按 sqlite3.Row 返回（可以按列名取值）。"""
     if not _DB_PATH:
         raise RuntimeError("mc_console 数据层未初始化：先调用 db.bind()")
+    current = getattr(_transaction_state, "connection", None)
+    if current is not None:
+        yield current
+        return
     conn = sqlite3.connect(_DB_PATH, timeout=15.0)
     conn.row_factory = sqlite3.Row
     try:
@@ -86,12 +91,32 @@ def connect():
         conn.close()
 
 
+@contextmanager
+def transaction():
+    """同一线程的批量读写统一提交；涉及 store 时，调用方须先取 store._lock。"""
+    if getattr(_transaction_state, "connection", None) is not None:
+        raise RuntimeError("不支持嵌套数据库事务")
+    with _write_lock:
+        with connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            _transaction_state.connection = conn
+            try:
+                yield conn
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+            finally:
+                del _transaction_state.connection
+
+
 def _exec_write(fn):
-    """在写锁里跑一段「拿连接 → 做事 → 提交」的逻辑。"""
+    """在写锁里跑写操作；导入事务内由外层统一提交。"""
     with _write_lock:
         with connect() as conn:
             result = fn(conn)
-            conn.commit()
+            if getattr(_transaction_state, "connection", None) is None:
+                conn.commit()
             return result
 
 
@@ -416,6 +441,8 @@ def set_config(key: str, value: Any) -> bool:
     except Exception as e:
         if _log:
             _log.error(f"保存配置 {key} 失败: {type(e).__name__}: {e}")
+        if getattr(_transaction_state, "connection", None) is not None:
+            raise
         return False
 
 

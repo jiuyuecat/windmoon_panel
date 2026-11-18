@@ -200,7 +200,7 @@ class PluginDepManager:
 
                 self._say(plugin_dir_name, f"开始安装（{label}{speed}）…")
                 code, output = self._run_pip(plugin_dir_name, [
-                    str(sys.executable), "-m", "pip", "install", "-r", str(path),
+                    str(sys.executable), "-X", "utf8", "-m", "pip", "install", "-r", str(path),
                     "-i", index, "--disable-pip-version-check", "--no-cache-dir",
                 ])
                 if code != 0:
@@ -443,7 +443,7 @@ class PluginDepManager:
         try:
             fd, report_path = tempfile.mkstemp(prefix="wm-pip-report-", suffix=".json")
             os.close(fd)
-            cmd = [str(sys.executable), "-m", "pip", "install", "-r", str(requirements),
+            cmd = [str(sys.executable), "-X", "utf8", "-m", "pip", "install", "-r", str(requirements),
                    "--dry-run", "--report", report_path,
                    "-i", index, "--disable-pip-version-check", "--no-cache-dir"]
             code, output = self._run_pip(plugin_dir_name, cmd, quiet=True)

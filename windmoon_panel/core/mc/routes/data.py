@@ -231,7 +231,18 @@ def player_detail():
     for s in db.list_player_servers(pid):
         name = server_name(s)
         servers.append({"id": s, "name": name, "exists": name != ""})
-    records, total = db.list_records(player_name=player["name"], limit=20, offset=0)
+    record_limit = 10
+    record_page = atoi(request.args.get("record_page"), 1, low=1)
+    # 先计数再夹页码，避免越界页返回空白，也不把全部历史记录读进内存。
+    with db.connect() as conn:
+        total = int(conn.execute(
+            "SELECT COUNT(*) FROM player_record WHERE player_name=?",
+            (player["name"],)).fetchone()[0])
+        record_page = min(record_page, max(1, (total + record_limit - 1) // record_limit))
+        records = [dict(r) for r in conn.execute(
+            "SELECT * FROM player_record WHERE player_name=? "
+            "ORDER BY time DESC, id DESC LIMIT ? OFFSET ?",
+            (player["name"], record_limit, (record_page - 1) * record_limit)).fetchall()]
     for r in records:
         r["type_label"] = record_type_label(r.get("type"))
         r["server_name"] = server_name(r.get("server_id"))
@@ -239,7 +250,7 @@ def player_detail():
     same_name = [{"id": p["id"], "uuid": p["uuid"], "last_updated_at": p["last_updated_at"]}
                  for p in db.find_players_by_name(player["name"]) if p["id"] != pid]
     return ok(player=player, servers=servers, records=records, record_total=total,
-              same_name=same_name)
+              record_page=record_page, record_limit=record_limit, same_name=same_name)
 
 
 def player_create():

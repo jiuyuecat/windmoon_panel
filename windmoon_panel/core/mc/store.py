@@ -123,21 +123,11 @@ def find_by_name(name):
     return None
 
 
-def find_by_easybot_token(token):
-    """按从 EasyBot 迁过来的原 Token 找服务器。迁移时记下来，方便以后对账。"""
-    if not token:
-        return None
-    for s in list_servers():
-        if s.get("easybot_token") == token:
-            return s
-    return None
-
-
 def add_server(name, **extra):
     """新增一台服务器。
 
-    重名直接抛 ValueError（调用方回一句人话）。`extra` 用来塞迁移带过来的字段
-    （如 easybot_token / remark），新装的服务器用不到。
+    重名直接抛 ValueError（调用方回一句人话）。`extra` 用来塞附加字段
+    （如 remark），密钥一律由面板生成。
     """
     with _lock:
         servers = list_servers()
