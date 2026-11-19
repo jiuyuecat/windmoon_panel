@@ -12,9 +12,6 @@
 （`/api/mc/admin/settings`、`/api/mc/admin/about`）。
 """
 
-from .kit import JS_KIT
-
-
 def get_html():
     # 用 r''' 原样字符串：JS 字符串里的 \n 不能被 Python 先吃掉
     body = r'''
@@ -49,18 +46,33 @@ def get_html():
 <script>
 (function () {
   'use strict';
-''' + JS_KIT + r'''
   var $ = function (id) { return document.getElementById(id); };
 
   var API = {
     state:    '/api/mc/admin/state',
+    live:     '/api/mc/admin/live',
     sAdd:     '/api/mc/admin/server/add',
     sUpdate:  '/api/mc/admin/server/update',
     sDelete:  '/api/mc/admin/server/delete'
   };
 
-  var S = { servers: [], settings: {} };
-  var auto = null;   // SSE 订阅句柄（WM.stream），换页时由 onPageCleanup 自动关闭
+  var S = { servers: [], settings: {}, live: {} };
+  var root = $('mc-root'), closed = false, stateSeq = 0, structure = '';
+  var liveRequest = null;
+
+  function active() { return !closed && $('mc-root') === root; }
+  function autoEnabled() { return active() && $('mc-auto').checked && !document.hidden; }
+
+  // 清单只提供名称/密钥/历史信息；实时数字绝不回退到上报快照。
+  function view(s) {
+    var live = S.live[s.id];
+    return Object.assign({}, s, {
+      online: live ? live.online : s.online,
+      ever_reported: s.ever_reported || !!(live && live.online),
+      status: Object.assign({}, s.status, live ? live.status : { online: null, max: null, tps: null }),
+      memory: live ? live.memory : null
+    });
+  }
 
   /* ---------------- 服务器卡片 ---------------- */
 
@@ -72,7 +84,8 @@ def get_html():
 
   function agoText(s) {
     if (!s.ever_reported) return '还没有上报过';
-    var secs = s.seen_ago;
+    var secs = s.seen_ago == null ? null :
+      s.seen_ago + Math.floor((performance.now() - s.receivedAt) / 1000);
     if (secs == null) return '最后上报 –';
     return '最后上报 ' + (secs < 5 ? '刚刚' : WM.fmtDur(secs) + '前');
   }
@@ -82,7 +95,7 @@ def get_html():
      用 WM.fmtDur 跟「最后上报」同一套时长格式（3天8小时 这种）。 */
   function connText(s) {
     if (!s.online || s.connected_ago == null) return '–';
-    return WM.fmtDur(s.connected_ago);
+    return WM.fmtDur(s.connected_ago + Math.floor((performance.now() - s.receivedAt) / 1000));
   }
 
   function tpsText(v) {
@@ -102,11 +115,11 @@ def get_html():
 
   /* 内存：后端给 MB，界面上大了就换 GB */
   function memText(m) {
-    if (!m || !m.memory_used) return '–';
+    if (!m || m.memory_used == null) return '–';
     function f(mb) {
       return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB';
     }
-    return f(m.memory_used) + (m.max_memory ? ' / ' + f(m.max_memory) : '');
+    return f(m.memory_used) + (m.max_memory == null ? '' : ' / ' + f(m.max_memory));
   }
 
   function paintServers() {
@@ -115,7 +128,8 @@ def get_html():
       WM.emptyInto(box, '还没有添加服务器', '点右上角「添加服务器」生成密钥，填到服务器上的 WindmoonBridge 插件里', 'server');
       return;
     }
-    box.innerHTML = '<div class="grid cols-auto">' + S.servers.map(function (s) {
+    box.innerHTML = '<div class="grid cols-auto">' + S.servers.map(function (source) {
+      var s = view(source);
       var st = s.status || {};
       var muted = s.online ? '' : ' style="opacity:.72"';
       var keyLine = '<div class="row gap-2 items-center mt-1">' +
@@ -124,37 +138,37 @@ def get_html():
           '<button class="btn btn--sm btn--ghost shrink-0" data-copykey="' + WM.esc(s.key || '') + '" type="button">复制</button>' +
         '</div>';
       var hint = s.ever_reported ? '' :
-        '<p class="hint mt-1">还没收到上报 —— 把密钥填进服务器上的 <code class="mono">config.yml</code>，重启或 /wm reload</p>';
+        '还没收到上报 —— 把密钥填进服务器上的 <code class="mono">config.yml</code>，重启或 /wm reload';
       return '' +
-        '<div class="card"' + muted + '>' +
+        '<div class="card" data-server-id="' + WM.esc(s.id) + '"' + muted + '>' +
           '<div class="card-head">' +
             '<svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>' +
             '<div class="grow" style="min-width:0">' +
               '<h3 class="truncate" title="' + WM.esc(s.name || '') + '">' + WM.esc(s.name || '') +
                 (s.enabled ? '' : ' <span class="badge">已停用</span>') + '</h3>' +
-              '<p>' + WM.esc(agoText(s)) + '</p>' +
+              '<p data-field="seen">' + WM.esc(agoText(s)) + '</p>' +
             '</div>' +
-            serverBadge(s) +
+            '<span data-field="badge">' + serverBadge(s) + '</span>' +
           '</div>' +
           '<div class="card-body">' +
             '<div class="grid cols-3" style="gap:12px">' +
               '<div><div class="text-xs muted">在线</div><div class="bold">' +
-                (st.online == null ? '–' : WM.esc(String(st.online))) +
-                '<span class="subtle text-xs">' + (st.max ? ' / ' + WM.esc(String(st.max)) : '') + '</span></div></div>' +
-              '<div><div class="text-xs muted">TPS</div><div class="bold">' + WM.esc(tpsText(st.tps)) + '</div></div>' +
-              '<div><div class="text-xs muted">内存</div><div class="bold">' + WM.esc(memText(s.memory)) + '</div></div>' +
+                '<span data-field="players">' + (st.online == null ? '–' : WM.esc(String(st.online))) + '</span>' +
+                '<span data-field="max" class="subtle text-xs">' + (st.max == null ? '' : ' / ' + WM.esc(String(st.max))) + '</span></div></div>' +
+              '<div><div class="text-xs muted">TPS</div><div class="bold" data-field="tps">' + WM.esc(tpsText(st.tps)) + '</div></div>' +
+              '<div><div class="text-xs muted">内存</div><div class="bold" data-field="memory">' + WM.esc(memText(s.memory)) + '</div></div>' +
             '</div>' +
             // 历史最高在线单独一行 —— 跟「已连接」一样塞不进三列网格（内存
             // 文本太长会挤），一行一条反而读得清。
             peakText(s) +
             // 已连接时长单独一行 —— 三列网格塞不下第四格（内存文本太长会挤），
             // 而且它是连接状态信息，跟下面的版本 / MOTD 一样属于「一行一条」。
-            '<p class="hint mt-1">已连接 ' + WM.esc(connText(s)) + '</p>' +
+            '<p class="hint mt-1">已连接 <span data-field="connected">' + WM.esc(connText(s)) + '</span></p>' +
             // 版本和 MOTD 各占一行 —— 塞进三列网格里会被挤成「Paper 1.2…」，等于没显示
             (st.version ? '<p class="hint mt-1 truncate" title="' + WM.esc(st.version) + '">' +
               WM.esc(st.version) + '</p>' : '') +
             (st.motd ? '<p class="hint truncate" title="' + WM.esc(st.motd) + '">' + WM.esc(st.motd) + '</p>' : '') +
-            keyLine + hint +
+            keyLine + '<p class="hint mt-1" data-field="hint"' + (hint ? '' : ' hidden') + '>' + hint + '</p>' +
           '</div>' +
           '<div class="card-foot">' +
             '<button class="btn btn--sm" data-act="rename" data-id="' + WM.esc(s.id) + '" type="button">重命名</button>' +
@@ -167,19 +181,94 @@ def get_html():
     }).join('') + '</div>';
   }
 
+  function paintReadings() {
+    if (!active()) return;
+    var byId = {};
+    S.servers.forEach(function (s) { byId[s.id] = view(s); });
+    root.querySelectorAll('[data-server-id]').forEach(function (card) {
+      var s = byId[card.dataset.serverId];
+      if (!s) return;
+      function text(field, value) { card.querySelector('[data-field="' + field + '"]').textContent = value; }
+      text('players', s.status.online == null ? '–' : String(s.status.online));
+      text('max', s.status.max == null ? '' : ' / ' + s.status.max);
+      text('tps', tpsText(s.status.tps));
+      text('memory', memText(s.memory));
+      text('seen', agoText(s));
+      text('connected', connText(s));
+      var badge = card.querySelector('[data-field="badge"]');
+      var badgeHtml = serverBadge(s);
+      if (badge.dataset.html !== badgeHtml) {
+        badge.innerHTML = badgeHtml;
+        badge.dataset.html = badgeHtml;
+      }
+      card.querySelector('[data-field="hint"]').hidden = !!s.ever_reported;
+      card.style.opacity = s.online ? '' : '.72';
+    });
+  }
+
+  function clearReadings() {
+    S.live = {};
+    paintReadings();
+  }
+
+  function stopLive() {
+    if (liveRequest) { liveRequest.abort(); liveRequest = null; }
+  }
+
+  function loadLive() {
+    if (!active() || document.hidden || liveRequest) return;
+    var controller = new AbortController();
+    liveRequest = controller;
+    var timeout = setTimeout(function () { controller.abort(); }, 4000);
+    fetch(API.live, { signal: controller.signal, cache: 'no-store' })
+      .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+      .then(function (res) {
+        if (!active() || liveRequest !== controller) return;
+        if (!res.success || !Array.isArray(res.servers)) throw new Error('无实时读数');
+        var nextLive = {};
+        res.servers.forEach(function (s) { nextLive[s.id] = s; });
+        S.servers.forEach(function (s) {
+          var before = S.live[s.id] ? S.live[s.id].online : s.online;
+          if (nextLive[s.id] && nextLive[s.id].online !== before) s.connected_ago = null;
+        });
+        S.live = nextLive;
+        paintReadings();
+      }).catch(function () {
+        if (active() && liveRequest === controller) clearReadings();
+      }).finally(function () {
+        clearTimeout(timeout);
+        if (liveRequest === controller) liveRequest = null;
+      });
+  }
+
   /* ---------------- 拉取 ---------------- */
 
-  function load() {
-    if (!$('mc-servers')) { return; }   // SSE 由 onPageCleanup 统一关闭
-    WM.fetchJSON(API.state).then(function (res) {
-      // 请求发出后页面可能已经被换掉了，回调里再确认一次
-      if (!$('mc-servers')) { return; }   // SSE 由 onPageCleanup 统一关闭
+  function load(automatic) {
+    if (!active()) return;
+    var seq = ++stateSeq;
+    return WM.fetchJSON(API.state).then(function (res) {
+      if (!active() || seq !== stateSeq || (automatic && !autoEnabled())) return;
       if (!res.ok) { WM.toast(res.message || '读取失败', 'danger'); return; }
+      var previous = {};
+      S.servers.forEach(function (s) { previous[s.id] = s; });
       S.servers = res.data.servers || [];
-      /* settings 只留桥端口（密钥弹窗里拼 ws 地址要用），转发设置那张卡
-         3.12.10 搬去了「系统设置」页。 */
+      var changedConnection = false;
+      S.servers.forEach(function (s) {
+        s.receivedAt = performance.now();
+        if (!previous[s.id] || previous[s.id].connected_since !== s.connected_since ||
+            previous[s.id].online !== s.online) {
+          changedConnection = true;
+          delete S.live[s.id];
+        }
+      });
+      if (changedConnection) stopLive();
       S.settings = res.data.settings || {};
-      paintServers();
+      var nextStructure = JSON.stringify(S.servers.map(function (s) {
+        return [s.id, s.name, s.key, s.enabled, s.peak, (s.status || {}).version, (s.status || {}).motd];
+      }));
+      if (nextStructure !== structure) { structure = nextStructure; paintServers(); }
+      else paintReadings();
+      loadLive();
     });
   }
 
@@ -321,27 +410,42 @@ def get_html():
   $('mc-add').addEventListener('click', addServer);
   $('mc-refresh').addEventListener('click', function () { load(); WM.toast('已刷新'); });
 
-  /* ---------------- 实时更新（SSE，3.13.8 起替代 10 秒轮询） ----------------
-
-     原来每 10 秒拉一次 /api/mc/admin/state；现在订阅 mc-state 主题 ——
-     桥上线 / 掉线 / 状态帧（30 秒一帧）/ 玩家进出都会即时推送一条信号，
-     页面收到才拉接口。还有一个 15 秒的兜底信号（后台定时发，信号丢了也不
-     会永远不刷）。「自动刷新」开关保留：关掉就是只手动刷新。 */
-
-  auto = WM.stream('mc-state', {
+  /* 实时读数每秒拉一次；SSE 只刷新名称、密钥、连接时间与历史信息。 */
+  WM.stream('mc-state', {
     onEvent: function () {
-      var el = document.getElementById('mc-auto');
-      if (el && !el.checked) return;       // 自动刷新关着就只收不刷
-      if (document.querySelector('.overlay')) return;   // 弹窗编辑中，别刷
-      load();
+      if (!autoEnabled() || document.querySelector('.overlay')) return;
+      load(true);
     }
   });
 
+  var tick = setInterval(function () {
+    if (!active() || document.hidden) return;
+    paintReadings();
+    if (autoEnabled()) loadLive();
+  }, 1000);
+
+  function visibilityChanged() {
+    ++stateSeq;
+    stopLive();
+    if (document.hidden) return;
+    if (autoEnabled()) { clearReadings(); load(true); }
+  }
+  document.addEventListener('visibilitychange', visibilityChanged);
+
   $('mc-auto').addEventListener('change', function () {
+    ++stateSeq;
+    if (this.checked) { clearReadings(); load(true); }
+    else stopLive();
     WM.toast(this.checked ? '已开启自动刷新' : '已暂停自动刷新');
   });
 
-  load();
+  WM.onPageCleanup(function () {
+    closed = true;
+    clearInterval(tick);
+    stopLive();
+    document.removeEventListener('visibilitychange', visibilityChanged);
+  });
+  load(true);
 
 })();
 </script>

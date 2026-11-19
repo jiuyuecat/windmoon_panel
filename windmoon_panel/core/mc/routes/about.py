@@ -59,17 +59,22 @@ def migrate_upload():
 
 
 def migrate_import():
-    """token 同时只能有一个确认请求；失败保留文件供重试，成功才清理。"""
+    """token 同时只能有一个确认请求；确认过就清掉上传文件，成功失败都不留。"""
     payload = body()
     token = str(payload.get("token") or "").strip()
     try:
         with migrate.claim_upload(token) as source:
-            mode = migrate.upload_mode(token)
-            report = migrate.run(source=source, mode=mode)
-            if report.get("error"):
-                return fail(report["error"], 400)
-            migrate.drop_upload(token)
+            try:
+                mode = migrate.upload_mode(token)
+                report = migrate.run(source=source, mode=mode)
+                if report.get("error"):
+                    return fail(report["error"], 400)
+            finally:
+                # 导入跑过就删（成功失败都一样）：库只有几十 MB，重传比留残留干净。
+                # 放在 claim 内部删，避免和并发清理抢同一个目录。
+                migrate.drop_upload(token)
     except migrate.MigrationBusy as exc:
+        # 同一个 token 的另一次请求还在导入 —— 文件正在用，绝不能删
         return fail(str(exc), 409)
     except ValueError as exc:
         return fail(str(exc), 400)
@@ -79,8 +84,15 @@ def migrate_import():
     return ok(message=report.get("summary") or "导入完成", report=report)
 
 
+def migrate_discard():
+    """用户关掉确认框/换页时放弃这次上传：删掉临时目录。"""
+    token = str(body().get("token") or "").strip()
+    return ok(dropped=migrate.discard_upload(token))
+
+
 ROUTES = [
     (about, "/api/mc/admin/about", ["GET"]),
     (migrate_upload, "/api/mc/admin/migrate/upload", ["POST"]),
     (migrate_import, "/api/mc/admin/migrate/import", ["POST"]),
+    (migrate_discard, "/api/mc/admin/migrate/discard", ["POST"]),
 ]

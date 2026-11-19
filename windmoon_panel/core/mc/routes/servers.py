@@ -17,6 +17,7 @@ def routes():
     from .. import service
     return [
         (service.api_state, "/api/mc/admin/state", ["GET"]),
+        (service.api_live, "/api/mc/admin/live", ["GET"]),
         (service.api_server_add, "/api/mc/admin/server/add", ["POST"]),
         (service.api_server_update, "/api/mc/admin/server/update", ["POST"]),
         (service.api_server_delete, "/api/mc/admin/server/delete", ["POST"]),

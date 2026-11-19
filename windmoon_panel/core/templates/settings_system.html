@@ -631,8 +631,23 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
   var MIG_API = {
     about:  '/api/mc/admin/about',
     upload: '/api/mc/admin/migrate/upload?dry_run=1',
-    run:    '/api/mc/admin/migrate/import'
+    run:    '/api/mc/admin/migrate/import',
+    discard: '/api/mc/admin/migrate/discard'
   };
+
+  /** 关掉确认框就放弃这次上传 —— 没点导入，临时目录留着也没用。
+   *  用 sendBeacon：页面正在卸载（关标签页/刷新）时 fetch 会被掐断，beacon 不会。 */
+  function migDiscard(token) {
+    if (!token) return;
+    var payload = JSON.stringify({ token: token });
+    if (navigator.sendBeacon) {
+      try {
+        if (navigator.sendBeacon(MIG_API.discard,
+              new Blob([payload], { type: 'application/json' }))) return;
+      } catch (e) { /* 退回去用 fetch */ }
+    }
+    WM.fetchJSON(MIG_API.discard, { method: 'POST', body: { token: token } });
+  }
 
   function migChip(label, v) {
     return '<div class="mig-chip"><div class="text-xs muted">' + WM.esc(label) + '</div>' +
@@ -649,6 +664,20 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
     } else {
       box.innerHTML = '<span class="badge">未导入</span>';
     }
+  }
+
+  /** 导入失败：结果区常驻一张错误卡。临时文件已经删了，不能再原地重试。 */
+  function paintMigError(message) {
+    var box = $('mc-mig-result');
+    if (!box) return;
+    box.innerHTML =
+      '<div class="card" style="box-shadow:none"><div class="card-body">' +
+        '<div class="row gap-2 items-center" style="margin-bottom:8px">' +
+          '<span class="badge badge--danger">导入失败</span>' +
+          '<span class="text-sm">未提交任何更改</span></div>' +
+        '<p class="text-sm" style="white-space:pre-wrap">' + WM.esc(message || '') + '</p>' +
+        '<p class="hint">上传的临时文件已清理，处理后重新上传即可。</p>' +
+      '</div></div>';
   }
 
   function paintMigResult(rep, message) {
@@ -741,9 +770,21 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
     dialog.appendChild(head); dialog.appendChild(bodyEl); dialog.appendChild(foot);
     if (migDialog) { migDialog.close(); migDialog.remove(); }
     document.body.appendChild(dialog); migDialog = dialog;
+    // 没点「确认导入」就关掉（取消、ESC、换页）→ 临时文件已经没用了，删掉。
+    // 导入失败也一样删：库只有几十 MB，重传比留一堆残留干净。
+    var done = false;
+    function finish() {
+      if (done) return;
+      done = true;
+      migDiscard(plan.token);
+    }
+    // 直接关标签页/刷新时 dialog 的 close 不会触发，用 pagehide 兜住
+    window.addEventListener('pagehide', finish);
     dialog.addEventListener('close', function () {
+      window.removeEventListener('pagehide', finish);
       dialog.remove();
       if (migDialog === dialog) migDialog = null;
+      finish();
       var pick = $('mc-mig-pick'); if (pick) pick.focus();
     });
     cancel.addEventListener('click', function () { dialog.close(); });
@@ -757,8 +798,14 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
         restore(); bodyEl.removeAttribute('aria-busy');
         if (!res.ok) {
           feedback.textContent = res.message || '导入失败，未提交任何更改。';
-          WM.toast(feedback.textContent, 'danger'); return;
+          WM.toast(feedback.textContent, 'danger');
+          paintMigError(res.message || '导入失败，未提交任何更改。');
+          // 不置 done：关框时再发一次放弃请求。服务端可能已经删了（幂等，无害），
+          // 也可能因为网络中断根本没收到导入请求 —— 那种情况下这次丢弃正好兜住。
+          dialog.close();
+          return;
         }
+        done = true;   // 导入成功时服务端已经删了，别再重复发放弃请求
         dialog.close();
         paintMigResult(res.data.report || {}, res.message);
         if (hasDatabase) {

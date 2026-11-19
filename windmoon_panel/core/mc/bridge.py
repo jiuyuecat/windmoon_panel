@@ -887,9 +887,13 @@ class BridgeServer:
             reported_by=session.server_name,
             time_=frame.get("time"),
         )
+        # 工单落库后先刷新反馈页，QQ 转发可能需要等待。
+        await self.bus.emit("mc.ticket_changed", ticket_id=ticket["id"])
         ok, err = await service.forward_ticket_async(ticket)
-        await self.runtime.run_blocking(
+        updated = await self.runtime.run_blocking(
             store.update_ticket, ticket["id"], forwarded=ok, forward_error=err)
+        if updated is not None:
+            await self.bus.emit("mc.ticket_changed", ticket_id=ticket["id"])
 
         if ok:
             return {"success": True, "message": "工单已提交，管理团队将尽快处理！"}
@@ -981,6 +985,78 @@ class BridgeServer:
             P.run_command(command, player_name=player_name,
                           enable_papi=bool(enable_papi), as_player=bool(as_player)),
             timeout=timeout)
+
+    async def _query_live(self, session: Session, timeout: float):
+        """一次轻量只读请求；连发送阶段一起限时，不写库或刷新持久化 last_seen。"""
+        started_at = asyncio.get_running_loop().time()
+
+        async def query():
+            # 部分 Python 版本的 wait_for 会另建 Task；检查须紧邻 request，避免
+            # 调度间重连后把本应属于旧 session 的请求发给新连接。
+            if (self._sessions.get(session.server_id) is session
+                    and session.identified and not session.closed):
+                return await self.request(
+                    session.server_id, P.get_server_info(), timeout=timeout)
+            return None
+
+        readings = None
+        try:
+            readings = P.server_info_readings(await asyncio.wait_for(query(), timeout=timeout))
+        except Exception:
+            # 超时/发送失败和插件不支持都只是「暂无读数」，绝不使用旧快照。
+            pass
+        return started_at, readings
+
+    async def live(self, server_ids: List[str], timeout: float = 2.0,
+                   cache_ttl: float = 1.0) -> List[dict]:
+        """仅在全局 asyncio 循环内调用。跨浏览器按会话 singleflight + 1 秒缓存。
+
+        缓存保存共享 Task（失败也缓存），TTL 从查询开始计时；在途即使超过 TTL
+        仍复用，避免重复下发。shield 防止某个 HTTP 等待取消时连带取消其它浏览器
+        的查询。缓存和在途结果都绑定 Session 对象，重连不能复用。
+        """
+        loop = asyncio.get_running_loop()
+        cache = getattr(self, "_live_queries", None)
+        if cache is None:
+            cache = self._live_queries = {}
+        wanted = set(server_ids)
+        for sid, (session, task) in list(cache.items()):
+            if (sid not in wanted or self._sessions.get(sid) is not session
+                    or session.closed or not session.identified):
+                cache.pop(sid, None)
+
+        queries = {}
+        for sid in server_ids:
+            session = self._sessions.get(sid)
+            if session is None or session.closed or not session.identified:
+                continue
+            hit = cache.get(sid)
+            task = hit[1] if hit else None
+            if (task is None or task.cancelled()
+                    or (task.done() and loop.time() - task.result()[0] >= cache_ttl)):
+                task = asyncio.create_task(self._query_live(session, timeout))
+                cache[sid] = (session, task)
+            queries[sid] = (session, task)
+
+        if queries:
+            await asyncio.gather(*(asyncio.shield(task) for _, task in queries.values()))
+
+        rows = []
+        for sid in server_ids:
+            session = self._sessions.get(sid)
+            online = bool(session and session.identified and not session.closed)
+            hit = queries.get(sid)
+            readings = hit[1].result()[1] if online and hit and hit[0] is session else None
+            rows.append({
+                "id": sid,
+                "online": online,
+                "available": readings is not None,
+                "status": {key: readings[key] if readings is not None else None
+                           for key in ("online", "max", "tps")},
+                "memory": {key: readings[key] if readings is not None else None
+                           for key in ("memory_used", "max_memory")},
+            })
+        return rows
 
     async def player_list(self, server_id: str, timeout: float = REQUEST_TIMEOUT):
         resp = await self.request(server_id, P.get_player_list(), timeout=timeout)

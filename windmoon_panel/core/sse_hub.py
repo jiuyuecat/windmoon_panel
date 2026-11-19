@@ -107,15 +107,17 @@ def install_event_forwarder(bus) -> None:
     """把 EventBus 上与页面数据相关的事件转成 SSE 更新。
 
     挂在 `bus.watch()`（emit 的旁观者钩子）上，任何线程调用都安全。
-    映射：影响 MC 服务器页/仪表盘卡片数据的 `mc.*` 事件 → `mc-state` topic
-    （页面收到信号后自己拉 /api/mc/admin/state —— 接口、鉴权、参数都不变）。
-    聊天 / 死亡 / 进退只进群和日志，不影响任何页面数据，不推。
+    影响 MC 服务器页/仪表盘的事件（含玩家进退服）→ `mc-state`，
+    游戏内反馈工单的新增与转发结果更新 → `feedback`。
+    页面收到信号后拉取对应接口，SSE 不携带业务数据。
     """
     _STATE_EVENTS = ('mc.connected', 'mc.disconnected', 'mc.server_state',
-                     'mc.server_online', 'mc.join', 'mc.leave')
+                     'mc.server_online', 'mc.enter', 'mc.exit')
 
     def _on_event(event_name, data):
         if event_name in _STATE_EVENTS:
             hub.notify('mc-state', {'event': event_name})
+        elif event_name == 'mc.ticket_changed':
+            hub.notify('feedback', {'event': event_name})
 
     bus.watch(_on_event)

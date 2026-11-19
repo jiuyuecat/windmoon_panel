@@ -20,6 +20,7 @@ callback_id）；不带就是单向通知，不用回。心跳、事件上报都
 不做「美化」—— 这样对不上账时可以直接拿它的 Java 源码比对。
 """
 
+import math
 import uuid
 from typing import Any, Dict, Optional
 
@@ -36,6 +37,7 @@ OP_CALLBACK = 5
 #: `player_name` 只是 PAPI 变量的解析上下文（`enable_papi=true` 时生效）。
 EXEC_RUN_COMMAND = "RUN_COMMAND"
 EXEC_PLAYER_LIST = "PLAYER_LIST"
+EXEC_GET_SERVER_INFO = "GET_SERVER_INFO"
 EXEC_PAPI_QUERY = "PLACEHOLDER_API_QUERY"
 EXEC_SEND_TO_CHAT = "SEND_TO_CHAT"
 EXEC_BIND_SUCCESS_NOTIFY = "BIND_SUCCESS_NOTIFY"
@@ -148,6 +150,31 @@ def papi_query(query_text: str, player_name: str = "", callback_id: Optional[str
 
 def get_player_list(callback_id: Optional[str] = None) -> dict:
     return packet(EXEC_PLAYER_LIST, callback_id)
+
+
+def get_server_info(callback_id: Optional[str] = None) -> dict:
+    """只读轻量实时指标；人数、TPS 和堆内存（MB）来自同一回帧。"""
+    return packet(EXEC_GET_SERVER_INFO, callback_id)
+
+
+def server_info_readings(resp: Optional[dict]) -> Optional[dict]:
+    """只接受新版实时回帧，不回退状态上报/档案，显式 null 和 0 原样保留。
+
+    缺字段是旧插件或不完整回帧，不是该指标为 0；整份读数判不可用。
+    """
+    fields = ("online", "max", "tps", "memory_used", "max_memory")
+    if not isinstance(resp, dict) or resp.get("success") is not True:
+        return None
+    if any(key not in resp for key in fields):
+        return None
+    for key in fields:
+        value = resp[key]
+        if value is None:
+            continue
+        if (type(value) not in (int, float) or value < 0
+                or (isinstance(value, float) and not math.isfinite(value))):
+            return None
+    return {key: resp[key] for key in fields}
 
 
 def send_to_chat(text: str, callback_id: Optional[str] = None) -> dict:

@@ -820,7 +820,7 @@ def find_source() -> str:
 # 上传导入：页面上传 EasyBot.db / zip，不再让用户填目录路径
 # ======================================================================
 
-_UPLOAD_ROOT = "migrate_upload"
+_UPLOAD_ROOT = "easybot_migrate"
 # 单次上传上限 1 GB、解压后上限 2 GB —— EasyBot.db 通常几十到几百 MB，
 # 留足余量，同时挡住误传大文件把磁盘写满。
 MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
@@ -828,7 +828,7 @@ _MAX_UNCOMPRESSED = 2 * 1024 * 1024 * 1024
 
 
 def upload_root() -> str:
-    """临时上传目录：<面板数据目录>/mc/migrate_upload/<token>/。"""
+    """临时上传目录：<面板数据目录>/easybot_migrate/<token>/。"""
     from . import ctx
     root = os.path.join(ctx.data_dir(), _UPLOAD_ROOT)
     os.makedirs(root, exist_ok=True)
@@ -1047,6 +1047,17 @@ def drop_upload(token: str) -> None:
     if not _valid_token(str(token or "")):
         return
     shutil.rmtree(os.path.join(upload_root(), token), ignore_errors=True)
+
+
+def discard_upload(token: str) -> bool:
+    """用户放弃这次上传时删掉临时目录。正在导入的 token 不删，返回 False。"""
+    if not _valid_token(str(token or "")):
+        return False
+    with _upload_lock:
+        if token in _active_uploads:
+            return False
+        shutil.rmtree(os.path.join(upload_root(), token), ignore_errors=True)
+    return True
 
 
 def inspect(easybot_dir: str) -> Dict[str, Any]:

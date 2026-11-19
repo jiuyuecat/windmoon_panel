@@ -34,6 +34,7 @@ HTTP 上报，而面板已经不收 —— 表现是根本连不上，状态、�
 「转发失败」，回头可以手动补发）。
 """
 
+import inspect
 import os
 import shutil
 import time
@@ -237,6 +238,39 @@ def api_state():
         "servers": servers,
         "settings": _bridge_cfg(),
     })
+
+
+def api_live():
+    """每秒轮询的只读实时接口；不含密钥、不读历史指标、不更新 last_seen。
+
+    online 是桥连接状态，available 是本次轻量回帧是否可用；不可用时所有
+    读数为 null。available=true 的单项 null 仍然是未知，前端不能转成 0。
+    """
+    server_ids = [s.get("id") for s in store.list_servers()]
+    bridge = _bridge
+    if bridge is not None and _runtime is not None:
+        coro = bridge.live(server_ids)
+        try:
+            # AsyncRuntime.call 已内置 gevent 协作等待，不要直接 future.result()。
+            rows = _runtime.call(coro, timeout=3.0, what="MC 实时读数")
+            if _bridge is bridge:
+                response = jsonify({"success": True, "servers": rows})
+                response.headers["Cache-Control"] = "no-store"
+                return response
+        except Exception as exc:
+            if inspect.getcoroutinestate(coro) == inspect.CORO_CREATED:
+                coro.close()
+            _warn(f"查询 MC 实时读数失败: {type(exc).__name__}: {exc}")
+
+    # 桥未启用/运行时失败也保留服务器行，但绝不拿数据库旧值填读数。
+    rows = [{"id": sid, "online": bool(_bridge and _bridge.is_online(sid)),
+             "available": False,
+             "status": {"online": None, "max": None, "tps": None},
+             "memory": {"memory_used": None, "max_memory": None}}
+            for sid in server_ids]
+    response = jsonify({"success": True, "servers": rows})
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def api_bridge_settings():
