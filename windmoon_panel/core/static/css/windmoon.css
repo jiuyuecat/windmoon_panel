@@ -575,6 +575,16 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .empty--sm { padding: 22px 16px; }
 .empty--sm .ic { width: 22px; height: 22px; margin-bottom: 6px; }
 
+/* 空态 / 错误态是「整块区域的占位」，不是列表里的一项。它被塞进 flex 或 grid
+   容器时不会自己铺满：flex 下缩成内容宽（文字看着贴左上角）、grid 下只占第一格
+   （minmax 那一列，约 300px）。两种容器各给一条对齐规则 ——
+   flex-basis 100% 在 grid 里无效、grid-column 在 flex 里也无效，互不干扰，
+   所以可以写在同一条选择器里。
+   ⚠️ 新加一个 flex / grid 的列表容器时，记得把类名补进下面这串。 */
+.grid > .empty, .row > .empty, .plug-grid > .empty, .mccmd-grid > .empty {
+  flex: 1 1 100%; grid-column: 1 / -1;
+}
+
 .loading { display: flex; align-items: center; justify-content: center; gap: 8px;
            padding: 34px 20px; color: var(--subtle); font-size: 13px; }
 
@@ -667,9 +677,28 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 /* 实时日志用：日志里有多行 traceback、还有用户昵称之类的长串，必须能折行，
    否则 `.console` 的横向滚动条会把这些内容全推到屏幕外面。做成修饰类而不是
    直接改 `.console` —— QQBot / MC 桥那些页面也在用它，那边的对齐不能被改掉。 */
-.console--wrap { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
-                 max-height: 62vh; }
+.console--wrap { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
 .console--wrap > div + div { margin-top: 3px; }
+
+/* 实时日志页（settings_logs）的满屏布局：卡片一进来就撑满内容区高度，
+   不再随日志条数一点点长高 —— 长到最后也是这么大，中间那段「卡片在动」
+   的观感纯属多余。日志区自己滚（.console 自带 overflow:auto）。
+
+   高度 = 视口 - 顶栏 - 内容区上下内边距。这里必须是**死高度**不是 min-height：
+   只给下限的话日志照样把卡片撑长，等于没改。dvh 是给移动端地址栏收放用的，
+   认 dvh 的浏览器走第二行，不认的（老内核）留在第一行。 */
+.logs-page {
+  display: flex; flex-direction: column;
+  height: calc(100vh - var(--topbar-h) - var(--content-pad) * 2);
+  height: calc(100dvh - var(--topbar-h) - var(--content-pad) * 2);
+  /* 视口特别矮（笔记本横屏 + 一堆工具栏）时别把日志区压没，
+     不够就让它整页滚 */
+  min-height: 300px;
+}
+.logs-page > .card { flex: 1; }
+/* max-height 要显式写 none：.console 基类带 max-height: 40vh，不压掉的话
+   日志区只到 40vh，下面留一段空白卡片体。 */
+.logs-page .console--wrap { flex: 1; min-height: 0; max-height: none; }
 
 /* 折叠面板 */
 .accordion { border: 1px solid var(--border-strong); border-radius: var(--r); overflow: hidden; }
@@ -907,7 +936,9 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 /* 有意不设 max-width：内容全是卡片/表格/网格，宽度越大越好用。
    之前限了 1200px，1440 的屏上刚好占满看不出问题，一到 1920 右侧就空出 480px、
    2560 空出 1120px —— 像是内容没加载完。 */
-.content { padding: 22px; width: 100%; }
+/* 内容区上下内边距做成变量：「实时日志」页要按「视口 - 顶栏 - 内边距」
+   算满屏高度，写死 22px 的话窄屏换成 16px 就对不上了。 */
+.content { --content-pad: 22px; padding: var(--content-pad); width: 100%; }
 
 /* ---- 侧边栏布局编辑（原「布局管理」页，编辑器现在长在侧边栏里） ---- */
 .lay-group + .lay-group { margin-top: 16px; }
@@ -1099,7 +1130,7 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
      缩回 15px 还有几像素余量。 */
   .brand-text { font-size: 15px; }
   .grid.cols-3, .grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .content { padding: 16px; }
+  .content { --content-pad: 16px; padding: var(--content-pad); }
   .only-mobile { display: inline-flex; }
   .search { display: none; }
 }
@@ -1123,7 +1154,9 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 
 @media print {
   .sidebar, .topbar, .toast-host, .page-head .actions { display: none !important; }
-  .content { padding: 0; max-width: none; }
+  .content { --content-pad: 0; padding: 0; max-width: none; }
+  /* 打印时没有「一屏」的概念，别让日志页钉出 100vh 的空白 */
+  .logs-page { height: auto; min-height: 0; }
   .card { box-shadow: none; border-color: #ccc; }
 }
 

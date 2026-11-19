@@ -25,7 +25,7 @@ from ..page import get_html as servers_html
 _LOADERS = {
     "mc_home": servers_html,
 
-    # 「服务器数据」下的几块拆成了独立页面（原来挤在「玩家数据」页的几个
+    # 「服务器状况」下的几块拆成了独立页面（原来挤在「玩家数据」页的几个
     # tab 里）。老的书签 / 记住的上次页面还指着这些 key，别让 page_html()
     # 返回 None —— 指到最接近的那个页面去。
     #
@@ -67,14 +67,15 @@ _PAGE_ALIASES = {
 # 侧边栏结构：一级 = 分类（只开合）或直接的功能页，二级 = 功能页。
 # 分类的 `page` 只是标识符，不是页面 —— 见模块开头的说明。
 TREE = [
+    # 顶层顺序就是这一栏在侧边栏里的顺序（存过 layout.yaml 的机器按存下来的走）。
     {
-        "name": "MC 服务器", "icon": "fa-server", "page": "mc_home",
+        "name": "服务器列表", "icon": "fa-server", "page": "mc_home",
     },
     {
         # 图标用原来「服务器概览」那个（fa-dashboard）：概览和在线活动都并进
         # 玩家数据页之后没自己的项了，图标跟着分类走。原来的 fa-chart-line 在
         # 图标 sprite 里没有，渲染出来是空白，所以这一栏之前看着像「没图标」。
-        "name": "服务器数据", "icon": "fa-dashboard", "page": "mc_page_stats",
+        "name": "服务器状况", "icon": "fa-dashboard", "page": "mc_page_stats",
         "children": [
             # 2026-11-15：「上线状况」从玩家会话页拆出来（跟日历无关的固定
             # 窗口卡）。fa-line-chart 在图标 sprite 里有（老的 fa-chart-line
@@ -87,15 +88,6 @@ TREE = [
         ],
     },
     {
-        "name": "扩展管理", "icon": "fa-puzzle-piece", "page": "mc_page_ext",
-        "children": [
-            {"name": "图片模板", "icon": "fa-th-large", "page": "mc_page_ext_template"},
-            {"name": "玩家反馈", "icon": "fa-ticket", "page": "mc_page_ext_feedback"},
-            {"name": "群名片更改", "icon": "fa-font", "page": "mc_page_ext_rename"},
-            {"name": "群服互通", "icon": "fa-refresh", "page": "mc_page_ext_sync"},
-        ],
-    },
-    {
         "name": "数据管理", "icon": "fa-database", "page": "mc_page_data",
         "children": [
             {"name": "社交账号", "icon": "fa-user-circle", "page": "mc_page_data_social"},
@@ -105,10 +97,19 @@ TREE = [
         ],
     },
     {
-        "name": "命令相关", "icon": "fa-terminal", "page": "mc_page_cmd",
+        "name": "命令管理", "icon": "fa-terminal", "page": "mc_page_cmd",
         "children": [
             {"name": "自定义命令", "icon": "fa-magic", "page": "mc_page_cmd_custom"},
             {"name": "远程命令", "icon": "fa-terminal", "page": "mc_page_cmd_console"},
+        ],
+    },
+    {
+        "name": "扩展管理", "icon": "fa-puzzle-piece", "page": "mc_page_ext",
+        "children": [
+            {"name": "玩家反馈", "icon": "fa-ticket", "page": "mc_page_ext_feedback"},
+            {"name": "图片模板", "icon": "fa-th-large", "page": "mc_page_ext_template"},
+            {"name": "群服互通", "icon": "fa-refresh", "page": "mc_page_ext_sync"},
+            {"name": "群名片更改", "icon": "fa-font", "page": "mc_page_ext_rename"},
         ],
     },
 ]

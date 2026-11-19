@@ -258,14 +258,35 @@ _LAYOUT_HEADER = """# ==========================================================
 # 没写进 order 的页面按默认顺序排在后面；没写进 hidden 的页面都显示。
 # 分组本身是固定的（主菜单 / MC 服务器 / 插件与功能），这里只能调组内顺序。
 # 键既可以是分组 key，也可以是带子项的父页面名（如 settings），存的是它底下那串子页。
+#
+# version 由面板自己维护（当前 2）：默认顺序变过一次，老文件靠它一次性对齐，
+# 对齐之后你在侧边栏里拖的顺序就一直是你的了。别手动改小它。
 # =====================================================================
 
 """
 
+# 布局版本：默认顺序改了就 +1，并在下面 _LAYOUT_ORDER_V2 那份表里补一条。
+# v2（3.13.14）：主菜单与 MC 分组的默认顺序按用户要求重排。
+_LAYOUT_VERSION = 2
+
 _LAYOUT_DEFAULTS = {
+    "version": _LAYOUT_VERSION,
     "order": {},
     "hidden": [],
 }
+
+# 各版本要落成的默认顺序。只影响**已经存过**的键 —— 没存过的键本来就走注册
+# 顺序，注册顺序已经是新的，重排只会画蛇添足。列表里没出现的页面（插件页之类）
+# 原样追加在后面，不会被这次对齐弄丢。
+_LAYOUT_ORDER_V2 = {
+    "main": ["dashboard", "admin_users", "settings_system", "plugins", "settings_logs"],
+    "mc": ["mc_home", "mc_page_stats", "mc_page_data", "mc_page_cmd", "mc_page_ext"],
+    "mc_page_ext": ["mc_page_ext_feedback", "mc_page_ext_template",
+                    "mc_page_ext_sync", "mc_page_ext_rename"],
+}
+
+# 已经从面板上删掉的页面：布局文件里留着它们只会让新页排到后面去。
+_DEAD_PAGES = {"settings_layout"}
 
 
 # 一次性改名兼容：3.4.1 把「外观」改成了「系统设置」（页面名
@@ -305,7 +326,42 @@ def _normalize_layout(raw) -> dict:
         if page and page not in clean_hidden:
             clean_hidden.append(page)
 
-    return {"order": clean_order, "hidden": clean_hidden}
+    # 死页面从两个列表里一起清掉，否则它会占着位置把现役页顶到后面
+    for pages in clean_order.values():
+        pages[:] = [p for p in pages if p not in _DEAD_PAGES]
+    clean_order = {k: v for k, v in clean_order.items() if v}
+    clean_hidden = [p for p in clean_hidden if p not in _DEAD_PAGES]
+
+    try:
+        version = int(raw.get("version") or 0)
+    except (TypeError, ValueError):
+        version = 0
+
+    return {"version": version, "order": clean_order, "hidden": clean_hidden}
+
+
+def _reorder(pages, default) -> list:
+    """按 default 重排；不在 default 里的（插件页等）保持原相对顺序追加在后面。"""
+    kept = [p for p in default if p in pages]
+    rest = [p for p in pages if p not in default]
+    return kept + rest
+
+
+def _migrate_layout(clean: dict) -> dict:
+    """把低于当前版本的布局对齐到新默认顺序。返回的是新字典，调用方负责落盘。
+
+    只在**存过**的键上重排：没存过的键本来就走注册顺序，注册顺序已经是新的。
+    """
+    if int(clean.get("version") or 0) >= _LAYOUT_VERSION:
+        return clean
+    order = dict(clean.get("order") or {})
+    for key, pages in _LAYOUT_ORDER_V2.items():
+        if key in order:
+            order[key] = _reorder(order[key], pages)
+    clean = dict(clean)
+    clean["order"] = order
+    clean["version"] = _LAYOUT_VERSION
+    return clean
 
 
 def _dump_layout(data: dict) -> str:
@@ -314,15 +370,34 @@ def _dump_layout(data: dict) -> str:
 
 
 def get_layout_config() -> dict:
-    """读取侧边栏布局。文件不存在会自动生成带注释的默认文件。"""
+    """读取侧边栏布局。文件不存在会自动生成带注释的默认文件。
+
+    默认顺序改版（见 _LAYOUT_VERSION）后第一次读会顺手对齐并写回，所以老机器
+    不用手动改 layout.yaml，也不用跑迁移脚本。
+    """
     path = CONFIG_DIR / _LAYOUT_FILE
     _ensure_file(path, _LAYOUT_HEADER + _dump_layout(_LAYOUT_DEFAULTS))
     section = _load_yaml(path).get("sidebar")
-    return _normalize_layout(section if isinstance(section, dict) else {})
+    clean = _normalize_layout(section if isinstance(section, dict) else {})
+    if int(clean.get("version") or 0) < _LAYOUT_VERSION:
+        clean = _migrate_layout(clean)
+        try:
+            save_layout_config(clean)
+        except Exception:
+            # 写盘失败不影响这次渲染：返回的已经是排好序的那份
+            pass
+    return clean
 
 
 def save_layout_config(data: dict) -> dict:
-    """写回 `config/layout.yaml`，返回真正落盘的内容。"""
+    """写回 `config/layout.yaml`，返回真正落盘的内容。
+
+    调用方没带 version 时补成当前版本 —— 否则每次保存都会把它清零，
+    下次读又触发一遍默认顺序对齐，用户拖的顺序就白拖了。
+    """
+    data = dict(data or {})
+    if not data.get("version"):
+        data["version"] = _LAYOUT_VERSION
     clean = _normalize_layout(data)
     atomic_write_text(str(CONFIG_DIR / _LAYOUT_FILE),
                       _LAYOUT_HEADER + _dump_layout(clean))

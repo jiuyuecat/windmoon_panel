@@ -55,7 +55,7 @@ _JS = r'''
     var box = document.getElementById('mc-sync-servers');
     var list = (S.data && S.data.servers) || [];
     if (!list.length) {
-      WM.emptyInto(box, '还没有服务器', '先去「MC 服务器」页加一台。', 'server');
+      WM.emptyInto(box, '还没有服务器', '先去「服务器列表」页加一台。', 'server');
       return;
     }
     box.innerHTML = list.map(function (s) {

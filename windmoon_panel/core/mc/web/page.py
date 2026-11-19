@@ -18,7 +18,7 @@ def get_html():
 <div id="mc-root">
 <div class="page-head">
   <div>
-    <h1>MC 服务器</h1>
+    <h1>服务器列表</h1>
   </div>
   <div class="actions">
     <label class="row gap-2 text-sm muted" style="cursor:pointer">

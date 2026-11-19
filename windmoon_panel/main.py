@@ -1550,7 +1550,7 @@ SIDEBAR_GROUPS = [
 
 # 面板自带页面归哪个组。按 page 名判断而不是注册顺序 —— 插件加载顺序不保证。
 # 只登记**顶层**条目；跟着父项走的子页不在表里（见 build_sidebar_items）。
-# 「用户管理」「布局管理」「系统设置」「实时日志」都直接挂在主菜单里（3.9.1 起
+# 「用户管理」「系统设置」「插件管理」「面板日志」都直接挂在主菜单里（3.9.1 起
 # 先取消「系统管理」分组，随后又拆掉了「面板设置」这个中间层）—— 分组只影响
 # 画在哪、不影响权限，这几页仍然只对管理员开放，见 ADMIN_ONLY_PAGES。
 SIDEBAR_BUILTIN_GROUP = {
@@ -1580,6 +1580,7 @@ SIDEBAR_REQUIRED = {
     "plugins",
     "settings_system", "settings_logs",
 }
+
 
 # 面板配置（config/panel.yaml）里允许从网页改的键。白名单，别的键一概不收 ——
 # 免得一个手滑的请求就把垃圾写进配置文件。
@@ -1666,7 +1667,7 @@ def build_sidebar_items(username: Optional[str] = None):
     注册顺序、排在后面。所以装个新插件不会把你调好的顺序打乱。
 
     `username` 传当前登录用户时按权限筛：普通用户看不到面板自带的管理页（用户管理 /
-    布局管理 / 系统设置 / 实时日志），也看不到自己没权限的插件项；管理员和 None
+    系统设置 / 插件管理 / 面板日志），也看不到自己没权限的插件项；管理员和 None
     （布局管理页要完整列表）不筛。
     """
     menu = app_state.sidebar_data.get("menu") or []
@@ -1685,7 +1686,7 @@ def build_sidebar_items(username: Optional[str] = None):
             return False
         if is_admin:
             return True
-        # 面板自带的管理页（用户管理 / 布局管理 / 系统设置 / 实时日志）只给管理员
+        # 面板自带的管理页（用户管理 / 系统设置 / 插件管理 / 面板日志）只给管理员
         if page in ADMIN_ONLY_PAGES:
             return False
         # 整组管理员可见的模块（MC 服务器栏目）同理，整组不给普通用户
@@ -2715,47 +2716,29 @@ class MainApplication:
         抽成方法是为了能单独调 —— `run()` 会一直阻塞在服务循环里，测试没法只跑
         前半段。
         """
-        # 「插件管理」插到索引 1 —— 也就是紧跟在「仪表盘」（索引 0）正下方、
-        # 「用户管理」前面。用 insert 而不是 append：append 会把它甩到菜单末尾，
-        # 而插件管理是常用入口，理应跟在仪表盘后面。
-        app_state.sidebar_data['menu'].insert(1, {
-            'name': '插件管理',
-            'icon': 'fa-puzzle-piece',
-            'page': 'plugins',
-        })
-
-        # 光改 menu 的注册顺序还不够：build_sidebar_items() 会优先按
-        # config/layout.yaml 里存过的 order 排序，老用户的 layout 里没有
-        # plugins 这一项，插件管理就会被排到主菜单最后。这里在缺失时补一条，
-        # 位置跟注册顺序一致（仪表盘后面）；用户之后在布局管理里想拖到哪都行。
-        layout = get_layout_config()
-        order = dict(layout.get('order') or {})
-        main_order = list(order.get('main') or [])
-        if 'plugins' not in main_order:
-            pos = main_order.index('dashboard') + 1 if 'dashboard' in main_order else 0
-            main_order.insert(pos, 'plugins')
-            order['main'] = main_order
-            save_layout_config({'order': order,
-                                'hidden': layout.get('hidden') or []})
-
-        # 全部平铺在主菜单里，和「仪表盘」同一层。分组只决定画在哪一栏，
-        # 权限仍由 ADMIN_ONLY_PAGES 按页面名拦。
-        app_state.sidebar_data['menu'].append({
-            'name': '用户管理',
-            'icon': 'fa-users',
-            'page': 'admin_users'
-        })
-        # 「面板设置」这个中间层已经拆掉：三项各自是独立页面、直接可点。
+        # 全部平铺在主菜单里，和「仪表盘」（api/state.py 里注册、索引 0）同一层。
+        # 分组只决定画在哪一栏，权限仍由 ADMIN_ONLY_PAGES 按页面名拦。
+        #
+        # 顺序就是这里 append 的顺序：用户管理 → 系统设置 → 插件管理 → 面板日志。
+        # 「面板设置」这个中间层早就拆掉了，四项各自是独立页面、直接可点。
         for name, icon, page in (
-            ('系统设置', 'fa-sliders',  'settings_system'),
-            ('实时日志', 'fa-terminal', 'settings_logs'),
+            ('用户管理', 'fa-users',        'admin_users'),
+            ('系统设置', 'fa-sliders',      'settings_system'),
+            ('插件管理', 'fa-puzzle-piece', 'plugins'),
+            ('面板日志', 'fa-terminal',     'settings_logs'),
         ):
             app_state.sidebar_data['menu'].append({
                 'name': name,
                 'icon': icon,
                 'page': page,
             })
-        log.debug("已注册插件管理 / 用户管理 / 系统设置 / 实时日志侧边栏")
+
+        # 光改注册顺序还不够：build_sidebar_items() 会优先按 config/layout.yaml
+        # 里存过的 order 排序，老用户存过的旧顺序会把注册顺序整个盖掉。
+        # 对齐由 config/loader.py 的 _LAYOUT_VERSION 负责（读配置时自动做一次），
+        # 这里不用再补。
+
+        log.debug("已注册用户管理 / 系统设置 / 插件管理 / 面板日志侧边栏")
 
         # ---- mc_console 的侧边栏（核心模块，不走插件注册表）----
         # 条目自带 group="mc"，不写 owner —— 它不参与插件权限/清理。
