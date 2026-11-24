@@ -1,0 +1,247 @@
+# Windmoon Panel（风月管理面板）
+
+一个自托管的 Minecraft 服务器 + QQ 群一体化管理面板。Flask + gevent + SQLite，
+单进程跑起来就是一个完整的后台：网页端管服务器、玩家、QQ 群和图片模板，
+MC 服务器上装一个轻量 Java 插件（WindmoonBridge）就能双向通信。
+
+> 本项目是 **EasyBot** 的替代实现 —— EasyBot 的全部功能
+> （图片模板、数据管理、绑定、群服互通、自定义命令、退群事件、群名片）
+> 都搬进了面板，**不需要再同时跑 EasyBot**，并提供一键导入旧数据。
+
+---
+
+## 功能一览
+
+### 面板层
+
+| 功能 | 说明 |
+|---|---|
+| 仪表盘 | 系统资源（CPU / 内存 / 网卡三条曲线）、MC 服务器状态、数据简报 |
+| 用户管理 | 账号、角色（管理员 / 普通用户）、邀请码注册、插件权限分配 |
+| 系统设置 | 自动刷新间隔、仪表盘网卡与磁盘、图片渲染引擎、转发设置、QQ 连接、EasyBot 导入 |
+| 插件管理 | 上传 / 启用 / 卸载插件，依赖自动安装与清理，版本升降级 |
+| 面板日志 | 实时日志流（SSE 推送，非轮询），等级筛选、暂停、清屏 |
+
+### MC 服务器
+
+| 页面 | 说明 |
+|---|---|
+| 服务器列表 | 服务器清单、密钥生成、桥接参数、实时在线人数 / TPS / 内存 |
+| 服务器状况 | 上线状况、玩家会话、地理位置、性能状态、插件概览（自研 SVG 图表库） |
+| 数据管理 | 社交账号、玩家管理、群组管理、绑定设置 |
+| 命令管理 | 自定义命令（关键词 → 文本 / 指令 / PAPI）、远程命令 |
+| 扩展管理 | 玩家反馈工单、图片模板、群服互通、群名片更改 |
+
+### QQ 群
+
+- 群消息收发、群成员管理（OneBot 协议，兼容 NapCat / LLOneBot）
+- 玩家 ↔ QQ 绑定（进服拦截 → 群里输码 → 放行）
+- 群服互通（聊天 / 死亡 / 进退双向同步）
+- 关键词触发自定义命令、图片模板出图
+
+---
+
+## 快速开始
+
+### 环境要求
+
+- **Python 3.9+**（开发环境用 3.12）
+- Windows / Linux 均可
+- 想用图片渲染功能的话，需要能跑 Playwright 的浏览器（面板可以自己下载内核）
+
+### 启动
+
+```bash
+python main.py
+```
+
+就这样。首次启动时 `core/bootstrap.py` 会自动：
+
+1. 创建 `.venv` 虚拟环境；
+2. 并发测速国内 PyPI 镜像，挑最快的装依赖；
+3. 建库、生成默认配置、初始化账号系统。
+
+启动后访问 `http://<本机IP>:56789`。首次启动会自动建一个默认管理员
+**`admin` / `admin`**，登录后请立刻改密码（日志里也会提示）。
+
+> 如果自动装依赖失败（多半是网络），可以手动：
+> `.venv/Scripts/python -X utf8 -m pip install -r requirements.txt`
+> （Linux 是 `.venv/bin/python`）
+
+### 端口
+
+| 端口 | 用途 |
+|---|---|
+| `56789` | 网页端口（Flask，改 `config/config.yaml` 的 `server.port`） |
+| `24770` | MC 双向桥 WebSocket（改面板「服务器列表 → 桥接参数」） |
+
+两个端口**不一样**，别把桥地址写成网页端口 —— 那样握手根本连不上。
+
+---
+
+## MC 服务器端：WindmoonBridge
+
+面板和 MC 服务器之间靠一个 Java 插件通信，代码在**独立仓库** `WindmoonBridge`。
+
+- 支持 **Paper / Spigot / Leaf / Folia**（Folia 上 TPS 显示为 `–`，架构上没有全局 TPS 概念）
+- 双向 WebSocket，一个地址就够：
+
+```yaml
+bridge:
+  url: "ws://<面板IP>:24770/mc/bridge"
+  key: "<面板生成的密钥>"
+```
+
+在面板「服务器列表 → 添加服务器」会直接给出这段配置，照抄即可。
+密钥每台服务器一把，泄露只影响一台，页面上随时可以重新生成。
+
+**最低版本 2.1.0** —— 更早的版本只会走 HTTP 上报，而面板已经不再接收。
+
+---
+
+## 目录结构
+
+```
+windmoon_panel/
+├── main.py              # 主程序（Flask 路由、启动流程、SSE、日志）
+├── update.py            # 整仓更新脚本（从 Gitea 拉取并同步，跑版本迁移）
+├── requirements.txt     # 面板核心依赖（插件依赖各自声明）
+│
+├── api/                 # 插件开发接口（CoreAPI 门面）
+│   ├── core.py          # 核心 API 实现
+│   ├── standard.py      # 插件可调用的标准接口
+│   ├── state.py         # 全局状态（侧边栏、插件注册物）
+│   ├── qq_api.py        # QQ 接口封装
+│   └── group_control.py # 群聊控制（逐功能勾群）
+│
+├── config/
+│   ├── config.yaml      # 面板配置（版本号、端口、日志级别）—— 跟仓库走
+│   └── loader.py        # 配置读写
+│
+├── core/                # 面板核心
+│   ├── bootstrap.py     # 自举（建 venv、装依赖、选镜像）
+│   ├── auth.py          # 账号与权限
+│   ├── invite.py        # 邀请码
+│   ├── lplugins.py      # 插件加载器
+│   ├── plugin_update.py # 插件上传 / 升降级 / 回滚
+│   ├── plugin_deps.py   # 插件 pip 依赖自动安装
+│   ├── qq_connection.py # OneBot WebSocket 客户端
+│   ├── render.py        # 图片渲染（Playwright）
+│   ├── sse_hub.py       # SSE 推送中心
+│   ├── event_bus.py     # 事件总线
+│   ├── async_runtime.py # asyncio 运行时（与 gevent 共存）
+│   ├── static/          # CSS / JS / 图标
+│   ├── templates/       # Jinja 模板（仪表盘、设置页等）
+│   │
+│   └── mc/              # ★ MC 核心模块（原 mc_console，不是插件）
+│       ├── service.py   # 模块入口（init / start_bridge / stop）
+│       ├── ctx.py       # 模块内共享上下文
+│       ├── db.py        # SQLite 数据层（mc_core.db）
+│       ├── stats.py     # 统计库（mc_stats.db）
+│       ├── protocol.py  # 桥协议
+│       ├── bridge.py    # 双向桥服务端
+│       ├── runtime.py   # 事件运行时装配
+│       ├── binding.py   # 绑定流程
+│       ├── commands.py  # 自定义命令引擎
+│       ├── sync.py      # 群服互通
+│       ├── templates.py # 图片模板引擎
+│       ├── migrate.py   # EasyBot 数据导入
+│       ├── routes/      # Flask 接口层
+│       ├── web/         # 页面（Python 字符串，不是 Jinja）
+│       └── templates/   # 内置图片模板包
+│
+├── plugins/             # 插件目录（不进 git，靠面板上传管理）
+├── update/migrations/   # 版本迁移脚本
+├── data/                # 运行时数据（不进 git）
+│   ├── auth.yaml        # 账号表
+│   └── mc/              # MC 数据库、模板包、地理库、字体
+└── logs/                # 日志
+```
+
+### 两条链路
+
+```
+浏览器 ──HTTP/SSE──► Flask (gevent) ──┬── SQLite (data/)
+                                      └── asyncio 运行时 ──WebSocket──► WindmoonBridge
+                                                                    └──► Minecraft
+QQ ──WebSocket──► OneBot 客户端 ◄────────────┘
+```
+
+Flask 跑在 gevent 上处理网页请求，MC 桥和 QQ 连接跑在独立的 asyncio 循环里，
+两边通过事件总线通信 —— 桥挂了不影响网页，网页卡了也不影响 MC 通信。
+
+---
+
+## 插件开发
+
+面板支持插件扩展。一个插件就是一个目录，带 `config.json`：
+
+```json
+{
+  "main": {
+    "name": "my_plugin",
+    "main_file": "main",
+    "init_def": "init",
+    "main_def": "main",
+    "description": "插件说明",
+    "use": true,
+    "version": "1.0.0",
+    "author": "你的名字",
+    "priority": 100
+  }
+}
+```
+
+插件通过 `CoreAPI` 注册网页、AJAX 页面、侧边栏、事件监听器。完整文档见
+仓库外的 `插件开发文档.md`（作者本地维护）。
+
+**插件目录不进 git**：插件是「每台机器自己的东西」，用面板的「插件管理 → 上传」
+分发 zip，面板会处理版本判断、迁移和备份回滚。
+
+---
+
+## 数据与备份
+
+| 路径 | 内容 | 是否进 git |
+|---|---|---|
+| `data/auth.yaml` | 账号表 | ❌ 绝不动 |
+| `data/mc/mc_core.db` | MC 核心库（玩家、群组、服务器、绑定、命令配置） | ❌ |
+| `data/mc/mc_stats.db` | 统计库（服务器指标时间序列） | ❌ |
+| `data/mc/templates/` | 图片模板包 | ❌ |
+| `config/qqbot.yaml` | QQ 连接地址与 token | ❌ 本机私有 |
+| `config/panel.yaml` | 面板设置 | ❌ 本机私有 |
+| `config/layout.yaml` | 侧边栏布局 | ❌ 本机私有 |
+| `config/config.yaml` | 面板版本 / 端口 / 日志级别 | ✅ 跟仓库走 |
+
+备份就是打包 `data/` 和 `config/` 三个私有 yaml。`update.py` 更新时**永不碰**这些。
+
+---
+
+## 更新
+
+```bash
+python update.py .                      # 从 Gitea 拉取并同步
+python update.py . --no-migrate         # 只同步文件，不跑迁移
+python update.py . --migrate-only       # 只跑迁移
+```
+
+更新会按 `update/migrations/<版本>.py` 自动执行版本迁移（幂等，失败可重跑），
+覆盖前把旧文件备份到 `_backup/<时间戳>/`。
+
+---
+
+## 许可与致谢
+
+- 桥协议沿用 **EasyBot** 的 `easybot-bridge`（Apache-2.0）
+- 地理查询用 [ip2region](https://github.com/lionsoul2014/ip2region)（Apache-2.0）
+- 内置图片模板来自 EasyBot 社区模板
+
+---
+
+## 相关文档
+
+仓库内 `core/mc/` 下有几份给维护者看的说明：
+
+- `文件地图.md` —— MC 模块每个文件干什么、两层怎么划分
+- `桥接协议.md` —— 面板 ↔ WindmoonBridge 的完整协议（改任一端都要看）
+- `迁移说明.md` —— 从 EasyBot 导入数据的细节与数据范围

@@ -29,6 +29,21 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
 .info-row .v.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
 .badge--muted { background: var(--surface-2); color: var(--muted); }
 .badge-dot { width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+
+/* 图片渲染 | 转发设置 | QQ 连接 三列同排。图片渲染内容最多（4 个输入框 +
+   下载核心那一整行），所以给它多一点宽度；另外两张是窄卡，1fr 就够。
+   窄屏先收两列（第三张掉到下一行），再窄收一列。 */
+.sys-row3 {
+  display: grid; gap: 16px;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+.sys-row3 > .card + .card { margin-top: 0; }
+@media (max-width: 1200px) {
+  .sys-row3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .sys-row3 { grid-template-columns: 1fr; }
+}
 </style>
 
 <div class="page-head">
@@ -71,7 +86,10 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
         </button>
       </div>
       <div style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--border)">
-        <b>从 EasyBot 导入数据</b>
+        <div class="row between items-center wrap gap-3">
+          <b>从 EasyBot 导入数据</b>
+          <div id="mc-mig-status" class="shrink-0"></div>
+        </div>
         <div id="mc-mig-body" style="margin-top:10px"></div>
       </div>
     </div>
@@ -92,9 +110,9 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
   </div>
 </div>
 
-<!-- ===================== 图片渲染 + 转发设置 ===================== -->
-<!-- 两张半宽卡并排：图片渲染原来独占一行，右边的「转发设置」刚好填上。 -->
-<div class="grid cols-2">
+<!-- ===================== 图片渲染 | 转发设置 | QQ 连接 ===================== -->
+<!-- 三张卡同排：图片渲染最宽（内容最多），转发设置和 QQ 连接各占一列窄卡。 -->
+<div class="sys-row3">
 <div class="card">
   <div class="card-head">
     <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-eye"></use></svg>
@@ -168,26 +186,23 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
     <span class="badge" id="mc-qq-badge" style="margin-left:auto">–</span>
   </div>
   <div class="card-body">
-    <div class="grid cols-2" style="gap:16px 24px">
+    <!-- 窄卡：四行竖排（原来是两列，收窄后两列会把开关和输入框挤到一起） -->
+    <div class="grid" style="gap:14px">
       <div class="row between items-center">
-        <div>
-          <div class="text-sm">转发到 QQ 群</div>
-        </div>
+        <div class="text-sm">转发到 QQ 群</div>
         <span class="switch shrink-0"><input type="checkbox" id="mc-fwd-enabled"><i></i></span>
       </div>
       <div>
         <label class="text-sm" for="mc-group">转发群号</label>
-        <input class="input mt-1" id="mc-group" type="text" inputmode="numeric" placeholder="例如 967257195">
+        <input class="input mt-1" id="mc-group" type="text" inputmode="numeric" placeholder="例如 123456789">
       </div>
-      <div>
-        <div class="row between items-center">
-          <div class="text-sm">服务器上线通知</div>
-          <span class="switch shrink-0"><input type="checkbox" id="mc-notify-online"><i></i></span>
-        </div>
-        <div class="row between items-center mt-1" style="margin-top:12px">
-          <div class="text-sm">服务器离线通知</div>
-          <span class="switch shrink-0"><input type="checkbox" id="mc-notify-offline"><i></i></span>
-        </div>
+      <div class="row between items-center">
+        <div class="text-sm">服务器上线通知</div>
+        <span class="switch shrink-0"><input type="checkbox" id="mc-notify-online"><i></i></span>
+      </div>
+      <div class="row between items-center">
+        <div class="text-sm">服务器离线通知</div>
+        <span class="switch shrink-0"><input type="checkbox" id="mc-notify-offline"><i></i></span>
       </div>
     </div>
     <div class="row mt-1" style="margin-top:16px">
@@ -197,8 +212,6 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
     </div>
   </div>
 </div>
-
-</div><!-- /图片渲染 | 转发设置 两列 -->
 
 <!-- ===================== QQ 连接 ===================== -->
 <!-- 从「仪表盘」页搬过来的（2026-11-16）。原来是仪表盘右栏的一张只读卡片，
@@ -223,6 +236,8 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
     </div>
   </div>
 </div>
+
+</div><!-- /图片渲染 | 转发设置 | QQ 连接 三列 -->
 
 </div><!-- /stack -->
 
@@ -278,10 +293,9 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
     }
     sel.innerHTML = html;
     sel.value = loadedIface;
-    $('sys-net-hint').textContent = loadedIface
-      ? '现在是「' + loadedIface + '」'
-      : '现在是「自动」：在线的网卡里挑流量最大的那块（当前 ' +
-        (data.effective || '无') + '）';
+    // 自动状态不解释（下拉框第一项已经写着「自动（当前 X）」）；手选时才提示
+    // 当前生效的是哪块。
+    $('sys-net-hint').textContent = loadedIface ? '现在是「' + loadedIface + '」' : '';
   }
 
   $('sys-net').addEventListener('change', function () { markDirty('net', true); });
@@ -662,7 +676,7 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
         '<span class="hint" style="margin-left:8px">' + WM.esc(WM.fmtTime(st.migrated_at)) +
         (st.source ? ' · ' + WM.esc(st.source) : '') + '</span>';
     } else {
-      box.innerHTML = '<span class="badge">未导入</span>';
+      box.innerHTML = '<span class="badge">未导入过</span>';
     }
   }
 
@@ -838,13 +852,12 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
     if (!root) return;
     root.innerHTML =
       '<div class="mig-head">' +
-        '<div id="mc-mig-status" class="grow" style="min-width:0"></div>' +
         '<button class="btn btn--primary shrink-0" id="mc-mig-pick" type="button">' +
           '<svg class="ic ic-13"><use href="/static/icons.svg#i-upload"></use></svg>上传 EasyBot.db / ZIP' +
         '</button>' +
         '<input id="mc-mig-file" type="file" accept=".db,.sqlite,.db3,.zip" hidden>' +
       '</div>' +
-      '<p class="hint" style="margin-top:8px">上传单个 EasyBot.db、包含 EasyBot.db + dp/ 的 ZIP，或仅含 dp/ 支持配置的 ZIP；识别后需确认，不会自动导入。</p>' +
+      '<p class="hint" style="margin-top:8px">支持上传EasyBot.db、包含 EasyBot.db + dp文件夹的ZIP、仅含 dp配置文件夹的ZIP</p>' +
       '<div id="mc-mig-result" role="status" aria-live="polite" style="margin-top:14px"></div>';
 
     var fileInput = $('mc-mig-file');

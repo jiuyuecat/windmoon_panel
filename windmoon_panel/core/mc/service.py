@@ -608,10 +608,9 @@ def dashboard_stats() -> dict:
         servers = len(core_ctx.server_options())
     except Exception:
         servers = 0
-    players = int(s.get("players") or 0)
-    bound = int(s.get("players_bound") or 0)
-    out = {"players": players, "players_bound": bound,
-           "players_unbound": max(0, players - bound), "servers": servers,
+    out = {"players": int(s.get("players") or 0),
+           "players_bound": int(s.get("players_bound") or 0),
+           "servers": servers,
            "groups_enabled": int(s.get("groups_enabled") or 0),
            "records": int(s.get("records") or 0)}
     # 在线数（有心跳的服务器及其最新快照里的玩家）。一台都没连过 / 查询出错

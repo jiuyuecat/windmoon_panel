@@ -23,8 +23,10 @@ mc_console 的共享上下文
     两者不能混用 —— 拿同步门面在循环线程里调等于自己等自己，必然死锁。
 """
 
+import asyncio
 import os
 import re
+import time
 from typing import Optional
 
 from . import db
@@ -111,6 +113,79 @@ def server_name(sid) -> str:
 def server_label(sid) -> str:
     """取服务器名，取不到就把 id 原样返回 —— 群消息里出现一个空白比出现 id 更糟。"""
     return server_name(sid) or str(sid or "未知服务器")
+
+
+def group_label(gid, group=None) -> str:
+    """日志里标一个群：「群号(群名)」。群名未知就只给群号，不留一个空括号。
+
+    `group` 传 db.get_group 的结果；同步函数，异步上下文里用 `agroup_label`。
+    """
+    gid = str(gid or "")
+    name = str((group or {}).get("name") or "").strip()
+    return f"{gid}({name})" if name else gid
+
+
+# 群名补全：库里那份群名只在「群组管理 → 从 QQ 刷新」时更新，没刷过的机器
+# 日志里就只剩一串数字 —— 那样「群号(群名)」这个格式等于没有。查不到名字时
+# 顺手拉一次群列表补进库：后台跑、60 秒最多一次、失败静默，绝不拖慢这条消息。
+_GROUP_SYNC_AT = 0.0
+_GROUP_SYNC_TASK = None
+
+
+async def _sync_group_names() -> None:
+    api = qq()
+    if api is None:
+        return
+    try:
+        groups = await api.get_group_list(timeout=8.0)
+    except Exception as e:
+        debug(f"补群名失败（拉群列表）: {type(e).__name__}: {e}")
+        return
+    for g in groups or []:
+        if not isinstance(g, dict):
+            continue
+        gid = g.get("group_id")
+        name = str(g.get("group_name") or "").strip()
+        if gid is None or not name:
+            continue
+        try:
+            # 和「从 QQ 刷新」同一个写入口：只更新名字/人数，不动 enabled/welcome
+            await ablocking(db.upsert_group, gid, name=name,
+                            member_count=int(g.get("member_count") or 0),
+                            max_member_count=int(g.get("max_member_count") or 0))
+        except Exception:
+            continue
+
+
+def _schedule_group_name_sync() -> None:
+    global _GROUP_SYNC_AT, _GROUP_SYNC_TASK
+    now = time.monotonic()
+    if now - _GROUP_SYNC_AT < 60:
+        return
+    if _GROUP_SYNC_TASK is not None and not _GROUP_SYNC_TASK.done():
+        return
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return                      # 没有事件循环（同步调用），这次不补
+    _GROUP_SYNC_AT = now
+    _GROUP_SYNC_TASK = asyncio.ensure_future(_sync_group_names())
+
+
+async def agroup_label(gid, group=None) -> str:
+    """同 group_label，但没传 group 时自己去库里查一次（查不到/查挂了退回纯群号）。
+
+    每次调用是一次 SQLite 查询（走线程池），只该在**已经确定要记日志**的分支里用，
+    别放进高频路径。库里没有群名时会顺手安排一次后台补名（见上面的说明）。
+    """
+    if group is None:
+        try:
+            group = await ablocking(db.get_group, gid)
+        except Exception:
+            group = None
+        if not str((group or {}).get("name") or "").strip():
+            _schedule_group_name_sync()
+    return group_label(gid, group)
 
 
 def qq():

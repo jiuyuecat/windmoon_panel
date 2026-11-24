@@ -249,7 +249,7 @@ async def on_group_message(ev) -> None:
         return
 
     # EasyBot 风格的触发留痕（码模式带码，名字模式只记触发）。
-    ctx.info(f"用户{{blue}}{uid}{{/}}在群聊{{blue}}{gid}{{/}}触发绑定"
+    ctx.info(f"用户{{blue}}{uid}{{/}}在群聊{{blue}}{ctx.group_label(gid, group)}{{/}}触发绑定"
              + (f",发送的验证码为{{blue}}{arg}{{/}}" if mode == 0 else ""))
 
     row = None

@@ -32,6 +32,9 @@
   color: var(--muted); font-size: 11.5px; font-weight: 600;
   letter-spacing: .02em; white-space: nowrap;
 }
+/* 深色主题下表头压黑：--surface（#2e2e32 系）和下面 .mc-table 的 --surface-2
+   几乎同色，表头跟内容区糊成一片。浅色主题不动 —— 黑带压在白卡片上太突兀。 */
+:root[data-theme="dark"] .mc-item.header { background: #0d0d0f; }
 .mc-name { font-weight: 500; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mc-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mc-core {
@@ -153,7 +156,7 @@
 
 <!-- ===== 1. 数据简报（MC 社区模块） =====
      3.12.11 起不再套在卡片里：外层的 .card（标题 + 边框 + 背景）整个去掉，
-     七个数字直接平铺在页面上 —— 一堆关键数字本来就不需要再包一层壳。
+     六个数字直接平铺在页面上 —— 一堆关键数字本来就不需要再包一层壳。
      每个数字自己带个框（.brief-item 的边框），一眼能分清谁是谁。 -->
 <div id="mc-brief-card" hidden style="margin-bottom:20px;">
   <div class="brief-grid">
@@ -164,10 +167,6 @@
     <div class="brief-item">
       <div class="brief-val" id="mc-brief-bound">–</div>
       <div class="brief-lbl">绑定数量</div>
-    </div>
-    <div class="brief-item">
-      <div class="brief-val" id="mc-brief-unbound">–</div>
-      <div class="brief-lbl">未绑定数量</div>
     </div>
     <div class="brief-item">
       <div class="brief-val on" id="mc-brief-online">–</div>
@@ -499,7 +498,6 @@
           setText('mc-brief-online',
             brief.players_online != null ? String(brief.players_online) : '–');
           setText('mc-brief-bound', String(brief.players_bound));
-          setText('mc-brief-unbound', String(brief.players_unbound));
           $('mc-brief-servers').innerHTML =
             (brief.servers_online != null ? String(brief.servers_online) : '–') +
             ` <small>/ ${brief.servers}</small>`;

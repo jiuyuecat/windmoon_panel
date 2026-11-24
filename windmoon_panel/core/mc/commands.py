@@ -132,9 +132,13 @@ async def on_group_message(ev) -> None:
     # 面板管理员在群里也享受最高权限（和 check_permission 的约定一致）
     is_admin = await ctx.is_panel_admin(uid)
 
+    # 一次命中可能不止一条命令（同一个关键词在多台服务器上各配一条），
+    # 群名只查一次，日志里统一用「群号(群名)」。
+    glabel = await ctx.agroup_label(gid)
+
     for cmd, found in hits:
         # EasyBot 风格的触发留痕：谁、在哪个群、触发了哪条命令（权限不够也记）。
-        ctx.info(f"用户{{blue}}{uid}({nick or uid}){{/}}在群聊{{blue}}{gid}{{/}}"
+        ctx.info(f"用户{{blue}}{uid}({nick or uid}){{/}}在群聊{{blue}}{glabel}{{/}}"
                  f"触发了命令[{{blue}}{cmd.get('CommandName') or '?'}{{/}}]")
         ok = permitted(cmd, is_admin, role, uid, has_bound=bool(players))
         if not ok:
@@ -198,8 +202,11 @@ async def on_remote_message(ev) -> None:
         if msg not in problems:
             problems.append(msg)
 
+    # 同一个群里的几条规则命中共用一次群名查询
+    glabel = await ctx.agroup_label(gid)
+
     for rule, kw, arg in hits:
-        ctx.info(f"用户{{blue}}{uid}({nick or uid}){{/}}在群聊{{blue}}{gid}{{/}}"
+        ctx.info(f"用户{{blue}}{uid}({nick or uid}){{/}}在群聊{{blue}}{glabel}{{/}}"
                  f"触发了远程命令[{{blue}}{kw}{{/}}]")
 
         perm = int(rule.get("permission") or 0)
