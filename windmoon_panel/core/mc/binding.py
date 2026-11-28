@@ -232,11 +232,11 @@ async def on_group_message(ev) -> None:
         return
 
     gid, uid = str(ev.gid or ""), str(ev.uid or "")
-    # 「启用绑定」是群级开关（群组管理页每行那个按钮），跟欢迎语 / 退群事件
-    # 互相独立。这里之前漏了检查 —— 停用的群照样执行绑定，开关形同虚设。
-    # 停用群的消息不 ev.stop()，放行给别的插件（复读机之类）。
-    group = await ctx.ablocking(db.get_group, gid)
-    if not (group or {}).get("enabled"):
+    # 群级白名单：群组管理里没启用这个群（或没同步进列表）就不处理绑定。
+    # 跟欢迎语 / 退群事件互相独立。这条消息不 ev.stop()，放行给别的插件。
+    group, group_on = await ctx.agroup_enabled(gid)
+    if not group_on:
+        ctx.info(f"群{{blue}}{ctx.group_label(gid, group)}{{/}}未启用，忽略绑定请求")
         return
 
     messages = await ctx.ablocking(settings.bind_messages, "", gid)
@@ -408,6 +408,10 @@ async def on_unbind_message(ev) -> None:
         return
 
     gid, uid = str(ev.gid or ""), str(ev.uid or "")
+    group, group_on = await ctx.agroup_enabled(gid)
+    if not group_on:
+        ctx.info(f"群{{blue}}{ctx.group_label(gid, group)}{{/}}未启用，忽略解绑请求")
+        return
     messages = await ctx.ablocking(settings.bind_messages, "", gid)
     ev.stop()
 
@@ -533,7 +537,17 @@ async def on_query_message(ev) -> None:
     q_other = prefix + str(cfg.get("q_other") or "查询")
     gid, uid = str(ev.gid or ""), str(ev.uid or "")
 
-    if cfg.get("enable_self", True) and text == q_self:
+    is_self = bool(cfg.get("enable_self", True)) and text == q_self
+    if not is_self and not text.startswith(q_other):
+        return
+
+    # 群级白名单：跟「绑定」同一个开关，没启用（或没同步进列表）的群不响应
+    group, group_on = await ctx.agroup_enabled(gid)
+    if not group_on:
+        ctx.info(f"群{{blue}}{ctx.group_label(gid, group)}{{/}}未启用，忽略绑定查询")
+        return
+
+    if is_self:
         ev.stop()
         social = await ctx.ablocking(db.find_social_account, "qq", uid)
         if social is None:
@@ -543,8 +557,6 @@ async def on_query_message(ev) -> None:
         await ctx.asend_group(gid, _render_bind_list(social, mine))
         return
 
-    if not text.startswith(q_other):
-        return
     ev.stop()
 
     allow = cfg.get("allow_users")

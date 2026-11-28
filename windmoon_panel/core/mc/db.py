@@ -174,7 +174,7 @@ CREATE TABLE IF NOT EXISTS player_server (
 );
 CREATE INDEX IF NOT EXISTS idx_player_server_server ON player_server(server_id);
 
--- QQ 群。enabled = 机器人是否在这个群工作；welcome 是入群欢迎语。
+-- QQ 群。enabled = 面板是否在这个群工作（白名单，默认关）；welcome 是入群欢迎语。
 CREATE TABLE IF NOT EXISTS group_info (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     platform         TEXT    NOT NULL DEFAULT 'qq',
@@ -972,9 +972,10 @@ def upsert_group(group_id, name: str = "", avatar: str = "",
                  enabled: Optional[bool] = None, welcome: Optional[str] = None,
                  welcome_enabled: Optional[bool] = None,
                  platform: str = "qq") -> Optional[dict]:
-    """同步一个群。新增的群默认 **enabled=0**：启用绑定是管理员对每个群的明确
-    决定（和欢迎语 / 退群事件一样），不该因为「机器人碰巧在群里」就自动打开 ——
-    之前默认 1，用户以为欢迎语把绑定带开了，其实是同步那天就开着。
+    """同步一个群。新增的群默认 **enabled=0**：是否在这个群工作，是管理员对
+    每个群的明确决定（绑定、命令、关键词都靠它放行），不该因为「机器人碰巧在
+    群里」就自动打开 —— 之前默认 1，用户以为欢迎语把绑定带开了，其实是同步
+    那天就开着。
     已存在的群只更新名称/人数/头像，不动 enabled 与 welcome ——
     同样是管理员的决定，不能被一次列表刷新覆盖掉。"""
     str_gid = str(group_id)

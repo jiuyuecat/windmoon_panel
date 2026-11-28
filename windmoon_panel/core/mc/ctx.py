@@ -118,7 +118,8 @@ def server_label(sid) -> str:
 def group_label(gid, group=None) -> str:
     """日志里标一个群：「群号(群名)」。群名未知就只给群号，不留一个空括号。
 
-    `group` 传 db.get_group 的结果；同步函数，异步上下文里用 `agroup_label`。
+    同步函数，只负责拼字符串。要查库就用 `agroup_enabled()` —— 它顺手把群
+    记录带回来，别在日志路径上为一个名字再查一遍。
     """
     gid = str(gid or "")
     name = str((group or {}).get("name") or "").strip()
@@ -172,20 +173,26 @@ def _schedule_group_name_sync() -> None:
     _GROUP_SYNC_TASK = asyncio.ensure_future(_sync_group_names())
 
 
-async def agroup_label(gid, group=None) -> str:
-    """同 group_label，但没传 group 时自己去库里查一次（查不到/查挂了退回纯群号）。
+async def agroup_enabled(gid) -> tuple:
+    """这个群在「群组管理」里开了没有？返回 `(group, enabled)`。
 
-    每次调用是一次 SQLite 查询（走线程池），只该在**已经确定要记日志**的分支里用，
-    别放进高频路径。库里没有群名时会顺手安排一次后台补名（见上面的说明）。
+    `enabled` 就是群组管理每行那个按钮写的 `group_info.enabled`，语义是
+    「管理员明确允许面板在这个群工作」。所以它是**白名单**：
+
+      - 新同步进来的群 `enabled=0`，不点启用就不干活；
+      - 机器人所在、但从没同步进列表的群（`get_group` 返回 None）同样算没开。
+
+    查库失败按没开处理（fail closed）：宁可管理员发现「群里没反应」去看日志，
+    也不要在库挂掉的时候让所有群一起恢复成群发。
     """
-    if group is None:
-        try:
-            group = await ablocking(db.get_group, gid)
-        except Exception:
-            group = None
-        if not str((group or {}).get("name") or "").strip():
-            _schedule_group_name_sync()
-    return group_label(gid, group)
+    try:
+        group = await ablocking(db.get_group, gid)
+    except Exception as e:
+        debug(f"读群设置失败，按未启用处理: {type(e).__name__}: {e}")
+        return None, False
+    if not str((group or {}).get("name") or "").strip():
+        _schedule_group_name_sync()     # 日志里要「群号(群名)」，名字缺了顺手补
+    return group, bool((group or {}).get("enabled"))
 
 
 def qq():

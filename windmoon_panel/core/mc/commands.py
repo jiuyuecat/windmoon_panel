@@ -21,6 +21,14 @@
     1  在服务器上执行命令（RunOptions.Commands）
     2  让服务器解析一段 PAPI 文本（PapiOptions.Text），把结果发回群
 
+## 群级白名单（先于一切）
+
+「群组管理」里没启用的群、以及没同步进那个列表的群，一条命令都不执行。
+判断统一走 `ctx.agroup_enabled()`（绑定 / 图片模板也用同一个入口）。
+
+命中关键词但群没开时：记一条日志，说明是「群未启用」而不是「命令坏了」，
+并且**不** `ev.stop()` —— 这条消息在本面板里不算命令，还要继续流给别的插件。
+
 ## 关键词怎么匹配
 
 `Scopes` 是「关键词 → 目标服务器」的映射，一条命令可以有好几个 Scope（真实数据里
@@ -119,9 +127,21 @@ async def on_group_message(ev) -> None:
     if not hits:
         return
 
+    gid = str(ev.gid or "")
+
+    # 群级白名单：群组管理里没启用这个群（或者这个群根本没同步进列表），
+    # 一条命令都不执行。这里**不** ev.stop() —— 它在本面板里不算命令，
+    # 放给后面的插件（互通/模板/绑定各自还会查属于它们自己的开关）。
+    group, group_on = await ctx.agroup_enabled(gid)
+    if not group_on:
+        names = "、".join(str((c or {}).get("CommandName") or "?") for c, _ in hits)
+        ctx.info(f"群{{blue}}{ctx.group_label(gid, group)}{{/}}未启用，"
+                 f"忽略命令[{{blue}}{names}{{/}}]")
+        return
+
     ev.stop()       # 这是条命令，别再派发给别的插件
 
-    gid, uid = str(ev.gid or ""), str(ev.uid or "")
+    uid = str(ev.uid or "")
     sender = ev.data.get("sender") or {}
     role = str(sender.get("role") or "member")
     nick = str(sender.get("card") or sender.get("nickname") or "")
@@ -133,8 +153,8 @@ async def on_group_message(ev) -> None:
     is_admin = await ctx.is_panel_admin(uid)
 
     # 一次命中可能不止一条命令（同一个关键词在多台服务器上各配一条），
-    # 群名只查一次，日志里统一用「群号(群名)」。
-    glabel = await ctx.agroup_label(gid)
+    # 群名只查一次，日志里统一用「群号(群名)」。上面查开关时已经拿到群记录了。
+    glabel = ctx.group_label(gid, group)
 
     for cmd, found in hits:
         # EasyBot 风格的触发留痕：谁、在哪个群、触发了哪条命令（权限不够也记）。
@@ -186,9 +206,19 @@ async def on_remote_message(ev) -> None:
     if not hits:
         return
 
+    gid = str(ev.gid or "")
+
+    # 同自定义命令：群级白名单没开就整条忽略，也不 ev.stop()。
+    group, group_on = await ctx.agroup_enabled(gid)
+    if not group_on:
+        names = "、".join(kw for _rule, kw, _arg in hits)
+        ctx.info(f"群{{blue}}{ctx.group_label(gid, group)}{{/}}未启用，"
+                 f"忽略远程命令[{{blue}}{names}{{/}}]")
+        return
+
     ev.stop()       # 这是条远程命令，别再派发给后面模板/绑定等监听器
 
-    gid, uid = str(ev.gid or ""), str(ev.uid or "")
+    uid = str(ev.uid or "")
     sender = ev.data.get("sender") or {}
     role = str(sender.get("role") or "member")
     nick = str(sender.get("card") or sender.get("nickname") or "")
@@ -202,8 +232,8 @@ async def on_remote_message(ev) -> None:
         if msg not in problems:
             problems.append(msg)
 
-    # 同一个群里的几条规则命中共用一次群名查询
-    glabel = await ctx.agroup_label(gid)
+    # 同一个群里的几条规则命中共用一次群名查询（开关检查时已取到群记录）
+    glabel = ctx.group_label(gid, group)
 
     for rule, kw, arg in hits:
         ctx.info(f"用户{{blue}}{uid}({nick or uid}){{/}}在群聊{{blue}}{glabel}{{/}}"

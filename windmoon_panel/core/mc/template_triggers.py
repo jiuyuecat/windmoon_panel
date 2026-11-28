@@ -16,6 +16,11 @@
 没绑账号、或者不在任何已知服务器上的玩家，只看那些**不挑服务器**的关键词
 （`token` 为空）。
 
+## 群级白名单
+
+跟自定义命令一样：`ctx.agroup_enabled()` 没开的群不出图（群组管理里没启用、
+或者没同步进列表的群都算没开）。只有关键词命中了才查这一下，普通聊天不付开销。
+
 ## 一次消息最多出几张
 
 `/api/mc/admin/templates` 页面上能配出「一个词触发好几个模板」，全渲染一遍会有
@@ -102,6 +107,13 @@ async def on_group_message(ev) -> None:
             hits.append(hit)
     hits = _dedupe(hits)
     if not hits:
+        return
+
+    # 群级白名单：群组管理里没启用这个群（或没同步进列表）就不出图，也不
+    # ev.stop() —— 放给后面的插件。命中了才查库，普通聊天不付这次查询。
+    group, group_on = await ctx.agroup_enabled(gid)
+    if not group_on:
+        ctx.info(f"群{{blue}}{ctx.group_label(gid, group)}{{/}}未启用，忽略图片模板关键词")
         return
 
     ev.stop()       # 这条消息是「要图」的，别再当命令/查询去匹配一遍

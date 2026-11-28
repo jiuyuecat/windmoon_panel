@@ -5,14 +5,16 @@
 面板认识的 QQ 群，以及每个群的入群欢迎语与退群事件。
 
 **群是从 QQ 同步来的**，不是手填的：点「从 QQ 刷新」会调 OneBot 的
-`get_group_list`，把机器人所在的群整批写进来（新增的默认启用）。
-同步只更新名称、人数、头像 —— 启用开关、欢迎语是管理员的决定，
-不能被一次刷新冲掉（`db.upsert_group` 里保证了这一点）。
+`get_group_list`，把机器人所在的群整批写进来（**新增的默认不启用**，见
+`db.upsert_group`）。同步只更新名称、人数、头像 —— 启用开关、欢迎语是
+管理员的决定，不能被一次刷新冲掉。
 
 每行的按钮：
 
-  - **启用绑定**：机器人是否在这个群工作。开着时按钮是绿色、字变「停用绑定」，
-    鼠标悬停变红 —— 提示再点一下就会关掉。
+  - **启用**：面板是否在这个群工作。这是**群级白名单** —— 没启用的群、以及
+    没同步进这个列表的群，绑定 / 自定义命令 / 群聊远程命令 / 图片模板关键词
+    一律不响应（群服互通、欢迎语、退群事件有各自的开关，不受它管）。
+    开着时按钮是绿色、字变「停用」，鼠标悬停变红 —— 提示再点一下就会关掉。
   - **退群事件 / 欢迎语**：弹窗里配置，配置过（开着或写了内容）按钮就是绿色。
     退群事件以前是独立页（3.9.5 起合并到这里）。
 
@@ -24,7 +26,7 @@
 from ..kit import JS_KIT, card, head, search_box
 
 _CSS = """
-/* 启用绑定：开着 = 绿色，悬停 = 红（提醒再点一下就关）；配置类按钮绿色但不随悬停变色 */
+/* 群启用开关：开着 = 绿色，悬停 = 红（提醒再点一下就关）；配置类按钮绿色但不随悬停变色 */
 .btn.mcg-on { background: var(--ok); border-color: var(--ok); color: #fff; }
 .btn.mcg-on:hover { background: var(--danger); border-color: var(--danger); }
 .btn.mcg-on.mcg-hold:hover { background: var(--ok); border-color: var(--ok); }
@@ -76,7 +78,7 @@ _JS = r'''
         '<div class="row gap-2 shrink-0">' +
           '<button class="btn btn--sm' + (g.enabled ? ' mcg-on' : '') + '" data-g="toggle" ' +
             'data-gid="' + K.esc(g.group_id) + '" type="button">' +
-            (g.enabled ? '停用绑定' : '启用绑定') + '</button>' +
+            (g.enabled ? '停用' : '启用') + '</button>' +
           /* 插件管理：这个群里要开哪些功能插件。群勾选统一收到这里，
              插件自己的页面不再各嵌一份（2026-11-16）。 */
           '<button class="btn btn--sm" data-g="plugins" ' +
@@ -301,7 +303,7 @@ _JS = r'''
 
 def get_html() -> str:
     body = head(
-        "群组管理", "",
+        "群组管理", "没启用的群不会响应绑定、命令和图片模板关键词",
         actions='<span class="badge" id="mc-groups-qq">–</span>'
                 '<button class="btn btn--sm btn--primary" id="mc-groups-sync" type="button">'
                 '<svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>从 QQ 刷新</button>'
