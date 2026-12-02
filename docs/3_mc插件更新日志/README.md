@@ -12,7 +12,7 @@
   3.0.1 已按用户确认补 `GET_SERVER_INFO` 三个字段，见该文件第 53 条）；
 - `tmp/decompile/org/windmoon/*.java`（3.0.1 反编译，14 个类）；
 - `tmp/jarx/plugin.yml`、`tmp/jarx/config.yml`（jar 内资源）；
-- `windmoon_panel/core/mc/桥接协议.md`；
+- `docs/mc插件开发文档.md`；
 - 面板仓库历史里的更新日志：`docs/1_面板更新日志/`；`mc_bridge` / `mc_console` 插件日志
   已随插件目录调整从工作区移除（面板 git 历史可查）；
 - `恢复交接.md` 2.1 / 2.2 / 4.4 / 4.5，`docs/面板开发文档.md` 9.7。
@@ -24,9 +24,9 @@
 | 文件 | 版本 | 日期 | 性质 | 证据来源 |
 |---|---|---|---|---|
 | `2026.10.14-2.0.0.txt` | 2.0.0 | 2026-10-14 | 重建摘要 | 面板 git 历史中的 mc_bridge 日志 2026.10.14-2.0.0 的「MC 侧：需要 WindmoonBridge >= 2.0.0」及双向桥说明（该插件日志已移出工作区） |
-| `2026.10.15-2.1.0.txt` | 2.1.0 | 2026-10-15（2026-10-17 同版本重打包） | 重建摘要 | 面板 git 历史中的 mc_bridge 日志 2.1.0 / 2.7.0（该插件日志已移出工作区）、`windmoon_panel/core/mc/桥接协议.md` |
+| `2026.10.15-2.1.0.txt` | 2.1.0 | 2026-10-15（2026-10-17 同版本重打包） | 重建摘要 | 面板 git 历史中的 mc_bridge 日志 2.1.0 / 2.7.0（该插件日志已移出工作区）、`docs/mc插件开发文档.md` |
 | `2026.11.04-3.0.0.txt` | 3.0.0 | 2026-11-04 | 重建摘要 | `docs/1_面板更新日志/2026.11.04-3.12.0-panel.md`、`2026.11.04-3.12.1-panel.md` |
-| `2026.11.16-3.0.1.txt` | 3.0.1 | jar 文件时间 2026-11-16 | **版本基线** | 3.0.1 jar 反编译 + `桥接协议.md` + `docs/1_面板更新日志/2026.11.08-3.12.2-panel.md` 第五节 + `windmoon_panel/core/mc/db.py` 的 3.0.1 注释 |
+| `2026.11.16-3.0.1.txt` | 3.0.1 | jar 文件时间 2026-11-16 | **版本基线** | 3.0.1 jar 反编译 + `docs/mc插件开发文档.md` + `docs/1_面板更新日志/2026.11.08-3.12.2-panel.md` 第五节 + `windmoon_panel/core/mc/db.py` 的 3.0.1 注释 |
 
 ## 三、有证据的版本
 
@@ -103,7 +103,7 @@ python -c "from pathlib import Path; [print(p.name, 'CRLF=', p.read_bytes().coun
 2. **Spigot**：交接文档与面板 README 写支持 Paper / Spigot / Leaf / Folia；3.0.1 代码直接
    引用 Paper 专有 API（`AsyncScheduler`、`AsyncChatEvent`、`getPluginMeta`），没有 Spigot
    兼容分支。3.0.1 基线只写 Paper 系（Paper / Leaf / Folia）。
-3. **`GET_SERVER_INFO`**：`桥接协议.md` 列出 `tps` / `memory_used` / `max_memory`，并注明
+3. **`GET_SERVER_INFO`**：`docs/mc插件开发文档.md` 列出 `tps` / `memory_used` / `max_memory`，并注明
    「仅约定新版 WindmoonBridge 的回帧」；3.0.1 jar 只回 7 个字段，不含这三项。基线按 jar
    实际写，不把协议文档里的新字段倒填给 3.0.1。
    **恢复后升级（2026-12-03，版本号未升）**：经用户确认，已在 `BridgeActions.serverInfo()`

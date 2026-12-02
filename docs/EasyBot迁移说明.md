@@ -1,6 +1,8 @@
-# 从 EasyBot 导入 Windmoon Panel
+# 从 EasyBot 导入 Windmoon Panel 数据
 
-实现位于 `core/mc/migrate.py`，页面入口是「系统设置 → 通用设置 → 从 EasyBot 导入数据」。面板库为 `data/mc/mc_core.db`。
+> 本文原为 `windmoon_panel/core/mc/迁移说明.md`，2026-12-03 移入 `docs/`。
+> 实现位于 `windmoon_panel/core/mc/migrate.py`，页面入口是「系统设置 → 通用设置 →
+> 从 EasyBot 导入数据」，面板库为 `windmoon_panel/data/mc/mc_core.db`。
 
 ## 准备源数据
 

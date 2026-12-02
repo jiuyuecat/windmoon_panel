@@ -369,7 +369,7 @@ class BridgeServer:
         session.plugin_version = str(frame.get("plugin_version") or "")
         session.identified = True
         # 握手里的 capabilities / server_description 收下但不存 —— 页面上没有
-        # 消费方（见 桥接协议.md 对 Identify 帧的说明）。
+        # 消费方（见 docs/mc插件开发文档.md 对 Identify 帧的说明）。
         self._sessions[sid] = session
         self._by_conn[ws] = session
 

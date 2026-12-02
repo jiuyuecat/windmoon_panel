@@ -1,11 +1,99 @@
-# MC 桥接协议（面板 ↔ WindmoonBridge）
+# MC 插件开发文档（WindmoonBridge）
 
-> 这份文档是给**以后改 Java 插件的人**看的（也就是未来的自己）。协议的两端实现是
-> `WindmoonBridge/src/main/java/org/windmoon/BridgeProtocol.java`（Java 侧）
-> 和 `windmoon_panel/core/mc/protocol.py`（面板侧）。
-> **改任何一边都要同步另一边** —— 字段名对不上不会报错，只会表现为「面板收不到事件」。
+> 面向要改 **WindmoonBridge**（Minecraft 服务器上的 Java 插件）的人。
+> 协议两端实现：`WindmoonBridge/src/main/java/org/windmoon/BridgeProtocol.java`（Java 侧）
+> 与 `windmoon_panel/core/mc/protocol.py`（面板侧）。**改任何一边都要同步另一边** ——
+> 字段名对不上不会报错，只会表现为「面板收不到事件」。
+>
+> 本文件合并了原 `windmoon_panel/core/mc/桥接协议.md`，并补充工程、配置与类结构。
 
-## 一、这条链路长什么样
+## 目录
+
+1. [工程与构建](#一工程与构建)
+2. [配置项](#二配置项)
+3. [类结构与职责](#三类结构与职责)
+4. [桥接协议](#四桥接协议)
+5. [开发约定](#五开发约定)
+6. [改协议检查清单](#六改协议检查清单)
+7. [已知行为差异](#七已知行为差异)
+
+---
+
+## 一、工程与构建
+
+```
+WindmoonBridge/
+├── build.gradle
+├── settings.gradle
+├── gradle.properties          # 版本号唯一来源：version=3.0.1
+├── gradlew / gradlew.bat
+├── gradle/wrapper/            # Gradle 9.7.1
+└── src/main/
+    ├── java/org/windmoon/     # 14 个类
+    └── resources/
+        ├── plugin.yml         # version: '${version}'，构建期替换
+        └── config.yml         # 默认配置
+```
+
+- 目标 Java 21；`compileOnly io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT`。
+- 只依赖 Paper API 与 JDK，**没有第三方库**，不需要 shadow/shade。
+- `plugin.yml` 的 `version: '${version}'` 由 `processResources` 用 `gradle.properties` 的
+  `version` 替换；产物名 `WindmoonBridge-<版本>.jar`。
+- 构建：
+
+```bash
+cd WindmoonBridge
+./gradlew clean build -x test --offline
+# 产物：build/libs/WindmoonBridge-<版本>.jar
+unzip -p build/libs/WindmoonBridge-3.0.1.jar plugin.yml | grep version
+```
+
+- `plugin.yml` 关键项：`main: org.windmoon.WindmoonBridge`、`api-version: '1.21'`、
+  `folia-supported: true`、`load: POSTWORLD`、`/wm` 命令、权限 `windmoonticket.use` /
+  `windmoonticket.admin`。**权限名是对外的，线上已经配好，别改。**
+
+## 二、配置项
+
+`config.yml` 的全部键（括号内为默认值；默认值以 jar 内文件为准）：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `bridge.enabled` | `true` | 双向桥开关。关掉后完全不连面板 |
+| `bridge.url` | `ws://127.0.0.1:24770/mc/bridge` | 面板 MC 桥完整地址 |
+| `bridge.key` | `""` | 面板「MC 服务器」页生成的密钥 |
+| `bridge.timeout_seconds` | `5` | 单次请求超时（秒，绑定拦截取 `max(3, 该值)`） |
+| `report.enabled` | `true` | 定时状态上报开关 |
+| `report.interval_seconds` | `30` | 上报间隔（最小 10） |
+| `report.plugin_list` | `true` | 插件清单上报开关 |
+| `report.plugin_list_seconds` | `1800` | 清单上报间隔（最小 60） |
+| `bind.fail_closed` | `false` | 面板连不上/超时时是否拦下玩家 |
+| `feedback.enabled` | `true` | 是否允许 `/wm feedback` |
+
+配置升级由 `ConfigUpdater.apply(plugin)` 在 `onEnable` 的 `saveDefaultConfig()` 之后执行：
+**只增不改**（补内置 `config.yml` 有、现有文件缺的叶子键），写盘前备份 `config.yml.bak`。
+
+## 三、类结构与职责
+
+| 类 | 职责 |
+|---|---|
+| `WindmoonBridge` | 插件主类：`onEnable` / `onDisable`，装配 client、listener、命令与上报任务；进服拦截、绑定成功/解绑/进服后的业务入口；`restartBridge` / `/wm reload` 的重连入口 |
+| `BridgeClient` | WebSocket 客户端：连接、握手（Hello → Identify → IdentifySuccess）、心跳、退避重连、请求/回调表、发送帧 |
+| `BridgeListener` | 事件监听：`AsyncPlayerPreLoginEvent` 进服拦截、聊天/死亡/进退同步、`/wm` 命令与 tab 补全的注册 |
+| `BridgeActions` | 下行 `exec_op` 的处理：`RUN_COMMAND`、`GET_SERVER_INFO`、`PLAYER_LIST`、`PLACEHOLDER_API_QUERY`、`SEND_TO_CHAT`、`SEND_TO_PLAYER`、`KICK_PLAYER`、绑定相关通知 |
+| `StatusPayload` | 状态帧构造：在线人数、TPS、MSPT、CPU、内存、磁盘、启动时长、ping、硬件档案、CPU 温度（Linux sysfs / Windows PowerShell 两路回退） |
+| `BridgeProtocol` | opcode（`OP_HELLO` 等 0~5）与全部 `exec_op` 常量、`DATA_RECORD` type 常量 |
+| `BridgeEndpoint` | `bridge.url` 解析：补 `ws://`、http/https 映射、缺路径补 `/mc/bridge`、端口与 authority 归一 |
+| `Json` | 自写 JSON 编解码（`encode` / `decodeObject`），不依赖 Gson 等外部库；int 范围返回 `Integer`，超出返回 `Long` |
+| `LegacyText` | 唯一的颜色解析入口：`&0-&f` / `&k-&r` → `§`，再反序列化为组件 |
+| `ConfigUpdater` | 配置增量升级：只补缺失键、不覆盖已有值、写盘前备份 |
+| `FeedbackCommand` | `/wm feedback`、`/wm bind`、`/wm test`、`/wm reload` 的命令实现 |
+| `FeedbackTabCompleter` | `/wm feedback` 的 tab 补全（服务器名候选来自面板下发） |
+| `PlayerActivity` | 玩家活跃采样：AFK 判定与进退服时的活跃统计 |
+| `Schedulers` | Paper / Folia 调度器封装：异步、全局区域、玩家实体调度统一入口 |
+
+## 四、桥接协议
+
+### 4.1 这条链路长什么样
 
 ```
   Minecraft 服务器                          Windmoon Panel
@@ -26,17 +114,17 @@
 - 因此 MC 服务器上的 WindmoonBridge **必须是 2.1.0 或更高**：低于 2.1 的版本只会走 HTTP
   上报，而面板已经不收 —— 表现是**根本连不上**，状态、在线人数、工单全都不会有。
 
-## 二、为什么照抄 EasyBot 的 `easybot-bridge`
+### 4.2 为什么照抄 EasyBot 的 `easybot-bridge`
 
 协议沿用 EasyBot 的桥协议（Apache-2.0），没有自研。理由：
 
 1. MC 侧将来想换别的实现（别的语言、别的插件）时，照抄 EasyBot 的 SDK 就能接上；
 2. 我们的 Java 端少写一套序列化/握手/心跳；
-3. 出问题时可以**直接拿 EasyBot 的 Java 源码比对**（`tmp_gh/easybot-bridge` 那份）。
+3. 出问题时可以**直接拿 EasyBot 的 Java 源码比对**。
 
 所以字段名一律照抄（`exec_op` / `player_name` / `callback_id` …），**不做「美化」**。
 
-## 三、帧类型（顶层 `op` 整数）
+### 4.3 帧类型（顶层 `op` 整数）
 
 | op | 名字 | 方向 | 说明 |
 |---|---|---|---|
@@ -74,7 +162,7 @@
 | `NOT_READY` | 面板还没准备好 |
 | `UNKNOWN_OP` | 面板不认识这个 `exec_op` |
 
-## 四、面板 → 插件（下行 `exec_op`）
+### 4.4 面板 → 插件（下行 `exec_op`）
 
 下表按当前 WindmoonBridge 源码列出；实时指标查询要求部署包含该字段的新插件，不回退旧回帧。
 插件没接的动作发过去会收到 `UNSUPPORTED`。
@@ -82,7 +170,7 @@
 | `exec_op` | 字段 | 回什么 | 实现了 |
 |---|---|---|---|
 | `RUN_COMMAND` | `command`、`player_name`（PAPI 变量上下文，不是执行身份）、`enable_papi`、`as_player`（要把命令真的以该玩家身份跑时才传） | `{success, result}` —— `result` 是命令回显。命令一律以控制台身份执行（`createCommandSender` 捕获输出，EasyBot 同款）；`as_player=true` 时回显进玩家聊天栏，拿不到，只回一句说明 | ✅ |
-| `GET_SERVER_INFO` | — | `{success, name, version, bukkit_version, online, max, tps, memory_used, max_memory, papi, plugin_version}`；`online/max` 为当前人数/人数上限，`tps` 为最近 1 分钟 TPS（不支持或读数无效时明确为 `null`），`memory_used/max_memory` 为当前已用堆/堆上限（MB，按 1024² 字节换算）。每次请求实时读取轻量指标，不采温度、磁盘或档案；仅约定新版 WindmoonBridge 的回帧 | ✅ |
+| `GET_SERVER_INFO` | — | `{success, name, version, bukkit_version, online, max, tps, memory_used, max_memory, papi, plugin_version}`；`online/max` 为当前人数/人数上限，`tps` 为最近 1 分钟 TPS（不支持或读数无效时明确为 `null`），`memory_used/max_memory` 为当前已用堆/堆上限（MB，按 1024² 字节换算）。每次请求实时读取轻量指标，不采温度、磁盘或档案 | ✅ |
 | `PLAYER_LIST` | — | **`{success, list:[{player_name, player_uuid}]}`** | ✅ |
 | `PLACEHOLDER_API_QUERY` | `query_text`、`player_name` | `{success, text}` | ✅ |
 | `SEND_TO_CHAT` | `text` | 广播到服务器聊天栏（不是玩家发言） | ✅ |
@@ -100,7 +188,7 @@
 > `reply()` 会把 data 平铺进回帧（`out.putAll(data)`）。面板侧 `player_list()`
 > 读的就是顶层 `list`。改 Java 那边时别顺手包一层。
 
-## 五、插件 → 面板（上行 `exec_op`）
+### 4.5 插件 → 面板（上行 `exec_op`）
 
 | `exec_op` | 字段 | 面板回什么 | 插件在发 |
 |---|---|---|---|
@@ -133,7 +221,7 @@
 | 4 | 死亡 |
 | 5 | 成就 |
 
-## 六、心跳与掉线
+### 4.6 心跳与掉线
 
 - `Hello` 里的 `interval` 是「**多久没动静算掉线**」（桥设置里的 `heartbeat_timeout`，
   默认 180 秒），**不是**「多久发一次」。EasyBot 的客户端拿它减 10 秒作为自己的发送
@@ -146,13 +234,13 @@
 - 插件侧退避重连；面板侧同一台服务器重复连（比如它自己重连、或两台机器填了同一个密钥）
   会**顶掉旧连接**，免得旧连接一直占着导致「明明在线却发不出命令」。
 
-## 七、鉴权
+### 4.7 鉴权
 
 - 密钥就是面板「MC 服务器」页生成的那把（存在面板的库里，页面/接口都按服务器 id 取），每台服务器一把。
 - 泄露只影响一台，随时可以在页面上重新生成（旧密钥立刻失效）。
 - **这条链路上没有面板登录态** —— 它是机器对机器的连接，鉴权只有密钥。
 
-## 七之二、一个地址，就是桥地址
+### 4.8 一个地址，就是桥地址
 
 插件侧现在只有**一个**地址要填，而且是完整的 ws 地址：
 
@@ -176,15 +264,54 @@ bridge:
 > 早先插件侧是「网页地址 + 桥端口」两项拼出桥地址，那个设计已经合并掉了 ——
 > 现在只有 `bridge.url` 一项，填错端口的表现从「状态有、命令没有」变成了「什么都连不上」。
 
-## 八、改协议时的检查清单
+## 五、开发约定
 
-1. **两边一起改**：`BridgeProtocol.java` ↔ `core/mc/protocol.py`。字段名拼错不会报错。
-2. 跑一遍线格式测试：`bash tmp/build_wiretest.sh`（先 `javac` 编 `tmp/WireTest.java`
-   到 `tmp/wiretest-classes`，再跑 `tmp/wire_driver.py` —— 它起真的 BridgeServer，
-   拉真的 Java 客户端连上来，跑握手 → 心跳 → 状态上报 → 玩家进服落库 → 工单提交 →
-   命令下发 → 回调）。Java 侧那份还顺带断言了**单地址解析**（`BridgeEndpoint.of(url)`，
-   从配置里那个完整的 ws 地址拆出主机 / 端口 / 路径），地址填错就是在这里被拦下的。
-3. 没有真 MC 服务器时用 `core/mc/tools/mc_fake_client.py`（模拟插件行为）。
-   它连**真面板**的桥，能验证面板侧改动。
+- **调度器 / Folia**：统一走 `Schedulers`，内部使用 Paper 的 `AsyncScheduler` /
+  `GlobalRegionScheduler` / `Entity#getScheduler()`，这套 API 兼容 Folia；不要再写
+  Bukkit 的旧调度器。Folia 上没有全局 TPS/MSPT，取不到时返回 `-1` 且不写进状态帧。
+- **PAPI**：只反射 `PlaceholderAPI.setPlaceholders(OfflinePlayer, String)`；在线玩家直接传
+  `Player`，离线用 `Bukkit.getOfflinePlayerIfCached(name)`，缓存未命中可能为 null，调用处要兜底。
+- **颜色**：所有发给玩家的文本必须走 `LegacyText`，不要在别处手写颜色替换。
+- **远程命令身份**：默认用 `Bukkit.createCommandSender(...)` 合成控制台级 sender（`isOp=true`，
+  不是 Player）来捕获输出；**不要用 `getConsoleSender()`**，那样输出只进日志。
+  `as_player=true` 且玩家在线时临时 op 后以玩家身份执行，回显只进玩家聊天栏。
+- **绑定拦截**：在 `AsyncPlayerPreLoginEvent` 里阻塞等面板回帧；等不到时按
+  `bind.fail_closed` 处理。进服阶段只能拦一次，别指望 `PlayerJoinEvent` 还能踢。
+- **进退服帧的 world**：`player` 子字典里的 `world` 必须在同步段取好再交给异步发送，
+  不能在异步任务里调 `getWorld()`。
+- **状态帧字段**：值为 `-1` 或读取失败时**不写入帧**（不是发 -1），面板据此区分「没这个指标」。
+- **配置升级**：`ConfigUpdater.apply(plugin)` 在 `saveDefaultConfig()` 之后跑，只增不改，
+  写盘前备份 `config.yml.bak`。
+- **线程安全**：`BridgeClient` 的 `ready` / `ws` / 待回调表用 volatile / 并发容器；
+  异步任务里取 `plugin.bridge()` 可能为 null，先判空。
+
+## 六、改协议检查清单
+
+1. **两边一起改**：`BridgeProtocol.java` ↔ `core/mc/protocol.py`。字段名拼错不会报错，
+   只会表现为「面板收不到事件」。
+2. 面板侧：用 `core/mc/tools/mc_fake_client.py` 连**真面板**的桥，验证握手、状态帧、
+   事件上报与下行命令（模拟 Java 插件行为）。
+3. Java 侧：起真面板 + 真插件联调，或用历史线格式测试脚本（原 `tmp/WireTest.java` +
+   `tmp/wire_driver.py` 未随仓库保留；需要时按同样思路重建：起真的 `BridgeServer`，
+   让真的 Java 客户端连上来，跑握手 → 心跳 → 状态上报 → 玩家进服落库 → 工单提交 →
+   命令下发 → 回调）。
 4. 模板里用的两个宿主接口（`/template/api/<id>/servers`、`/players`）的数据来源就是
    `PLAYER_LIST` 这条命令 —— 改它的回帧形状会影响「在线玩家列表」那张图。
+5. 改完在真实 MC 服务端加载一次：日志无报错、`onEnable` 完成、面板出现
+   「服务器『X』已接入 MC 桥」。
+
+## 七、已知行为差异
+
+以下是恢复后的 3.0.1 源码里**原样保留**的问题，改代码时留意：
+
+1. **`BAD_TOKEN` 不会停止重连**：`BridgeClient.markRejected()` 存在但全代码无调用点。
+   面板因密钥错误回 `CallBack(error=BAD_TOKEN)` 再断线时，`onClose` 看到的 `rejected`
+   仍为 false，会按退避无限重连。协议文档要求区分「明确拒绝」和「网络断了」。
+2. **断线时在途请求被判成功**：`failAllPending()` 用 `Map.of("_failed", reason)` 完成
+   future，而 `call()` 的判定是「没有 `success=false` 且没有 `error` 即成功」，`_failed`
+   帧两条都不满足，会被判 `ok=true`。影响：断线瞬间的在途登录校验可能被当成「放行」，
+   `bind.fail_closed=true` 时也不拦。
+3. **跨平台绑定提示仍是旧文案**：`CROSS_BIND_NOTIFY` 提示 `/easybot confirm <code>`，
+   与当前 `/wm bind <验证码>` 流程不一致。
+4. **`GET_SERVER_INFO` 已补字段**（2026-12-03，版本号未升）：原 3.0.1 只回 7 个字段，
+   已补 `tps` / `memory_used` / `max_memory`，面板实时指标可正常解析。

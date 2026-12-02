@@ -2,7 +2,7 @@
 
 ZIP 只读取 EasyBot.db 及其同级 dp/ 支持配置；源库应先关闭 EasyBot 并完成
 WAL checkpoint 再复制。历史固定导入 Type IN (0,2,4)，通过独立来源表幂等，
-不约束 player_record 内容，也不删除旧重复记录。详见同目录《迁移说明.md》。
+不约束 player_record 内容，也不删除旧重复记录。详见 `docs/EasyBot迁移说明.md`。
 """
 
 import hashlib

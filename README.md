@@ -259,8 +259,8 @@ python update.py . --migrate-only       # 只跑迁移
 - `docs/图片模板开发文档.md` —— 图片模板包格式与宿主接口
 - `docs/1_面板更新日志/`、`docs/2_面板插件更新日志/`、`docs/3_mc插件更新日志/` —— 版本历史
 
-`windmoon_panel/core/mc/` 下还有几份给维护者看的说明：
+`core/mc/` 的逐文件职责与数据位置已并入 `docs/面板开发文档.md` 第 2 节；
+其余维护者文档也在 `docs/`：
 
-- `文件地图.md` —— MC 模块每个文件干什么、两层怎么划分
-- `桥接协议.md` —— 面板 ↔ WindmoonBridge 的完整协议（改任一端都要看）
-- `迁移说明.md` —— 从 EasyBot 导入数据的细节与数据范围
+- `docs/mc插件开发文档.md` —— WindmoonBridge 的工程、配置、类结构与完整桥接协议
+- `docs/EasyBot迁移说明.md` —— 从 EasyBot 导入数据的步骤与数据范围
