@@ -1,0 +1,12 @@
+# 临时工作目录：反编译产物、工具、测试环境、日志、备份，一律不入库
+tmp/
+
+# WindmoonBridge 构建产物与 Gradle 缓存
+WindmoonBridge/build/
+WindmoonBridge/.gradle/
+
+# Python / 编辑器 / 系统杂物
+__pycache__/
+*.pyc
+Thumbs.db
+.DS_Store

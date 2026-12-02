@@ -1,0 +1,23 @@
+{
+  "main": {
+    "name": "qq_like",
+    "main_file": "main",
+    "init_def": "init",
+    "main_def": "main",
+    "description": "赞我 —— .赞我 连点 100 个赞",
+    "use": true,
+    "load_level": 2,
+    "version": "1.0.2",
+    "author": "windmoon",
+    "priority": 100,
+    "dependencies": [],
+    "lazy": false
+  },
+  "group_control": {
+    "groups": [
+      123456789,
+      123456790
+    ],
+    "updated_at": "2026-09-15 00:17:33"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "id": "example_minimal_card",
+  "name": "最小示例卡片",
+  "description": "演示 manifest、渲染上下文、宿主 API 与相对路径资源的最小图片模板包",
+  "version": "1.0.0",
+  "author": [
+    "Windmoon"
+  ],
+  "tag": [
+    "示例"
+  ],
+  "icon": "icon.svg",
+  "dependencies": [],
+  "settings": {
+    "allow": true,
+    "path": "settings.html"
+  },
+  "template": [
+    {
+      "key": "player_card",
+      "name": "玩家卡片",
+      "path": "card.html",
+      "width": 480,
+      "settings": {
+        "allow": true,
+        "path": "settings.html"
+      }
+    }
+  ]
+}

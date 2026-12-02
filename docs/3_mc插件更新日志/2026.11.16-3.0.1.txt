@@ -1,0 +1,55 @@
+WindmoonBridge 3.0.1（2026-11-16）
+1. 说明：本文件依据 3.0.1 jar 反编译（tmp/decompile）与《桥接协议.md》重建，不是原始发布日志。
+2. 说明：日期取自 jar 文件时间 2026-11-16 18:35；面板 3.12.2 日志（2026-11-08）已引用 3.0.1，确切发布日期无原始记录。
+3. 本版相对 3.0.0 的确定变化：状态帧新增 cpu_temp（CPU 温度，摄氏度，保留 1 位小数；取不到时状态帧不写该字段）。
+4. 本版相对 3.0.0 的确定变化：进服 / 退服帧的 player 子字典新增 world（世界名，在同步段读取后随帧发送）。
+5. 构建：class 文件 Java 21（major 65）；plugin.yml api-version 1.21、load POSTWORLD、folia-supported true；主类 org.windmoon.WindmoonBridge，作者 jiuyuecat。
+6. 兼容范围：Paper 系服务端（Paper / Leaf / Folia）；代码使用 Paper 的 AsyncScheduler / GlobalRegionScheduler / 玩家实体调度器与 AsyncChatEvent，未包含 Spigot 兼容分支。
+7. 连接地址：bridge.url 支持 ws:// 与 wss://，http / https 自动映射为 ws / wss，缺 scheme 补 ws://，缺路径补 /mc/bridge。
+8. 握手：面板先发 Hello(op 0)；插件按 max(5, interval - 10) 秒发 HeartBeat(op 2)，再发 Identify(op 1，token / plugin_version / capabilities{papi,command,chat})；收到 IdentifySuccess(op 3) 后标记就绪。
+9. 就绪补发：握手成功后立即补发一次 SERVER_STATE_CHANGED 与 PLUGIN_LIST。
+10. 重连：断线按 3×2^n 秒退避，单次最长 60 秒；BridgeClient 的 rejected 标记在 3.0.1 里没有赋值调用点，收到 BAD_TOKEN 关闭后仍会重连。
+11. 下行动作已实现：RUN_COMMAND、GET_SERVER_INFO、PLAYER_LIST、PLACEHOLDER_API_QUERY、SEND_TO_CHAT、SEND_TO_PLAYER、KICK_PLAYER、BIND_SUCCESS_NOTIFY、UN_BIND_NOTIFY、CROSS_BIND_NOTIFY。
+12. 下行动作未实现：SYNC_SETTINGS_UPDATED、GET_PLAYER_SKIN（常量在 BridgeProtocol，BridgeActions 无分支，收到回 UNSUPPORTED）。
+13. 上行动作已发送：PLAYER_JOIN、SERVER_STATE_CHANGED、PLUGIN_LIST、SUBMIT_TICKET、DATA_RECORD、SYNC_MESSAGE、SYNC_DEATH_MESSAGE、SYNC_ENTER_EXIT_MESSAGE、CONFIRM_BIND、IS_AUTHENTICATED。
+14. 上行动作未发送：REPORT_PLAYER、QUERY_BIND_STATUS、START_BIND、GET_BIND_INFO（Java 侧没有发送点）。
+15. 状态帧固定字段：players（逗号串）、online、max、motd、core、version、profile、token（服务器密钥，随帧附带）。
+16. 状态帧可选字段：tps、mspt_avg、mspt_95、mspt_jitter、cpu、cpu_temp、ram_used、ram_max、disk_free、uptime、ping_min、ping_avg、ping_max。
+17. 可选字段规则：值为 -1 或读取失败时不写入帧；ram_used / disk_free / uptime 为负时不写，ram_max 不大于 0 时不写；无人在线时不写 ping 字段。
+18. profile 字段：os_name、jvm、java_version、user_name、plugin_version、max_memory、memory_used、memory_free、memory_total、cpu_name、cpu_count、cpu_use。
+19. TPS：取 Bukkit.getTPS() 第一项，保留 2 位小数；异常返回 -1 且不写 tps。
+20. MSPT：优先读 Bukkit.getServer().getTickTimes()（纳秒转毫秒，算均值 / P95 / 标准差），失败再取 getAverageTickTime()；都取不到按 -1 处理。
+21. CPU：优先反射 com.sun.management.OperatingSystemMXBean 的 getProcessCpuLoad / getCpuLoad；失败退回系统负载 / 核数；取不到返回 -1。
+22. 内存与磁盘：ram_used = (totalMemory - freeMemory) / 1048576，ram_max = maxMemory / 1048576，disk_free = 世界目录 getUsableSpace() / 1048576，uptime = JVM 运行秒数。
+23. 玩家延迟：遍历在线玩家 getPing()，给出 min / avg / max；无人在线或全部读取失败则不写。
+24. 插件清单：PLUGIN_LIST 帧带 plugins[{name,version,enabled}]、online 与 token；握手就绪时立即发一次，report.plugin_list=true 时另在启动后 10 秒首报、按 plugin_list_seconds 周期上报。
+25. CPU 温度（Linux）：读 /sys/class/thermal/thermal_zone*/temp 与 type，优先 x86_pkg_temp / cpu / coretemp，否则取所有可用 zone 的最大值；毫摄氏度换算摄氏度，有效范围 0～150。
+26. CPU 温度（Windows）：先查 Win32_PerfFormattedData_Counters_ThermalZoneInformation（HighPrecisionTemperature 或 Temperature×10，免管理员），失败再查 root/WMI 的 MSAcpi_ThermalZoneTemperature（需管理员）；开尔文×10 换算摄氏度。
+27. CPU 温度缓存：结果缓存 30 秒；两路都取不到返回 -1，状态帧不写 cpu_temp；PowerShell 子进程带 2 秒看门狗。
+28. 绑定拦截：AsyncPlayerPreLoginEvent(MONITOR) 发 PLAYER_JOIN（带 callback_id），同步等待 max(3, bridge.timeout_seconds) 秒；kick=true 时按 kick_message 拒绝登录，空文案用默认提示。
+29. 绑定兜底：面板未连上 / 超时 / 回帧失败时按 bind.fail_closed 处理——false（默认）放行并记入 ungated（10 分钟），进服后再补问一次；true 以「服务器暂时无法校验账号」拦下。
+30. 绑定通知：BIND_SUCCESS_NOTIFY 给玩家发绑定成功并全服广播；UN_BIND_NOTIFY 带非空 kick_message 时踢人；CROSS_BIND_NOTIFY 提示玩家输入验证码（当前文案仍是 /easybot confirm <code>）。
+31. 远程命令：RUN_COMMAND 默认用 Bukkit.createCommandSender 合成控制台级 sender 执行并捕获回显；as_player=true 且玩家在线时临时 op 后以玩家身份执行，回显只进玩家聊天栏；玩家不在线时退回控制台身份并附说明。
+32. 远程命令细节：命令前导 / 会去掉；player_name 只作 PAPI 解析上下文；enable_papi=true 时解析变量；未知命令回 success=false / UNKNOWN_COMMAND；执行超时 10 秒回 TIMEOUT。
+33. PAPI：只反射 me.clip.placeholderapi.PlaceholderAPI.setPlaceholders(OfflinePlayer, String)；在线传 Player，离线用 Bukkit.getOfflinePlayerIfCached(name)，没有玩家名传 null（只解析全局变量）；未装 PAPI 时 PLACEHOLDER_API_QUERY 回 NO_PAPI。
+34. 玩家列表：PLAYER_LIST 回帧把 list[{player_name,player_uuid}] 放在顶层（reply() 把 data 平铺进回帧）。
+35. 服务器信息：GET_SERVER_INFO 回 name、version、bukkit_version、online、max、papi、plugin_version；原 3.0.1 不含 tps / memory_used / max_memory（恢复后已补，见第 53 条）。
+36. 聊天同步：SYNC_MESSAGE 带 player{player_name,player_uuid,ip,player_name_raw}、message、use_command=false；聊天不另发 DATA_RECORD。
+37. 死亡同步：SYNC_DEATH_MESSAGE 带 player、raw（纯文本死亡消息）、killer。
+38. 进退服同步：SYNC_ENTER_EXIT_MESSAGE 带 player、is_enter、time；退服再带 afk、ping_min / ping_avg / ping_max。
+39. 进退服 player 子字典：player_name、player_uuid、ip、join_address、first_played、world、ping（world 在同步段取，供异步发送）。
+40. 数据记录：DATA_RECORD 进服 type=0（data=进入服务器）、退服 type=1（data=退出服务器）、死亡 type=4（data=死亡消息），各条另带 token；成就 type=5 常量存在但无发送点。
+41. 工单：/wm feedback <ID/QQ> <服务器名> <问题描述> 发 SUBMIT_TICKET（player、server、issue、reporter、time），带 callback_id，面板回 message 显示给玩家；feedback.enabled=false 时提示工单已关闭；tab 补全第 3 参数用面板下发的服务器清单。
+42. 绑定命令：/wm bind <验证码> 发 CONFIRM_BIND（player_name、player_uuid、code），回帧 message 显示给玩家。
+43. 管理命令：/wm test 检查桥状态并发一次 IS_AUTHENTICATED 往返（显示毫秒）；/wm reload 重载配置、重启状态与清单上报、重连桥。
+44. 权限：windmoonticket.use（默认 true）控制 /wm feedback；windmoonticket.admin（默认 op）控制 /wm test 与 /wm reload。
+45. 配置 bridge：enabled 默认 true、url 默认 ws://127.0.0.1:24770/mc/bridge、key 默认空、timeout_seconds 默认 5。
+46. 配置 report：enabled 默认 true、interval_seconds 默认 30（最小 10）、plugin_list 默认 true、plugin_list_seconds 默认 1800（最小 60）。
+47. 配置 bind：fail_closed 默认 false。
+48. 配置 feedback：enabled 默认 true。
+49. 配置升级：onEnable 先 saveDefaultConfig，再 ConfigUpdater.apply——只补内置 config.yml 有、现有文件缺的叶子键（含注释），不覆盖已有值；有新增时备份 config.yml.bak 后写盘。
+50. 颜色：LegacyText 统一把 &0-&f / &k-&r 转 §，再按 legacySection 反序列化；所有发给玩家的文本走它。
+51. JSON：使用自写 Json 编解码，不依赖 Gson 等外部库。
+52. Folia 补充：TPS / MSPT 没有全局值，取不到时按上述规则返回 -1 且不写入状态帧。
+
+53. 恢复后升级（2026-12-03，版本号未升）：GET_SERVER_INFO 补 tps / memory_used / max_memory 三个字段（tps 取最近 1 分钟，取不到给 null；内存按 1024² 换算 MB）。原因是面板 protocol.py 的 server_info_readings 要求五项齐全，原 3.0.1 缺这三项会让 MC 服务器页实时指标整份判不可用。

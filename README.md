@@ -8,6 +8,9 @@ MC 服务器上装一个轻量 Java 插件（WindmoonBridge）就能双向通信
 > （图片模板、数据管理、绑定、群服互通、自定义命令、退群事件、群名片）
 > 都搬进了面板，**不需要再同时跑 EasyBot**，并提供一键导入旧数据。
 
+仓库结构：`windmoon_panel/`（面板本体）、`WindmoonBridge/`（Minecraft Java 桥）、
+`docs/`（开发文档与更新日志归档）。
+
 ---
 
 ## 功能一览
@@ -52,6 +55,7 @@ MC 服务器上装一个轻量 Java 插件（WindmoonBridge）就能双向通信
 ### 启动
 
 ```bash
+cd windmoon_panel
 python main.py
 ```
 
@@ -81,9 +85,10 @@ python main.py
 
 ## MC 服务器端：WindmoonBridge
 
-面板和 MC 服务器之间靠一个 Java 插件通信，代码在**独立仓库** `WindmoonBridge`。
+面板和 MC 服务器之间靠一个 Java 插件通信，代码在本仓库的 `WindmoonBridge/` 子目录
+（独立 Gradle 工程，构建产物 `build/libs/WindmoonBridge-<版本>.jar`）。
 
-- 支持 **Paper / Spigot / Leaf / Folia**（Folia 上 TPS 显示为 `–`，架构上没有全局 TPS 概念）
+- 支持 **Paper / Leaf / Folia**（Paper 系 API；Folia 上 TPS 显示为 `–`，架构上没有全局 TPS 概念）
 - 双向 WebSocket，一个地址就够：
 
 ```yaml
@@ -100,6 +105,9 @@ bridge:
 ---
 
 ## 目录结构
+
+仓库根是 `WindmoonPanel/`：面板本体在 `windmoon_panel/` 子目录，Java 桥在
+`WindmoonBridge/`，文档与更新日志在 `docs/`。
 
 ```
 windmoon_panel/
@@ -150,7 +158,7 @@ windmoon_panel/
 │       ├── web/         # 页面（Python 字符串，不是 Jinja）
 │       └── templates/   # 内置图片模板包
 │
-├── plugins/             # 插件目录（不进 git，靠面板上传管理）
+├── plugins/             # 插件源码（进 git；data/ 与真实 config.json 不入库）
 ├── update/migrations/   # 版本迁移脚本
 ├── data/                # 运行时数据（不进 git）
 │   ├── auth.yaml        # 账号表
@@ -193,14 +201,17 @@ Flask 跑在 gevent 上处理网页请求，MC 桥和 QQ 连接跑在独立的 a
 ```
 
 插件通过 `CoreAPI` 注册网页、AJAX 页面、侧边栏、事件监听器。完整文档见
-仓库外的 `插件开发文档.md`（作者本地维护）。
+`docs/插件开发文档.md`，最小示例见 `docs/面板插件模板示例/hello_windmoon/`。
 
-**插件目录不进 git**：插件是「每台机器自己的东西」，用面板的「插件管理 → 上传」
-分发 zip，面板会处理版本判断、迁移和备份回滚。
+**插件源码随仓库提交**：`plugins/*/data/`、答题记录与真实 `config.json` 不入库，
+仓库里提交的是脱敏模板 `config.example.json`；新环境把它复制成 `config.json`
+再按需改。面板的「插件管理 → 上传」仍可用于分发 zip 与版本回滚。
 
 ---
 
 ## 数据与备份
+
+以下路径相对面板目录 `windmoon_panel/`。
 
 | 路径 | 内容 | 是否进 git |
 |---|---|---|
@@ -220,6 +231,7 @@ Flask 跑在 gevent 上处理网页请求，MC 桥和 QQ 连接跑在独立的 a
 ## 更新
 
 ```bash
+cd windmoon_panel
 python update.py .                      # 从 Gitea 拉取并同步
 python update.py . --no-migrate         # 只同步文件，不跑迁移
 python update.py . --migrate-only       # 只跑迁移
@@ -240,7 +252,14 @@ python update.py . --migrate-only       # 只跑迁移
 
 ## 相关文档
 
-仓库内 `core/mc/` 下有几份给维护者看的说明：
+`docs/` 是文档与更新日志的归档：
+
+- `docs/面板开发文档.md` —— 面板架构、自举、事件总线、页面、权限、更新日志规范
+- `docs/插件开发文档.md` —— 插件作者的自包含文档
+- `docs/图片模板开发文档.md` —— 图片模板包格式与宿主接口
+- `docs/1_面板更新日志/`、`docs/2_面板插件更新日志/`、`docs/3_mc插件更新日志/` —— 版本历史
+
+`windmoon_panel/core/mc/` 下还有几份给维护者看的说明：
 
 - `文件地图.md` —— MC 模块每个文件干什么、两层怎么划分
 - `桥接协议.md` —— 面板 ↔ WindmoonBridge 的完整协议（改任一端都要看）

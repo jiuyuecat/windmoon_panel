@@ -1,0 +1,31 @@
+{
+  "main": {
+    "name": "qqbot",
+    "main_file": "main",
+    "init_def": "init",
+    "main_def": "main",
+    "description": "全能QQbot插件",
+    "use": true,
+    "version": "1.0.10"
+  },
+  "qqbot": {
+    "bottle": {
+      "throw_cooldown": 180,
+      "pick_cooldown": 300,
+      "my_bottles_cooldown": 30,
+      "quotes_cooldown": 30,
+      "delete_cooldown": 10,
+      "max_bottles": 500,
+      "pick_times": 5,
+      "char_limit": 100,
+      "pick_limit": 10,
+      "throw_limit": 5
+    }
+  },
+  "group_control": {
+    "groups": [
+      123456789
+    ],
+    "updated_at": "2026-09-17 22:12:17"
+  }
+}

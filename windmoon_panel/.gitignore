@@ -57,8 +57,12 @@ tools/private_key.pem
 # 加这条是防止以后误把 更新日志/ 目录加回来；历史 commit 里的旧日志不受影响。
 更新日志/
 
-# 插件整个目录不进仓库：插件是「每台机器自己的东西」，版本由面板的上传功能管
-# （版本判断、迁移、备份回滚见 core/plugin_update.py）。面板更新也永不碰它，
-# 见 update.py 的 NO_DELETE_PATTERNS。
-# 要备份/分发插件请用面板上传的 zip，别指望 git。
-plugins/
+# 插件源码随面板一起进仓库（2026-12-03 起）：插件本身纳入版本管理。
+# 运行时数据、缓存、答题记录等「每台机器自己的东西」仍然排除；
+# 插件更新日志统一归档在 docs/2_面板插件更新日志/，插件目录内不再保留 更新日志/。
+# 面板更新永不碰插件目录，见 update.py 的 NO_DELETE_PATTERNS。
+plugins/*/data/
+plugins/*/答题记录.xlsx
+# 真实 config.json 含本机群号/QQ 号，不入库；仓库只放脱敏模板 config.example.json。
+# 新机器克隆后把 config.example.json 复制成 config.json 再按需改。
+plugins/*/config.json

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>玩家卡片</title>
+  <!-- 资源一律用相对路径：宿主按 /template/proxy/<包id>/card.html 打开页面 -->
+  <link rel="stylesheet" href="./card.css">
+</head>
+<body>
+  <div class="card">
+    <div class="card-head">
+      <span class="moon">🌙</span>
+      <span class="title">玩家信息</span>
+      <span id="badge" class="badge">加载中</span>
+    </div>
+
+    <div class="row">
+      <span class="label">玩家</span>
+      <span id="player" class="value">—</span>
+    </div>
+    <div class="row">
+      <span class="label">服务器</span>
+      <span id="server" class="value">—</span>
+    </div>
+    <div class="row">
+      <span class="label">PAPI</span>
+      <span id="papi" class="value mono">—</span>
+    </div>
+
+    <div class="foot">Windmoon Panel · 示例模板</div>
+  </div>
+
+  <!-- 页面逻辑：取上下文、读配置、解析 PAPI、上报尺寸 -->
+  <script src="./card.js"></script>
+</body>
+</html>

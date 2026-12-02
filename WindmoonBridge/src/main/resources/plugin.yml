@@ -1,0 +1,25 @@
+name: WindmoonBridge
+version: '${version}'
+main: org.windmoon.WindmoonBridge
+api-version: '1.21'
+# Folia / Luminol 要求显式声明才加载
+folia-supported: true
+load: POSTWORLD
+authors: [jiuyuecat]
+description: 风月小镇服务器与风月面板的连接桥
+
+commands:
+  wm:
+    description: 风月工单系统
+    usage: /wm feedback <ID/QQ> <服务器名> <问题描述>
+    permission: windmoonticket.use
+    permission-message: §c你没有权限使用此命令!
+
+permissions:
+  # 权限名是对外的，线上已经配好，别改
+  windmoonticket.use:
+    description: 允许用 /wm feedback 提交工单
+    default: true
+  windmoonticket.admin:
+    description: 允许用 /wm test 和 /wm reload
+    default: op
