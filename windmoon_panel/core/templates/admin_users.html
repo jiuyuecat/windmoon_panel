@@ -1,0 +1,618 @@
+<div class="page-head">
+  <div>
+    <h1>用户与邀请码</h1>
+    <p>管理后台账号与注册邀请码</p>
+  </div>
+</div>
+
+<!-- ===== 用户 ===== -->
+<div class="card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-users"></use></svg>
+    <div><h3>注册用户</h3><p id="user-count">加载中…</p></div>
+  </div>
+  <div class="card-body tight">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>用户名</th><th>角色</th><th>插件权限</th><th>系统权限</th><th>注册时间</th><th class="right">操作</th>
+        </tr>
+      </thead>
+      <tbody id="user-body">
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ===== 邀请码 ===== -->
+<div class="card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-ticket"></use></svg>
+    <div><h3>邀请码</h3><p id="invite-count">加载中…</p></div>
+    <div class="actions">
+      <select class="select select--sm" id="invite-uses" style="width:auto">
+        <option value="1">一次性</option>
+        <option value="5">可用 5 次</option>
+        <option value="10">可用 10 次</option>
+        <option value="">无限次</option>
+      </select>
+      <select class="select select--sm" id="invite-expire" style="width:auto">
+        <option value="1">1 天后过期</option>
+        <option value="7" selected>7 天后过期</option>
+        <option value="30">30 天后过期</option>
+        <option value="">永不过期</option>
+      </select>
+      <input class="input input--sm" id="invite-note" placeholder="备注（可选）" style="width:140px">
+      <button class="btn btn--sm btn--primary" id="invite-create" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-plus"></use></svg>生成
+      </button>
+    </div>
+  </div>
+  <div class="card-body tight">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>邀请码</th><th>备注</th><th>使用</th><th>过期时间</th>
+          <th>状态</th><th class="right">操作</th>
+        </tr>
+      </thead>
+      <tbody id="invite-body">
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+        <tr><td colspan="6"><div class="sk-tr"><div class="sk" style="flex:1.4"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div><div class="sk" style="flex:1"></div></div></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ==================== 用户 ==================== */
+
+  // 可分配的插件清单（/api/admin/users 一起返回）+ 用户名 -> 用户对象。
+  // 两者都在列表重绘后还要用，所以放在渲染函数外面。
+  var catalog = [];
+  var systemCatalog = [];             // 系统页面树：分组 → 页面/子页
+  var usersCache = {};
+
+  function labelOf(name) {
+    for (var i = 0; i < catalog.length; i++) {
+      if (catalog[i].name === name) return catalog[i].label;
+    }
+    return name;                       // 插件被卸载了就退化成标识符
+  }
+
+  /** 系统页面 key → 显示名（分类节点和子页都查）。查不到退化成 key。 */
+  function pageLabelOf(key) {
+    for (var i = 0; i < systemCatalog.length; i++) {
+      var items = systemCatalog[i].items || [];
+      for (var j = 0; j < items.length; j++) {
+        if (items[j].key === key) return items[j].label;
+        var kids = items[j].children || [];
+        for (var k = 0; k < kids.length; k++) {
+          if (kids[k].key === key) return kids[k].label;
+        }
+      }
+    }
+    return key;
+  }
+
+  /** 插件权限单元格：管理员是「全部」，普通用户列出来（太多就截断）。 */
+  function pluginCell(u) {
+    if (u.role === 'admin') return '<span class="badge badge--primary">全部</span>';
+    var list = u.plugins || [];
+    if (!list.length) return '<span class="badge">无</span>';
+    var labels = list.map(labelOf);
+    var text = labels.slice(0, 3).join('、') +
+               (labels.length > 3 ? ' 等 ' + labels.length + ' 个' : '');
+    return '<span class="badge badge--info">' + list.length + ' 个</span>' +
+           ' <span class="muted text-xs">' + WM.esc(text) + '</span>';
+  }
+
+  /** 系统权限单元格：管理员「全部」，普通用户列已授权的系统页面。 */
+  function pagesCell(u) {
+    if (u.role === 'admin') return '<span class="badge badge--primary">全部</span>';
+    var list = u.pages || [];
+    if (!list.length) return '<span class="badge">仅仪表盘</span>';
+    var labels = list.map(pageLabelOf);
+    var text = labels.slice(0, 3).join('、') +
+               (labels.length > 3 ? ' 等 ' + labels.length + ' 个' : '');
+    return '<span class="badge badge--info">' + list.length + ' 个</span>' +
+           ' <span class="muted text-xs">' + WM.esc(text) + '</span>';
+  }
+
+  function renderUsers(users) {
+    var body = $('user-body');
+    usersCache = users;
+    var names = Object.keys(users);
+    $('user-count').textContent = '共 ' + names.length + ' 位';
+
+    if (!names.length) {
+      body.innerHTML = '<tr><td colspan="6">' +
+        '<div class="empty empty--sm"><b>暂无用户</b></div></td></tr>';
+      return;
+    }
+    body.innerHTML = names.map(function (name) {
+      var u = users[name];
+      var isAdmin = u.role === 'admin';
+      // 注意：用户名是外部数据，属性位置也要转义，否则名字里带引号就能注入
+      var safe = WM.esc(name);
+      return '<tr>' +
+        '<td><b>' + safe + '</b></td>' +
+        '<td>' + (isAdmin ? '<span class="badge badge--danger">管理员</span>'
+                          : '<span class="badge badge--info">用户</span>') + '</td>' +
+        '<td>' + pluginCell(u) + '</td>' +
+        '<td>' + pagesCell(u) + '</td>' +
+        '<td class="muted">' + WM.esc((u.created_at || '').slice(0, 10) || '–') + '</td>' +
+        '<td class="right nowrap">' +
+          // 管理员不看这两份名单（永远全权限），所以不给按钮，免得以为设了不生效
+          (isAdmin ? '' :
+            '<button class="btn btn--sm" data-plugins="' + safe + '" type="button">插件权限</button> ' +
+            '<button class="btn btn--sm" data-pages="' + safe + '" type="button">系统权限</button> ') +
+          '<button class="btn btn--sm" data-role="' + safe + '" data-next="' +
+            (isAdmin ? 'user' : 'admin') + '" type="button">设为' +
+            (isAdmin ? '用户' : '管理员') + '</button> ' +
+          '<button class="btn btn--sm" data-rename="' + safe + '" type="button">改名</button> ' +
+          '<button class="btn btn--sm" data-passwd="' + safe + '" type="button">改密码</button> ' +
+          '<button class="btn btn--sm btn--danger-ghost" data-del="' + safe + '" type="button">删除</button>' +
+        '</td></tr>';
+    }).join('');
+  }
+
+  /* ---- 插件权限弹窗 ---- */
+
+  function openPluginModal(name) {
+    if (!catalog.length) {
+      WM.toast('没有可分配的插件', 'warn');
+      return;
+    }
+    var granted = (usersCache[name] || {}).plugins || [];
+
+    var box = document.createElement('div');
+    box.innerHTML =
+      '<p class="text-sm muted mb-3">勾选「' + WM.esc(name) +
+      '」可以使用的插件。没勾的插件他看不到入口，直接敲地址也进不去。</p>' +
+      '<div class="flex justify-between items-center mb-1">' +
+        '<span class="text-sm muted">共 ' + catalog.length + ' 个插件</span>' +
+        '<span class="nowrap">' +
+          '<button class="btn btn--sm btn--ghost" type="button" data-all="1">全选</button> ' +
+          '<button class="btn btn--sm btn--ghost" type="button" data-all="0">清空</button>' +
+        '</span>' +
+      '</div>' +
+      catalog.map(function (p) {
+        return '<label class="check-row">' +
+          '<input type="checkbox" value="' + WM.esc(p.name) + '"' +
+            (granted.indexOf(p.name) >= 0 ? ' checked' : '') + '>' +
+          // 描述单独占一行：插件描述普遍不短，跟标题挤在一行会折成三四行，
+          // 每个条目的高度都不一样，看着很乱
+          '<span class="name"><b>' + WM.esc(p.label) + '</b>' +
+            (p.description
+              ? '<br><span class="muted text-xs">' + WM.esc(p.description) + '</span>'
+              : '') +
+          '</span></label>';
+      }).join('');
+
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-all]');
+      if (!b) return;
+      var on = b.dataset.all === '1';
+      box.querySelectorAll('input[type=checkbox]').forEach(function (cb) { cb.checked = on; });
+    });
+
+    var foot = document.createElement('div');
+    foot.className = 'flex gap-2';
+    foot.innerHTML =
+      '<button class="btn" data-x="cancel" type="button">取消</button>' +
+      '<button class="btn btn--primary" data-x="save" type="button">保存</button>';
+
+    var m = WM.modal({
+      title: '插件权限 · ' + name,
+      icon: 'key',
+      body: box,
+      footer: foot,
+    });
+
+    foot.querySelector('[data-x=cancel]').addEventListener('click', m.close);
+    foot.querySelector('[data-x=save]').addEventListener('click', function (e) {
+      var picked = [];
+      box.querySelectorAll('input[type=checkbox]').forEach(function (cb) {
+        if (cb.checked) picked.push(cb.value);
+      });
+      var btn = e.currentTarget;
+      var restore = WM.busy(btn, '保存中...');
+      WM.fetchJSON('/api/admin/users/' + encodeURIComponent(name) + '/plugins',
+        { method: 'PUT', body: { plugins: picked } }).then(function (res) {
+          restore();
+          if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
+          WM.toast(res.message || '已保存');
+          m.close();
+          loadUsers();
+        });
+    });
+  }
+
+  /* ---- 系统权限弹窗 ----
+     和插件权限同一套交互，但页面是「分类 → 子页」两级：分类复选框只是
+     全选/清空的快捷入口，不参与保存；保存的是没有子项的一级页和各个子页。 */
+
+  function openPagesModal(name) {
+    if (!systemCatalog.length) {
+      WM.toast('没有可分配的系统页面', 'warn');
+      return;
+    }
+    var granted = (usersCache[name] || {}).pages || [];
+    var leafCount = 0;
+    systemCatalog.forEach(function (g) {
+      (g.items || []).forEach(function (it) {
+        leafCount += it.children && it.children.length ? it.children.length : 1;
+      });
+    });
+
+    var box = document.createElement('div');
+    box.innerHTML =
+      '<p class="text-sm muted mb-3">勾选「' + WM.esc(name) +
+      '」可以访问的系统页面。没勾的页面他看不到入口，直接敲地址也进不去；' +
+      '仪表盘始终可进，不需要勾选。</p>' +
+      '<div class="flex justify-between items-center mb-1">' +
+        '<span class="text-sm muted">共 ' + leafCount + ' 个页面</span>' +
+        '<span class="nowrap">' +
+          '<button class="btn btn--sm btn--ghost" type="button" data-all="1">全选</button> ' +
+          '<button class="btn btn--sm btn--ghost" type="button" data-all="0">清空</button>' +
+        '</span>' +
+      '</div>' +
+      systemCatalog.map(function (g) {
+        return '<div class="text-xs muted" style="margin:10px 0 2px;font-weight:600">' +
+          WM.esc(g.label) + '</div>' +
+          (g.items || []).map(function (it) {
+            var kids = it.children || [];
+            if (!kids.length) {
+              return '<label class="check-row">' +
+                '<input type="checkbox" data-leaf="' + WM.esc(it.key) + '" value="' +
+                  WM.esc(it.key) + '"' + (granted.indexOf(it.key) >= 0 ? ' checked' : '') + '>' +
+                '<span class="name"><b>' + WM.esc(it.label) + '</b></span></label>';
+            }
+            var kidHtml = kids.map(function (c) {
+              return '<label class="check-row" style="padding-left:34px">' +
+                '<input type="checkbox" data-leaf="' + WM.esc(c.key) +
+                  '" data-parent="' + WM.esc(it.key) + '" value="' + WM.esc(c.key) + '"' +
+                  (granted.indexOf(c.key) >= 0 ? ' checked' : '') + '>' +
+                '<span class="name">' + WM.esc(c.label) + '</span></label>';
+            }).join('');
+            // 分类行：勾它等于把下面所有子页一起勾上
+            return '<label class="check-row" style="background:var(--surface-2)">' +
+              '<input type="checkbox" data-group="' + WM.esc(it.key) + '">' +
+              '<span class="name"><b>' + WM.esc(it.label) + '</b>' +
+                '<span class="muted text-xs">（' + kids.length + ' 个子页）</span></span></label>' +
+              kidHtml;
+          }).join('');
+      }).join('');
+
+    function syncParents() {
+      box.querySelectorAll('input[data-group]').forEach(function (p) {
+        var kids = box.querySelectorAll('input[data-parent="' + p.dataset.group + '"]');
+        var on = 0;
+        kids.forEach(function (k) { if (k.checked) on++; });
+        p.checked = kids.length > 0 && on === kids.length;
+        p.indeterminate = on > 0 && on < kids.length;
+      });
+    }
+    syncParents();
+
+    box.addEventListener('change', function (e) {
+      var cb = e.target;
+      if (cb.matches('input[data-group]')) {
+        box.querySelectorAll('input[data-parent="' + cb.dataset.group + '"]')
+          .forEach(function (k) { k.checked = cb.checked; });
+      }
+      syncParents();
+    });
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-all]');
+      if (!b) return;
+      var on = b.dataset.all === '1';
+      box.querySelectorAll('input[type=checkbox]').forEach(function (cb) { cb.checked = on; });
+      syncParents();
+    });
+
+    var foot = document.createElement('div');
+    foot.className = 'flex gap-2';
+    foot.innerHTML =
+      '<button class="btn" data-x="cancel" type="button">取消</button>' +
+      '<button class="btn btn--primary" data-x="save" type="button">保存</button>';
+
+    var m = WM.modal({
+      title: '系统权限 · ' + name,
+      icon: 'server',
+      body: box,
+      footer: foot,
+    });
+
+    foot.querySelector('[data-x=cancel]').addEventListener('click', m.close);
+    foot.querySelector('[data-x=save]').addEventListener('click', function (e) {
+      var picked = [];
+      box.querySelectorAll('input[data-leaf]').forEach(function (cb) {
+        if (cb.checked) picked.push(cb.value);
+      });
+      var btn = e.currentTarget;
+      var restore = WM.busy(btn, '保存中...');
+      WM.fetchJSON('/api/admin/users/' + encodeURIComponent(name) + '/pages',
+        { method: 'PUT', body: { pages: picked } }).then(function (res) {
+          restore();
+          if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
+          WM.toast(res.message || '已保存');
+          m.close();
+          loadUsers();
+        });
+    });
+  }
+
+  /* ---- 改名 / 重置密码（都是一句话输入，共用一个弹窗） ---- */
+
+  /** 单输入框弹窗，确定时解析成输入内容，取消/关闭解析成 null。 */
+  function promptModal(opt) {
+    return new Promise(function (resolve) {
+      var done = false;
+      function finish(v) { if (!done) { done = true; resolve(v); } }
+
+      var box = document.createElement('div');
+      box.innerHTML =
+        '<div class="field">' +
+          '<label for="pm-input">' + WM.esc(opt.label) + '</label>' +
+          '<input class="input" id="pm-input" type="text" autocomplete="off" spellcheck="false"' +
+            ' placeholder="' + WM.esc(opt.placeholder || '') + '">' +
+        '</div>' +
+        (opt.hint ? '<p class="hint mt-2">' + WM.esc(opt.hint) + '</p>' : '');
+      var input = box.querySelector('#pm-input');
+      input.value = opt.value || '';
+
+      var foot = document.createElement('div');
+      foot.className = 'flex gap-2';
+      foot.innerHTML =
+        '<button class="btn" data-x="cancel" type="button">取消</button>' +
+        '<button class="btn btn--primary" data-x="ok" type="button">确定</button>';
+
+      var m = WM.modal({
+        title: opt.title, icon: opt.icon, size: 'sm',
+        body: box, footer: foot,
+        onClose: function () { finish(null); },
+      });
+      foot.querySelector('[data-x=cancel]').addEventListener('click', function () {
+        finish(null); m.close();
+      });
+      foot.querySelector('[data-x=ok]').addEventListener('click', function () {
+        finish(input.value); m.close();
+      });
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); finish(input.value); m.close(); }
+      });
+      setTimeout(function () { input.focus(); input.select(); }, 30);
+    });
+  }
+
+  function openRename(name) {
+    promptModal({
+      title: '修改用户名', icon: 'pencil',
+      label: '新用户名', value: name,
+      hint: '密码、角色、插件权限、注册时间都跟着走，只有登录名变了。改完请通知本人。',
+    }).then(function (value) {
+      if (value === null) return;                       // 取消
+      var newName = String(value).trim();
+      if (!newName || newName === name) return;
+      WM.fetchJSON('/api/admin/users/' + encodeURIComponent(name) + '/rename',
+        { method: 'PUT', body: { new_username: newName } }).then(function (res) {
+          WM.toast(res.message || (res.ok ? '已改名' : '改名失败'), res.ok ? 'ok' : 'danger');
+          if (res.ok) loadUsers();
+        });
+    });
+  }
+
+  function openPassword(name) {
+    promptModal({
+      title: '重置密码 · ' + name, icon: 'key',
+      label: '新密码', placeholder: '直接输入新密码',
+      // 用明文而不是 type=password：这里设完要口头/打字告诉本人，
+      // 打码了管理员自己也没法核对有没有敲错。
+      hint: '不需要知道原密码，设完立即生效。请把新密码转告本人。',
+    }).then(function (value) {
+      if (value === null) return;
+      var pw = String(value);
+      if (!pw) { WM.toast('密码不能为空', 'warn'); return; }
+      WM.fetchJSON('/api/admin/users/' + encodeURIComponent(name) + '/password',
+        { method: 'PUT', body: { password: pw } }).then(function (res) {
+          WM.toast(res.message || (res.ok ? '密码已重置' : '重置失败'), res.ok ? 'ok' : 'danger');
+        });
+    });
+  }
+
+  function loadUsers() {
+    WM.fetchJSON('/api/admin/users').then(function (res) {
+      if (!res.ok) { WM.errorInto($('user-body'), res.message); return; }
+      catalog = res.data.plugins || [];
+      systemCatalog = res.data.system_pages || [];
+      renderUsers(res.data.users || {});
+    });
+  }
+
+  /* ==================== 邀请码 ==================== */
+
+  function inviteStatus(inv) {
+    var used = inv.used_count || 0;
+    var expired = inv.expires_at ? new Date(inv.expires_at) < new Date() : false;
+    if (!inv.active) return '<span class="badge">已禁用</span>';
+    if (expired) return '<span class="badge badge--danger">已过期</span>';
+    if (inv.max_uses && used >= inv.max_uses) return '<span class="badge badge--warn">已用完</span>';
+    return '<span class="badge badge--ok">有效</span>';
+  }
+
+  function renderInvites(invites) {
+    var body = $('invite-body');
+    var codes = Object.keys(invites);
+    $('invite-count').textContent = codes.length + ' 个';
+
+    if (!codes.length) {
+      body.innerHTML = '<tr><td colspan="6">' +
+        '<div class="empty empty--sm"><b>暂无邀请码</b>' +
+        '<p>用右上角的表单生成一个</p></div></td></tr>';
+      return;
+    }
+    body.innerHTML = codes.map(function (code) {
+      var inv = invites[code];
+      var safe = WM.esc(code);
+      var used = inv.used_count || 0;
+      var max = (inv.max_uses === null || inv.max_uses === undefined) ? '∞' : inv.max_uses;
+      return '<tr>' +
+        '<td><code>' + safe + '</code></td>' +
+        '<td class="muted">' + WM.esc(inv.note || '–') + '</td>' +
+        '<td>' + used + ' / ' + max + '</td>' +
+        '<td class="muted">' + (inv.expires_at ? WM.esc(String(inv.expires_at).slice(0, 10)) : '永不过期') + '</td>' +
+        '<td>' + inviteStatus(inv) + '</td>' +
+        '<td class="right nowrap">' +
+          '<button class="btn btn--sm" data-copy="' + safe + '" type="button">复制</button> ' +
+          '<button class="btn btn--sm" data-toggle="' + safe + '" type="button">' +
+            (inv.active ? '禁用' : '启用') + '</button> ' +
+          '<button class="btn btn--sm btn--danger-ghost" data-del-invite="' + safe + '" type="button">删除</button>' +
+        '</td></tr>';
+    }).join('');
+  }
+
+  function loadInvites() {
+    WM.fetchJSON('/api/admin/invites').then(function (res) {
+      if (!res.ok) { WM.errorInto($('invite-body'), res.message); return; }
+      renderInvites(res.data.invites || {});
+    });
+  }
+
+  /* ==================== 事件（用委托，列表重绘后不用重绑） ==================== */
+
+  function onClick(e) {
+    var t = e.target.closest('button');
+    if (!t) return;
+
+    if (t.dataset.plugins) {
+      openPluginModal(t.dataset.plugins);
+      return;
+    }
+
+    if (t.dataset.pages) {
+      openPagesModal(t.dataset.pages);
+      return;
+    }
+
+    if (t.dataset.rename) {
+      openRename(t.dataset.rename);
+      return;
+    }
+
+    if (t.dataset.passwd) {
+      openPassword(t.dataset.passwd);
+      return;
+    }
+
+    if (t.dataset.role) {
+      var next = t.dataset.next;
+      WM.confirm({
+        title: '修改角色',
+        body: '确定把「' + t.dataset.role + '」设为' + (next === 'admin' ? '管理员' : '普通用户') + '？',
+      }).then(function (yes) {
+        if (!yes) return;
+        WM.fetchJSON('/api/admin/users/' + encodeURIComponent(t.dataset.role) + '/role',
+          { method: 'PUT', body: { role: next } }).then(function (res) {
+            WM.toast(res.message || (res.ok ? '已修改' : '修改失败'), res.ok ? 'ok' : 'danger');
+            if (res.ok) loadUsers();
+          });
+      });
+      return;
+    }
+
+    if (t.dataset.del) {
+      WM.confirm({
+        title: '删除用户', danger: true, okText: '删除',
+        body: '确定删除用户「' + t.dataset.del + '」？此操作不可撤销。',
+      }).then(function (yes) {
+        if (!yes) return;
+        WM.fetchJSON('/api/admin/users/' + encodeURIComponent(t.dataset.del), { method: 'DELETE' })
+          .then(function (res) {
+            WM.toast(res.message || (res.ok ? '已删除' : '删除失败'), res.ok ? 'ok' : 'danger');
+            if (res.ok) loadUsers();
+          });
+      });
+      return;
+    }
+
+    if (t.dataset.copy) {
+      WM.copy(t.dataset.copy).then(function (ok) {
+        WM.toast(ok ? '邀请码已复制' : '复制失败，请手动选中', ok ? 'ok' : 'danger');
+      });
+      return;
+    }
+
+    if (t.dataset.toggle) {
+      WM.fetchJSON('/api/admin/invites/' + encodeURIComponent(t.dataset.toggle) + '/toggle',
+        { method: 'POST' }).then(function (res) {
+          WM.toast(res.message || (res.ok ? '已更新' : '操作失败'), res.ok ? 'ok' : 'danger');
+          if (res.ok) loadInvites();
+        });
+      return;
+    }
+
+    if (t.dataset.delInvite) {
+      WM.confirm({
+        title: '删除邀请码', danger: true, okText: '删除',
+        body: '确定删除邀请码「' + t.dataset.delInvite + '」？',
+      }).then(function (yes) {
+        if (!yes) return;
+        WM.fetchJSON('/api/admin/invites/' + encodeURIComponent(t.dataset.delInvite), { method: 'DELETE' })
+          .then(function (res) {
+            WM.toast(res.message || (res.ok ? '已删除' : '删除失败'), res.ok ? 'ok' : 'danger');
+            if (res.ok) loadInvites();
+          });
+      });
+      return;
+    }
+  }
+
+  document.addEventListener('click', onClick);
+  // 这段脚本每次切回本页都会重跑，而 document 级监听器不会随 innerHTML 被
+  // 替换而消失 —— 不摘的话来回切两次就挂了两份，点一次「删除」弹两个确认框。
+  WM.onPageCleanup(function () { document.removeEventListener('click', onClick); });
+
+  var createBtn = $('invite-create');
+  if (createBtn) createBtn.addEventListener('click', function () {
+    var uses = $('invite-uses').value;
+    var expire = $('invite-expire').value;
+    var note = $('invite-note').value.trim();
+    var restore = WM.busy(createBtn, '生成中...');
+    WM.fetchJSON('/api/admin/invites', {
+      method: 'POST',
+      body: {
+        max_uses: uses === '' ? null : parseInt(uses, 10),
+        expires_days: expire === '' ? null : parseInt(expire, 10),
+        note: note,
+      },
+    }).then(function (res) {
+      restore();
+      if (!res.ok) { WM.toast(res.message || '生成失败', 'danger'); return; }
+      WM.toast('邀请码已生成：' + (res.data.code || ''));
+      $('invite-note').value = '';
+      loadInvites();
+    });
+  });
+
+  loadUsers();
+  loadInvites();
+})();
+</script>

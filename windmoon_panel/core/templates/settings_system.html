@@ -1,0 +1,1344 @@
+<style>
+/* 「从 EasyBot 导入数据」：状态 + 上传按钮一行；预览/结果是统一的统计小卡
+   （原来这套样式在「MC 服务器」页，3.12.10 那张卡搬过来时一起搬过来） */
+.mig-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.mig-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.mig-chip {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 10px 14px;
+}
+
+/* 迁移确认使用原生 dialog，复用既有模态框外观，不另造焦点陷阱。 */
+.mig-dialog { padding: 0; color: var(--text); width: min(760px, calc(100% - 32px)); }
+.mig-dialog:not([open]) { display: none; }
+.mig-dialog:modal { overscroll-behavior: contain; }
+.mig-dialog::backdrop { background: rgba(16,24,40,.45); overflow: hidden; overscroll-behavior: contain; }
+html:has(.mig-dialog:modal) { overscroll-behavior: none; }
+
+/* QQ 连接卡（2026-11-16 从仪表盘搬来）：信息行 + 徽标圆点。
+   仪表盘那边这两套样式还留着（MC 状态徽标在用），这里复制一份，
+   页面之间不共享 <style>。 */
+.info-list { display: flex; flex-direction: column; }
+.info-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 13px; gap: 16px;
+}
+.info-row:last-child { border: none; padding-bottom: 0; }
+.info-row .k { color: var(--muted); flex: none; }
+.info-row .v { font-weight: 500; text-align: right; word-break: break-all; }
+.info-row .v.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.badge--muted { background: var(--surface-2); color: var(--muted); }
+.badge-dot { width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+
+/* 图片渲染 | 转发设置 | QQ 连接 三列同排。图片渲染内容最多（4 个输入框 +
+   下载核心那一整行），所以给它多一点宽度；另外两张是窄卡，1fr 就够。
+   窄屏先收两列（第三张掉到下一行），再窄收一列。 */
+.sys-row3 {
+  display: grid; gap: 16px;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+.sys-row3 > .card + .card { margin-top: 0; }
+@media (max-width: 1200px) {
+  .sys-row3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .sys-row3 { grid-template-columns: 1fr; }
+}
+
+/* 面板更新：信息行复用 .info-list/.info-row（同一套边框与 k/v 对齐），
+   这里只补更新说明链接和单选框的配色。 */
+#upd-card .info-row .v a { color: var(--primary); text-decoration: none; }
+#upd-card .info-row .v a:hover { text-decoration: underline; }
+#upd-card input[type=radio] { accent-color: var(--primary); }
+</style>
+
+<div class="page-head">
+  <div>
+    <h1>系统设置</h1>
+  </div>
+  <div class="actions">
+    <!-- 各组设置有改动才出现，一次提交全部脏组。「编辑侧边栏」在下面的
+         「通用设置」卡里（立即生效，不参与保存）。 -->
+    <button class="btn btn--sm btn--primary" id="sys-save" type="button" hidden>保存</button>
+  </div>
+</div>
+
+<div class="stack">
+<!-- 行1：通用设置 | 仪表盘磁盘 -->
+<div class="grid cols-2">
+<!-- ===================== 通用设置 ===================== -->
+<!-- 原来的「仪表盘曲线」卡删了（曲线顺序 / 开关 / 颜色的配置入口一并删除，
+     仪表盘照 panel.yaml 里已有的 dashboard_charts 继续画）。这张卡收拢
+     面板层的杂项：仪表盘的两个下拉、编辑侧边栏入口、EasyBot 数据导入。 -->
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-cog"></use></svg>
+      <div><h3>通用设置</h3></div>
+    </div>
+    <div class="card-body">
+      <div class="row wrap gap-3 items-center">
+        <span class="grow"><b>自动刷新间隔</b></span>
+        <select class="select" id="sys-interval" style="width:auto" aria-label="自动刷新间隔"></select>
+      </div>
+      <div class="row wrap gap-3 items-center" style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--border)">
+        <span class="grow"><b>网卡</b> <span class="hint" id="sys-net-hint"></span></span>
+        <select class="select" id="sys-net" style="width:auto" aria-label="仪表盘网卡"></select>
+      </div>
+      <div class="row between items-center" style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--border)">
+        <b>编辑侧边栏</b>
+        <button class="btn btn--sm" id="sys-layedit" type="button"
+                title="开启后左侧栏进入编辑状态：拖动或用箭头调顺序、开关控制显示/隐藏，改完点侧边栏里的「保存布局」">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-th-large"></use></svg>编辑侧边栏
+        </button>
+      </div>
+      <div style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--border)">
+        <div class="row between items-center wrap gap-3">
+          <b>从 EasyBot 导入数据</b>
+          <div id="mc-mig-status" class="shrink-0"></div>
+        </div>
+        <div id="mc-mig-body" style="margin-top:10px"></div>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
+      <div><h3>仪表盘磁盘</h3></div>
+      <div class="actions">
+        <button class="btn btn--sm" id="sys-disk-all" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-check-circle-o"></use></svg>全选
+        </button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="disk-pick" id="sys-disks"><div class="sk-row"><div class="sk" style="width:14px;height:14px;flex:none"></div><div class="sk" style="width:180px;flex:none"></div><div class="sk" style="width:120px;flex:none;margin-left:auto"></div></div><div class="sk-row"><div class="sk" style="width:14px;height:14px;flex:none"></div><div class="sk" style="width:180px;flex:none"></div><div class="sk" style="width:120px;flex:none;margin-left:auto"></div></div><div class="sk-row"><div class="sk" style="width:14px;height:14px;flex:none"></div><div class="sk" style="width:180px;flex:none"></div><div class="sk" style="width:120px;flex:none;margin-left:auto"></div></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== 图片渲染 | 转发设置 | QQ 连接 ===================== -->
+<!-- 三张卡同排：图片渲染最宽（内容最多），转发设置和 QQ 连接各占一列窄卡。 -->
+<div class="sys-row3">
+<div class="card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-eye"></use></svg>
+    <div><h3>图片渲染 <span class="badge" id="sys-render-badge" style="vertical-align:1px">读取中…</span></h3></div>
+    <div class="actions">
+      <button class="btn btn--sm" id="sys-render-probe" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-play"></use></svg>自检
+      </button>
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="grid cols-2">
+      <div class="field">
+        <label for="sys-render-conc">并发数（1–8）</label>
+        <input class="input" id="sys-render-conc" type="number" min="1" max="8"
+               aria-label="并发数">
+      </div>
+      <div class="field">
+        <label for="sys-render-timeout">超时（毫秒）</label>
+        <input class="input" id="sys-render-timeout" type="number" min="1000" max="120000"
+               aria-label="超时">
+      </div>
+      <div class="field">
+        <label for="sys-render-scale">像素倍率（1–4）</label>
+        <input class="input" id="sys-render-scale" type="number" min="1" max="4"
+               aria-label="像素倍率">
+      </div>
+      <div class="field">
+        <label>无头运行</label>
+        <label class="row gap-2 items-center" style="cursor:pointer" title="服务器上必须开">
+          <span class="switch" style="margin-top:2px"><input type="checkbox" id="sys-render-headless"><i></i></span>
+        </label>
+      </div>
+    </div>
+
+    <div style="border-top:1px dashed var(--border);margin-top:14px;padding-top:14px">
+      <div class="row wrap gap-3 items-center">
+        <b>下载浏览器核心</b>
+        <select class="select" id="sys-render-mirror" style="width:auto;min-width:150px"
+                aria-label="下载源"></select>
+        <input class="input" id="sys-render-version" type="text" style="width:150px"
+               placeholder="版本（留空用推荐）" aria-label="内核版本号">
+        <button class="btn btn--sm" id="sys-render-install" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-download"></use></svg>下载
+        </button>
+        <button class="btn btn--sm btn--danger-ghost" id="sys-render-install-cancel"
+                type="button" style="display:none">取消</button>
+      </div>
+      <div id="sys-render-install-box" style="display:none;margin-top:10px">
+        <div class="row gap-3 items-center" style="margin-bottom:6px">
+          <span class="hint grow" id="sys-render-install-msg"></span>
+          <span class="hint" id="sys-render-install-pct"></span>
+        </div>
+        <div style="height:6px;border-radius:999px;background:var(--border);overflow:hidden">
+          <div id="sys-render-install-bar"
+               style="height:100%;width:0;background:var(--primary);transition:width .2s"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== 转发设置 ===================== -->
+<!-- 从「MC 服务器」页搬过来的（3.12.10）。这张卡自己带「保存设置」按钮，走
+     mc_console 自己的 /api/mc/admin/settings —— 不并进上面那个全局保存，
+     那边的白名单只认 panel.yaml 的键。 -->
+<div class="card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-sliders"></use></svg>
+    <div><h3>转发设置</h3></div>
+    <span class="badge" id="mc-qq-badge" style="margin-left:auto">–</span>
+  </div>
+  <div class="card-body">
+    <!-- 窄卡：四行竖排（原来是两列，收窄后两列会把开关和输入框挤到一起） -->
+    <div class="grid" style="gap:14px">
+      <div class="row between items-center">
+        <div class="text-sm">转发到 QQ 群</div>
+        <span class="switch shrink-0"><input type="checkbox" id="mc-fwd-enabled"><i></i></span>
+      </div>
+      <div>
+        <label class="text-sm" for="mc-group">转发群号</label>
+        <input class="input mt-1" id="mc-group" type="text" inputmode="numeric" placeholder="例如 123456789">
+      </div>
+      <div class="row between items-center">
+        <div class="text-sm">服务器上线通知</div>
+        <span class="switch shrink-0"><input type="checkbox" id="mc-notify-online"><i></i></span>
+      </div>
+      <div class="row between items-center">
+        <div class="text-sm">服务器离线通知</div>
+        <span class="switch shrink-0"><input type="checkbox" id="mc-notify-offline"><i></i></span>
+      </div>
+    </div>
+    <div class="row mt-1" style="margin-top:16px">
+      <button class="btn btn--primary" id="mc-save" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存设置
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== QQ 连接 ===================== -->
+<!-- 从「仪表盘」页搬过来的（2026-11-16）。原来是仪表盘右栏的一张只读卡片，
+     跟「系统信息」并排；QQ 连接本质是面板级配置，跟这一页的其它卡片同类，
+     所以整块搬过来，「设置」弹窗和 /api/admin/qq 接口一字未改。 -->
+<div class="card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-plug"></use></svg>
+    <div><h3>QQ 连接</h3></div>
+    <div class="actions">
+      <span id="qq-badge" class="badge badge--muted"><span class="badge-dot"></span>加载中</span>
+      <button id="qq-toggle-settings" class="btn btn--sm" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-cog"></use></svg>设置
+      </button>
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="info-list">
+      <div class="info-row"><span class="k">地址</span><span class="v mono" id="qq-summary-url">–</span></div>
+      <div class="info-row" id="qq-summary-reconnect-row" style="display:none"><span class="k">重连</span><span class="v" id="qq-summary-reconnect">–</span></div>
+      <div class="info-row" id="qq-summary-error-row" style="display:none"><span class="k">最后错误</span><span class="v" style="color:var(--danger)" id="qq-summary-error">–</span></div>
+    </div>
+  </div>
+</div>
+
+</div><!-- /图片渲染 | 转发设置 | QQ 连接 三列 -->
+
+<!-- ===================== 面板更新（整宽） ===================== -->
+<div class="card" id="upd-card">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-refresh"></use></svg>
+    <div><h3>面板更新</h3></div>
+    <div class="actions">
+      <span class="badge badge--muted" id="upd-check-badge">未检查</span>
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="info-list">
+      <div class="info-row"><span class="k">当前版本</span><span class="v mono" id="upd-current">–</span></div>
+      <div class="info-row"><span class="k">最新版本</span><span class="v mono" id="upd-latest">–</span></div>
+      <div class="info-row" id="upd-published-row" style="display:none"><span class="k">发布时间</span><span class="v" id="upd-published">–</span></div>
+      <div class="info-row" id="upd-notes-row" style="display:none"><span class="k">更新说明</span><span class="v" id="upd-notes">–</span></div>
+    </div>
+
+    <div style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--border)">
+      <div class="row wrap gap-3 items-center">
+        <span class="grow">更新源：<b>Gitee</b></span>
+      </div>
+      <div class="row between items-center" style="margin-top:12px">
+        <b>接收测试版</b>
+        <span class="switch shrink-0"><input type="checkbox" id="upd-dev"><i></i></span>
+      </div>
+      <div class="row wrap gap-2 items-center" style="margin-top:14px">
+        <button class="btn btn--sm" id="upd-check" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-refresh"></use></svg>检查更新
+        </button>
+        <button class="btn btn--sm btn--primary" id="upd-install" type="button">
+          <svg class="ic ic-13"><use href="/static/icons.svg#i-download"></use></svg>下载并安装
+        </button>
+      </div>
+    </div>
+
+    <div id="upd-progress-box" style="display:none;margin-top:14px;padding-top:14px;border-top:1px dashed var(--border)">
+      <div class="row gap-3 items-center" style="margin-bottom:6px">
+        <span class="hint grow" id="upd-progress-msg"></span>
+        <span class="hint" id="upd-progress-pct"></span>
+        <button class="btn btn--sm btn--danger-ghost" id="upd-cancel" type="button" style="display:none">取消</button>
+      </div>
+      <div style="height:6px;border-radius:999px;background:var(--border);overflow:hidden">
+        <div id="upd-progress-bar" style="height:100%;width:0;background:var(--primary);transition:width .2s"></div>
+      </div>
+      <p class="hint" id="upd-result" style="margin-top:8px"></p>
+    </div>
+  </div>
+</div>
+
+</div><!-- /stack -->
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ==================== 脏标记 + 全局保存 ==================== */
+  // 卡片上没有保存按钮：任何一组设置有改动，右上角出现「保存」，一次把改过的
+  // 组一起提交（/api/admin/panel 的 POST 本来就按「给的键才写」处理，合并无副作用）。
+
+  var dirty = {};            // {net, interval, disks, render}
+
+  function markDirty(group, on) {
+    dirty[group] = !!on;
+    var any = false;
+    for (var k in dirty) { if (dirty[k]) { any = true; break; } }
+    var btn = $('sys-save');
+    if (btn) btn.hidden = !any;
+  }
+
+  function clearDirty() {
+    for (var k in dirty) dirty[k] = false;
+    var btn = $('sys-save');
+    if (btn) btn.hidden = true;
+  }
+
+  /* ==================== 仪表盘（网卡 / 磁盘 / 刷新间隔） ==================== */
+  // 这些都记在服务端（config/panel.yaml 的 dashboard_*），谁登录面板看到的都是
+  // 同一套；改动先标脏，点右上角「保存」一次性提交。
+
+  var loadedIface = '';       // 服务端存的网卡，空字符串 = 自动
+
+  /* ---------- 网卡 ---------- */
+
+  function fillOptions(data) {
+    var list = data.interfaces || [];
+    var sel = $('sys-net');
+    var html = '<option value="">自动（当前 ' + WM.esc(data.effective || '无') +
+               '）</option>';
+    html += list.map(function (it) {
+      var label = it.name + (it.is_up ? '' : '（已断开）') +
+                  (it.speed_mbps > 0 ? ' · ' + it.speed_mbps + ' Mbps' : '');
+      return '<option value="' + WM.esc(it.name) + '">' + WM.esc(label) + '</option>';
+    }).join('');
+    // 配置里存着一个此刻插着的网卡名（比如刚拔掉的 USB 网卡）：列表里当然没有它，
+    // 但也不能让下拉框显示成「自动」—— 那样手一抖点保存就把人家的设置抹了。
+    // 单独补一个选项出来。
+    if (loadedIface && !list.some(function (it) { return it.name === loadedIface; })) {
+      html += '<option value="' + WM.esc(loadedIface) + '">' +
+              WM.esc(loadedIface + '（未检测到）') + '</option>';
+    }
+    sel.innerHTML = html;
+    sel.value = loadedIface;
+    // 自动状态不解释（下拉框第一项已经写着「自动（当前 X）」）；手选时才提示
+    // 当前生效的是哪块。
+    $('sys-net-hint').textContent = loadedIface ? '现在是「' + loadedIface + '」' : '';
+  }
+
+  $('sys-net').addEventListener('change', function () { markDirty('net', true); });
+
+  /* ---------- 自动刷新间隔 ---------- */
+
+  var INTERVALS = [0, 1, 2, 3, 5, 10, 30, 60];
+
+  function intervalLabel(sec) {
+    return sec > 0 ? sec + ' 秒' : '关闭自动刷新';
+  }
+
+  function fillInterval(current) {
+    var list = INTERVALS.slice();
+    // 配置文件是能手改的 —— 万一里面是个列表里没有的值（比如 7），
+    // 也把它塞进选项，免得下拉框显示成别的数、一保存就把人家的设置改了
+    if (list.indexOf(current) < 0) {
+      list.push(current);
+      list.sort(function (a, b) { return a - b; });
+    }
+    $('sys-interval').innerHTML = list.map(function (s) {
+      return '<option value="' + s + '"' + (s === current ? ' selected' : '') + '>' +
+             intervalLabel(s) + '</option>';
+    }).join('');
+  }
+
+  $('sys-interval').addEventListener('change', function () { markDirty('interval', true); });
+
+  /* ---------- 磁盘 ---------- */
+
+  function diskRowHtml(name, missing, checked, sizeText) {
+    return '<label class="check-row' + (missing ? ' missing' : '') + '">' +
+      '<input type="checkbox" value="' + WM.esc(name) + '"' +
+        (checked ? ' checked' : '') + '>' +
+      '<span class="grow mono name">' + WM.esc(name) + '</span>' +
+      '<span class="hint">' + WM.esc(missing ? '（未检测到）' : sizeText) + '</span>' +
+    '</label>';
+  }
+
+  function fillDisks(disks, hidden) {
+    var box = $('sys-disks');
+    var off = hidden.map(function (n) { return String(n).toLowerCase(); });
+    var seen = {};
+    var html = disks.map(function (d) {
+      var key = String(d.name).toLowerCase();
+      seen[key] = true;
+      return diskRowHtml(d.name, false, off.indexOf(key) < 0,
+        WM.fmtBytes(d.used) + ' / ' + WM.fmtBytes(d.total) +
+        '（' + Math.round(d.percent) + '%）');
+    }).join('');
+    // 配置里藏着、但此刻不在的盘也列出来（虚线框）。不列的话它就是个隐形设置：
+    // 盘一拔，界面上再没有地方能把它放回来，只能去手改配置文件。
+    hidden.filter(function (n) { return !seen[String(n).toLowerCase()]; })
+      .forEach(function (n) { html += diskRowHtml(n, true, false, ''); });
+    box.innerHTML = html || '<p class="hint">没有检测到磁盘</p>';
+  }
+
+  $('sys-disks').addEventListener('change', function () { markDirty('disks', true); });
+
+  $('sys-disk-all').addEventListener('click', function () {
+    $('sys-disks').querySelectorAll('input[type=checkbox]')
+      .forEach(function (cb) { cb.checked = true; });
+    markDirty('disks', true);
+  });
+
+  /* ---------- 图片渲染 ---------- */
+
+  // 引擎只有一个（Playwright），所以页面上没有可选项，只有状态。
+  function paintRender(status) {
+    status = status || {};
+    var badge = $('sys-render-badge');
+    var ok = !!status.engine_effective && !!status.browser_found;
+    badge.className = ok ? 'badge badge--ok' : 'badge badge--danger';
+    badge.textContent = ok ? ('可用 · ' + status.engine_effective) : '不可用';
+  }
+
+  function fillRender(panel, status) {
+    var r = (panel && panel.renderer) || {};
+    $('sys-render-conc').value = r.concurrency || 2;
+    $('sys-render-timeout').value = r.timeout_ms || 20000;
+    $('sys-render-scale').value = r.device_scale || 2;
+    $('sys-render-headless').checked = r.headless !== false;
+    paintRender(status);
+  }
+
+  function renderPatch() {
+    return {
+      concurrency: parseInt($('sys-render-conc').value, 10) || 2,
+      timeout_ms: parseInt($('sys-render-timeout').value, 10) || 20000,
+      device_scale: parseInt($('sys-render-scale').value, 10) || 2,
+      headless: $('sys-render-headless').checked
+    };
+  }
+
+  // 渲染表单的四个控件，动了哪个都只标脏 —— 真正提交在右上角「保存」里
+  ['sys-render-conc', 'sys-render-timeout', 'sys-render-scale']
+    .forEach(function (id) {
+      $(id).addEventListener('input', function () { markDirty('render', true); });
+    });
+  $('sys-render-headless').addEventListener('change', function () { markDirty('render', true); });
+
+  $('sys-render-probe').addEventListener('click', function () {
+    var btn = this;
+    var restore = WM.busy(btn, '渲染中');
+    // 自检走的是**当前已经保存的**设置（不是表单里还没保存的内容）——
+    // 这样「自检通过」就真的代表现在这套配置能用。
+    WM.fetchJSON('/api/admin/render/test', { method: 'POST', body: {} })
+      .then(function (res) {
+        restore();
+        var d = res.data || {};
+        WM.toast(d.message || (res.ok ? '完成' : '自检失败'),
+                 d.ok ? 'ok' : 'danger');
+        paintRender(d.status);
+      });
+  });
+
+  /* ==================== 浏览器核心下载 ==================== */
+
+  var installTimer = null;
+
+  var STEP_NAMES = { pip: '安装 Playwright', download: '下载内核',
+                     unpack: '解压', verify: '验证' };
+
+  // 把任务状态画到进度条上。终态（成功/失败/取消）也留着显示 —— 用户要看到
+  // 「失败了，为什么失败」，下次开跑时再被覆盖。
+  function paintInstall(st) {
+    st = st || {};
+    var running = st.state === 'running';
+    var btn = $('sys-render-install');
+    var cancel = $('sys-render-install-cancel');
+    if (!btn || !cancel) return;
+    btn.disabled = running;
+    cancel.style.display = running ? '' : 'none';
+
+    var box = $('sys-render-install-box');
+    if (st.state === 'idle' && !st.message) { box.style.display = 'none'; return; }
+    box.style.display = '';
+
+    var step = STEP_NAMES[st.step] || '';
+    var text = st.message || '';
+    // 失败时把原因一起显示：只写「下载失败」等于让用户去猜（原因可能是
+    // 404、连不上、没权限……处理办法完全不同）
+    if (st.state === 'failed' && st.error) text = (text || '下载失败') + '：' + st.error;
+    $('sys-render-install-msg').textContent = (step ? '[' + step + '] ' : '') + text;
+    if (st.total) {
+      $('sys-render-install-pct').textContent =
+        WM.fmtBytes(st.received) + ' / ' + WM.fmtBytes(st.total) +
+        (st.percent != null ? '（' + st.percent + '%）' : '');
+    } else {
+      $('sys-render-install-pct').textContent = WM.fmtBytes(st.received);
+    }
+    var bar = $('sys-render-install-bar');
+    var width = st.percent != null ? st.percent
+              : (st.state === 'done' ? 100 : (running ? 8 : 0));
+    bar.style.width = width + '%';
+    bar.style.background = st.state === 'failed' ? 'var(--danger)'
+                         : st.state === 'cancelled' ? 'var(--muted)'
+                         : 'var(--primary)';
+  }
+
+  function stopInstallPoll() {
+    if (installTimer) { clearInterval(installTimer); installTimer = null; }
+  }
+
+  function startInstallPoll() {
+    stopInstallPoll();
+    installTimer = setInterval(pollInstall, 1000);
+  }
+
+  function pollInstall() {
+    WM.fetchJSON('/api/admin/render/browser/install').then(function (res) {
+      if (!$('sys-render-install-box')) { stopInstallPoll(); return; }
+      if (!res.ok) return;
+      var st = (res.data || {}).install || {};
+      paintInstall(st);
+      if (res.data.renderer) paintRender(res.data.renderer);
+      if (st.state === 'running') return;
+      stopInstallPoll();
+      if (st.state === 'done') {
+        WM.toast('浏览器核心已装好，点「自检」试试出图');
+        refreshBrowsers();            // 把「浏览器」那行刷成刚装好的内核
+      } else if (st.state === 'failed') {
+        WM.toast('下载失败：' + (st.error || st.message || ''), 'danger');
+      }
+    });
+  }
+
+  /* 下载源下拉 + 版本占位 + 任务状态一起刷新（点「重新探测」也走这条） */
+  function refreshBrowsers() {
+    return WM.fetchJSON('/api/admin/render/browsers').then(function (res) {
+      if (!$('sys-render-mirror')) return null;      // 请求期间用户切走了
+      if (!res.ok) return null;
+      var d = res.data || {};
+      paintRender(d.status);
+      var sel = $('sys-render-mirror');
+      if (sel && sel.dataset.filled !== '1' && (d.mirrors || []).length) {
+        sel.innerHTML = d.mirrors.map(function (m) {
+          return '<option value="' + WM.esc(m.id) + '"' +
+                 (m.id === d.default_mirror ? ' selected' : '') + '>' +
+                 WM.esc(m.name) + '</option>';
+        }).join('');
+        sel.title = d.mirrors.map(function (m) {
+          return m.name + '：' + m.desc;
+        }).join('\n');
+        sel.dataset.filled = '1';
+        var v = $('sys-render-version');
+        if (v) v.placeholder = '版本（留空用 ' + (d.default_version || '推荐值') + '）';
+      }
+      paintInstall(d.install);
+      // 打开页面时任务还在跑（切走又切回来）→ 接着轮询
+      if ((d.install || {}).state === 'running') startInstallPoll();
+      return d;
+    });
+  }
+
+  $('sys-render-install').addEventListener('click', function () {
+    var btn = this;
+    var restore = WM.busy(btn, '提交中');
+    WM.fetchJSON('/api/admin/render/browser/install', {
+      method: 'POST',
+      body: { mirror: $('sys-render-mirror').value,
+              version: $('sys-render-version').value.trim() }
+    }).then(function (res) {
+      restore();
+      if (!res.ok) { WM.toast(res.message || '提交失败', 'danger'); return; }
+      paintInstall(res.data.install);
+      startInstallPoll();
+    });
+  });
+
+  $('sys-render-install-cancel').addEventListener('click', function () {
+    var btn = this;
+    var restore = WM.busy(btn, '取消中');
+    WM.fetchJSON('/api/admin/render/browser/install/cancel', { method: 'POST', body: {} })
+      .then(function (res) { restore(); if (res.ok) pollInstall(); });
+  });
+
+  /* ==================== 全局保存 ==================== */
+  // 五组设置都走 /api/admin/panel 的白名单键，改过哪几组就一并提交哪几组；
+  // 后端按「给的键才写」处理，合并成一个请求没有副作用。
+
+  $('sys-save').addEventListener('click', function () {
+    var body = {}, groups = [];
+    if (dirty.net) {
+      body.dashboard_net_interface = $('sys-net').value; groups.push('网卡');
+    }
+    if (dirty.interval) {
+      var sec = parseInt($('sys-interval').value, 10);
+      body.dashboard_refresh_seconds = isNaN(sec) ? 1 : sec; groups.push('刷新间隔');
+    }
+    if (dirty.disks) {
+      var hidden = [];
+      $('sys-disks').querySelectorAll('input[type=checkbox]').forEach(function (cb) {
+        if (!cb.checked) hidden.push(cb.value);
+      });
+      body.dashboard_disks_hidden = hidden; groups.push('磁盘');
+    }
+    if (dirty.render) { body.renderer = renderPatch(); groups.push('图片渲染'); }
+    if (!groups.length) return;
+
+    var restore = WM.busy($('sys-save'), '保存中');
+    WM.fetchJSON('/api/admin/panel', { method: 'POST', body: body })
+      .then(function (res) {
+        restore();
+        if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
+        WM.toast('已保存：' + groups.join('、'));
+        loadAll();          // 从服务端回填归一化后的值，顺手清掉全部脏标记
+      });
+  });
+
+  /* ==================== 编辑侧边栏（页头按钮） ==================== */
+  // 开关只管把编辑模式打开/关上；编辑器本体在 windmoon.js 的 WM.layoutEditor。
+  // 亮 / 灭除了自己点击时翻一次，还听 wm:layedit —— 侧边栏里的「退出编辑」、
+  // 非管理员被弹回，都靠这个事件把按钮拉回正确状态。
+  var layEditBtn = $('sys-layedit');
+
+  function paintLayEdit() {
+    if (layEditBtn) layEditBtn.classList.toggle('btn--primary',
+      !!(WM.layoutEditor && WM.layoutEditor.isEnabled()));
+  }
+
+  function onLayEditEvt() { paintLayEdit(); }
+
+  if (layEditBtn && WM.layoutEditor) {
+    layEditBtn.addEventListener('click', function () {
+      WM.layoutEditor.setEnabled(!WM.layoutEditor.isEnabled());
+      paintLayEdit();
+    });
+    document.addEventListener('wm:layedit', onLayEditEvt);
+    paintLayEdit();
+  }
+
+  /* ==================== 转发设置 ==================== */
+  // 从「MC 服务器」页搬过来的（3.12.10）。这张卡自己带保存按钮，走
+  // mc_console 自己的 /api/mc/admin/settings —— 不并进上面的全局保存
+  // （那边只认 panel.yaml 的键，转发设置存在 mc_console 的桥配置里）。
+
+  function paintForwardSettings(d) {
+    var c = (d && d.settings) || {};
+    $('mc-fwd-enabled').checked = c.forward_enabled !== false;
+    $('mc-group').value = c.forward_group || '';
+    $('mc-notify-online').checked = c.notify_online !== false;
+    $('mc-notify-offline').checked = c.notify_offline !== false;
+
+    var badge = $('mc-qq-badge');
+    if (!badge) return;
+    if (d && d.qq_connected) {
+      badge.className = 'badge badge--ok';
+      badge.innerHTML = '<i class="dot dot-live"></i>QQ 已连接';
+    } else {
+      badge.className = 'badge badge--danger';
+      badge.innerHTML = '<i class="dot"></i>QQ 未连接';
+    }
+  }
+
+  function loadForwardSettings() {
+    WM.fetchJSON('/api/mc/admin/state').then(function (res) {
+      if (!$('mc-fwd-enabled')) return;      // 请求期间用户已经切走了
+      if (!res.ok) {
+        WM.toast(res.message || '转发设置读取失败', 'danger');
+        return;
+      }
+      paintForwardSettings(res.data || {});
+    });
+  }
+
+  $('mc-save').addEventListener('click', function () {
+    var body = {
+      forward_enabled: $('mc-fwd-enabled').checked,
+      forward_group: ($('mc-group').value || '').trim(),
+      notify_online: $('mc-notify-online').checked,
+      notify_offline: $('mc-notify-offline').checked
+    };
+    var restore = WM.busy($('mc-save'), '保存中');
+    WM.fetchJSON('/api/mc/admin/settings', { method: 'POST', body: body })
+      .then(function (res) {
+        restore();
+        WM.toast(res.message, res.ok ? 'ok' : 'danger');
+        if (res.ok) loadForwardSettings();
+      });
+  });
+
+  /* ==================== 从 EasyBot 导入数据 ==================== */
+  // 从「MC 服务器」页搬过来的（3.12.10）。原来那段是一个自带一份 JS_KIT 的
+  // 独立 <script> IIFE，现在并进本页脚本 —— 用本页的 $ / WM 就行。
+
+  var MIG_API = {
+    about:  '/api/mc/admin/about',
+    upload: '/api/mc/admin/migrate/upload?dry_run=1',
+    run:    '/api/mc/admin/migrate/import',
+    discard: '/api/mc/admin/migrate/discard'
+  };
+
+  /** 关掉确认框就放弃这次上传 —— 没点导入，临时目录留着也没用。
+   *  用 sendBeacon：页面正在卸载（关标签页/刷新）时 fetch 会被掐断，beacon 不会。 */
+  function migDiscard(token) {
+    if (!token) return;
+    var payload = JSON.stringify({ token: token });
+    if (navigator.sendBeacon) {
+      try {
+        if (navigator.sendBeacon(MIG_API.discard,
+              new Blob([payload], { type: 'application/json' }))) return;
+      } catch (e) { /* 退回去用 fetch */ }
+    }
+    WM.fetchJSON(MIG_API.discard, { method: 'POST', body: { token: token } });
+  }
+
+  function migChip(label, v) {
+    return '<div class="mig-chip"><div class="text-xs muted">' + WM.esc(label) + '</div>' +
+      '<div class="bold" style="font-size:17px">' + (v == null ? '–' : WM.esc(String(v))) + '</div></div>';
+  }
+
+  function paintMigStatus(st) {
+    var box = $('mc-mig-status');
+    if (!box) return;
+    if (st && st.migrated) {
+      box.innerHTML = '<span class="badge badge--ok">已导入过</span>' +
+        '<span class="hint" style="margin-left:8px">' + WM.esc(WM.fmtTime(st.migrated_at)) +
+        (st.source ? ' · ' + WM.esc(st.source) : '') + '</span>';
+    } else {
+      box.innerHTML = '<span class="badge">未导入过</span>';
+    }
+  }
+
+  /** 导入失败：结果区常驻一张错误卡。临时文件已经删了，不能再原地重试。 */
+  function paintMigError(message) {
+    var box = $('mc-mig-result');
+    if (!box) return;
+    box.innerHTML =
+      '<div class="card" style="box-shadow:none"><div class="card-body">' +
+        '<div class="row gap-2 items-center" style="margin-bottom:8px">' +
+          '<span class="badge badge--danger">导入失败</span>' +
+          '<span class="text-sm">未提交任何更改</span></div>' +
+        '<p class="text-sm" style="white-space:pre-wrap">' + WM.esc(message || '') + '</p>' +
+        '<p class="hint">上传的临时文件已清理，处理后重新上传即可。</p>' +
+      '</div></div>';
+  }
+
+  function paintMigResult(rep, message) {
+    var box = $('mc-mig-result');
+    if (!box) return;
+    var warn = (rep.warnings || []).length
+      ? '<h4 class="text-sm" style="margin:14px 0 6px">需要留意</h4>' +
+        rep.warnings.map(function (w) {
+          return '<div class="hint" style="padding:2px 0">· ' + WM.esc(w) + '</div>';
+        }).join('')
+      : '';
+    box.innerHTML =
+      '<div class="card" style="box-shadow:none"><div class="card-body">' +
+        '<div class="row gap-2 items-center" style="margin-bottom:12px">' +
+          '<span class="badge badge--ok">导入完成</span>' +
+          '<span class="text-sm">' + WM.esc(message || '') + '</span></div>' +
+        '<div class="mig-chips">' +
+          migChip('新建服务器', (rep.servers || {}).created) +
+          migChip('社交账号', rep.social_accounts) +
+          migChip('玩家', rep.players) +
+          migChip('群组', rep.groups) +
+          migChip('历史记录新增', rep.records || 0) +
+          migChip('已导入历史跳过', rep.records_skipped || 0) +
+          migChip('已导入配置', (rep.configs || []).length) +
+        '</div>' +
+        (rep.backup ? '<p class="hint" style="margin-top:12px">导入前已备份到 ' +
+          WM.esc(rep.backup) + '</p>' : '') +
+        warn +
+      '</div></div>';
+  }
+
+  var migDialog = null;
+
+  function migPreview(plan, file) {
+    var c = plan.counts || {};
+    var files = plan.dp_files || [];
+    var missing = plan.config_missing || [];
+    var expected = files.length + missing.length;
+    var configFound = !!plan.configs_recognized && files.length > 0;
+    var hasDatabase = plan.mode !== 'config' && !!plan.db;
+    var bodyEl = document.createElement('div');
+    bodyEl.className = 'modal-body';
+    bodyEl.innerHTML =
+      '<div class="row gap-2 items-center" style="margin-bottom:14px">' +
+        '<span class="badge' + (hasDatabase ? ' badge--ok' : '') + '">' +
+          (hasDatabase ? '已识别数据库' : '未识别数据库') + '</span>' +
+        (hasDatabase ? '<span class="text-sm truncate" title="' + WM.esc(plan.name || file.name) + '">' +
+          WM.esc(plan.name || file.name) + '</span>' :
+          '<span class="hint">仅导入面板配置，不涉及玩家和历史数据。</span>') + '</div>' +
+      (hasDatabase ? '<div class="mig-chips">' +
+        migChip('服务器', c.ServerInfo || 0) + migChip('社交账号', c.SocialAccount || 0) +
+        migChip('玩家', c.Player || 0) + migChip('群组', c.Group || 0) +
+        migChip('进服/聊天/死亡历史', c.PlayerRecords || 0) +
+      '</div>' : '') +
+      '<div style="margin-top:16px;padding-top:14px;border-top:1px dashed var(--border)">' +
+        '<span class="badge' + (configFound ? ' badge--ok' : '') + '">' +
+          (configFound ? '已识别面板配置文件' : '未识别面板配置文件') + '</span>' +
+        (configFound && expected
+          ? '<span class="hint" style="margin-left:8px">已识别 ' + files.length +
+            ' / ' + expected + ' 个推荐文件</span>' : '') +
+        (configFound ? '<ul class="text-sm">' + files.map(function (name) {
+          return '<li>' + WM.esc('dp/' + name) + '</li>';
+        }).join('') + '</ul>' : '<p class="hint">' + WM.esc(plan.config_reason ||
+          '没有有效的受支持 dp/ 配置，仅导入数据库。') + '</p>') +
+        (missing.length
+          ? '<p class="hint">缺少以下推荐配置文件（不影响导入，这些配置本次不会更新）：</p>' +
+            '<ul class="text-sm muted">' + missing.map(function (name) {
+              return '<li>' + WM.esc('dp/' + name) + '</li>';
+            }).join('') + '</ul>' : '') +
+        (plan.config_errors || []).map(function (message) {
+          return '<p class="hint">' + WM.esc(message) + '</p>';
+        }).join('') +
+      '</div>' +
+      '<p class="hint">' + (hasDatabase
+        ? '历史固定导入进服、聊天、死亡，排除成就及其他类型；重复导入会跳过已导入历史。'
+        : '只会导入下列面板配置，不改玩家、服务器或历史数据。') +
+      '确认后先备份，再更新同名设置，可能覆盖已有配置。</p>' +
+      '<p id="mc-mig-feedback" class="hint" role="status" aria-live="polite"></p>';
+
+    var dialog = document.createElement('dialog');
+    dialog.className = 'modal mig-dialog';
+    dialog.setAttribute('aria-labelledby', 'mc-mig-title');
+    var head = document.createElement('div'); head.className = 'modal-head';
+    head.innerHTML = '<h3 id="mc-mig-title">确认导入 EasyBot 数据</h3>';
+    var foot = document.createElement('div'); foot.className = 'modal-foot';
+    var cancel = WM.el('button', 'btn', '取消'); cancel.type = 'button';
+    cancel.autofocus = true;
+    var okBtn = WM.el('button', 'btn btn--primary', '确认导入'); okBtn.type = 'button';
+    foot.appendChild(cancel); foot.appendChild(okBtn);
+    dialog.appendChild(head); dialog.appendChild(bodyEl); dialog.appendChild(foot);
+    if (migDialog) { migDialog.close(); migDialog.remove(); }
+    document.body.appendChild(dialog); migDialog = dialog;
+    // 没点「确认导入」就关掉（取消、ESC、换页）→ 临时文件已经没用了，删掉。
+    // 导入失败也一样删：库只有几十 MB，重传比留一堆残留干净。
+    var done = false;
+    function finish() {
+      if (done) return;
+      done = true;
+      migDiscard(plan.token);
+    }
+    // 直接关标签页/刷新时 dialog 的 close 不会触发，用 pagehide 兜住
+    window.addEventListener('pagehide', finish);
+    dialog.addEventListener('close', function () {
+      window.removeEventListener('pagehide', finish);
+      dialog.remove();
+      if (migDialog === dialog) migDialog = null;
+      finish();
+      var pick = $('mc-mig-pick'); if (pick) pick.focus();
+    });
+    cancel.addEventListener('click', function () { dialog.close(); });
+    dialog.showModal();
+    okBtn.addEventListener('click', function () {
+      var feedback = bodyEl.querySelector('#mc-mig-feedback');
+      feedback.textContent = '正在备份并导入，请勿重复提交。';
+      bodyEl.setAttribute('aria-busy', 'true');
+      var restore = WM.busy(okBtn, '导入中…');
+      WM.fetchJSON(MIG_API.run, { method: 'POST', body: { token: plan.token } }).then(function (res) {
+        restore(); bodyEl.removeAttribute('aria-busy');
+        if (!res.ok) {
+          feedback.textContent = res.message || '导入失败，未提交任何更改。';
+          WM.toast(feedback.textContent, 'danger');
+          paintMigError(res.message || '导入失败，未提交任何更改。');
+          // 不置 done：关框时再发一次放弃请求。服务端可能已经删了（幂等，无害），
+          // 也可能因为网络中断根本没收到导入请求 —— 那种情况下这次丢弃正好兜住。
+          dialog.close();
+          return;
+        }
+        done = true;   // 导入成功时服务端已经删了，别再重复发放弃请求
+        dialog.close();
+        paintMigResult(res.data.report || {}, res.message);
+        if (hasDatabase) {
+          paintMigStatus({ migrated: true, migrated_at: Math.floor(Date.now() / 1000),
+                           source: plan.name || file.name });
+        } else {
+          WM.fetchJSON(MIG_API.about).then(function (statusRes) {
+            if (statusRes.ok) paintMigStatus((statusRes.data || {}).migration || {});
+          });
+        }
+        WM.toast(res.message || '导入完成', 'ok');
+      });
+    });
+  }
+
+  function migUpload(file) {
+    var fd = new FormData();
+    fd.append('file', file);
+    var pick = $('mc-mig-pick');
+    var restore = WM.busy(pick, '上传中…');
+    WM.fetchJSON(MIG_API.upload, { method: 'POST', form: fd }).then(function (res) {
+      restore();
+      if (!res.ok) { WM.toast(res.message || '上传失败', 'danger'); return; }
+      migPreview(res.data || {}, file);
+    });
+  }
+
+  function initMigrateCard() {
+    var root = $('mc-mig-body');
+    if (!root) return;
+    root.innerHTML =
+      '<div class="mig-head">' +
+        '<button class="btn btn--primary shrink-0" id="mc-mig-pick" type="button">' +
+          '<svg class="ic ic-13"><use href="/static/icons.svg#i-upload"></use></svg>上传 EasyBot.db / ZIP' +
+        '</button>' +
+        '<input id="mc-mig-file" type="file" accept=".db,.sqlite,.db3,.zip" hidden>' +
+      '</div>' +
+      '<p class="hint" style="margin-top:8px">支持上传EasyBot.db、包含 EasyBot.db + dp文件夹的ZIP、仅含 dp配置文件夹的ZIP</p>' +
+      '<div id="mc-mig-result" role="status" aria-live="polite" style="margin-top:14px"></div>';
+
+    var fileInput = $('mc-mig-file');
+    $('mc-mig-pick').addEventListener('click', function () { fileInput.click(); });
+    fileInput.addEventListener('change', function () {
+      var file = this.files[0];
+      this.value = '';
+      if (file) migUpload(file);
+    });
+
+    WM.fetchJSON(MIG_API.about).then(function (res) {
+      var box = $('mc-mig-status');
+      if (!box) return;
+      if (!res.ok) { WM.errorInto(box, res.message); return; }
+      paintMigStatus((res.data || {}).migration || {});
+    });
+  }
+
+  /* ==================== 面板更新 ==================== */
+  // 更新源固定 Gitee 公开仓库、零配置；配置里只有「是否接收测试版」一个开关，
+  // 走 config 接口改完立即保存，不进全局脏标记。
+  // 检查、下载安装、状态轮询各走一条独立接口，轮询定时器在收尾里统一注销。
+
+  var UPD = {
+    config: '/api/admin/panel-update/config',
+    check: '/api/admin/panel-update/check',
+    install: '/api/admin/panel-update/install',
+    status: '/api/admin/panel-update/status',
+    cancel: '/api/admin/panel-update/cancel',
+    current: '/api/admin/panel-update/current'
+  };
+  var updTimer = null;
+  var updLatest = null;   // 最近一次 check 结果，安装时从中取版本号
+
+  function updBadge(text, kind) {
+    var el = $('upd-check-badge');
+    if (!el) return;
+    el.className = 'badge' + (kind ? ' badge--' + kind : ' badge--muted');
+    el.textContent = text;
+  }
+
+  /* ---------- 加载配置 / 当前版本 ---------- */
+
+  function loadUpdateConfig() {
+    return WM.fetchJSON(UPD.config).then(function (res) {
+      if (!$('upd-dev')) return;            // 请求期间已切页
+      if (!res.ok) return;                 // 配置读取失败保持默认，别打断页面
+      var d = res.data || {};
+      $('upd-dev').checked = !!d.include_dev;
+    });
+  }
+
+  function loadCurrentVersion() {
+    return WM.fetchJSON(UPD.current).then(function (res) {
+      if (!$('upd-current')) return;
+      if (res.ok && res.data && res.data.version) {
+        $('upd-current').textContent = res.data.version;
+        return;
+      }
+      // 接口没落地 / 报错时退回 /api/system 的 panel.version
+      return WM.fetchJSON('/api/system').then(function (sys) {
+        if (!$('upd-current') || !sys.ok) return;
+        var p = (sys.data || {}).panel || {};
+        if (p.version) $('upd-current').textContent = p.version;
+      });
+    });
+  }
+
+  /* ---------- 保存配置（开关 / 源选择改动时立即调用） ---------- */
+
+  function saveUpdateConfig() {
+    var body = { include_dev: !!$('upd-dev').checked };
+    return WM.fetchJSON(UPD.config, { method: 'POST', body: body })
+      .then(function (res) {
+        if (!res.ok) {
+          WM.toast(res.message || '保存更新设置失败', 'danger');
+          return false;
+        }
+        WM.toast(res.message || '已保存更新设置', 'ok');
+        return true;
+      });
+  }
+
+  // 接收测试版开关：改完立即保存，失败回滚到改动前的状态。
+  $('upd-dev').addEventListener('change', function () {
+    var cb = this;
+    var before = !cb.checked;
+    cb.disabled = true;
+    saveUpdateConfig().then(function (ok) {
+      cb.disabled = false;
+      if (!ok) cb.checked = before;
+    });
+  });
+
+  /* ---------- 检查更新 ---------- */
+
+  $('upd-check').addEventListener('click', function () {
+    var restore = WM.busy(this, '检查中');
+    updBadge('检查中…', 'warn');
+    WM.fetchJSON(UPD.check, { method: 'POST', body: {} }).then(function (res) {
+      restore();
+      if (!$('upd-check-badge')) return;
+      if (!res.ok) {
+        updBadge('检查失败', 'danger');
+        WM.toast(res.message || '检查更新失败', 'danger');
+        return;
+      }
+      var d = res.data || {};
+      updLatest = d;
+      if (d.latest) $('upd-latest').textContent = d.latest;
+      // 发布时间优先读 published_at；旧字段仅作兜底。
+      var published = d.published_at || d.published || d.release_date;
+      if (published) {
+        $('upd-published-row').style.display = '';
+        $('upd-published').textContent = WM.fmtTime(published);
+      }
+      if (d.release_notes_url) {
+        $('upd-notes-row').style.display = '';
+        $('upd-notes').innerHTML = '<a href="' + WM.esc(d.release_notes_url) +
+          '" target="_blank" rel="noopener noreferrer">查看更新说明</a>';
+      }
+      if (d.error) {
+        updBadge('检查出错', 'danger');
+        WM.toast(d.error, 'danger');
+      } else if (d.has_update) {
+        updBadge('有可用更新', 'warn');
+      } else {
+        updBadge('已是最新', 'ok');
+      }
+    });
+  });
+
+  /* ---------- 下载并安装 + 状态轮询 ---------- */
+
+  function stopUpdatePoll() {
+    if (updTimer) { clearInterval(updTimer); updTimer = null; }
+  }
+
+  function startUpdatePoll() {
+    stopUpdatePoll();
+    updTimer = setInterval(pollUpdateStatus, 1000);
+  }
+
+  // 把状态接口画到进度条上。终态（done/error）也留着显示，下次开跑再被覆盖。
+  function paintUpdateStatus(st) {
+    st = st || {};
+    var box = $('upd-progress-box');
+    if (!box) return;
+    var running = ['checking', 'downloading', 'installing'].indexOf(st.state) >= 0;
+    box.style.display = '';
+    $('upd-install').disabled = running;
+    $('upd-cancel').style.display = running ? '' : 'none';
+
+    var pct = st.progress;
+    if (pct == null) pct = st.state === 'done' ? 100 : (running ? 8 : 0);
+    $('upd-progress-bar').style.width = pct + '%';
+    $('upd-progress-bar').style.background =
+      st.state === 'error' ? 'var(--danger)'
+      : st.state === 'done' ? 'var(--ok)' : 'var(--primary)';
+    $('upd-progress-pct').textContent = pct + '%';
+    $('upd-progress-msg').textContent = st.message || st.state || '';
+
+    var result = $('upd-result');
+    if (st.state === 'done') {
+      // 完成提示固定带上「手动重启」，不被后端 message 覆盖掉。
+      result.textContent = '更新已完成，请手动重启面板生效' +
+        (st.message && st.message !== 'done' ? '（' + st.message + '）' : '');
+      result.style.color = 'var(--ok)';
+    } else if (st.state === 'error') {
+      result.textContent = '更新失败：' + (st.error || st.message || '') +
+        (st.backup_path ? '（旧文件已备份到：' + st.backup_path + '）' : '');
+      result.style.color = 'var(--danger)';
+    } else {
+      result.textContent = '';
+    }
+  }
+
+  function pollUpdateStatus() {
+    WM.fetchJSON(UPD.status).then(function (res) {
+      if (!$('upd-progress-box')) { stopUpdatePoll(); return; }
+      if (!res.ok) return;
+      var st = res.data || {};
+      paintUpdateStatus(st);
+      if (st.current) $('upd-current').textContent = st.current;
+      if (st.latest) $('upd-latest').textContent = st.latest;
+      if (['idle', 'done', 'error'].indexOf(st.state) >= 0) {
+        stopUpdatePoll();
+        if (st.state === 'done') WM.toast('更新已完成，请手动重启面板生效', 'ok');
+        else if (st.state === 'error') WM.toast('更新失败：' + (st.error || st.message || '') +
+          (st.backup_path ? '（旧文件已备份到：' + st.backup_path + '）' : ''), 'danger');
+      }
+    });
+  }
+
+  $('upd-install').addEventListener('click', function () {
+    WM.confirm({
+      title: '下载并安装面板更新',
+      icon: 'download',
+      danger: true,
+      okText: '确认安装',
+      body: '此操作只覆盖面板文件，不会自动重启；运行时数据不会动。安装完成后请手动重启面板使更新生效。确认继续？'
+    }).then(function (yes) {
+      if (!yes) return;
+      var d = updLatest || {};
+      // 下载地址由后端按固定 Gitee 源自己解析，前端只传目标版本号。
+      var body = { target: d.version || d.latest || '' };
+      var restore = WM.busy($('upd-install'), '提交中');
+      WM.fetchJSON(UPD.install, { method: 'POST', body: body }).then(function (res) {
+        restore();
+        if (!$('upd-progress-box')) return;
+        if (!res.ok) {
+          WM.toast(res.message || '提交安装失败', 'danger');
+          return;
+        }
+        // 后端 install 直接返回完整状态字典（不再是 {state:'...'} 字符串）。
+        var st = res.data || {};
+        paintUpdateStatus(st);
+        // 只有运行中才轮询；终态就地提示，避免和 pollUpdateStatus 的 toast 重复。
+        if (['checking', 'downloading', 'installing'].indexOf(st.state) >= 0) {
+          startUpdatePoll();
+        } else if (st.state === 'done') {
+          WM.toast('更新已完成，请手动重启面板生效', 'ok');
+        } else if (st.state === 'error') {
+          WM.toast('更新失败：' + (st.error || st.message || '') +
+            (st.backup_path ? '（旧文件已备份到：' + st.backup_path + '）' : ''), 'danger');
+        }
+      });
+    });
+  });
+
+  $('upd-cancel').addEventListener('click', function () {
+    var restore = WM.busy(this, '取消中');
+    WM.fetchJSON(UPD.cancel, { method: 'POST', body: {} }).then(function (res) {
+      restore();
+      if (!res.ok) { WM.toast(res.message || '取消失败', 'danger'); return; }
+      stopUpdatePoll();
+      if ($('upd-progress-msg')) $('upd-progress-msg').textContent = res.message || '已取消';
+      pollUpdateStatus();
+    });
+  });
+
+  // 页面初始化：拉配置与当前版本；若打开时正有更新任务在跑，接着轮询。
+  loadUpdateConfig();
+  loadCurrentVersion();
+  WM.fetchJSON(UPD.status).then(function (res) {
+    if (!$('upd-progress-box') || !res.ok) return;
+    var st = res.data || {};
+    if (['checking', 'downloading', 'installing'].indexOf(st.state) >= 0) {
+      paintUpdateStatus(st);
+      startUpdatePoll();
+    }
+  });
+
+  /* ==================== 收尾 ==================== */
+  // 页面里的监听器都挂在页面内元素上（随 innerHTML 换掉一起消失），但
+  // **轮询定时器是活的**：切页前必须清掉，否则它会在别的页面上继续打接口；
+  // wm:layedit 挂在 document 上，也得摘。
+  WM.onPageCleanup(function () {
+    stopInstallPoll();
+    stopUpdatePoll();
+    if (migDialog) { migDialog.close(); migDialog.remove(); migDialog = null; }
+    document.removeEventListener('wm:layedit', onLayEditEvt);
+  });
+
+  /* ==================== QQ 连接（只读展示） ==================== */
+
+  function qqBadge(text, kind) {
+    const el = $('qq-badge');
+    if (!el) return;
+    el.className = 'badge' + (kind ? ' badge--' + kind : ' badge--muted');
+    el.innerHTML = '<span class="badge-dot"></span>' + WM.esc(text);
+  }
+
+  function renderQq(data) {
+    const s = data.settings || {};
+    if (!s.enabled) qqBadge('未启用', 'muted');
+    else if (data.connected) qqBadge('已连接', 'ok');
+    else if (data.running) qqBadge('断开重连中', 'warn');
+    else qqBadge('未连接', 'danger');
+
+    const t = (id, v) => { const e = $(id); if (e) e.textContent = v; };
+    t('qq-summary-url', s.url || '–');
+
+    const rec = $('qq-summary-reconnect');
+    const recRow = $('qq-summary-reconnect-row');
+    if (rec && recRow) {
+      if (data.reconnect_count) {
+        rec.textContent = `已重连 ${data.reconnect_count} 次` +
+          (s.reconnect_delay != null ? ` · 间隔 ${s.reconnect_delay}s` : '');
+        recRow.style.display = '';
+      } else {
+        recRow.style.display = 'none';
+      }
+    }
+
+    const errRow = $('qq-summary-error-row');
+    if (errRow) {
+      if (s.enabled && data.last_error) {
+        errRow.style.display = '';
+        t('qq-summary-error', data.last_error);
+      } else {
+        errRow.style.display = 'none';
+      }
+    }
+  }
+
+  function loadQqStatus() {
+    WM.fetchJSON('/api/admin/qq').then(res => {
+      if (!res.ok) { qqBadge('读取失败', 'danger'); return; }
+      renderQq(res.data);
+    });
+  }
+
+  /* ==================== QQ 连接设置（弹窗，功能保留原样） ==================== */
+
+  function qqSettingsHtml() {
+    return '' +
+      '<div class="field" style="margin-bottom:14px">' +
+        '<label class="switch-row" style="cursor:pointer">' +
+          '<span class="switch"><input id="qq-enabled" type="checkbox"><i></i></span>' +
+          '<span class="txt"><b>启用 QQ 连接</b><span>关掉则完全不连 QQ</span></span>' +
+        '</label>' +
+      '</div>' +
+      '<div class="grid cols-2">' +
+        '<div class="field"><label for="qq-url">WebSocket 地址</label>' +
+          '<input id="qq-url" class="input mono" type="text" placeholder="ws://localhost:3002"></div>' +
+        '<div class="field"><label for="qq-token">访问令牌</label>' +
+          '<input id="qq-token" class="input mono" type="text" placeholder="没有就留空"></div>' +
+        '<div class="field"><label for="qq-reconnect">断线重连间隔（秒）</label>' +
+          '<input id="qq-reconnect" class="input" type="number" min="1" step="1"></div>' +
+        '<div class="field"><label for="qq-heartbeat">心跳间隔（秒）</label>' +
+          '<input id="qq-heartbeat" class="input" type="number" min="1" step="1" placeholder="留空 = 不主动 ping"></div>' +
+      '</div>' +
+      '<div id="qq-note" class="alert alert--info" style="display:none;margin-top:12px"></div>';
+  }
+
+  function qqModalOpen() {
+    WM.fetchJSON('/api/admin/qq').then(res => {
+      if (!res.ok) { WM.toast(res.message || '读取设置失败', 'danger'); return; }
+      const data = res.data;
+      const s = data.settings || {};
+      const bodyEl = document.createElement('div');
+      bodyEl.innerHTML = qqSettingsHtml();
+      const foot = document.createElement('div');
+      foot.className = 'flex gap-2';
+      const reconnectBtn = WM.el('button', 'btn', '仅重连'); reconnectBtn.type = 'button';
+      foot.appendChild(reconnectBtn);
+      const saveBtn = WM.el('button', 'btn btn--primary', '保存并重连'); saveBtn.type = 'button';
+      foot.appendChild(saveBtn);
+      const m = WM.modal({ title: 'QQ 连接设置', size: 'lg', icon: 'plug', body: bodyEl, footer: foot });
+
+      const $m = id => bodyEl.querySelector('#' + id);
+      $m('qq-enabled').checked = !!s.enabled;
+      const v = (id, val) => { const e = $m(id); if (e) e.value = val == null ? '' : val; };
+      v('qq-url', s.url); v('qq-token', s.token);
+      v('qq-reconnect', s.reconnect_delay);
+      v('qq-heartbeat', s.heartbeat == null ? '' : s.heartbeat);
+
+      function collect() {
+        const g = id => { const e = $m(id); return e ? e.value.trim() : ''; };
+        const hb = g('qq-heartbeat');
+        const delay = parseInt(g('qq-reconnect'), 10);
+        return { enabled: !!$m('qq-enabled').checked, url: g('qq-url'), token: g('qq-token'),
+                 reconnect_delay: isNaN(delay) ? 5 : delay,
+                 heartbeat: hb === '' ? null : (parseFloat(hb) || null) };
+      }
+      function showNote(msg) {
+        const note = $m('qq-note');
+        if (!note) return;
+        note.style.display = 'block';
+        note.textContent = msg;
+      }
+      function afterSave() {
+        loadQqStatus();
+        setTimeout(loadQqStatus, 1500);
+      }
+      reconnectBtn.addEventListener('click', () => {
+        const restore = WM.busy(reconnectBtn, '重连中...');
+        WM.fetchJSON('/api/admin/qq/reconnect', { method: 'POST', body: {} }).then(res => {
+          restore();
+          showNote(res.message || '');
+          afterSave();
+        });
+      });
+      saveBtn.addEventListener('click', () => {
+        const body = collect();
+        if (!body) return;
+        const restore = WM.busy(saveBtn, '保存中...');
+        WM.fetchJSON('/api/admin/qq', { method: 'POST', body }).then(res => {
+          restore();
+          if (!res.ok) { WM.toast(res.message || '保存失败', 'danger'); return; }
+          showNote(res.message || '已保存');
+          afterSave();
+        });
+      });
+    });
+  }
+
+  function loadAll() {
+    WM.fetchJSON('/api/admin/panel').then(function (res) {
+      if (!$('sys-net')) return;           // 请求期间用户已经切走了
+      if (!res.ok) {
+        $('sys-net').disabled = true;
+        $('sys-net-hint').textContent = res.message || '读取失败';
+        WM.errorInto($('sys-disks'), res.message || '读取失败');
+        return;
+      }
+      var p = res.data.panel || {};
+      loadedIface = p.dashboard_net_interface || '';
+      fillOptions(res.data.net || {});
+      fillInterval(Number(p.dashboard_refresh_seconds) || 0);
+      fillDisks(res.data.disks || [], p.dashboard_disks_hidden || []);
+      fillRender(p, res.data.renderer);
+      // 「下载浏览器核心」那块的控件与任务状态在另一个接口里
+      refreshBrowsers();
+      clearDirty();                        // 界面值=服务端值，脏标记全部复位
+    });
+  }
+
+  loadAll();
+  // 转发设置和 EasyBot 导入是从「MC 服务器」页搬来的，各自独立取数
+  loadForwardSettings();
+  initMigrateCard();
+  // QQ 连接卡是 2026-11-16 从仪表盘搬过来的
+  loadQqStatus();
+  var qqSettingsBtn = $('qq-toggle-settings');
+  if (qqSettingsBtn) qqSettingsBtn.addEventListener('click', qqModalOpen);
+})();
+</script>

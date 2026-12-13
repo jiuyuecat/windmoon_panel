@@ -1,0 +1,91 @@
+"""
+群名片更改页
+============
+
+玩家进服时，把他在 QQ 群里的名片改成游戏名（EasyBot `dp/robot.json` 的改名部分）。
+
+五个开关没有一个是自解释的，尤其「放行」那两个 —— EasyBot 的主程序不开源，
+语义只能从字段名推断，所以页面上把每个开关的效果写成一句话放在开关旁边
+（「放行」= 这些人不改名片）。
+"""
+
+from ..kit import JS_KIT, card, head
+
+_JS = r'''
+(function () {
+  'use strict';
+''' + JS_KIT + r'''
+  var root = document.getElementById('mc-root');
+  if (!root) return;
+
+  var API = {
+    get:  '/api/mc/admin/rename',
+    save: '/api/mc/admin/rename/save'
+  };
+
+  /* 每个开关的 id、标签、说明。顺序就是展示顺序。 */
+  var TOGGLES = [
+    ['enableModifyGroupNickName', '进服时修改群名片',
+     '总开关。关掉之后下面所有设定都不生效'],
+    ['forceModifyGroupNickName', '强制修改',
+     '开启：无视玩家自己设的名片，直接用游戏名覆盖；关闭：只在对方没名片时改'],
+    ['ignoreIfNameExists', '群里已有同名就跳过',
+     '避免两个人抢同一个群名片。关闭后即使重名也照改'],
+    ['renamePassOwner', '群主放行',
+     '群主的名片不动'],
+    ['renamePassAdmin', '管理员放行',
+     '管理员的名片不动']
+  ];
+
+  function load() {
+    K.get(API.get).then(function (res) {
+      if (!res.ok) { WM.errorInto(document.getElementById('mc-rn-form'), res.message); return; }
+      var d = res.data || {};
+      var c = d.config || {};
+
+      var box = document.getElementById('mc-rn-form');
+      box.innerHTML =
+        TOGGLES.map(function (t) {
+          return '<div class="row between items-center" style="padding:8px 0">' +
+            '<div style="min-width:0"><div class="text-sm">' + K.esc(t[1]) + '</div>' +
+              '<p class="hint">' + K.esc(t[2]) + '</p></div>' +
+            '<span class="switch shrink-0"><input type="checkbox" data-t="' + t[0] + '"' +
+              (c[t[0]] ? ' checked' : '') + '><i></i></span>' +
+          '</div>';
+        }).join('');
+    });
+  }
+
+  document.getElementById('mc-rn-save').addEventListener('click', function () {
+    var btn = this;
+    var payload = {};
+    TOGGLES.forEach(function (t) {
+      var el = root.querySelector('[data-t="' + t[0] + '"]');
+      if (el) payload[t[0]] = el.checked;
+    });
+
+    K.run(btn, function () {
+      return K.post(API.save, payload).then(function (res) {
+        WM.toast(res.message, res.ok ? 'ok' : 'danger');
+        if (res.ok) load();
+      });
+    });
+  });
+
+  load();
+})();
+'''
+
+
+def get_html() -> str:
+    body = head(
+        "群名片更改", "",
+        actions='<button class="btn btn--sm btn--primary" id="mc-rn-save" type="button">'
+                '<svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存</button>'
+    )
+    body += card(
+        "规则", "",
+        icon="font",
+        body='<div id="mc-rn-form">加载中…</div>',
+    )
+    return '<div id="mc-root">%s</div>\n<script>%s</script>' % (body, _JS)

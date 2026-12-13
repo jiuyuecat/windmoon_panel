@@ -1,0 +1,21 @@
+# -*- coding: utf-8 -*-
+# Windmoon Panel runtime dependencies
+# Usage: just run main.py. core/bootstrap.py creates .venv and selects a PyPI mirror.
+# Manual: .venv\Scripts\python -X utf8 -m pip install -r requirements.txt
+#
+# Only panel runtime dependencies belong here. Each plugin declares its own
+# dependencies in plugins/<plugin>/requirements.txt, installed automatically
+# when the plugin loads (see core/plugin_deps.py). Plugin dependency installs
+# cannot change the versions of the panel's installed core packages.
+
+# ---- Panel core ----
+Flask>=3.0
+gevent>=24.2
+colorlog>=6.7
+PyYAML>=6.0
+psutil>=5.9
+websockets>=12.0
+packaging>=23       # Plugin dependency checks and cleanup (core/plugin_deps.py)
+
+# ---- Optional: image rendering (browser kernel still comes from data/browsers/) ----
+playwright>=1.40

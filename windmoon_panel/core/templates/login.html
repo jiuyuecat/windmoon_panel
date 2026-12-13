@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>登录 · Windmoon Panel</title>
+{% include '_head_common.html' %}
+</head>
+<body>
+
+<div class="auth">
+  <div class="auth-card">
+    <button class="auth-theme" type="button" data-theme-toggle title="切换主题" aria-label="切换主题">
+      <svg class="ic ic-18" aria-hidden="true"><use href="/static/icons.svg#i-moon-o"></use></svg>
+    </button>
+
+    <div class="auth-head">
+      <img class="auth-logo" src="/static/logo-wm.svg?v={{ logo_ver }}" alt="Windmoon">
+      <div class="auth-title">
+        <h1>Windmoon <span>Panel</span></h1>
+        <p>风月管理面板 · 请登录以继续</p>
+      </div>
+    </div>
+
+    <form id="loginForm" class="auth-form" novalidate>
+      <!-- 会话过期跳过来时显示提示（windmoon.js 的 sessionExpired 带的 next） -->
+      <div id="authNotice" class="alert alert--info auth-error" hidden></div>
+
+      <div class="auth-field">
+        <label for="username">用户名</label>
+        <div class="auth-row">
+          <svg class="ic ic-18" aria-hidden="true"><use href="/static/icons.svg#i-user"></use></svg>
+          <input type="text" id="username" name="username"
+                 placeholder="请输入用户名" autocomplete="username" required autofocus>
+        </div>
+      </div>
+
+      <div class="auth-field">
+        <label for="password">密码</label>
+        <div class="auth-row">
+          <svg class="ic ic-18" aria-hidden="true"><use href="/static/icons.svg#i-lock"></use></svg>
+          <input type="password" id="password" name="password"
+                 placeholder="请输入密码" autocomplete="current-password" required>
+        </div>
+      </div>
+
+      <div id="errorMsg" class="alert alert--danger auth-error" hidden></div>
+
+      <p class="auth-tip"><span aria-hidden="true">💡</span>没有账户？<a href="/register">使用邀请码注册</a></p>
+
+      <button class="auth-btn" type="submit" id="loginBtn">
+        <svg class="ic ic-18" aria-hidden="true"><use href="/static/icons.svg#i-sign-in"></use></svg>
+        <span class="auth-btn-text">登录</span>
+      </button>
+    </form>
+  </div>
+</div>
+
+<script src="/static/js/auth-theme.js?v={{ auth_js_ver }}"></script>
+<script>
+(function () {
+  'use strict';
+
+  var form = document.getElementById('loginForm');
+  var btn = document.getElementById('loginBtn');
+  var btnText = btn.querySelector('.auth-btn-text');
+  var errBox = document.getElementById('errorMsg');
+  var notice = document.getElementById('authNotice');
+
+  /* 会话过期时面板会跳到 /login?next=<原页面>。这里只接受站内路径
+     （单个 / 开头），挡掉 //evil.com、/\evil.com 这类开放跳转。
+     登录成功后优先回 next，没带就按后端给的 redirect 走。 */
+  var nextUrl = '';
+  try {
+    var n = new URLSearchParams(location.search).get('next') || '';
+    if (n.charAt(0) === '/' && n.charAt(1) !== '/' && n.charAt(1) !== '\\') nextUrl = n;
+  } catch (e) { /* 环境不支持 URLSearchParams 时只当没带 next */ }
+  if (nextUrl) {
+    notice.hidden = false;
+    notice.textContent = '登录已过期，请重新登录。';
+  }
+
+  function showError(msg) {
+    errBox.hidden = false;
+    errBox.innerHTML = '<svg class="ic ic-14"><use href="/static/icons.svg#i-exclamation-circle"></use></svg>' +
+                       '<span></span>';
+    errBox.querySelector('span').textContent = msg;
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    errBox.hidden = true;
+
+    var username = document.getElementById('username').value.trim();
+    var password = document.getElementById('password').value;
+    if (!username || !password) { showError('用户名和密码不能为空'); return; }
+
+    var old = btnText.textContent;
+    btn.disabled = true;
+    btnText.textContent = '登录中...';
+
+    fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: username, password: password })
+    }).then(function (r) {
+      return r.json().then(function (d) { return { ok: r.ok, data: d }; });
+    }).then(function (res) {
+      if (res.data && res.data.success) {
+        window.location.href = nextUrl || res.data.redirect || '/';
+        return;
+      }
+      showError((res.data && res.data.message) || '登录失败，请检查用户名和密码');
+    }).catch(function () {
+      showError('网络错误，请稍后重试');
+    }).then(function () {
+      btn.disabled = false;
+      btnText.textContent = old;
+    });
+  });
+})();
+</script>
+</body>
+</html>

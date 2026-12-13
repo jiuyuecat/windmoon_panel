@@ -1,0 +1,9 @@
+WindmoonBridge 3.0.0（2026-11-04）
+1. 状态帧新增 MSPT（mspt_avg），直接上报服务端 tick 耗时，不再由 TPS 反算。
+2. 状态帧新增 CPU 占用 cpu。
+3. 状态帧新增堆内存 ram_used / ram_max（MB）。
+4. 状态帧新增磁盘剩余 disk_free（MB）。
+5. 状态帧新增在线玩家延迟 ping_min / ping_avg / ping_max。
+6. 进服、退服帧新增加入地址 join_address 与 AFK 统计。
+7. 新增插件清单上报：plugins 数组带插件名、版本、启用状态。
+8. 本版并入原计划 2.1.1 的未发布内容；2.1.1 没有单独发布，无独立日志。

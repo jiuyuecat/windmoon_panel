@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>设置</title>
+  <script type="module" crossorigin src="./assets/index.html-CMeP_FWr.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/options-BfIBRmKs.js">
+  <link rel="modulepreload" crossorigin href="./assets/default-CZpzhmut.js">
+  <link rel="stylesheet" crossorigin href="./assets/options-CxZ27nqm.css">
+  <link rel="stylesheet" crossorigin href="./assets/default-DbRP4IjK.css">
+</head>
+<body>
+    <div id="loading" class="font-alimama flex flex-col items-center justify-center h-screen bg-gray-100">
+        <span class="icon-[eos-icons--loading] text-7xl"></span>
+        <span class="text-gray-700 text-3xl mt-4">配置加载中...</span>
+    </div>
+    <div id="app" class="font-alimama flex flex-col items-center justify-center h-screen bg-gray-100 hide">
+        <div class="bg-white shadow-md rounded px-8 pt-6 pb-8 mb-4 w-96">
+            <div class="mb-4">
+                <label class="block text-gray-700 text-sm font-bold mb-2" for="colorSelect">
+                    卡片颜色
+                </label>
+                <select id="colorSelect" class="color-select text-pink-400 border-pink-400">
+                    <option value="pink" class="text-pink-400">猛男粉</option>
+                    <option value="blue" class="text-blue-400">胖次蓝</option>
+                    <option value="purple" class="text-purple-500">基佬紫</option>
+                    <option value="indigo" class="text-indigo-400">靛蓝色</option>
+                    <option value="teal" class="text-teal-400">初音绿</option>
+                    <option value="green" class="text-green-400">葱绿色</option>
+                    <option value="yellow" class="text-yellow-400">黄色</option>
+                    <option value="red" class="text-red-400">红色</option>
+                </select>
+            </div>
+            <div class="mb-4">
+                <label class="block text-gray-700 text-sm font-bold mb-2" for="colorSelect">
+                    卡片标题
+                </label>
+                <div>
+                    <input 
+                      id="cardTitle"
+                      type="text"
+                      class="block w-full px-4 py-2 text-gray-900 bg-gray-100 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                      placeholder="%player_name%同学,你好!"
+                    />
+                  </div>
+            </div>
+            <div class="mb-4">
+                <label class="block text-gray-700 text-sm font-bold mb-2">
+                    一秒有多少TICK
+                </label>
+                <div>
+                    <input 
+                      id="tick"
+                      type="number"
+                      class="block w-full px-4 py-2 text-gray-900 bg-gray-100 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                      placeholder="20"
+                    />
+                  </div>
+            </div>
+            <div class="flex justify-between">
+                <div class="text-gray-400 text-sm mt-4">
+                    <label>开发团队: EasyBot</label>
+                </div>
+                <button id="saveButton" class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded focus:outline-none focus:shadow-outline" type="button">
+                    保存
+                </button>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

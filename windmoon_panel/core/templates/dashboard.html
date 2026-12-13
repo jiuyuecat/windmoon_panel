@@ -1,0 +1,667 @@
+<style>
+/* ===== 监控大屏布局（仪表盘专属；令牌已入 windmoon.css） ===== */
+
+/* 数据简报：一排数字。
+   3.12.11 起不再套卡片：外层 .card（标题 + 边框 + 背景）整个去掉，七个数字
+   直接平铺在页面上。每个数字自己带个框 —— 一眼能分清谁是谁。
+   3.13.2 起 .brief-* 这套样式搬到 windmoon.css（MC 页「此刻」卡共用）。 */
+
+/* MC 服务器状态：标题一行 + 下面的表格各自独立（3.13.4 起去掉外层卡片） */
+.mc-block-head {
+  display: flex; align-items: center; gap: 10px;
+  margin-bottom: 12px;
+}
+.mc-block-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.mc-block-head .actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.mc-table {
+  min-width: 0; display: flex; flex-direction: column;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 10px; overflow-x: auto; overflow-y: hidden;
+}
+.mc-list { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.mc-item {
+  display: grid;
+  grid-template-columns: minmax(92px, 1.1fr) minmax(0, 1.7fr) 64px 58px minmax(136px, 1.25fr);
+  column-gap: 16px; align-items: center;
+  padding: 11px 14px; border-top: 1px solid var(--border);
+  font-size: 13px; min-width: 0;
+}
+.mc-item.header {
+  border-top: 0; background: var(--surface);
+  padding: 9px 14px 8px;
+  color: var(--muted); font-size: 11.5px; font-weight: 600;
+  letter-spacing: .02em; white-space: nowrap;
+}
+/* 深色主题下表头压黑：--surface（#2e2e32 系）和下面 .mc-table 的 --surface-2
+   几乎同色，表头跟内容区糊成一片。浅色主题不动 —— 黑带压在白卡片上太突兀。 */
+:root[data-theme="dark"] .mc-item.header { background: #0d0d0f; }
+.mc-name { font-weight: 500; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mc-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-core {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); font-size: 11.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.mc-dot { width: 6px; height: 6px; border-radius: 50%; flex: none;
+  background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.mc-dot.off { background: var(--muted); box-shadow: none; }
+.mc-dot.never { background: var(--subtle); box-shadow: none; }
+.mc-num { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* tpsClass() 把 lo/warn 拼在 .mc-num.tps 同一个元素上（不是后代），选择器要连写 */
+.mc-num.tps.lo { color: var(--ok); } .mc-num.tps.warn { color: var(--warn); }
+
+/* 主体两列 */
+.main-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
+
+/* 系统资源：进度条 + 折线 */
+.res-item { display: flex; flex-direction: column; gap: 10px; margin-bottom: 22px; }
+.res-item:last-child { margin-bottom: 0; }
+.res-header { display: flex; justify-content: space-between; align-items: flex-end; }
+.res-title { font-size: 14px; font-weight: 600; }
+.res-val { font-size: 16px; font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.res-val span { font-size: 12px; font-weight: 400; color: var(--muted);
+  font-family: inherit; margin-left: 4px; }
+.res-chart-wrap {
+  height: 60px; width: 100%; position: relative;
+  background: var(--surface-2); border-radius: 8px; border: 1px solid var(--border);
+  overflow: hidden;
+}
+.res-chart-wrap svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.res-chart-wrap path, .res-chart-wrap line { vector-effect: non-scaling-stroke; }
+/* 时间轴：折线图下面那排「10秒前 / 5秒前 / 实时」——
+   告诉人曲线覆盖的是哪一段时间。三张图共用一套刻度。 */
+.res-time-axis {
+  display: flex; justify-content: space-between; margin-top: -4px;
+  font-size: 11px; color: var(--subtle); font-variant-numeric: tabular-nums;
+}
+.res-time-axis span { flex: none; }
+.res-item[data-chart="cpu"] .res-chart-wrap { --chart-color: var(--chart-cpu); }
+.res-item[data-chart="mem"] .res-chart-wrap { --chart-color: var(--chart-mem); }
+.res-item[data-chart="net"] .res-chart-wrap { --chart-color: var(--chart-net); }
+
+/* 三张图横排成三列（3.13.12）：CPU / 内存 / 网卡各占一个框，和下面磁盘的
+   小格子同一套视觉（--surface-2 底 + 发丝边）。用 flex 而不是 grid ——
+   设置页可以把某张图关掉，[hidden] 的元素在 flex 里直接不占位，剩一两张时
+   自动铺满整行；grid 的 auto-fit + minmax(0,1fr) 没有内在最小宽度，浏览器
+   会算出一堆零宽轨道，关掉一张也不会重排成两列。
+   flex 那条 `flex: 1 1 auto` 是接 windmoon.css 里
+   `.card--fill > .card-body > .res-item` 的班：三条现在不直接挂在 body 下，
+   撑高要由这一行来吃。 */
+.res-row3 { display: flex; gap: 14px; flex: 1 1 auto; }
+.res-row3 .res-item {
+  display: flex; flex-direction: column; gap: 8px; margin-bottom: 0;
+  flex: 1 1 0; min-width: 0; padding: 12px 13px 10px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+}
+/* 关掉的图连框一起消失（hidden 在 flex 里不占位，剩下的自己铺满整行） */
+.res-row3 .res-item[hidden] { display: none; }
+/* 框内的图要换底色：--surface-2 已经是框的底，图再用同一层就糊成一片 */
+.res-row3 .res-chart-wrap { background: var(--surface); height: auto;
+  flex: 1; min-height: 56px; }
+/* 标题在左、数值在右，同一行。放得下就并排（CPU 的「10%（1.90 GHz）」），
+   放不下时数值自己折到下一行、仍然靠右 —— 用 flex-wrap 兜住，不裁也不藏。
+   title 设 flex:none 让标题永远完整；数值 min-width:0 才允许收缩。 */
+.res-row3 .res-header { display: flex; flex-wrap: wrap;
+  justify-content: space-between; align-items: baseline; gap: 2px 8px; }
+.res-row3 .res-title { font-size: 13px; flex: none; }
+.res-row3 .res-val { font-size: 12.5px; margin-left: auto; text-align: right;
+  min-width: 0; }
+.res-row3 .res-time-axis { font-size: 10px; }
+
+/* 磁盘：两列小格。「磁盘」那行标题删了，所以不再需要给它留 20px 间距 ——
+   上面那行图自己带 margin-bottom，这里不用再加。 */
+.disk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.disk-item { background: var(--surface-2); padding: 12px; border-radius: 8px;
+  border: 1px solid var(--border); }
+.disk-head { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 8px; }
+.disk-head .name { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 500; }
+.disk-head .val { color: var(--muted); font-variant-numeric: tabular-nums; }
+.disk-progress { height: 6px; background: var(--surface); border-radius: 3px; overflow: hidden; }
+.disk-progress div { height: 100%; background: var(--primary); border-radius: 3px; }
+
+/* 右侧信息区 */
+.info-list { display: flex; flex-direction: column; }
+.info-row { display: flex; justify-content: space-between; align-items: baseline;
+  padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 13px; gap: 16px; }
+/* 最后一行只去掉分隔线，上下内边距照留 —— 卡片 body 的上下 padding 是 0
+   （见模板里的内联样式），原来最后一行连下内边距也去掉，文字就贴着卡片
+   底边；上面每行上下都有 12px，最后一行只剩上半截，看着像被裁了。 */
+.info-row:last-child { border: none; }
+.info-row .k { color: var(--muted); flex: none; }
+.info-row .v { font-weight: 500; text-align: right; word-break: break-all; }
+.info-row .v.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+
+/* QQ 面板 */
+/* 徽标走 windmoon.css 的中性 .badge + badge--ok/--warn/--danger 修饰（绿/黄/红），
+   这里只补站内没有的 --muted 和本页专属的圆点。 */
+.badge--muted { background: var(--surface-2); color: var(--muted); }
+.badge-dot { width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
+
+@media(max-width: 1024px){
+  .main-grid { grid-template-columns: 1fr; }
+}
+@media(max-width: 720px){
+  .mc-item { min-width: 640px; }
+}
+
+</style>
+
+<div class="page-head">
+  <div>
+    <h1>仪表盘</h1>
+  </div>
+</div>
+
+<!-- ===== 1. 数据简报（MC 社区模块） =====
+     3.12.11 起不再套在卡片里：外层的 .card（标题 + 边框 + 背景）整个去掉，
+     六个数字直接平铺在页面上 —— 一堆关键数字本来就不需要再包一层壳。
+     每个数字自己带个框（.brief-item 的边框），一眼能分清谁是谁。 -->
+<div id="mc-brief-card" hidden style="margin-bottom:20px;">
+  <div class="brief-grid">
+    <div class="brief-item">
+      <div class="brief-val" id="mc-brief-players">–</div>
+      <div class="brief-lbl">总玩家数</div>
+    </div>
+    <div class="brief-item">
+      <div class="brief-val" id="mc-brief-bound">–</div>
+      <div class="brief-lbl">绑定数量</div>
+    </div>
+    <div class="brief-item">
+      <div class="brief-val on" id="mc-brief-online">–</div>
+      <div class="brief-lbl">在线玩家</div>
+    </div>
+    <div class="brief-item">
+      <div class="brief-val ok" id="mc-brief-servers">–</div>
+      <div class="brief-lbl">在线服务器</div>
+    </div>
+    <div class="brief-item">
+      <div class="brief-val" id="mc-brief-groups">–</div>
+      <div class="brief-lbl">启用群组</div>
+    </div>
+    <div class="brief-item">
+      <div class="brief-val" id="mc-brief-records">–</div>
+      <div class="brief-lbl">互通记录</div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 2. MC 服务器状态（实时列表） =====
+     3.13.4 起不再套卡片：外层的 .card（标题 + 边框 + 背景）整个去掉，
+     标题一行 + 下面的表格各自独立。右边原来那三个汇总数字
+     （总在线玩家 / 总占用内存 / 在线服务器）删了 —— 「数据简报」里已经有
+     「在线玩家」「在线服务器」，「总占用内存」更没人看。 -->
+<div class="mc-block" style="margin-bottom:20px;">
+  <div class="mc-block-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-server"></use></svg>
+    <h3>MC 服务器状态</h3>
+    <div class="actions">
+      <span class="badge badge--muted" id="mc-state-badge"><span class="badge-dot"></span>加载中…</span>
+      <a class="btn btn--sm" href="#mc_home" data-nav>管理服务器</a>
+    </div>
+  </div>
+  <div class="mc-table">
+    <div class="mc-item header">
+      <span>服务器名称</span><span>核心名称</span><span>在线玩家</span><span>TPS</span><span>内存占用</span>
+    </div>
+    <div class="mc-list" id="mc-servers">
+      <div class="loading">
+        <svg class="ic ic-18 ic-spin"><use href="/static/icons.svg#i-spinner"></use></svg>
+        <span>正在读取服务器状态…</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 3. 主体两列：系统资源 + 右侧信息 ===== -->
+<div class="main-grid">
+  <!-- 系统资源 -->
+  <div class="card card--fill">
+    <div class="card-head">
+      <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-tachometer"></use></svg>
+      <h3>系统资源</h3>
+    </div>
+    <div class="card-body" id="res-body">
+      <div class="res-row3">
+      <div class="res-item" data-chart="cpu">
+        <div class="res-header">
+          <span class="res-title">CPU</span>
+          <span class="res-val"><b id="res-cpu">–</b></span>
+        </div>
+        <!-- 骨架屏：drawChart 首次写入是 innerHTML 整块替换，占位随之清掉。
+             时间轴的四个刻度是静态的，直接写在 HTML 里（不随点数变），
+             所以这里不需要骨架。 -->
+        <div class="res-chart-wrap" id="res-cpu-chart" role="img" aria-label="CPU 占用率最近变化">
+          <div style="display:flex;flex-direction:column;gap:18px;justify-content:center;height:100%;padding:8px 0">
+            <div class="sk sk-line" style="width:95%"></div>
+            <div class="sk sk-line" style="width:72%"></div>
+          </div>
+        </div>
+        <div class="res-time-axis" id="res-cpu-time">
+          <span>30秒前</span><span>实时</span>
+        </div>
+      </div>
+
+      <div class="res-item" data-chart="mem">
+        <div class="res-header">
+          <span class="res-title">内存</span>
+          <span class="res-val"><b id="res-mem">–</b></span>
+        </div>
+        <div class="res-chart-wrap" id="res-mem-chart" role="img" aria-label="内存占用率最近变化">
+          <div style="display:flex;flex-direction:column;gap:18px;justify-content:center;height:100%;padding:8px 0">
+            <div class="sk sk-line" style="width:95%"></div>
+            <div class="sk sk-line" style="width:72%"></div>
+          </div>
+        </div>
+        <div class="res-time-axis" id="res-mem-time">
+          <span>30秒前</span><span>实时</span>
+        </div>
+      </div>
+
+      <div class="res-item" data-chart="net">
+        <div class="res-header">
+          <span class="res-title">网卡 <span class="mono" id="res-net-name" style="font-size:11px;font-weight:400;color:var(--muted)"></span></span>
+          <span class="res-val"><b id="res-net">–</b></span>
+        </div>
+        <div class="res-chart-wrap" id="res-net-chart" role="img" aria-label="网卡收发速率最近变化">
+          <div style="display:flex;flex-direction:column;gap:18px;justify-content:center;height:100%;padding:8px 0">
+            <div class="sk sk-line" style="width:95%"></div>
+            <div class="sk sk-line" style="width:72%"></div>
+          </div>
+        </div>
+        <div class="res-time-axis" id="res-net-time">
+          <span>30秒前</span><span>实时</span>
+        </div>
+      </div>
+      </div>
+
+      <div class="res-item">
+        <div class="disk-grid" id="res-disks">
+          <div class="sk-tile"><div class="sk"></div><div class="sk" style="height:6px;margin-top:8px;border-radius:3px"></div></div>
+          <div class="sk-tile"><div class="sk"></div><div class="sk" style="height:6px;margin-top:8px;border-radius:3px"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 右侧：系统信息 -->
+  <div style="display:flex;flex-direction:column;gap:20px;">
+    <div class="card">
+      <div class="card-head">
+        <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-info-circle"></use></svg>
+        <h3>系统信息</h3>
+      </div>
+      <div class="card-body" style="padding:0 20px;">
+        <div class="info-list">
+          <div class="info-row"><span class="k">处理器</span><span class="v mono" id="info-cpu">–</span></div>
+          <div class="info-row"><span class="k">操作系统</span><span class="v" id="info-os">–</span></div>
+          <div class="info-row"><span class="k">系统内核</span><span class="v mono" id="info-kernel">–</span></div>
+          <div class="info-row"><span class="k">系统运行时长</span><span class="v" id="info-uptime">–</span></div>
+          <div class="info-row"><span class="k">面板运行时长</span><span class="v" id="info-panel-uptime">–</span></div>
+          <div class="info-row"><span class="k">Python 版本</span><span class="v mono" id="info-python">–</span></div>
+          <div class="info-row"><span class="k">面板版本</span><span class="v mono" id="info-version">–</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+
+  /* ==================== 系统资源 ==================== */
+
+  function bps(n) {
+    let v = Number(n) || 0;
+    if (v < 1024) return Math.round(v) + 'Bps';
+    const u = ['Kbps', 'Mbps', 'Gbps'];
+    let i = -1;
+    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+    return (v >= 100 ? Math.round(v) : v.toFixed(1)) + u[i];
+  }
+
+  function cpuFreqText(mhz) {
+    const v = Number(mhz) || 0;
+    if (!v) return '';
+    return v >= 1000 ? `（${(v / 1000).toFixed(2)} GHz）` : `（${Math.round(v)} MHz）`;
+  }
+
+  /* 折线图的历史点数 —— 与服务端 main.py 的 SYS_SERIES_LEN 一致。
+     每秒一个点，30 个点 = 30 秒跨度，时间轴标「实时 / 10秒前 / 20秒前 /
+     30秒前」。 */
+  const HISTORY = 30;
+  const series = window.__wmSysSeries || (window.__wmSysSeries = {});
+  ['cpu', 'mem', 'net'].forEach(k => { if (!Array.isArray(series[k])) series[k] = []; });
+
+  /* 曲线数据**全部来自服务端**（后台每秒采一次，存在服务端的内存里）。
+     前端不再自己采样 —— 两边都采会互相错位（服务端的 cpu_percent 是
+     「距上次采样以来的平均」，前端再插一个点就把节奏打乱了）。
+
+     serverSeries 已经铺好时不再重复铺；否则（面板刚启动、服务端还没攒够点）
+     用服务端的 series 初始化一次，之后每次轮询都用服务端那份覆盖。 */
+  function applyServerSeries(data) {
+    const src = (data && data.series) || null;
+    if (!src) return false;
+    ['cpu', 'mem', 'net'].forEach(k => {
+      const arr = src[k];
+      if (Array.isArray(arr)) series[k] = arr.slice(-HISTORY);
+    });
+    return true;
+  }
+
+  function niceMax(v) {
+    if (!(v > 0)) return 1;
+    const exp = Math.pow(10, Math.floor(Math.log10(v)));
+    const n = v / exp;
+    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * exp;
+  }
+
+  function chartMax(key) {
+    if (key !== 'net') return 100;
+    return niceMax(Math.max(64 * 1024, Math.max.apply(null, series.net.concat([0]))));
+  }
+
+  /* 折线与性能页同一套画法：采样点直线相连，线下方铺「线色 28% → 全透明」的
+     竖向渐变；网格只画横向的极淡实线，且不画最底下那根 0 基线（面积正好淡出
+     到那里，再压一根线显脏）。 */
+  function chartPaths(data, max) {
+    const n = HISTORY, k = data.length, top = 3;
+    const step = k > 1 ? 100 / (n - 1) : 0;
+    const yOf = v => 100 - top - (100 - top) * Math.min(1, Math.max(0, (Number(v) || 0) / max));
+    let line = '';
+    if (k === 1) {
+      const y = yOf(data[0]).toFixed(2);
+      line = `M 0 ${y} L 100 ${y}`;
+    } else {
+      data.forEach((p, i) => {
+        const x = (n - k + i) * step;
+        line += (i === 0 ? 'M ' : ' L ') + x.toFixed(2) + ' ' + yOf(p).toFixed(2);
+      });
+    }
+    const area = line
+      ? `${line} L 100 100 L ${(k === 1 ? 0 : (n - k) * step).toFixed(2)} 100 Z`
+      : '';
+    let grid = '';
+    for (let g = 1; g <= 4; g++) {
+      const y = (100 - top - (100 - top) * g / 4).toFixed(2);
+      grid += `<line x1="0" y1="${y}" x2="100" y2="${y}"` +
+              ' stroke="var(--border-strong)" stroke-opacity="0.35"></line>';
+    }
+    return { line, area, grid };
+  }
+
+  function drawChart(id, key) {
+    const box = $(id);
+    if (!box) return;
+    const { line, area, grid } = chartPaths(series[key], chartMax(key));
+    const gid = 'res-grad-' + id;
+    box.innerHTML = line
+      ? '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
+        `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">` +
+          '<stop offset="0%" stop-color="var(--chart-color,var(--primary))" stop-opacity="0.28"></stop>' +
+          '<stop offset="100%" stop-color="var(--chart-color,var(--primary))" stop-opacity="0"></stop>' +
+        '</linearGradient></defs>' +
+        grid +
+        `<path d="${area}" fill="url(#${gid})" stroke="none"></path>` +
+        `<path d="${line}" fill="none" stroke="var(--chart-color,var(--primary))" stroke-width="2"` +
+        ' stroke-linejoin="round" stroke-linecap="round"></path>' +
+      '</svg>'
+      : '';
+  }
+
+  function writeIfChanged(el, value) {
+    if (!el) return;
+    const next = value || '–';
+    if (el.textContent !== next) el.textContent = next;
+  }
+  function setText(id, value) { writeIfChanged($(id), value); }
+
+  function renderDisks(list) {
+    const box = $('res-disks');
+    if (!box) return;
+    const layout = list.map(d => d.name).join('\n');
+    if (box.dataset.layout !== layout) {
+      box.dataset.layout = layout;
+      box.innerHTML = list.map(d =>
+        '<div class="disk-item">' +
+          '<div class="disk-head"><span class="name">' + WM.esc(d.name) + '</span>' +
+            '<span class="val">–</span></div>' +
+          '<div class="disk-progress"><div style="width:0%"></div></div>' +
+        '</div>').join('');
+      if (!list.length) box.innerHTML = '<p class="hint" style="grid-column:1/-1">未检测到磁盘</p>';
+    }
+    list.forEach((d, i) => {
+      const item = box.children[i];
+      if (!item) return;
+      writeIfChanged(item.querySelector('.val'),
+        WM.fmtBytes(d.used) + ' / ' + WM.fmtBytes(d.total) + `（${Math.round(d.percent)}%）`);
+      const bar = item.querySelector('.disk-progress div');
+      if (bar) bar.style.width = Math.max(0, Math.min(100, d.percent || 0)) + '%';
+    });
+  }
+
+  function visibleDisks(list, hidden) {
+    if (!hidden.length) return list;
+    const off = hidden.map(s => String(s).toLowerCase());
+    return list.filter(d => off.indexOf(String(d.name).toLowerCase()) < 0);
+  }
+
+  /* 三张图现在都在 .res-row3 里（横排），顺序和显隐按设置页那份 charts 配置来。
+     关掉的图用 hidden 摘掉 —— 那一行是 flex，隐藏的元素不占位，剩一两张时
+     会自己铺满整行。排序也在 row3 内部做：原来那套「插到磁盘前面」是给竖排
+     写的，横排里不适用。 */
+  function applyChartConfig(list, body) {
+    const sig = list.map(c => c.key + (c.enabled ? '1' : '0') + (c.color || '')).join('|');
+    if (body.dataset.charts === sig) return;
+    body.dataset.charts = sig;
+    const row = body.querySelector('.res-row3');
+    if (!row) return;
+    list.forEach(c => {
+      const item = row.querySelector('.res-item[data-chart="' + c.key + '"]');
+      if (!item) return;
+      item.hidden = !c.enabled;
+      const chart = item.querySelector('.res-chart-wrap');
+      if (chart) {
+        if (c.color) chart.style.setProperty('--chart-color', c.color);
+        else chart.style.removeProperty('--chart-color');
+      }
+      row.appendChild(item);      // 按配置顺序重排，appendChild 会把已有的挪到末尾
+    });
+  }
+
+  /* 3.13.8 起系统数据走 SSE（/api/stream?topics=sys，每秒推送）——
+     原来的 setInterval 1 秒轮询删了。推送的 payload 就是 /api/system 的
+     响应体，渲染函数两处共用（初次加载也拉一次接口，铺历史曲线）。 */
+  function loadSystem() {
+    WM.fetchJSON('/api/system').then(res => {
+      const body = $('res-body');
+      if (!body) return;
+      if (!res.ok) return;
+      renderSystem(res.data);
+    });
+  }
+
+  function renderSystem(d) {
+      {
+      const body = $('res-body');
+      if (!body) return;
+
+      const brief = d.mc;
+      const briefCard = $('mc-brief-card');
+      if (briefCard) {
+        if (brief && brief.players != null) {
+          briefCard.hidden = false;
+          setText('mc-brief-players', String(brief.players));
+          setText('mc-brief-online',
+            brief.players_online != null ? String(brief.players_online) : '–');
+          setText('mc-brief-bound', String(brief.players_bound));
+          $('mc-brief-servers').innerHTML =
+            (brief.servers_online != null ? String(brief.servers_online) : '–') +
+            ` <small>/ ${brief.servers}</small>`;
+          setText('mc-brief-groups',
+            brief.groups_enabled != null ? String(brief.groups_enabled) : '–');
+          setText('mc-brief-records',
+            brief.records != null ? String(brief.records) : '–');
+        } else {
+          briefCard.hidden = true;
+        }
+      }
+
+      applyChartConfig(d.charts || [], body);
+
+      /* 曲线：先铺服务端的整段历史，再画三张图。
+         换了网卡就清掉网卡那条线（历史速率跟新网卡没关系）。 */
+      if (d.net && window.__wmNetIface !== d.net.interface) {
+        window.__wmNetIface = d.net.interface;
+        series.net.length = 0;
+      }
+      applyServerSeries(d);
+
+      /* 框里的数值用完整写法（8%（1.28 GHz） / 21.1 GB / 31.2 GB（68%） /
+         发送：5.3Kbps | 接收：3.3Kbps）—— 标题和数值上下两行排，1/3 宽度
+         也放得下，放不下会自己折行。 */
+      const cpu = Math.round(d.cpu_percent || 0);
+      setText('res-cpu', cpu + '%' + cpuFreqText(d.cpu_freq_mhz));
+      drawChart('res-cpu-chart', 'cpu');
+
+      const memPct = Math.round(d.memory_percent || 0);
+      setText('res-mem', WM.fmtBytes(d.memory_used) + ' / ' + WM.fmtBytes(d.memory_total) + `（${memPct}%）`);
+      drawChart('res-mem-chart', 'mem');
+
+      const net = d.net;
+      if (net) {
+        setText('res-net-name', net.interface);
+        setText('res-net', '发送：' + bps(net.sent_speed) + ' | 接收：' + bps(net.recv_speed));
+      } else {
+        setText('res-net-name', '');
+        setText('res-net', '没有可用网卡');
+      }
+      drawChart('res-net-chart', 'net');
+
+      renderDisks(visibleDisks(d.disks || [], d.disks_hidden || []));
+
+      const cpuModel = (d.cpu_model || '未知') + `（${d.cpu_count}核）`;
+      setText('info-cpu', cpuModel);
+      setText('info-os', d.os_name);
+      setText('info-kernel', d.kernel);
+      setText('info-uptime', d.uptime ? WM.fmtDur(d.uptime) : '–');
+      setText('info-panel-uptime', WM.fmtDur(d.panel_uptime || 0));
+      setText('info-python', d.python_version);
+      setText('info-version', 'v' + d.panel.version);
+      }
+  }
+
+  /* ==================== MC 服务器状态（/api/mc/admin/state） ==================== */
+
+  function fmtMem(mb) {
+    if (!mb) return '–';
+    return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB';
+  }
+
+  function tpsClass(tps) {
+    if (tps == null) return '';
+    return tps >= 18 ? 'lo' : 'warn';
+  }
+  function fmtTps(tps) {
+    if (tps == null || tps < 0) return '<span class="muted">–</span>';
+    return tps.toFixed(1);
+  }
+
+  // 插件上报 version（Bukkit.getVersion()，末尾带 " (MC: ...)"）和核心实现名 core。
+  // 显示成 leaf-1.21.11-144-d0ed97c；旧插件没上报 core 时退回纯版本号。
+  function fmtCore(st) {
+    const ver = String((st && st.version) || '').replace(/\s*\(MC:[^)]*\)\s*$/i, '').trim();
+    const core = String((st && st.core) || '').trim();
+    if (!ver) return core || '–';
+    if (!core) return ver;
+    const lowVer = ver.toLowerCase();
+    const lowCore = core.toLowerCase();
+    if (lowVer === lowCore || lowVer.indexOf(lowCore + '-') === 0) return ver;
+    return lowCore + '-' + ver;
+  }
+
+  function renderMcServers(data) {
+    const box = $('mc-servers');
+    if (!box) return;
+    const servers = (data.servers || []).filter(s => s.enabled !== false);
+    const badge = $('mc-state-badge');
+    const onlineCount = servers.filter(s => s.online).length;
+
+    if (badge) {
+      if (onlineCount === 0) {
+        badge.className = 'badge badge--muted';
+        badge.innerHTML = '<span class="badge-dot"></span>暂无在线';
+      } else {
+        badge.className = 'badge badge--ok';
+        badge.innerHTML = '<span class="badge-dot"></span>' + onlineCount + ' 台在线';
+      }
+    }
+
+    if (!servers.length) {
+      box.innerHTML = '<div class="empty"><b>还没有添加服务器</b>' +
+        '<p>去「服务器列表」页添加，并把密钥填进服务器上的插件</p></div>';
+    } else {
+      box.innerHTML = servers.map(s => {
+        const st = s.status || {};
+        const online = !!s.online;
+        const ever = s.ever_reported;
+        const dotCls = !ever ? 'never' : (online ? '' : 'off');
+        const players = st.online != null ? st.online : '–';
+        const tps = st.tps;
+        const mem = s.memory;
+        const core = fmtCore(st);
+        return '<div class="mc-item">' +
+          '<div class="mc-name"><span class="mc-dot ' + dotCls + '"></span>' +
+            '<span class="nm">' + WM.esc(s.name || s.id) + '</span></div>' +
+          '<span class="mc-core" title="' + WM.esc(core) + '">' + WM.esc(core) + '</span>' +
+          '<span class="mc-num">' + (players === '–' ? '<span class="muted">–</span>' : WM.esc(String(players))) + '</span>' +
+          '<span class="mc-num tps ' + tpsClass(tps) + '">' + fmtTps(tps) + '</span>' +
+          '<span class="mc-num">' + (mem ? fmtMem(mem.memory_used) + ' <span class="muted">/ ' +
+            fmtMem(mem.max_memory) + '</span>' : '<span class="muted">–</span>') + '</span>' +
+        '</div>';
+      }).join('');
+    }
+  }
+
+  function loadMcServers() {
+    WM.fetchJSON('/api/mc/admin/state').then(res => {
+      if (!res.ok) return;
+      renderMcServers(res.data);
+    });
+  }
+
+  /* ==================== 绑定 ==================== */
+
+  function bind() {
+    loadSystem();
+    loadMcServers();
+
+    /* 系统资源每秒推送（sys）+ MC 状态有变化即时推送（mc-state：桥上线/掉线/
+       状态帧/玩家进出都会触发）。页面隐藏时跳过渲染 —— 连接还在，数据不会丢，
+       回到页面下一次推送就是最新的。 */
+    WM.stream('sys,mc-state', {
+      onEvent: function (topic, data) {
+        if (document.hidden) return;
+        if (topic === 'sys' && data) renderSystem(data);
+        else if (topic === 'mc-state') loadMcServers();
+      }
+    });
+
+    // 「管理服务器」链接触发侧边栏跳转
+    const navBtn = document.querySelector('[data-nav]');
+    if (navBtn) {
+      navBtn.addEventListener('click', e => {
+        e.preventDefault();
+        if (window.location.hash !== '#mc_home') window.location.hash = '#mc_home';
+        else window.dispatchEvent(new Event('hashchange'));
+      });
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+  else bind();
+})();
+</script>

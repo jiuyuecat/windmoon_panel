@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>Windmoon Panel</title>
+{% include '_head_common.html' %}
+</head>
+<body>
+
+<div class="app">
+
+  <!-- ==================== 侧边栏 ==================== -->
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark">
+        <img src="/static/logo-wm.svg?v={{ logo_ver }}" alt="">
+      </div>
+      <!-- 品牌名吃满图标右边那条宽度（.brand-wrap 是 flex:1），字号放大到正好
+           顶到右内边距 —— 靠加大字号来占满，不是靠加字距。 -->
+      <div class="brand-wrap">
+        <div class="brand-text">Windmoon Panel</div>
+        <div class="brand-sub">风月管理面板</div>
+      </div>
+      <button class="btn btn--ghost btn--icon only-mobile ml-auto" data-drawer-close type="button"
+              aria-label="关闭菜单">
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-times"></use></svg>
+      </button>
+    </div>
+
+    <!-- 菜单由 WM.initShell() 拉 /api/sidebar 渲染 -->
+    <nav class="nav" id="sidebar-nav" aria-label="主菜单">
+      <div class="loading">
+        <svg class="ic ic-18 ic-spin" aria-hidden="true"><use href="/static/icons.svg#i-spinner"></use></svg>
+        <span>加载中...</span>
+      </div>
+    </nav>
+  </aside>
+
+  <!-- ==================== 主区域 ==================== -->
+  <div class="main">
+    <header class="topbar">
+      <button class="btn btn--ghost btn--icon only-mobile" id="burger" type="button" aria-label="打开菜单">
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-bars"></use></svg>
+      </button>
+
+      <div class="crumb">
+        <span>Windmoon Panel</span><span>/</span><b id="crumb">—</b>
+      </div>
+
+      <div class="grow"></div>
+
+      <!-- 右上角：主题切换 + 用户菜单（原侧边栏底部三件套收编到这里，
+           侧边栏只留功能列）。这些 id 和 data-theme-toggle 都被 windmoon.js
+           按名字找元素，不能改名 —— 改名等于把退出登录、用户信息、主题切换
+           一起弄坏。用户名按钮点击弹出「角色 + 退出登录」下拉。 -->
+      <button class="btn btn--ghost btn--icon" data-theme-toggle type="button"
+              title="切换主题" aria-label="切换深色/浅色主题">
+        <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-moon-o"></use></svg>
+      </button>
+
+      <div class="topbar-user">
+        <button class="user-menu-btn" id="user-menu-btn" type="button"
+                aria-haspopup="true" aria-expanded="false" title="账号菜单">
+          <span class="avatar" id="current-avatar">–</span>
+          <b class="user-menu-name" id="current-username">加载中…</b>
+          <svg class="ic ic-14" aria-hidden="true"><use href="/static/icons.svg#i-chevron-down"></use></svg>
+        </button>
+        <div class="user-menu-pop" id="user-menu-pop" hidden>
+          <div class="user-menu-role" id="current-role"></div>
+          <div class="user-menu-role-name" id="current-username-full"></div>
+          <button class="user-menu-item user-menu-item--danger" id="logout-btn" type="button">
+            <svg class="ic" aria-hidden="true"><use href="/static/icons.svg#i-sign-out"></use></svg>
+            <span>退出登录</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- 页面片段注入这里。每个页面自己渲染 .card，所以这一层不做卡片样式，
+           否则会出现卡片套卡片。 -->
+      <div id="content-container">
+        <div class="loading">
+          <svg class="ic ic-20 ic-spin" aria-hidden="true"><use href="/static/icons.svg#i-spinner"></use></svg>
+          <span>页面加载中...</span>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="/static/js/windmoon.js?v={{ js_ver }}"></script>
+<script>WM.initShell();</script>
+</body>
+</html>

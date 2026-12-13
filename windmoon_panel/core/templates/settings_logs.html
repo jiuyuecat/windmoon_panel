@@ -1,0 +1,209 @@
+<div class="logs-page">
+<div class="page-head">
+  <div>
+    <h1>面板日志</h1>
+  </div>
+</div>
+
+<div class="card card--stretch">
+  <div class="card-head">
+    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-terminal"></use></svg>
+    <div><h3>后台日志</h3><p id="log-note">正在读取…</p></div>
+    <div class="actions">
+      <select class="select" id="log-level" style="width:auto" aria-label="日志等级筛选">
+        <option value="">全部等级</option>
+        <option value="INFO">INFO 及以上</option>
+        <option value="WARNING">WARNING 及以上</option>
+        <option value="ERROR">ERROR 及以上</option>
+      </select>
+      <button class="btn btn--sm" id="log-pause" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-stop"></use></svg><span id="log-pause-text">暂停</span>
+      </button>
+      <button class="btn btn--sm" id="log-clear" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-trash-o"></use></svg>清屏
+      </button>
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="console console--wrap" id="log-view" role="log" aria-live="polite"><div class="sk sk-line" style="width:92%"></div><div class="sk sk-line" style="width:78%"></div><div class="sk sk-line" style="width:85%"></div><div class="sk sk-line" style="width:64%"></div><div class="sk sk-line" style="width:88%"></div><div class="sk sk-line" style="width:72%"></div></div>
+  </div>
+</div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+
+  var LOG_API = '/api/admin/logs';
+
+  /* 等级 -> 颜色类。跟终端里的配色对齐：INFO 绿、WARNING 黄、ERROR 红。
+     .console 的等级色定义在 windmoon.css 里。 */
+  var LEVEL_RANK = { DEBUG: 10, INFO: 20, WARNING: 30, ERROR: 40, CRITICAL: 50 };
+  var LEVEL_CLASS = { DEBUG: 't', INFO: 'ok', WARNING: 'wn', ERROR: 'er', CRITICAL: 'er' };
+
+  var items = [];       // 原始日志，只增不减；筛选只在渲染时做
+  var last = 0;         // 已经取到的最新 seq
+  var minRank = 0;      // 等级筛选阈值，0 = 全都要
+  var es = null;        // SSE 订阅（WM.stream）
+  var paused = false;
+
+  function rankOf(level) { return LEVEL_RANK[level] || LEVEL_RANK.INFO; }
+  function matches(it) { return rankOf(it.level) >= minRank; }
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+
+  /** 日志行只需要 HH:MM:SS —— 日期在这一页里看没意义，还占地方。 */
+  function clockOf(epoch) {
+    var d = new Date((Number(epoch) || 0) * 1000);
+    if (isNaN(d.getTime())) return '--:--:--';
+    return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+
+  /* 业务侧用 {blue}…{/} 给「重要字」标色（玩家名、命令名、插件名那些）。
+     控制台的 formatter 会把它换成 ANSI 蓝、文件日志会剥掉，但内存环形缓冲
+     存的是**原始消息**，标记原样带到了这一页 —— 直接吐出去屏幕上就是一堆
+     {blue}。这里把它渲染成蓝色 span，跟控制台的观感一致（比剥掉好，
+     剥掉那些重要字就没高亮可看了）。
+
+     顺序：先整体转义再替换标记。标记本身只有 {blue} 和 {/} 两种，
+     转义（& < > " '）碰不到它们，正文里的用户数据仍然安全。 */
+  var MARK = /\{blue\}([\s\S]*?)\{\/\}/g;
+
+  function markup(text) {
+    return WM.esc(text).replace(MARK, '<span class="bl">$1</span>');
+  }
+
+  /** 一行日志的 HTML。msg 里可能有换行（traceback）和用户数据，必须转义。 */
+  function lineHtml(it) {
+    return '<div><span class="t">' + WM.esc(clockOf(it.time)) + '</span> ' +
+           '<span class="' + (LEVEL_CLASS[it.level] || 't') + '">' + WM.esc(it.level) + '</span> ' +
+           markup(it.msg) + '</div>';
+  }
+
+  function atBottom(box) {
+    // 差 30px 以内都算「本来就在底部」，自动跟随
+    return box.scrollHeight - box.scrollTop - box.clientHeight < 30;
+  }
+
+  /** 整屏重画（换筛选、清屏、首次加载用）。 */
+  function render() {
+    var box = $('log-view');
+    if (!box) return;
+    var shown = items.filter(matches);
+    placeholder(box, !shown.length);
+    box.innerHTML = shown.length ? shown.map(lineHtml).join('')
+                                 : '<div class="t">' + (items.length ? '当前筛选下没有日志' : '暂无日志') + '</div>';
+    box.scrollTop = box.scrollHeight;
+    updateNote();
+  }
+
+  /** 空占位那一行没有子元素，靠这个认出来，追加第一行日志时好把它撤掉。 */
+  function isPlaceholder(box) {
+    var first = box.firstElementChild;
+    return !!first && !first.firstElementChild;
+  }
+  function placeholder(box, on) { box.dataset.empty = on ? '1' : '0'; }
+
+  /** 追加新日志。不整屏重画 —— 那会把用户正在看的位置甩到底部。 */
+  function append(added) {
+    var box = $('log-view');
+    if (!box || !added.length) return;
+    var shown = added.filter(matches);
+    if (!shown.length) { updateNote(); return; }
+    if (box.dataset.empty === '1' || isPlaceholder(box)) {
+      box.innerHTML = '';
+      placeholder(box, false);
+    }
+    var follow = atBottom(box);
+    box.insertAdjacentHTML('beforeend', shown.map(lineHtml).join(''));
+    if (follow) box.scrollTop = box.scrollHeight;
+  }
+
+  /* 卡头那行 note 只在**异常态**露面（已暂停 / 读取失败 / 无权限）——
+     正常刷新时没有任何要说的，收起来不占位。 */
+  function updateNote() {
+    var note = $('log-note');
+    if (!note) return;
+    if (paused) {
+      note.hidden = false;
+      note.textContent = '已暂停刷新';
+      return;
+    }
+    note.hidden = true;
+  }
+
+  function poll() {
+    return WM.fetchJSON(LOG_API + '?since=' + last).then(function (res) {
+      if (!$('log-view')) { stop(); return; }        // 请求期间切页了
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          // 权限被撤了就别每 2 秒重试一次，停表并说清楚
+          stop();
+          WM.errorInto($('log-view'), res.message || '没有查看日志的权限');
+          var note = $('log-note');
+          if (note) { note.hidden = false; note.textContent = '无权读取后台日志'; }
+          return;
+        }
+        // 网络抖动 / 后端一时没响应：下次轮询自己会好，只提示一句
+        var n = $('log-note');
+        if (n) { n.hidden = false; n.textContent = '读取失败，正在重试：' + (res.message || '未知错误'); }
+        return;
+      }
+      var added = res.data.items || [];
+      last = res.data.last || last;
+      if (!added.length) { updateNote(); return; }
+      items = items.concat(added);
+      append(added);
+      updateNote();
+    });
+  }
+
+  /* 实时日志原来 2 秒轮询一次增量；3.13.8 起走 SSE —— 后端每写一条日志就
+     推一个信号（带最新 seq），页面收到才拉增量。没日志时零请求。
+     EventSource 自带断线重连；后端还有 15 秒兜底信号，不会因为一条信号
+     丢了就永远不刷。「暂停」= 收到信号也不再拉（拉取仍是增量的，继续时
+     先 poll 一次把暂停期间攒下的补上）。 */
+  function stop() { if (es) { es.close(); es = null; } }
+  function start() {
+    stop();
+    es = WM.stream('log', {
+      onEvent: function (topic, data) {
+        if (paused || document.hidden) return;
+        poll();
+      }
+    });
+  }
+
+  /* ---- 控件 ---- */
+
+  $('log-level').addEventListener('change', function () {
+    minRank = this.value ? rankOf(this.value) : 0;
+    render();
+  });
+
+  $('log-pause').addEventListener('click', function () {
+    paused = !paused;
+    $('log-pause-text').textContent = paused ? '继续' : '暂停';
+    var use = $('log-pause').querySelector('use');
+    if (use) use.setAttribute('href', '/static/icons.svg#i-' + (paused ? 'play' : 'stop'));
+    if (paused) stop();
+    else { poll(); start(); }      // 继续时先把暂停期间攒下的补上
+    updateNote();
+    WM.toast(paused ? '已暂停刷新' : '已继续刷新');
+  });
+
+  $('log-clear').addEventListener('click', function () {
+    // 只清屏幕：last 保留着，所以只会有新日志进来，旧的不会又冒出来
+    items = [];
+    render();
+    WM.toast('已清屏');
+  });
+
+  /* ==================== 收尾 ==================== */
+  WM.onPageCleanup(stop);
+
+  poll();       // 先取一次历史（since=0 会把缓冲里的都拿回来）
+  start();
+})();
+</script>

@@ -1,0 +1,37 @@
+# Windmoon Panel 配置
+panel:
+  name: "windmoon panel"
+  version: "3.13.20"
+  author: "jiuyuecat"
+
+# 调试模式（开发环境开，生产关）
+debug: false
+
+# 账户系统
+auth:
+  # 关掉后只能由管理员建号
+  enable_registration: true
+  # 新注册用户的默认角色: user / admin
+  default_role: "user"
+  # 关掉后注册不需要邀请码
+  require_invite: true
+  # 登录态空闲超时（小时）。最后一次请求之后超过这个时间就要重新登录；
+  # 每次请求都会自动续期，天天在用的人不会掉线。
+  session_timeout_hours: 24
+
+# 插件目录
+plugin_dir: "plugins"
+
+# 网页监听
+server:
+  host: "0.0.0.0"
+  port: 56789
+
+# 日志
+logging:
+  # DEBUG / INFO / WARNING / ERROR / CRITICAL
+  level: "INFO"
+  colored: true
+  file_logging: true
+  log_dir: "logs"
+  rotate_by_date: true

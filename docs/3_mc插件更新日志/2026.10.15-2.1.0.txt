@@ -1,0 +1,8 @@
+WindmoonBridge 2.1.0（2026-10-15）
+1. 插件配置只保留一个桥地址：bridge.url 填完整 ws:// 地址、bridge.key 填服务器密钥，取消网页地址 + 桥端口的拼接方式。
+2. 桥端口默认从 26990 改为 24770，路径 /mc/bridge。
+3. 工单提交改走 WebSocket 的 SUBMIT_TICKET 帧：带 callback_id，面板回 message 给玩家看。
+4. 状态与上下线通知也全部走双向 WebSocket，HTTP 上报不再使用。
+5. 2026-10-17 同版本重打包：远程命令改由控制台级合成 sender（Bukkit.createCommandSender）执行并回传真实回显，新增 as_player 可选字段。
+6. 2026-10-17 同版本重打包：PAPI 统一反射 setPlaceholders(OfflinePlayer, String)，离线玩家用 getOfflinePlayerIfCached 取上下文。
+7. 2026-10-17 同版本重打包：未知命令回 success=false，命令没有回显时如实说明，不再回写死的成功文案。

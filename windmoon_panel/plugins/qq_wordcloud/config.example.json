@@ -1,0 +1,28 @@
+{
+  "main": {
+    "name": "qq_wordcloud",
+    "main_file": "main",
+    "init_def": "init",
+    "main_def": "main",
+    "description": "词云 —— 自动统计群聊词频，.词云 生成今日词云图",
+    "use": true,
+    "load_level": 2,
+    "version": "1.0.10",
+    "author": "windmoon",
+    "priority": 100,
+    "dependencies": [],
+    "lazy": false
+  },
+  "group_control": {
+    "groups": [
+      123456789
+    ],
+    "updated_at": "2026-09-19 21:34:53"
+  },
+  "wordcloud": {
+    "enabled": true,
+    "hour": 21,
+    "minute": 0,
+    "flush_interval": 60
+  }
+}

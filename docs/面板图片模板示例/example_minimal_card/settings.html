@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>示例卡片 · 设置</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 24px;
+      background: #f5f6fa;
+      font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+      color: #23262f;
+    }
+    .box {
+      max-width: 420px;
+      margin: 0 auto;
+      background: #fff;
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+    }
+    h1 { font-size: 18px; margin: 0 0 18px; }
+    label { display: block; font-size: 13px; color: #6b7280; margin-bottom: 8px; }
+    select, button {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #d1d5db;
+      font-size: 14px;
+      background: #fff;
+    }
+    button {
+      margin-top: 16px;
+      border: none;
+      background: #4f6ef7;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #3d5ce0; }
+    #msg { margin-top: 12px; font-size: 13px; color: #16a34a; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>示例卡片设置</h1>
+    <label for="color">卡片配色</label>
+    <select id="color">
+      <option value="pink">默认（紫）</option>
+      <option value="blue">蓝色</option>
+    </select>
+    <button id="save">保存</button>
+    <div id="msg"></div>
+  </div>
+
+  <script>
+    // 从托管路径提取包 id：/template/proxy/<包id>/settings.html
+    // 用正则兼容反向代理子路径（如 /panel/template/proxy/...）
+    const matched = location.pathname.match(/\/template\/proxy\/([^/]+)\//);
+    const PID = matched ? decodeURIComponent(matched[1]) : "";
+
+    async function load() {
+      try {
+        const resp = await fetch(`/template/api/${PID}/options?key=options`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const raw = await resp.text();
+        const conf = raw === "{}" ? {} : JSON.parse(raw);
+        document.getElementById("color").value = conf.color || "pink";
+      } catch (e) {
+        document.getElementById("msg").textContent = "读取配置失败：" + e;
+      }
+    }
+
+    async function save() {
+      const value = JSON.stringify({ color: document.getElementById("color").value });
+      try {
+        // 面板约定：value 是字符串（模板侧先 JSON.stringify 再发）
+        const resp = await fetch(`/template/api/${PID}/options`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ key: "options", value }),
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        document.getElementById("msg").textContent = data.success ? "已保存" : (data.message || "保存失败");
+      } catch (e) {
+        document.getElementById("msg").textContent = "保存失败：" + e;
+      }
+    }
+
+    document.getElementById("save").addEventListener("click", save);
+    load();
+  </script>
+</body>
+</html>

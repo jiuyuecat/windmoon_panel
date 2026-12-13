@@ -1,0 +1,16 @@
+{
+  "main": {
+    "name": "hello_windmoon",
+    "main_file": "main",
+    "init_def": "init",
+    "main_def": "main",
+    "description": "最小插件示例：侧边栏页面 + AJAX 接口 + /hello 群命令",
+    "use": true,
+    "load_level": 2,
+    "version": "1.0.0",
+    "author": "Windmoon",
+    "priority": 100,
+    "dependencies": [],
+    "lazy": false
+  }
+}

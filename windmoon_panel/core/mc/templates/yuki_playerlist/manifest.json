@@ -1,0 +1,29 @@
+{
+    "name": "群组在线列表",
+    "description": "雪乃的群组在线玩家列表",
+    "id": "yuki_playerlist",
+    "author": [
+        "雪之下雪乃",
+        "MiuxuE"
+    ],
+    "version": "1.0.1",
+    "icon": "icon.jpg",
+    "dependencies": [],
+    "tag": [
+        "信息"
+    ],
+    "settings": {
+        "allow": false
+    },
+    "template": [
+        {
+            "key": "playerlist",
+            "name": "在线玩家列表",
+            "path": "index.html",
+            "settings": {
+                "allow": false
+            },
+            "no_server": true
+        }
+    ]
+}

@@ -1,0 +1,97 @@
+/* 示例卡片样式：宽度与 manifest.json 里的 width 保持一致（480） */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  width: 480px;
+  padding: 16px;
+  background: #0f1220;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  color: #e8eaf6;
+}
+
+.card {
+  width: 448px;
+  border-radius: 16px;
+  padding: 20px;
+  background: linear-gradient(160deg, #1b2140 0%, #131728 100%);
+  border: 1px solid #2c3566;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+/* 设置页里选「蓝色」时由 card.js 切换 */
+body.theme-blue .card {
+  background: linear-gradient(160deg, #12304a 0%, #0d1a26 100%);
+  border-color: #2b6f96;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.moon {
+  font-size: 22px;
+}
+
+.title {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  flex: 1;
+}
+
+.badge {
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #2b3568;
+  color: #aab4ff;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px dashed #2a3157;
+}
+
+.row:last-of-type {
+  border-bottom: none;
+}
+
+.label {
+  width: 64px;
+  flex: none;
+  font-size: 13px;
+  color: #8b93bd;
+}
+
+.value {
+  font-size: 16px;
+  font-weight: 600;
+  color: #ffffff;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 14px;
+  font-weight: 400;
+  color: #b9c2ff;
+}
+
+.foot {
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid #262d50;
+  font-size: 11px;
+  color: #6a729b;
+  text-align: right;
+}

@@ -1,0 +1,68 @@
+__pycache__/
+*.pyc
+
+# 本机虚拟环境：每台机器自己建，绝不进仓库（Windows/Linux 的 venv 也不能混用）
+.venv/
+
+# =====================================================================
+# 运行时数据与密钥 —— 只在线上那份活着，永不进仓库，update.py 也永不碰
+#
+# 为什么排除：这些文件会被面板/插件在运行期改写或追加。「服务器打快照 →
+# 拉到本地改 → push → 服务器拉取」这条流程里，任意一次拉取都会把它们按
+# 快照时的旧样子回写，把快照之后新产生的数据冲掉。所以一律排除。
+#
+# 注意：.gitignore 里 # 只在一行开头才是注释，别写行尾注释。
+# =====================================================================
+
+# 日志
+logs/
+
+# 部署脚本（update.py）的产物
+_backup/
+.deploy_manifest.json
+
+# 面板级运行时数据
+# data/auth.yaml          面板账号表，改密码/加用户时写入
+# data/invites.yaml       邀请码，用一次改一次
+# data/qq_group_cache.json  群号 → 群名缓存
+# config/qqbot.yaml       QQ 连接地址与 token
+# config/layout.yaml      侧边栏布局，在「面板设置 → 布局管理」里改
+# config/panel.yaml       面板全局设置（仪表盘刷新间隔），同上
+data/auth.yaml
+data/invites.yaml
+data/qq_group_cache.json
+# data/plugin_deps.json   插件 pip 依赖账本：装了哪些包、哪个插件在用
+# data/plugin_trash/      删除插件时把插件目录挪到这里（保留原样，不自动清）
+# data/pip_mirror.json     PyPI 源测速结果（12 小时过期，各机器速度不一样）
+data/plugin_deps.json
+data/plugin_trash/
+data/pip_mirror.json
+# data/browsers/          面板「下载浏览器核心」装的内核（一百多兆二进制，别进仓库）
+data/browsers/
+# data/mc/                mc_console 的库、模板包、出图临时文件（从 mc_bridge 搬来）
+data/mc/
+# data/tmp/               渲染器等运行时临时产物（Playwright 的 playwright-artifacts-*）
+data/tmp/
+# data/migrations.json    面板版本迁移的执行记录（update.py 维护）
+data/migrations.json
+config/qqbot.yaml
+config/layout.yaml
+config/panel.yaml
+
+# 许可证签发私钥。本仓库公开过，按已泄露处理；既然不用许可证了就直接排除。
+# 注意：它已进过 git 历史，排除只能挡住以后，历史里那份要靠改写历史才能清。
+tools/private_key.pem
+
+# 更新日志不进仓库（2026-11-24）：挪到仓库外的 doce/ 里由作者本地维护。
+# 加这条是防止以后误把 更新日志/ 目录加回来；历史 commit 里的旧日志不受影响。
+更新日志/
+
+# 插件源码随面板一起进仓库（2026-12-03 起）：插件本身纳入版本管理。
+# 运行时数据、缓存、答题记录等「每台机器自己的东西」仍然排除；
+# 插件更新日志统一归档在 docs/2_面板插件更新日志/，插件目录内不再保留 更新日志/。
+# 面板更新永不碰插件目录，见 update.py 的 NO_DELETE_PATTERNS。
+plugins/*/data/
+plugins/*/答题记录.xlsx
+# 真实 config.json 含本机群号/QQ 号，不入库；仓库只放脱敏模板 config.example.json。
+# 新机器克隆后把 config.example.json 复制成 config.json 再按需改。
+plugins/*/config.json

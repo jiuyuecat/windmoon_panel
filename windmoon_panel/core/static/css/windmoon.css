@@ -1,0 +1,1228 @@
+/* ==========================================================================
+   Windmoon Panel · 设计系统
+   --------------------------------------------------------------------------
+   全站唯一样式来源。主面板 templates/ 和所有插件页面都用这里的类，不再各写
+   <style>、不再引 Tailwind CDN / Font Awesome —— 断网也能正常显示。
+
+   组织方式：
+     1. 令牌（CSS 变量）      —— 换主题只改这一层
+     2. 基础与图标
+     3. 小工具类（.flex/.mt-2 这种）
+     4. 组件（card / btn / table / modal / toast …）
+     5. 插件卡片（.plug-*）
+     6. 骨架布局（sidebar / topbar / auth）
+     7. 响应式
+   ========================================================================== */
+
+/* ====================== 1. 令牌 ====================== */
+
+:root {
+  /* 浅色主题：淡灰紫底 + 三层极淡渐变 + 半透明玻璃面。
+     底色刻意不用纯白 —— 纯白底上再压半透明白卡片会糊成一片、看不出层次；
+     灰紫底能让卡片的「白」和背景的「粉蓝青」同时透出来，才有玻璃感。 */
+  --bg:            #f2f2f7;
+
+  /* 背景渐变层：三团 radial-gradient 叠在 --bg 上（粉紫 / 淡蓝 / 淡青）。
+     alpha 都压得很低、边缘在 60% 附近就收到 transparent，作用只是让页面
+     有氛围、不抢内容的注意力 —— 真正的层次由上面那层半透明白卡片来给。 */
+  --bg-grad:
+    radial-gradient(1250px 700px at 2% -16%, rgba(255,206,232,.95), transparent 66%),
+    radial-gradient(1150px 640px at 97% -10%, rgba(198,220,255,.95), transparent 62%),
+    radial-gradient(1050px 760px at 50% 116%, rgba(196,243,238,.92), transparent 64%),
+    var(--bg);
+
+  --surface:       rgba(255,255,255,.62);   /* 玻璃面：卡片 / 浮层 */
+  /* 次级底比玻璃面更「实」一点、也更深一点：内层小块（仪表盘那些小格子）
+     画的是白色描边 --border，白描边压在近白底上会看不见，这层底色就是
+     用来给白色描边当参照物的 —— 深一点，白边才浮得出来。 */
+  --surface-2:     rgba(226,231,240,.58);
+  --surface-solid: rgba(255,255,255,.88);   /* 输入框这类「要读字」的面，要更实 */
+  --border:        rgba(255,255,255,.72);   /* 玻璃的白边：浮在渐变上才看得到 */
+  --border-strong: rgba(15,23,42,.13);      /* 要看得见的那根发丝线（分隔线用这个） */
+
+  --text:   #0f172a;
+  --muted:  #64748b;
+  --subtle: #94a3b8;
+
+  --primary:       #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-soft:  #eff6ff;
+  --primary-fg:    #f8f9fc;
+
+  /* 左侧导航选中项：跟登录页同一套粉调，不再跟 --primary 的蓝走 */
+  --nav-active-bg:  rgba(240,79,155,.12);
+  --nav-active-fg:  #c23378;
+  --nav-active-bar: #f04f9b;
+
+  /* 开关滑块。单独给一个令牌：纯白滑块在浅色主题里会「糊」在轨道上，
+     偏一点点冷灰反而更像实体按键。 */
+  --knob: #f7f7f9;
+
+  /* 毛玻璃滤镜。模糊半径不能太大：背景那三团渐变本身就是大色块，
+     模糊一上去就只剩下「色晕」，看不出玻璃。14px + 一点饱和度提升，
+     刚好把色块揉成柔光、同时保留一点彩度。 */
+  --glass: blur(14px) saturate(1.25);
+
+  /* 插件卡片：版本号小胶囊（粉） */
+  --plug-ver-bg: #fde2ef;
+  --plug-ver-fg: #c2417d;
+
+  /* 登录页：粉紫品牌色。面板内部的交互色仍走 --primary（蓝），
+     这里只在登录这张「门面」上用参考图的粉调。 */
+  --auth-card-bg:  rgba(255,255,255,.70);
+  --auth-field-bg: rgba(241,242,247,.88);
+  --auth-accent:   #f04f9b;
+  --auth-accent-2: #ff8ec7;
+  --auth-glow:     rgba(240,79,155,.32);
+  --auth-shadow:   0 26px 60px -22px rgba(74,48,110,.30), 0 10px 26px -14px rgba(240,79,155,.22);
+
+  --ok:      #059669;  --ok-soft:     #ecfdf5;
+  --warn:    #d97706;  --warn-soft:   #fffbeb;
+  --danger:  #dc2626;  --danger-soft: #fef2f2;
+  --info:    #2563eb;  --info-soft:   #eff6ff;
+
+  /* 仪表盘三条资源曲线的**出厂**颜色：CPU 蓝 / 内存绿 / 网卡紫。
+     一条线一个固定色，跟 Windows 任务管理器一个思路 —— 图例在标题行上，
+     颜色才是「哪条是哪条」的唯一线索。
+     这三个值只是默认值：面板设置里可以逐条改色（改过的存 config/panel.yaml），
+     这里改了不影响已经自定义过的那几条。 */
+  --chart-cpu: #3b82f6;
+  --chart-mem: #10b981;
+  --chart-net: #8b5cf6;
+
+  --r-sm: 8px;  --r: 12px;  --r-lg: 16px;
+  /* 浅色下的阴影带一点紫灰调，不用纯黑 —— 纯黑阴影压在淡紫渐变上会显脏。
+     而且玻璃面的边框是白色的、边框本身不出彩，就全靠这层阴影把卡片「托」起来，
+     所以这层阴影要比原来稍重一点。 */
+  --sh-sm: 0 1px 2px rgba(2,6,23,.05), 0 2px 8px rgba(120,100,160,.06);
+  --sh:    0 1px 3px rgba(2,6,23,.06), 0 6px 18px rgba(120,100,160,.08);
+  --sh-lg: 0 12px 32px rgba(70,50,110,.14);
+
+  --sidebar-w: 240px;
+  /* 顶栏和左侧品牌行共用这一根底边线，高度必须一起变 —— 只调其中一个，
+     两边的分隔线就会错开几个像素。 */
+  --topbar-h:  64px;
+}
+
+/* 深色主题：只覆盖令牌，组件一行都不用改。
+   底色从「接近纯黑」换成了有质感的深灰 —— 纯黑底上任何阴影都看不见，
+   卡片糊成一片；深灰底 + 半透明玻璃面才有前后层次。 */
+:root[data-theme="dark"] {
+  --bg:            #1e1e1e;
+  --surface:       rgba(46,46,50,.72);
+  --surface-2:     rgba(58,58,64,.60);
+  --surface-solid: rgba(38,38,42,.92);
+  --border:        rgba(255,255,255,.10);
+  --border-strong: rgba(255,255,255,.20);
+
+  /* 深色下的渐变层：同样三色，但换成低饱和的深色调（紫 / 蓝 / 青），
+     alpha 也压低 —— 深色主题里背景太亮会把卡片「洗」白。 */
+  --bg-grad:
+    radial-gradient(1200px 620px at 6% -14%, rgba(96,66,120,.38), transparent 62%),
+    radial-gradient(1100px 560px at 94% -8%, rgba(56,86,140,.38), transparent 58%),
+    radial-gradient(1000px 700px at 52% 112%, rgba(52,116,110,.36), transparent 60%),
+    var(--bg);
+
+  --text:   #f2f2f4;
+  --muted:  #b4b4bd;
+  --subtle: #85858f;
+
+  --primary:       #3b82f6;
+  --primary-hover: #2563eb;
+  --primary-soft:  #1e293b;
+  --primary-fg:    #f8f9fc;
+
+  /* 深色下选中项：底色稍浓，文字提亮到粉，左侧竖条用更柔的粉 */
+  --nav-active-bg:  rgba(240,79,155,.20);
+  --nav-active-fg:  #ff9cc8;
+  --nav-active-bar: #f472b6;
+
+  --knob: #ececf1;
+
+  --plug-ver-bg: rgba(120,58,90,.50);
+  --plug-ver-fg: #f0a7c8;
+
+  /* 登录页深色：卡片压深、输入框只留一层很淡的白，粉调保持不变 */
+  --auth-card-bg:  rgba(38,38,44,.82);
+  --auth-field-bg: rgba(255,255,255,.055);
+  --auth-glow:     rgba(240,79,155,.26);
+  --auth-shadow:   0 26px 64px -20px rgba(8,8,12,.62), 0 10px 28px -14px rgba(240,79,155,.16);
+
+  --ok:     #10b981;  --ok-soft:     #0d2a1f;
+  --warn:   #f59e0b;  --warn-soft:   #2a2110;
+  --danger: #ef4444;  --danger-soft: #2c1515;
+  --info:   #60a5fa;  --info-soft:   #17263a;
+
+  /* 深色底下这三个色要提亮一档，否则绿的那条压在深色卡片上发闷 */
+  --chart-cpu: #60a5fa;
+  --chart-mem: #34d399;
+  --chart-net: #a78bfa;
+
+  /* 阴影不用纯黑半透明 —— 纯黑在深灰底上会显出脏边，改用带蓝的深灰 */
+  --sh-sm: 0 1px 3px rgba(20,20,24,.45);
+  --sh:    0 1px 3px rgba(20,20,24,.50);
+  --sh-lg: 0 12px 32px rgba(20,20,24,.55);
+
+  color-scheme: dark;
+}
+
+/* ====================== 2. 基础与图标 ====================== */
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  /* 渐变铺满整屏：background-attachment:fixed 让背景按视口定位，
+     页面滚多长都不会在边缘露出底下的纯色（普通 background 就会滚出去）。 */
+  background: var(--bg-grad);
+  background-attachment: fixed;
+  color: var(--text);
+  font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+        "Hiragino Sans GB", "Microsoft YaHei", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-decoration: none; }
+/* hidden 属性必须能压住组件自己的 display —— .alert/.loading 这些设了 display:flex，
+   而 UA 里 `[hidden]{display:none}` 是条特异性更低的规则，不加 !important 会失效
+   （表现就是「明明 hidden 了还显示出来」）。 */
+[hidden] { display: none !important; }
+h1, h2, h3, h4 { margin: 0; font-weight: 600; }
+p { margin: 0; }
+button { font: inherit; cursor: pointer; color: inherit; }
+code, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .92em; }
+code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border-strong); }
+::selection { background: var(--primary-soft); }
+
+/* 图标：<svg class="ic"><use href="/static/icons.svg#i-refresh"></use></svg> */
+.ic {
+  width: 16px; height: 16px; flex: none; display: inline-block; vertical-align: -3px;
+  stroke: currentColor; fill: none; stroke-width: 1.9;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.ic-13 { width: 13px; height: 13px; vertical-align: -2px; }
+.ic-14 { width: 14px; height: 14px; vertical-align: -2px; }
+.ic-18 { width: 18px; height: 18px; }
+.ic-20 { width: 20px; height: 20px; }
+.ic-30 { width: 30px; height: 30px; }
+.ic-spin { animation: wm-spin .9s linear infinite; }
+@keyframes wm-spin { to { transform: rotate(360deg); } }
+
+/* 滚动条（Webkit）—— 默认的太宽太抢眼 */
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px;
+                            border: 3px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--subtle); background-clip: content-box; }
+
+/* ====================== 3. 小工具类 ====================== */
+/* 只为让 Python 里拼 HTML 的可读性够用，不做成 Tailwind。 */
+
+.flex { display: flex; }
+.items-center { align-items: center; }
+.items-start { align-items: flex-start; }
+.justify-between { justify-content: space-between; }
+.wrap { flex-wrap: wrap; }
+.grow { flex: 1; min-width: 0; }
+.shrink-0 { flex: none; }
+.gap-1 { gap: 4px; } .gap-2 { gap: 8px; } .gap-3 { gap: 12px; } .gap-4 { gap: 16px; }
+.ml-auto { margin-left: auto; }
+.mt-1 { margin-top: 4px; }  .mt-2 { margin-top: 8px; }
+.mt-3 { margin-top: 12px; }
+.mb-1 { margin-bottom: 4px; }
+.mb-3 { margin-bottom: 12px; } .mb-4 { margin-bottom: 16px; }
+.hidden { display: none !important; }
+.nowrap { white-space: nowrap; }
+.text-xs { font-size: 11.5px; }
+.text-sm { font-size: 13px; }
+.muted { color: var(--muted); }
+.subtle { color: var(--subtle); }
+.bold { font-weight: 600; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.right { text-align: right; }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stack > * + * { margin-top: 16px; }
+
+/* ====================== 4. 组件 ====================== */
+
+/* ---- 页头 ---- */
+.page-head { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+.page-head h1 { font-size: 21px; letter-spacing: -.2px; }
+.page-head p { color: var(--muted); font-size: 13px; margin-top: 3px; }
+.page-head .actions { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* ---- 卡片 ---- */
+/* 卡片是「浮在渐变上」的一层，所以必须是半透明的 + 毛玻璃：
+   背景色不给透明度，backdrop-filter 就等于白干（模糊的是卡片自己的底色，
+   什么都看不出来）。--surface 已经是半透明白，所以这里直接用。 */
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--r); box-shadow: var(--sh-sm); overflow: hidden;
+  backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
+}
+/* 卡片竖向 flex：卡片头固定，body 吃掉剩下的高度。
+   配合 .chart-box--fill + .sc-plot--fill（图表撑满）用在「同一行里卡片高度
+   由另一列决定」的场合 —— 左边那张卡里的图会跟着右边一起长高，不会在下面留空白。 */
+/* 卡片竖向 flex：卡片头固定，body 吃掉剩下的高度。
+   配合 .chart-box--fill + .sc-plot--fill（图表撑满）用在「同一行里卡片高度
+   由另一列决定」的场合 —— 左边那张卡里的图会跟着右边一起长高，不会在下面留空白。
+
+   类名用 card--stretch（不是 card--fill）：后者是仪表盘「系统资源」卡在用的，
+   它的 body 布局规则（gap、.res-item 的 flex）跟这里不一样，同名会互相覆盖。 */
+.card--stretch { display: flex; flex-direction: column; }
+.card--stretch > .card-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* 图表外壳撑满 body，剩下的高度全给图 */
+.card--stretch .chart-box--fill { flex: 1; min-height: 0; }
+.card--stretch .chart-box--fill > div:last-child { flex: 1; min-height: 0; }
+/* --border 是「玻璃的白边」，浮在页面渐变上的外框用它才好看；
+   但它压在白色卡片里就等于白线画白底 —— 看不见。所以内容区里把
+   --border 重定向到 --border-strong：卡片内部的分隔线（包括别的模板里
+   直接写 var(--border) 的那些）自动换成看得见的发丝线，不用逐个模板去改。 */
+.card-body, .card-head, .card-foot, .plug-card, .modal-body, .modal-foot
+  { --border: var(--border-strong); }
+/* 竖向堆叠的卡片之间留 16px。注意下面两条：这条只该管「直上直下」的卡片，
+   网格 / 横向排列里的卡片不能吃它 —— 那些容器自己有 gap，再叠一个上边距会让
+   第二张起整体下沉 16px、高度还矮 16px。仪表盘那排磁贴就踩过：四张里后三张
+   比第一张矮一截、顶边也对不齐。 */
+.card + .card { margin-top: 16px; }
+.grid > .card + .card, .row > .card + .card { margin-top: 0; }
+/* 反过来，网格跟在卡片（或另一个网格）后面时**要**有间距。这条以前没人管，
+   所以每处都得手写行内 style="margin-top:16px" 补 —— 漏写的地方（仪表盘上面
+   那两列网格与下面的「已加载插件」卡片）就贴在一起了。 */
+.card + .grid, .grid + .grid, .grid + .card { margin-top: 16px; }
+.card-head {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 18px; border-bottom: 1px solid var(--border-strong); flex-wrap: wrap;
+}
+.card-head h3 { font-size: 14.5px; }
+.card-head p { font-size: 12px; color: var(--subtle); margin-top: 2px; }
+.card-head .actions { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.card-body { padding: 18px; }
+.card-body.tight { padding: 0; }
+.card-foot {
+  padding: 12px 18px; border-top: 1px solid var(--border-strong);
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  background: var(--surface-2);
+}
+
+.grid { display: grid; gap: 16px; }
+
+/* ---- 数字磁贴（MC 统计页用）----
+   一个小一号的数字块：标签在上、值在下。跟 .brief-item 是同一套思路，
+   尺寸小一圈 —— 磁贴经常要挤在卡片里（会话页「区间洞察」6 个），
+   用 .brief-item 那个尺寸会撑得很松。 */
+.stat-tile {
+  border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 12px; background: var(--surface-2);
+}
+.stat-tile-val {
+  font-size: 18px; font-weight: 600; line-height: 1.35;
+  margin-top: 3px; word-break: break-all;
+}
+
+/* ---- 数字简报：一排数字块 ----
+   面板通用的「数字平铺」样式：外层不再套卡片，每个数字自己带个框。
+   仪表盘的「数据简报」和 MC 页「此刻」卡都用这套（3.13.2 起从
+   dashboard.html 的内联样式搬到这里，两处共用同一份）。 */
+.brief-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.brief-item {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-2); transition: border-color .15s;
+}
+.brief-item:hover { border-color: var(--border-strong); }
+.brief-val { font-size: 26px; font-weight: 700; letter-spacing: -1px; line-height: 1.05;
+  font-variant-numeric: tabular-nums; }
+.brief-val small { font-size: 14px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
+.brief-val.ok { color: var(--ok); }
+.brief-val.on { color: var(--primary); }
+.brief-lbl { font-size: 12px; color: var(--muted); }
+/* 窄屏收成更少的列，别让每个数字块窄到放不下数字 */
+@media (max-width: 1200px) { .brief-grid { grid-template-columns: repeat(4, 1fr); } }
+@media (max-width: 1024px) { .brief-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 620px)  { .brief-grid { grid-template-columns: repeat(2, 1fr); } }
+
+/* 指定列数。class 切换而不是内联 style —— 内联 style 优先级最高，会盖掉
+   窄屏断点，窄屏时五列就挤成一团了。
+
+   在线活动页「此刻」用 5 列（15 个数字排成 3 行），性能页「当前状态」用
+   4 列（8 个数字排成 2 行）。列数 class 写在默认 .brief-grid 规则**之后**，
+   靠后覆盖它；窄屏时各自降到更少的列。 */
+.brief-grid--c5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.brief-grid--c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1200px) {
+  .brief-grid--c5 { grid-template-columns: repeat(4, 1fr); }
+  .brief-grid--c4 { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 900px) {
+  .brief-grid--c5 { grid-template-columns: repeat(3, 1fr); }
+  .brief-grid--c4 { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 620px) {
+  .brief-grid--c5 { grid-template-columns: repeat(2, 1fr); }
+  .brief-grid--c4 { grid-template-columns: repeat(2, 1fr); }
+}
+/* 默认（stretch）同行卡片会拉成一样高 —— 仪表盘就是靠这个把左列「系统资源」
+   撑到和右边「系统信息 + QQ 连接」一样高，两列底边齐平。 */
+.grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.grid.cols-auto { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+/* 左宽右窄的 3:2 两列。「仪表盘」拿它配对：左边放折线图（越宽越好看），
+   右边放键值对（太宽反而松散）。 */
+.grid.split-r { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+
+/* 一条资源 = 一行文字 + 一个方框折线，包成一个 .res-item。
+   包这一层是因为这一条要能整体挪位置 / 整体关掉（「系统设置 → 仪表盘曲线」）——
+   标题行和它的曲线必须一起走，不能让「内存」的标签配着 CPU 的线。
+   磁盘那几行最下面那坨也是 .res-item，但它不是折线、不带 data-chart，
+   所以不参与排序和拉伸，永远钉在最后。 */
+.res-item { display: flex; flex-direction: column; flex: none; }
+/* 卡片被网格拉高时，多出来的高度分给里面的曲线（而不是在卡片底下空一块）。
+   仪表盘左列就是这种情况：右列「系统信息 + QQ 连接」多高，左列就多高，
+   三条曲线平分多出来的那几十像素。条与条之间的间距用 gap 给（不是 margin）——
+   中间那条曲线被关掉时 display:none 的那项不占位，gap 也不会在顶上多留一截空。 */
+.card--fill { display: flex; flex-direction: column; }
+.card--fill > .card-body { flex: 1; display: flex; flex-direction: column; gap: 16px; }
+.card--fill > .card-body > .res-item[data-chart] { flex: 1 1 auto; }
+
+/* ---- 按钮 ---- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 0 12px; height: 32px; border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+  font-size: 13px; font-weight: 500; white-space: nowrap;
+  transition: background .12s, border-color .12s, opacity .12s, filter .12s;
+}
+.btn:hover { background: var(--surface-2); }
+.btn:disabled, .btn[disabled] { opacity: .55; cursor: not-allowed; }
+.btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.btn--primary { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); }
+.btn--primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+.btn--danger { background: var(--danger); border-color: var(--danger); color: var(--primary-fg); }
+.btn--danger:hover { filter: brightness(.94); }
+.btn--ghost { border-color: transparent; background: transparent; color: var(--muted); }
+.btn--ghost:hover { background: var(--surface-2); color: var(--text); }
+.btn--danger-ghost { border-color: transparent; background: transparent; color: var(--danger); }
+.btn--danger-ghost:hover { background: var(--danger-soft); }
+.btn--sm { height: 27px; padding: 0 9px; font-size: 12px; }
+.btn--icon { width: 32px; padding: 0; }
+
+/* ---- 徽标 ---- */
+.badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+  background: var(--surface-2); color: var(--muted); border: 1px solid var(--border-strong);
+  white-space: nowrap;
+}
+.badge--ok      { background: var(--ok-soft);      color: var(--ok);      border-color: transparent; }
+.badge--warn    { background: var(--warn-soft);    color: var(--warn);    border-color: transparent; }
+.badge--danger  { background: var(--danger-soft);  color: var(--danger);  border-color: transparent; }
+.badge--info    { background: var(--info-soft);    color: var(--info);    border-color: transparent; }
+.badge--primary { background: var(--primary-soft); color: var(--primary); border-color: transparent; }
+.badge .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.dot-live { animation: wm-pulse 2s ease-in-out infinite; }
+@keyframes wm-pulse { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
+
+/* ---- 表单 ---- */
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field > label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.hint { font-size: 11.5px; color: var(--subtle); line-height: 1.55; }
+.input, .select, .textarea {
+  /* 输入框用更实的底（--surface-solid）：卡片是半透明白，输入框再半透明的话
+     背景渐变会从字缝里透出来，浅色主题下几乎看不清输入内容。 */
+  width: 100%; padding: 7px 10px; border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong); background: var(--surface-solid); color: var(--text);
+  font: inherit; font-size: 13px; outline: none;
+  transition: border-color .12s, box-shadow .12s;
+}
+.input::placeholder, .textarea::placeholder { color: var(--subtle); }
+.input:focus, .select:focus, .textarea:focus {
+  border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft);
+}
+.input:disabled, .select:disabled, .textarea:disabled {
+  background: var(--surface-2); color: var(--subtle); cursor: not-allowed;
+}
+.input.mono, .textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.textarea { min-height: 200px; resize: vertical; line-height: 1.6; }
+.input--sm, .select--sm { padding: 4px 8px; font-size: 12.5px; }
+.row { display: flex; align-items: center; gap: 10px; }
+.row.between { justify-content: space-between; }
+
+/* 开关 */
+.switch { position: relative; display: inline-block; width: 38px; height: 22px; flex: none; }
+/* input 铺满整个开关并压在滑块上层：点可见的滑块命中的就是 checkbox 本身。
+   不能只靠 <label> 转发点击 —— 全站绝大多数开关写的是 <span class="switch">，
+   那不是 label，点它不会勾选里面的 checkbox（表现就是开关怎么点都不动）。 */
+.switch input { position: absolute; inset: 0; z-index: 1; opacity: 0;
+                width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.switch i {
+  position: absolute; inset: 0; border-radius: 999px; background: var(--border-strong);
+  transition: background .16s; display: block;
+}
+.switch i::after {
+  content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px;
+  border-radius: 50%; background: var(--knob); box-shadow: var(--sh-sm); transition: transform .16s;
+}
+.switch input:checked + i { background: var(--primary); }
+.switch input:checked + i::after { transform: translateX(16px); }
+.switch input:disabled + i { opacity: .45; }
+.switch input:focus-visible + i { outline: 2px solid var(--primary); outline-offset: 2px; }
+.switch--sm { width: 32px; height: 18px; }
+.switch--sm i::after { width: 12px; height: 12px; }
+.switch--sm input:checked + i::after { transform: translateX(14px); }
+
+/* 开关 + 文字的一行 */
+.switch-row { display: flex; align-items: center; gap: 10px; }
+.switch-row .txt { flex: 1; min-width: 0; }
+.switch-row .txt b { display: block; font-size: 13px; font-weight: 600; }
+.switch-row .txt span { font-size: 11.5px; color: var(--subtle); }
+
+/* 分段选择 */
+.segmented { display: inline-flex; padding: 3px; gap: 3px; background: var(--surface-2);
+              border: 1px solid var(--border-strong); border-radius: var(--r-sm); }
+.segmented button {
+  border: 0; background: none; padding: 4px 11px; border-radius: 5px;
+  font-size: 12.5px; color: var(--muted); font-weight: 500;
+}
+.segmented button:hover { color: var(--text); }
+.segmented button.on { background: var(--surface); color: var(--text); box-shadow: var(--sh-sm); }
+
+/* 标签页 */
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-strong); flex-wrap: wrap; }
+.tabs button {
+  border: 0; background: none; padding: 10px 14px; font-size: 13px; color: var(--muted);
+  border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500;
+}
+.tabs button:hover { color: var(--text); }
+.tabs button.on { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
+
+/* 复选框行 */
+.check-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px; border-radius: var(--r-sm); cursor: pointer;
+}
+.check-row:hover { background: var(--surface-2); }
+.check-row input { width: 15px; height: 15px; accent-color: var(--primary); flex: none; }
+.check-row .name { font-size: 13px; }
+
+/* 可关闭的小标签（词云屏蔽词这类） */
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 6px 3px 10px; border-radius: 999px; font-size: 12.5px;
+  background: var(--surface-2); border: 1px solid var(--border-strong);
+}
+.chip button {
+  border: 0; background: none; padding: 2px; border-radius: 50%;
+  color: var(--subtle); display: grid; place-items: center;
+}
+.chip button:hover { color: var(--danger); background: var(--danger-soft); }
+
+/* Alert */
+.alert { padding: 9px 12px; border-radius: var(--r-sm); font-size: 12.5px;
+         display: flex; gap: 8px; align-items: flex-start; line-height: 1.55; }
+.alert--danger { background: var(--danger-soft); color: var(--danger); }
+.alert--info   { background: var(--info-soft);   color: var(--info); }
+.alert--warn   { background: var(--warn-soft);   color: var(--warn); }
+.alert--ok     { background: var(--ok-soft);     color: var(--ok); }
+.alert .ic { margin-top: 2px; }
+
+/* ---- 表格 ---- */
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th, .table td { white-space: nowrap; }
+.table th {
+  text-align: left; font-size: 11.5px; font-weight: 600; color: var(--subtle);
+  text-transform: uppercase; letter-spacing: .4px;
+  padding: 10px 16px; background: var(--surface-2); border-bottom: 1px solid var(--border-strong);
+}
+.table td { padding: 11px 16px; border-bottom: 1px solid var(--border-strong); vertical-align: middle; }
+.table tr:last-child td { border-bottom: 0; }
+.table tbody tr:hover { background: var(--surface-2); }
+.table .right, .table th.right { text-align: right; }
+.table-wrap { overflow-x: auto; }
+
+/* 活跃概况表：五列（指标 / 30天 / 7天 / 24小时 / 变化），数字**居左**对齐。
+   列间距比通用表格紧一档 —— 五列挤在一起，16px 的左右内边距会让表格显得
+   松散。第一列（指标名）留宽一点，数字列等宽。 */
+/* 列宽锁死（table-layout: fixed + colgroup 定比例）：切换对比期时数字位数会变
+   （+11 → -100.0%），自适应布局下每列宽度跟着内容重排，整张表左右晃。
+   fixed 之后列位置只跟卡片宽度走。数字列 nowrap，防长内容换行顶高行。 */
+.av-table { table-layout: fixed; width: 100%; }
+.av-table th, .av-table td { padding: 9px 14px; }
+.av-table th:first-child, .av-table td:first-child { padding-left: 4px; }
+.av-table th:not(:first-child), .av-table td:not(:first-child) {
+  text-align: left; white-space: nowrap; }
+
+/* 通用列表项 */
+.list-item {
+  display: flex; align-items: center; gap: 12px;
+  padding: 13px 16px; border-bottom: 1px solid var(--border-strong);
+}
+.list-item:last-child { border-bottom: 0; }
+.list-item:hover { background: var(--surface-2); }
+.list-item .title { font-size: 13.5px; font-weight: 600; }
+.list-item .desc { font-size: 12px; color: var(--subtle); margin-top: 1px; }
+.plugin-icon {
+  width: 34px; height: 34px; border-radius: 9px; flex: none;
+  display: grid; place-items: center; background: var(--primary-soft); color: var(--primary);
+}
+
+/* ---- 空态 / 加载态 ---- */
+.empty { text-align: center; padding: 44px 20px; color: var(--subtle); }
+.empty .ic { width: 30px; height: 30px; margin-bottom: 10px; opacity: .55; }
+.empty b { display: block; color: var(--muted); font-size: 13.5px; margin-bottom: 3px; }
+.empty p { font-size: 12.5px; }
+.empty--sm { padding: 22px 16px; }
+.empty--sm .ic { width: 22px; height: 22px; margin-bottom: 6px; }
+
+/* 空态 / 错误态是「整块区域的占位」，不是列表里的一项。它被塞进 flex 或 grid
+   容器时不会自己铺满：flex 下缩成内容宽（文字看着贴左上角）、grid 下只占第一格
+   （minmax 那一列，约 300px）。两种容器各给一条对齐规则 ——
+   flex-basis 100% 在 grid 里无效、grid-column 在 flex 里也无效，互不干扰，
+   所以可以写在同一条选择器里。
+   ⚠️ 新加一个 flex / grid 的列表容器时，记得把类名补进下面这串。 */
+.grid > .empty, .row > .empty, .plug-grid > .empty, .mccmd-grid > .empty {
+  flex: 1 1 100%; grid-column: 1 / -1;
+}
+
+.loading { display: flex; align-items: center; justify-content: center; gap: 8px;
+           padding: 34px 20px; color: var(--subtle); font-size: 13px; }
+
+/* ---- 分页 ---- */
+.pager { display: flex; align-items: center; gap: 5px; }
+.pager button {
+  min-width: 30px; height: 30px; padding: 0 8px; border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--muted); font-size: 12.5px;
+}
+.pager button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.pager button.on { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); font-weight: 600; }
+.pager button:disabled { opacity: .4; cursor: not-allowed; }
+
+/* ---- 模态框 ---- */
+.overlay {
+  position: fixed; inset: 0; z-index: 90; background: rgba(16,24,40,.45);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+  backdrop-filter: blur(2px);
+}
+:root[data-theme="dark"] .overlay { background: rgba(28,28,30,.62); }
+.modal {
+  width: 100%; max-width: 520px; max-height: 88vh; display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--r-lg); box-shadow: var(--sh-lg); overflow: hidden;
+  backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
+}
+.modal--lg { max-width: 760px; }
+.modal--sm { max-width: 400px; }
+/* 宽档：明细表列多（玩家 / 时长 / 次数 / 注册 / 最后在线 / 延迟），
+   520px 的默认宽度会把列压扁、字换行。给到 1100px，一屏能横着看完。 */
+.modal--xl { max-width: 1100px; }
+.modal-head { display: flex; align-items: center; gap: 10px; padding: 15px 18px;
+              border-bottom: 1px solid var(--border-strong); flex: none; }
+.modal-head h3 { font-size: 15px; flex: 1; }
+.modal-body { padding: 18px; overflow-y: auto; }
+.modal-body.tight { padding: 0; }
+.modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 13px 18px;
+              border-top: 1px solid var(--border-strong); background: var(--surface-2); flex: none; }
+
+/* 下拉菜单 */
+.menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 60;
+  min-width: 170px; padding: 5px;
+  background: var(--surface); border: 1px solid var(--border-strong);
+  border-radius: var(--r); box-shadow: var(--sh-lg);
+  backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
+}
+.menu button, .menu a {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 7px 10px; border: 0; background: none; border-radius: var(--r-sm);
+  font-size: 13px; text-align: left; color: var(--text);
+}
+.menu button:hover, .menu a:hover { background: var(--surface-2); }
+.menu .sep { height: 1px; background: var(--border-strong); margin: 5px 4px; }
+.menu-wrap { position: relative; }
+
+/* ---- Toast ---- */
+.toast-host { position: fixed; right: 18px; bottom: 18px; z-index: 100;
+              display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+.toast {
+  display: flex; align-items: center; gap: 9px; min-width: 220px; max-width: 360px;
+  padding: 11px 14px; border-radius: var(--r); font-size: 13px;
+  background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--sh-lg);
+  animation: wm-toast-in .18s ease-out;
+  backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
+}
+.toast .ic { color: var(--ok); }
+.toast--danger .ic { color: var(--danger); }
+.toast--warn .ic { color: var(--warn); }
+.toast--info .ic { color: var(--info); }
+.toast.out { animation: wm-toast-out .18s ease-in forwards; }
+@keyframes wm-toast-in  { from { opacity: 0; transform: translateY(8px) } }
+@keyframes wm-toast-out { to   { opacity: 0; transform: translateY(8px) } }
+
+/* ---- 控制台 ---- */
+/* 底色不用近纯黑：纯黑块压在深色卡片上就是一个黑洞，看不出边界。
+   #23252b 是带一点冷灰的深色，配浅色字才有「终端」的质感。 */
+.console {
+  background: #23252b; color: #c9d1d9; border-radius: var(--r-sm);
+  font: 12.5px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  padding: 12px 14px; max-height: 40vh; overflow: auto;
+}
+.console .t  { color: #6e7681; }
+.console .wn { color: #d29922; }
+.console .ok { color: #3fb950; }
+.console .er { color: #f85149; }
+/* 业务侧的 {blue}…{/} 语义标记渲染出来的「重要字」。
+   颜色对齐控制台的 ANSI 蓝（\033[94m，58a6ff），这里再浅一档。 */
+.console .bl { color: #79c0ff; }
+/* 实时日志用：日志里有多行 traceback、还有用户昵称之类的长串，必须能折行，
+   否则 `.console` 的横向滚动条会把这些内容全推到屏幕外面。做成修饰类而不是
+   直接改 `.console` —— QQBot / MC 桥那些页面也在用它，那边的对齐不能被改掉。 */
+.console--wrap { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
+.console--wrap > div + div { margin-top: 3px; }
+
+/* 实时日志页（settings_logs）的满屏布局：卡片一进来就撑满内容区高度，
+   不再随日志条数一点点长高 —— 长到最后也是这么大，中间那段「卡片在动」
+   的观感纯属多余。日志区自己滚（.console 自带 overflow:auto）。
+
+   高度 = 视口 - 顶栏 - 内容区上下内边距。这里必须是**死高度**不是 min-height：
+   只给下限的话日志照样把卡片撑长，等于没改。dvh 是给移动端地址栏收放用的，
+   认 dvh 的浏览器走第二行，不认的（老内核）留在第一行。 */
+.logs-page {
+  display: flex; flex-direction: column;
+  height: calc(100vh - var(--topbar-h) - var(--content-pad) * 2);
+  height: calc(100dvh - var(--topbar-h) - var(--content-pad) * 2);
+  /* 视口特别矮（笔记本横屏 + 一堆工具栏）时别把日志区压没，
+     不够就让它整页滚 */
+  min-height: 300px;
+}
+.logs-page > .card { flex: 1; }
+/* max-height 要显式写 none：.console 基类带 max-height: 40vh，不压掉的话
+   日志区只到 40vh，下面留一段空白卡片体。 */
+.logs-page .console--wrap { flex: 1; min-height: 0; max-height: none; }
+
+/* 折叠面板 */
+.accordion { border: 1px solid var(--border-strong); border-radius: var(--r); overflow: hidden; }
+.acc-item { border-bottom: 1px solid var(--border-strong); }
+.acc-item:last-child { border-bottom: 0; }
+.acc-head {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 13px 16px; background: var(--surface); border: 0; text-align: left;
+  transition: background .12s;
+}
+.acc-head:hover { background: var(--surface-2); }
+.acc-item.open .acc-head { background: var(--surface-2); }
+.acc-head .chev { margin-left: auto; color: var(--subtle); transition: transform .18s; }
+.acc-item.open .acc-head .chev { transform: rotate(90deg); }
+.acc-body { display: none; padding: 16px; border-top: 1px solid var(--border-strong); background: var(--surface); }
+.acc-item.open .acc-body { display: block; }
+/* 折叠面板里嵌进去的是完整的子页面，它自带 .page-head 的 21px 大标题 ——
+   嵌在卡片里会显得比父级标题还大，压小一号。 */
+.acc-body .page-head { margin-bottom: 14px; }
+.acc-body .page-head h1 { font-size: 16px; }
+.acc-body .page-head p { font-size: 12px; }
+
+/* ====================== 5. 插件卡片 ====================== */
+/* 插件管理页的卡片网格。整页只有这一套类名（.plug-*），
+   模板侧（plugins.html）按这套类名写，这里按同一套类名配样式。 */
+
+.plug-grid {
+  display: grid; gap: 16px;
+  /* auto-fill + minmax(300px,1fr)：一行能放几张放几张，
+     剩下的宽度会自动分给每一列（1fr）。窄到放不下 300px 时自动收成单列，
+     不用再写一条媒体查询。 */
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+.plug-card {
+  /* 半透明玻璃面 + 毛玻璃：和 .card 同一套思路，只是模糊半径小一点 ——
+     卡片之间的间距只有 16px，模糊太强会让相邻两张互相「吃」掉边缘。 */
+  background: var(--surface);
+  /* 描边用 --border-strong（可见的发丝线）而不是玻璃白边：插件卡是直接浮在
+     页面渐变上的，白边在浅色渐变上根本看不出来。 */
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh);
+  padding: 17px 18px;
+  /* 竖排：图标行 / 描述 / 版本行 / 底部操作条。同一行的插件卡片高度由网格拉齐，
+     底部那条用 margin-top:auto 顶到最下面（见 .plug-foot）。 */
+  display: flex; flex-direction: column; gap: 12px;
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+/* 悬停时轻微上浮 + 阴影加深，给一点「这张卡可以点」的暗示 */
+.plug-card:hover { transform: translateY(-2px); box-shadow: var(--sh-lg); }
+
+.plug-top { display: flex; align-items: center; gap: 12px; }
+.plug-icon {
+  width: 44px; height: 44px; border-radius: 50%; flex: none;
+  display: grid; place-items: center;
+  font-size: 19px; font-weight: 700; color: var(--knob);
+  /* 圆块的底色由 --hue 决定。
+     注意：--hue 是**前端在元素的 style 上设的**（el.style.setProperty('--hue', 210)），
+     不要指望 data-hue="210" 能被 CSS 读到 —— attr() 至今只在 content 属性上
+     有实际支持，用它取自定义属性会静默失效。这里写死 fallback 210（蓝），
+     JS 没设 --hue 时就是统一的蓝色圆块，不会变成透明。
+     颜色用逗号的老写法 hsl(h, s%, l%)：它比空格分隔的新写法兼容性好，
+     而 var() 代入的又必须是个纯数字（150 而不是 150deg），
+     两种写法对 var() 的要求是一样的，所以没理由不用兼容面更广的那个。 */
+  background: hsl(var(--hue, 210), 72%, 60%);
+  box-shadow: 0 2px 8px hsla(var(--hue, 210), 60%, 50%, .28);
+}
+.plug-ident { flex: 1; min-width: 0; }
+.plug-name { font-size: 14.5px; font-weight: 600; line-height: 1.35; }
+.plug-author { font-size: 12px; color: var(--subtle); margin-top: 1px; }
+.plug-state { flex: none; }
+
+.plug-desc {
+  font-size: 12.5px; color: var(--muted); line-height: 1.6;
+  /* 描述长度不可控，让它自己换行、别把卡片撑得老高 */
+  overflow-wrap: anywhere;
+}
+.plug-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* 版本号做成粉色小胶囊（参考图里那枚粉色的 v1.0.0） */
+.plug-ver { background: var(--plug-ver-bg); color: var(--plug-ver-fg); border-color: transparent; }
+.plug-note { font-size: 11.5px; color: var(--subtle); }
+
+.plug-foot {
+  border-top: 1px solid var(--border-strong); padding-top: 12px;
+  display: flex; align-items: center; gap: 8px;
+  /* 顶到卡片底部：同一行里描述长短不一，底部操作条要齐平 */
+  margin-top: auto;
+}
+.plug-toggle-txt { font-size: 12.5px; color: var(--muted); }
+
+/* ====================== 6. 骨架布局 ====================== */
+
+.app { display: flex; min-height: 100vh; }
+
+.sidebar {
+  width: var(--sidebar-w); flex: none;
+  background: var(--surface); border-right: 1px solid var(--border-strong);
+  display: flex; flex-direction: column;
+  position: sticky; top: 0; height: 100vh; z-index: 40;
+  /* 侧边栏是浮在渐变上的一整块玻璃：透出背景的粉蓝青，
+     再用 backdrop-filter 把它揉成柔光，和右侧内容区拉开层次。 */
+  backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
+}
+.brand {
+  height: var(--topbar-h); flex: none;
+  display: flex; align-items: center; gap: 10px; padding: 0 16px;
+  border-bottom: 1px solid var(--border-strong);
+}
+.brand-mark {
+  width: 32px; height: 32px; border-radius: 8px; flex: none;
+  background: linear-gradient(135deg, var(--primary), var(--primary-hover));
+  display: grid; place-items: center; color: var(--primary-fg);
+  overflow: hidden;
+}
+.brand-mark img { display: block; width: 100%; height: 100%; }
+/* 文字块要吃掉图标右边的整条宽度，品牌名才能跟着这一格的宽度排版 */
+.brand-wrap { flex: 1; min-width: 0; overflow: hidden; }
+/* 品牌名就是把字号放大到刚好占满这一格（15 → 20px）：240px 的侧边栏里，
+   图标右边剩 166px，20px 的 "Windmoon Panel" 约 162px，右边只余几个像素。
+   刻意**不**加字距 —— 字距是均匀撑满，字号是字本身变大，要的是后者。 */
+.brand-text { font-size: 20px; font-weight: 650; line-height: 1.25; white-space: nowrap; }
+.brand-sub { font-size: 12.5px; color: var(--subtle); margin-top: 1px; }
+
+.nav { flex: 1; overflow-y: auto; padding: 10px 10px 20px; }
+.nav-group { margin-top: 14px; }
+.nav-group:first-child { margin-top: 4px; }
+.nav-label {
+  font-size: 11px; font-weight: 600; letter-spacing: .7px; text-transform: uppercase;
+  color: var(--subtle); padding: 0 8px 6px;
+}
+.nav-item {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 8px 10px; border-radius: var(--r-sm); border: 0; background: none;
+  color: var(--muted); font-size: 13.5px; font-weight: 500; text-align: left;
+  position: relative; margin-bottom: 1px;
+}
+.nav-item:hover { background: var(--surface-2); color: var(--text); }
+.nav-item.on { background: var(--nav-active-bg); color: var(--nav-active-fg); font-weight: 600; }
+.nav-item.on::before {
+  content: ""; position: absolute; left: -10px; top: 50%; transform: translateY(-50%);
+  width: 3px; height: 18px; border-radius: 0 3px 3px 0; background: var(--nav-active-bar);
+}
+/* ---- 二级菜单（面板设置那种「父项只开合、子项才是页面」） ---- */
+.nav-item--parent { cursor: pointer; }
+.nav-parent.open > .nav-item--parent { color: var(--text); }
+.nav-caret { margin-left: auto; opacity: .5; transition: transform .16s ease; }
+.nav-parent.open .nav-caret { transform: rotate(180deg); }
+.nav-sub {
+  padding-left: 12px; margin: 1px 0 4px 11px;
+  border-left: 1px solid var(--border-strong);
+}
+.nav-item--child { font-size: 13px; padding: 7px 10px; }
+/* 子项不再画左侧那条主色竖条：它会跑到缩进里面去，跟顶层项的竖条对不齐，
+   反而显得乱。子项靠软底色 + 主色文字区分就够了。 */
+.nav-sub .nav-item.on::before { display: none; }
+
+/* ---- 侧边栏底部：用户信息 + 两个整宽按钮 ----
+   原来是侧边栏底部的「头像 + 名字 + 两个整宽按钮」三件套（240px 宽里塞一排），
+   现在收编到顶栏右上角：主题切换是图标按钮，用户名按钮点击弹出
+   「角色 + 退出登录」下拉 —— 侧边栏只剩功能列。id 都被 windmoon.js
+   按名字找元素，不能改名。 */
+.avatar {
+  width: 30px; height: 30px; border-radius: 8px; flex: none;
+  background: var(--primary-soft); color: var(--primary);
+  display: grid; place-items: center; font-size: 12px; font-weight: 700;
+}
+.topbar-user { position: relative; flex: none; }
+.user-menu-btn {
+  display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px 0 6px;
+  border-radius: 999px; border: 1px solid transparent; background: transparent;
+  color: var(--text); cursor: pointer; font-size: 13px;
+  transition: background .12s;
+}
+.user-menu-btn:hover,
+.user-menu-btn[aria-expanded="true"] { background: var(--surface-2); }
+.user-menu-name { font-weight: 600; max-width: 140px;
+                  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-menu-btn .ic { color: var(--muted); }
+.user-menu-pop {
+  position: absolute; right: 0; top: calc(100% + 8px); min-width: 180px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; box-shadow: var(--sh-lg);
+  padding: 6px; z-index: 60;
+}
+.user-menu-role { padding: 6px 10px 4px; font-size: 11px; color: var(--subtle); }
+/* 窄屏时按钮里的名字被藏了，这里补一行（宽屏时它和上面的角色行重复，
+   用 CSS 藏掉）。 */
+.user-menu-role-name { display: none; padding: 0 10px 6px; font-size: 13px;
+                       font-weight: 600; }
+@media (max-width: 820px) {
+  .user-menu-role-name { display: block; }
+}
+.user-menu-item {
+  width: 100%; display: flex; align-items: center; gap: 8px; height: 32px;
+  padding: 0 10px; border-radius: 8px; border: 0; background: transparent;
+  color: var(--text); font-size: 13px; cursor: pointer; text-align: left;
+}
+.user-menu-item .ic { width: 15px; height: 15px; }
+.user-menu-item:hover { background: var(--surface-2); }
+/* 退出登录用 danger 一档，和普通项区分开 */
+.user-menu-item--danger { color: var(--danger); }
+.user-menu-item--danger:hover { background: var(--danger-soft); color: var(--danger); }
+
+/* 窄屏（侧边栏变抽屉）时顶栏本来就挤，用户名只留头像 + 下拉箭头，
+   名字放进下拉里（角色行下面再补一行名字）。 */
+@media (max-width: 820px) {
+  .user-menu-name { display: none; }
+  .user-menu-btn { padding: 0 8px 0 4px; gap: 4px; }
+}
+
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+.topbar {
+  height: var(--topbar-h); flex: none;
+  background: var(--surface); border-bottom: 1px solid var(--border-strong);
+  display: flex; align-items: center; gap: 12px; padding: 0 20px;
+  position: sticky; top: 0; z-index: 30;
+  /* 顶栏是浮在渐变上的窄条，同样走毛玻璃 —— 半透明背景 + 背景模糊，
+     内容从底下滚过去时能看到一层柔光，层次比实色条清楚。 */
+  backdrop-filter: var(--glass); -webkit-backdrop-filter: var(--glass);
+}
+.crumb { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--subtle); }
+.crumb b { color: var(--text); font-weight: 600; }
+.topbar .grow { flex: 1; }
+.search {
+  display: flex; align-items: center; gap: 7px;
+  background: var(--surface-2); border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm); padding: 6px 10px; width: 220px; color: var(--subtle);
+}
+.search input { border: 0; background: none; outline: none; width: 100%;
+                font: inherit; font-size: 13px; color: var(--text); }
+
+/* 有意不设 max-width：内容全是卡片/表格/网格，宽度越大越好用。
+   之前限了 1200px，1440 的屏上刚好占满看不出问题，一到 1920 右侧就空出 480px、
+   2560 空出 1120px —— 像是内容没加载完。 */
+/* 内容区上下内边距做成变量：「实时日志」页要按「视口 - 顶栏 - 内边距」
+   算满屏高度，写死 22px 的话窄屏换成 16px 就对不上了。 */
+.content { --content-pad: 22px; padding: var(--content-pad); width: 100%; }
+
+/* ---- 侧边栏布局编辑（原「布局管理」页，编辑器现在长在侧边栏里） ---- */
+.lay-group + .lay-group { margin-top: 16px; }
+.lay-group-label {
+  font-size: 11.5px; font-weight: 600; letter-spacing: .7px; text-transform: uppercase;
+  color: var(--subtle); margin-bottom: 8px;
+}
+.lay-list { display: flex; flex-direction: column; gap: 6px; }
+.lay-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: var(--r-sm);
+  background: var(--surface); transition: border-color .12s, box-shadow .12s, opacity .12s;
+}
+.lay-item .grip { color: var(--subtle); cursor: grab; flex: none; }
+.lay-item .grip:active { cursor: grabbing; }
+.lay-item.dragging { opacity: .35; }
+.lay-item.drop-target { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+/* 二级条目（面板设置的三个子页）：缩进 + 一根竖线，跟父项区分开 */
+.lay-item--child {
+  margin-left: 22px;
+  border-left: 2px solid var(--primary);
+  border-top-left-radius: 0; border-bottom-left-radius: 0;
+}
+/* 被隐藏的条目压暗，一眼能看出哪些不会出现在侧边栏上 */
+.lay-item.off { opacity: .5; }
+.lay-item.off .lay-name { text-decoration: line-through; }
+.lay-move { width: 26px; height: 26px; padding: 0; }
+
+/* ---- 侧边栏的布局编辑模式 ----
+   开启后 #sidebar-nav 顶部多一条编辑栏，底下还是同一套 .lay-item 行。
+   侧边栏是窄栏（约 220px 可用宽），说明一行、按钮一行放不下就换行；
+   配色全部走变量，深浅两套主题都成立。 */
+.lay-editbar {
+  display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px;
+  padding: 4px 2px 10px; margin-bottom: 8px;
+  border-bottom: 1px dashed var(--border-strong);
+}
+.lay-editbar-tip {
+  display: flex; align-items: center; gap: 5px; flex: 1 1 100%;
+  font-size: 11.5px; line-height: 1.4; color: var(--muted);
+}
+.lay-editbar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lay-empty { font-size: 13px; color: var(--muted); padding: 10px 4px; }
+
+/* ---- 系统设置：仪表盘磁盘勾选 ----
+   行的壳复用 .check-row，这里只补「这块盘此刻不在」的虚线框。 */
+.disk-pick { display: flex; flex-direction: column; gap: 2px; }
+.disk-pick .missing { border: 1px dashed var(--border-strong); }
+.disk-pick .mono { flex: none; min-width: 72px; }
+
+/* 侧边栏遮罩（窄屏抽屉） */
+.scrim { position: fixed; inset: 0; background: rgba(16,24,40,.4); z-index: 35; }
+
+/* ---- 登录 / 注册（共用一套 auth-* 组件） ----
+   参考图风格：大圆角玻璃卡 + 粉紫品牌色。登录页和注册页只在标题文案、
+   字段数量上不同，结构、输入框、按钮、主题按钮全部共用这里的样式。 */
+.auth {
+  min-height: 100vh; display: grid; place-items: center; padding: 28px 20px;
+  /* 登录页也走同一套渐变底，跟面板内部是同一张皮 */
+  background: var(--bg-grad);
+  background-attachment: fixed;
+}
+.auth-card {
+  position: relative;
+  width: 100%; max-width: 440px;
+  padding: 32px 34px 34px;
+  border-radius: 28px;
+  background: var(--auth-card-bg);
+  border: 1px solid var(--border);
+  box-shadow: var(--auth-shadow);
+  backdrop-filter: blur(22px) saturate(1.3);
+  -webkit-backdrop-filter: blur(22px) saturate(1.3);
+}
+/* 卡片右上角的主题切换：跟着全站的 data-theme-toggle 约定走 */
+.auth-theme {
+  position: absolute; top: 20px; right: 20px;
+  width: 34px; height: 34px; padding: 0; border-radius: 50%;
+  display: grid; place-items: center;
+  border: 1px solid var(--border-strong); background: var(--surface-2);
+  color: var(--muted); cursor: pointer;
+  transition: color .12s, background .12s, transform .12s;
+}
+.auth-theme:hover { color: var(--text); background: var(--surface); transform: rotate(-12deg); }
+.auth-theme:focus-visible { outline: 2px solid var(--auth-accent); outline-offset: 2px; }
+
+.auth-head { display: flex; align-items: center; gap: 15px; margin-bottom: 30px; padding-right: 40px; }
+.auth-logo {
+  width: 64px; height: 64px; border-radius: 18px; flex: none;
+  box-shadow: 0 10px 24px -8px rgba(77,155,245,.45);
+}
+.auth-title { min-width: 0; }
+.auth-title h1 {
+  margin: 0; font-size: clamp(23px, 5.6vw, 29px); font-weight: 800;
+  letter-spacing: -.5px; line-height: 1.14; text-align: left;
+}
+/* 「Panel」用品牌粉渐变，和参考图里 Web Login 的双色标题一个意思 */
+.auth-title h1 span {
+  background: linear-gradient(100deg, var(--auth-accent) 10%, var(--auth-accent-2) 90%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.auth-title p { margin-top: 6px; font-size: 13px; color: var(--muted); }
+
+.auth-form { display: flex; flex-direction: column; gap: 13px; }
+/* 字段是一整块浅灰底，标签压在输入行上方 —— 跟参考图一致 */
+.auth-field {
+  padding: 9px 14px 8px; border-radius: 16px;
+  background: var(--auth-field-bg);
+  border: 1px solid transparent;
+  transition: background .15s, border-color .15s, box-shadow .15s;
+}
+.auth-field:focus-within {
+  border-color: rgba(240,79,155,.55);
+  box-shadow: 0 0 0 4px rgba(240,79,155,.12);
+}
+.auth-field label {
+  display: block; font-size: 11.5px; font-weight: 600;
+  color: var(--muted); letter-spacing: .02em;
+}
+.auth-row { display: flex; align-items: center; gap: 9px; margin-top: 2px; }
+.auth-row .ic { color: var(--subtle); flex: none; }
+.auth-field:focus-within .auth-row .ic { color: var(--auth-accent); }
+.auth-field input {
+  flex: 1; min-width: 0; padding: 3px 0;
+  border: 0; outline: 0; background: transparent;
+  color: var(--text); font: inherit; font-size: 14.5px;
+}
+.auth-field input::placeholder { color: var(--subtle); }
+/* 关掉浏览器自动填充的浅蓝底，否则会破坏整块字段的底色 */
+.auth-field input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 40px var(--auth-field-bg) inset;
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+}
+
+.auth-error { margin-top: 2px; }
+.auth-tip {
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  margin: 3px 0 1px; font-size: 12.5px; color: var(--muted);
+}
+.auth-tip a { color: var(--auth-accent); font-weight: 600; text-decoration: none; }
+.auth-tip a:hover { text-decoration: underline; }
+
+/* 底部胶囊按钮：粉色渐变 + 粉光，参考图里最抢眼的那块 */
+.auth-btn {
+  width: 100%; height: 52px; margin-top: 8px; padding: 0 20px;
+  display: flex; align-items: center; justify-content: center; gap: 9px;
+  border: 0; border-radius: 999px; cursor: pointer;
+  background: linear-gradient(115deg, #ff4d97 0%, #ff76b4 58%, #ffa3d1 100%);
+  color: #fff; font: inherit; font-size: 15.5px; font-weight: 700; letter-spacing: .06em;
+  box-shadow: 0 14px 28px -10px var(--auth-glow), inset 0 1px 0 rgba(255,255,255,.38);
+  transition: transform .12s, box-shadow .18s, filter .12s, opacity .12s;
+}
+.auth-btn:hover { transform: translateY(-1px); filter: brightness(1.04);
+                  box-shadow: 0 18px 34px -10px var(--auth-glow), inset 0 1px 0 rgba(255,255,255,.38); }
+.auth-btn:active { transform: translateY(0); }
+.auth-btn:focus-visible { outline: 2px solid var(--auth-accent); outline-offset: 3px; }
+.auth-btn:disabled { opacity: .66; cursor: default; transform: none; }
+.auth-btn .ic { flex: none; }
+
+/* 注册页字段多，头部收紧一点，短屏也尽量不出现滚动 */
+.auth--register .auth-head { margin-bottom: 24px; }
+
+@media (max-width: 480px) {
+  .auth-card { padding: 26px 22px 26px; border-radius: 24px; }
+  .auth-head { gap: 12px; padding-right: 34px; }
+  .auth-logo { width: 56px; height: 56px; border-radius: 15px; }
+  /* iOS 上输入框字号小于 16px 会在聚焦时放大整个页面 */
+  .auth-field input { font-size: 16px; }
+}
+@media (max-width: 380px) {
+  .auth-card { padding: 24px 20px 24px; }
+  .auth-head { gap: 10px; padding-right: 30px; margin-bottom: 24px; }
+  .auth-logo { width: 50px; height: 50px; border-radius: 14px; }
+  .auth-title h1 { font-size: 21px; letter-spacing: -.3px; }
+  .auth-title p { font-size: 12px; }
+}
+
+/* ====================== 7. 响应式 ====================== */
+
+.only-mobile { display: none; }
+
+@media (max-width: 1024px) {
+  .grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .sidebar { position: fixed; transform: translateX(-100%); transition: transform .2s; }
+  .sidebar.open { transform: none; box-shadow: var(--sh-lg); }
+  /* 抽屉模式下品牌行里多了个关闭按钮，20px 的品牌名放不下（会顶到按钮上），
+     缩回 15px 还有几像素余量。 */
+  .brand-text { font-size: 15px; }
+  .grid.cols-3, .grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .content { --content-pad: 16px; padding: var(--content-pad); }
+  .only-mobile { display: inline-flex; }
+  .search { display: none; }
+}
+@media (max-width: 620px) {
+  .grid.cols-2, .grid.cols-3, .grid.cols-4, .grid.cols-auto, .grid.split-r
+    { grid-template-columns: 1fr; }
+  /* 插件卡片同理：窄屏一律单列（auto-fill 的 minmax 本来也会收成一列，
+     这里写死是为了让 620px 断点下的行为是确定的，不靠 minmax 的计算结果）。 */
+  .plug-grid { grid-template-columns: 1fr; }
+  /* 窄屏表格改为横向滚动，而不是把单元格挤成竖排文字 */
+  .card-body.tight, .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .table { min-width: 520px; }
+  .page-head .actions { margin-left: 0; width: 100%; }
+  .toast-host { left: 12px; right: 12px; bottom: 12px; }
+  .toast { max-width: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+@media print {
+  .sidebar, .topbar, .toast-host, .page-head .actions { display: none !important; }
+  .content { --content-pad: 0; padding: 0; max-width: none; }
+  /* 打印时没有「一屏」的概念，别让日志页钉出 100vh 的空白 */
+  .logs-page { height: auto; min-height: 0; }
+  .card { box-shadow: none; border-color: #ccc; }
+}
+
+/* ==================== 骨架屏（全站公共） ====================
+   页面骨架比数据先到，容器里先摆跟最终形态差不多大的占位块，
+   数据到位时被 JS 整块替换。所有页面（Jinja 模板 / MC 页面 / 插件页面）
+   共用这一份 —— core/mc/web/pages/skeleton.py 只负责生成占位 HTML。 */
+/* ==================== 骨架屏 ====================
+   数据到位前先摆占位块。灰块 + 轻微流动动画，不刺眼，也一眼看得出
+   「这里正在加载」而不是「这里没有数据」。 */
+.sk { border-radius: 8px; background: var(--surface-2);
+      position: relative; overflow: hidden; }
+.sk::after { content: ''; position: absolute; inset: 0;
+             background: linear-gradient(90deg, transparent,
+                         var(--sk-shine, rgba(255,255,255,.28)), transparent);
+             transform: translateX(-100%); animation: sk-shine 1.3s infinite; }
+/* 深色主题下高光要弱一点，不然那一道亮扫过去很刺眼 */
+:root[data-theme="dark"] .sk { --sk-shine: rgba(255,255,255,.12); }
+@keyframes sk-shine { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .sk::after { animation: none; } }
+
+/* 顶部数字简报：跟 .brief-item 一个形状 */
+.sk-brief-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.sk-brief-item { padding: 14px 16px; border: 1px solid var(--border);
+                 border-radius: 10px; background: var(--surface-2); }
+.sk-brief-item .sk { height: 26px; border-radius: 6px; }
+.sk-brief-item .sk-lbl { height: 12px; margin-top: 8px; width: 62%; }
+/* 列数跟着各页实际的 .brief-grid--cN 走（在线活动 5 列、性能 4 列） */
+.sk-brief-grid--c5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.sk-brief-grid--c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1200px) {
+  .sk-brief-grid, .sk-brief-grid--c5, .sk-brief-grid--c4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .sk-brief-grid, .sk-brief-grid--c5, .sk-brief-grid--c4 {
+    grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .sk-brief-grid, .sk-brief-grid--c5, .sk-brief-grid--c4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* 小磁贴：跟 .stat-tile 一个形状（两列） */
+.sk-tile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sk-tile { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
+           background: var(--surface-2); }
+.sk-tile .sk { height: 18px; border-radius: 5px; }
+.sk-tile .sk-lbl { height: 11px; margin-top: 7px; width: 55%; }
+
+/* 「标签 + 进度条 + 数字」的行 */
+.sk-row { display: flex; align-items: center; gap: 8px; padding: 9px 0; }
+.sk-row .sk-lbl { height: 12px; width: 74px; flex: none; }
+.sk-row .sk-bar { height: 8px; flex: 1 1 auto; border-radius: 4px; }
+.sk-row .sk-num { height: 12px; width: 40px; flex: none; }
+
+/* 图表占位：几条竖着的影子 */
+.sk-chart { display: flex; align-items: flex-end; gap: 10px; padding: 8px 4px 0; }
+.sk-chart .sk { flex: 1 1 0; border-radius: 4px 4px 0 0; }
+/* 折线图的占位：一段横着的影子 + 几个点 */
+.sk-line { height: 8px; border-radius: 4px; margin: 0 6px; }
+
+/* 表格占位 */
+.sk-table { display: flex; flex-direction: column; gap: 1px; }
+.sk-tr { display: flex; gap: 14px; padding: 9px 0; align-items: center; }
+.sk-tr .sk { height: 12px; border-radius: 4px; }
+
+/* 一整块的占位（地图、日历这种没有固定形状的） */
+.sk-block { width: 100%; height: 100%; min-height: 120px; border-radius: 8px; }

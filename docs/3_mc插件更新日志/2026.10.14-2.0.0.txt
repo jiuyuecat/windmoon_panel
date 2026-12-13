@@ -1,0 +1,7 @@
+WindmoonBridge 2.0.0（2026-10-14）
+1. 新增双向 WebSocket 客户端，与面板建立长连接，协议沿用 EasyBot 的 Hello / Identify / HeartBeat / IdentifySuccess / Packet / CallBack 六种帧。
+2. 新增绑定链路：进服拦截与绑定成功、解绑、绑定验证码通知改由双向桥完成。
+3. 新增群服互通：游戏聊天、死亡、进服、退服事件同步给面板。
+4. 新增远程操作：执行命令、查询 PAPI 变量、踢人。
+5. 在线人数、TPS、MOTD 改由 WebSocket 状态帧上报，不再只依赖 HTTP。
+6. 工单仍通过 HTTP POST /api/mc/ticket 提交，尚未走 WebSocket。
