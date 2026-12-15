@@ -10,6 +10,11 @@
   <div class="card-head">
     <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-users"></use></svg>
     <div><h3>注册用户</h3><p id="user-count">加载中…</p></div>
+    <div class="actions">
+      <button class="btn btn--sm btn--primary" data-create="1" type="button">
+        <svg class="ic ic-13"><use href="/static/icons.svg#i-plus"></use></svg>新建用户
+      </button>
+    </div>
   </div>
   <div class="card-body tight">
     <table class="table">
@@ -438,6 +443,73 @@
     });
   }
 
+  /* ---- 新建用户 ---- */
+
+  function openCreateUser() {
+    var box = document.createElement('div');
+    box.innerHTML =
+      '<div class="field" style="margin-bottom:12px">' +
+        '<label for="cu-username">用户名</label>' +
+        '<input class="input" id="cu-username" type="text" autocomplete="off" spellcheck="false"' +
+          ' maxlength="32" placeholder="登录用户名（最多 32 字符）">' +
+      '</div>' +
+      '<div class="field" style="margin-bottom:12px">' +
+        '<label for="cu-role">角色</label>' +
+        '<select class="select" id="cu-role">' +
+          '<option value="user" selected>用户</option>' +
+          '<option value="admin">管理员</option>' +
+        '</select>' +
+      '</div>' +
+      '<div class="field" style="margin-bottom:12px">' +
+        '<label for="cu-password">密码</label>' +
+        '<input class="input" id="cu-password" type="password" autocomplete="new-password"' +
+          ' placeholder="至少 4 位">' +
+      '</div>' +
+      '<div class="field">' +
+        '<label for="cu-password2">确认密码</label>' +
+        '<input class="input" id="cu-password2" type="password" autocomplete="new-password"' +
+          ' placeholder="再输入一次密码">' +
+      '</div>';
+
+    var foot = document.createElement('div');
+    foot.className = 'flex gap-2';
+    foot.innerHTML =
+      '<button class="btn" data-x="cancel" type="button">取消</button>' +
+      '<button class="btn btn--primary" data-x="save" type="button">创建</button>';
+
+    var m = WM.modal({ title: '新建用户', icon: 'plus', size: 'sm', body: box, footer: foot });
+    // 取消 / 点 × / 点遮罩 / Esc 都交给 WM.modal 统一关，无需额外绑监听器。
+
+    foot.querySelector('[data-x=cancel]').addEventListener('click', m.close);
+
+    foot.querySelector('[data-x=save]').addEventListener('click', function (e) {
+      var username = box.querySelector('#cu-username').value.trim();
+      var password = box.querySelector('#cu-password').value;
+      var password2 = box.querySelector('#cu-password2').value;
+      var role = box.querySelector('#cu-role').value;
+
+      if (!username) { WM.toast('用户名不能为空', 'warn'); return; }
+      if (username.length > 32) { WM.toast('用户名不能超过 32 个字符', 'warn'); return; }
+      if (password.length < 4) { WM.toast('密码至少 4 位', 'warn'); return; }
+      if (password !== password2) { WM.toast('两次输入的密码不一致', 'warn'); return; }
+      if (role !== 'user' && role !== 'admin') { WM.toast('角色无效', 'warn'); return; }
+
+      var btn = e.currentTarget;
+      var restore = WM.busy(btn, '创建中...');
+      // 统一走 fetchJSON：401 由它触发 sessionExpired，失败不抛异常。
+      WM.fetchJSON('/api/admin/users/create', {
+        method: 'POST',
+        body: { username: username, password: password, role: role },
+      }).then(function (res) {
+        restore();
+        if (!res.ok) { WM.toast(res.message || '创建失败', 'danger'); return; }
+        WM.toast(res.message || '用户已创建');
+        m.close();
+        loadUsers();                   // 列表重绘走 renderUsers，用户名已经过 WM.esc 转义
+      });
+    });
+  }
+
   function loadUsers() {
     WM.fetchJSON('/api/admin/users').then(function (res) {
       if (!res.ok) { WM.errorInto($('user-body'), res.message); return; }
@@ -501,6 +573,11 @@
   function onClick(e) {
     var t = e.target.closest('button');
     if (!t) return;
+
+    if (t.dataset.create) {
+      openCreateUser();
+      return;
+    }
 
     if (t.dataset.plugins) {
       openPluginModal(t.dataset.plugins);

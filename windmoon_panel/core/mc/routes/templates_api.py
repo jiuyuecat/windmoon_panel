@@ -5,7 +5,7 @@
 「扩展管理 → 图片模板」页用：
 
     GET    /api/mc/admin/templates                包列表 + 关键词摘要 + 渲染器状态
-    POST   /api/mc/admin/templates/install        zip 上传安装（base64 传，见下）
+    POST   /api/mc/admin/templates/install        zip / .ezimg 上传安装（base64 传，见下）
     POST   /api/mc/admin/templates/delete         删包（连关键词与设置一起清）
     GET    /api/mc/admin/templates/keywords       某包的关键词配置
     POST   /api/mc/admin/templates/keywords/save  存关键词
@@ -23,6 +23,7 @@ import binascii
 from flask import request
 
 from .. import ctx, templates
+from ..ezimg import is_ezimg, ezimg_to_zip
 from .common import body, fail, ok
 
 
@@ -66,7 +67,7 @@ def templates_get():
 
 
 def templates_install():
-    """装一个包。`zip` 是 base64 的压缩包内容。"""
+    """装一个包。`zip` 是 base64 的文件内容，zip 或 EasyBot 的 .ezimg 都收。"""
     payload = body()
     raw = str(payload.get("zip") or "")
     if not raw:
@@ -81,6 +82,14 @@ def templates_install():
         return fail("文件是空的")
     if len(data) > 80 * 1024 * 1024:
         return fail("文件太大（超过 80MB）")
+
+    # EasyBot 的 .ezimg 先转成标准 zip，再走同一套安装逻辑；普通 zip 原样不动。
+    # 80MB 上限按解码后的原始字节算（上面已校验），转换后的体积由 install_zip 自己把关。
+    try:
+        if is_ezimg(data):
+            data = ezimg_to_zip(data)
+    except ValueError as e:
+        return fail(f"ezimg 模板包解析失败：{e}")
 
     result = templates.install_zip(data, overwrite=bool(payload.get("overwrite")))
     if not result.get("ok"):

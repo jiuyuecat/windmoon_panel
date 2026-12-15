@@ -27,7 +27,9 @@ class AuthManager:
     """
 
     def __init__(self):
-        self._lock = threading.Lock()
+        # 可重入锁：首启引导的 setup_initial_admin() 要在锁内做二次检查，
+        # 然后复用 create_user() 的建号/哈希逻辑 —— 两者必须共用同一把锁。
+        self._lock = threading.RLock()
         self._ensure_file()
         self._data = self._load()
 
@@ -285,11 +287,39 @@ class AuthManager:
     def user_count(self) -> int:
         return len(self._data.get("users", {}))
 
+    # ---- 首启引导状态 ----
+
+    def is_setup_completed(self) -> bool:
+        """首启引导是否已完成。写在 auth.yaml 的 meta.setup_completed，跨重启持久。"""
+        meta = self._data.get("meta")
+        return bool(isinstance(meta, dict) and meta.get("setup_completed"))
+
+    def setup_initial_admin(self, username: str, password: str,
+                            role: str = "admin") -> bool:
+        """首启引导专用：原子地「确认未初始化 → 建管理员 → 标记完成」。
+
+        整段在同一把锁内，两个并发的 /api/setup 请求只有一个能成功，
+        防止引导页被抢注。密码哈希完全复用 create_user() 的现成逻辑。
+        """
+        with self._lock:
+            # 二次检查：任何用户存在、或引导已完成，都不再允许建号
+            if self.user_count() != 0:
+                return False
+            if self.is_setup_completed():
+                return False
+            if not self.create_user(username, password, role=role):
+                return False
+            self._data.setdefault("meta", {})["setup_completed"] = True
+            self._save()
+            return True
+
     # ---- 初始化默认管理员 ----
 
     def ensure_default_admin(self):
-        """如果没有用户，自动创建默认管理员"""
+        """如果没有用户，自动创建默认管理员（非首启的兼容兜底）。
+
+        首启不再走这里：main.py 改用 /setup 引导页建管理员，控制台也
+        不再打印明文默认密码。
+        """
         if self.user_count() == 0:
             self.create_user("admin", "admin", role="admin")
-            print("[Auth] 默认管理员已创建: admin / admin")
-            print("[Auth] 请尽快登录并修改默认密码!")

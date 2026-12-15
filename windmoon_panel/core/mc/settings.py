@@ -169,6 +169,11 @@ DEFAULTS: Dict[str, Any] = {
         "ignoreIfNameExists": True,
         "renamePassOwner": True,
         "renamePassAdmin": False,
+        # 群聊消息检测：玩家每次在群里发消息都校验一次名片（独立于上面的进服总开关）
+        "checkOnGroupMessage": False,
+        # 群聊消息检测的匹配方式：contains=包含游戏 ID / strict=严格等于游戏 ID
+        # 两种模式都不区分大小写；只认这两个值，其余归一化成 contains。
+        "groupMessageMatchMode": "contains",
     },
 
     # ---- 图片模板：关键词（对应 dp/template_keywords.json）----
@@ -181,6 +186,16 @@ DEFAULTS: Dict[str, Any] = {
         "data": {},
     },
 }
+
+
+#: 群聊消息检测的匹配模式（都比较忽略大小写）
+RENAME_MATCH_MODES = ("contains", "strict")
+
+
+def rename_match_mode(value: Any) -> str:
+    """归一化群名片匹配模式：只认 contains / strict，其它值一律回到 contains。"""
+    mode = str(value or "").strip().lower()
+    return mode if mode in RENAME_MATCH_MODES else "contains"
 
 
 def defaults(key: str) -> Any:

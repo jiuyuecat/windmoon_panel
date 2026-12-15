@@ -6,7 +6,8 @@
 `install(bus)`，之后全部行为都由事件驱动。分成独立模块、集中注册，是为了
 「改了哪块行为」和「哪块在跑」这两件事都有唯一答案。
 
-    qq.group_message    sync(互通) → commands(自定义命令 → 群聊远程命令)
+    qq.group_message    nickname(群聊消息检测) → sync(互通)
+                        → commands(自定义命令 → 群聊远程命令)
                         → template_triggers(图片模板) → binding(绑定/解绑/查询)
     qq.group_decrease   退群事件
     qq.group_increase   入群欢迎语
@@ -36,6 +37,10 @@ from . import binding, commands, ctx, eventlog, nickname, quit_events, sync, tem
 OWNER = "mc_console"
 
 PRIORITY_FIRST = 50      # 互通：带触发词的消息要抢在命令引擎前面
+# 群名片检测必须严格排在 sync（PRIORITY_FIRST=50）之前：sync 命中触发词会
+# ev.stop() 拦掉后续监听器。事件总线「数值越小越先」，故取 PRIORITY_FIRST - 10
+# （即 40），显式保证 nickname 先跑，不再依赖两者的注册顺序 + 稳定排序。
+PRIORITY_NICKNAME = PRIORITY_FIRST - 10
 PRIORITY_NORMAL = 100    # 普通业务
 PRIORITY_LAST = 500      # 跨服广播
 
@@ -84,6 +89,10 @@ def install(bus) -> int:
         count += 1
 
     # ---- QQ 群消息 ----
+    # 群聊消息检测用 PRIORITY_NICKNAME（比 sync 的 PRIORITY_FIRST 更靠前），显式
+    # 排在互通之前：sync 命中触发词会 ev.stop()，而玩家「每次发消息」都该校验名片。
+    # 它自己不 stop，不抢后续监听器的处理。
+    on("qq.group_message", nickname.on_group_message, priority=PRIORITY_NICKNAME)
     on("qq.group_message", sync.on_group_message, priority=PRIORITY_FIRST)
     on("qq.group_message", commands.on_group_message, priority=PRIORITY_NORMAL)
     # 远程命令排在自定义命令后面：两边都配了同一个前缀时，自定义命令先接管。

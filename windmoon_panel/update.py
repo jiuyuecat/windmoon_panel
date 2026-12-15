@@ -4,16 +4,19 @@
 Windmoon Panel 整仓更新脚本（唯一更新引擎）
 
 用法:
-    python update.py [workspace] [--gitea-url <Gitee API 根>] [--owner jiuyuecat]
-                       [--repo windmoon_panel] [--branch main]
+    python update.py [workspace] [--source gitee|github] [--gitea-url <API 根>]
+                       [--owner jiuyuecat] [--repo windmoon_panel] [--branch main]
                        [--no-migrate | --migrate-only | --repair]
 
-**唯一更新源 = Gitee**：`https://gitee.com/jiuyuecat/windmoon_panel`。
+**更新源只有 Gitee / GitHub 两个公开仓库**（默认 Gitee）：
+    · Gitee  : https://gitee.com/jiuyuecat/windmoon_panel
+    · GitHub : https://github.com/jiuyuecat/windmoon_panel
+隐私红线：这里只有这两个公开源，不接受自建 Gitea 地址、令牌或任何自定义地址。
 本脚本是面板更新的**唯一逻辑实现**：Web 面板端不再自己下载/解压/同步，
 直接调用本文件的 UpdateJob / Updater 能力（见 UpdateJob 文档）。
 
 干什么：
-    从 Gitee 下载整仓 zip 归档，以「仓库里跟踪的文件」为唯一依据同步到工作区 ——
+    按所选源下载整仓 zip 归档，以「仓库里跟踪的文件」为唯一依据同步到工作区 ——
       · 仓库里新增/修改的文件  → 覆盖到工作区
       · 上次部署有、这次归档没了 → 从工作区删掉（上游删了它）
       · 归档里没有的东西（logs/、未跟踪的运行时数据、__pycache__） → 一根手指都不碰
@@ -46,15 +49,20 @@ Windmoon Panel 整仓更新脚本（唯一更新引擎）
     每次覆盖或删除之前，旧文件会按目录结构备份到 <工作区>/_backup/<时间戳>/ 下。
     发现哪个数据被不该覆盖地盖了，直接从备份目录拷回来即可。
 
-默认源（Gitee，双路下载）：
-    · 首选归档：https://gitee.com/jiuyuecat/windmoon_panel/repository/archive/main.zip
+每个源都是「单源贯穿」：检查版本和下载归档都读同一个源，不跨源混用。
+
+两源都是双路下载（HTTP 归档优先，失败走 git clone 兜底）：
+    · Gitee  归档: https://gitee.com/jiuyuecat/windmoon_panel/repository/archive/main.zip
+              raw: https://gitee.com/jiuyuecat/windmoon_panel/raw/main/windmoon_panel/config/config.yaml
+             clone: https://gitee.com/jiuyuecat/windmoon_panel.git
+    · GitHub 归档: https://codeload.github.com/jiuyuecat/windmoon_panel/zip/refs/heads/main
+              raw: https://raw.githubusercontent.com/jiuyuecat/windmoon_panel/main/windmoon_panel/config/config.yaml
+             clone: https://github.com/jiuyuecat/windmoon_panel.git
       匿名 urllib + 非浏览器 UA + 跟随 302 重定向，校验响应魔数 PK 才是 zip；
-      若 Gitee 返回登录验证页 HTML（时好时坏），不模拟 JS challenge，改用
-      `git clone --depth 1 https://gitee.com/jiuyuecat/windmoon_panel.git` 兜底。
-      两路都失败给明确中文错误，绝不静默换源、绝不回退到自建 Gitea / GitHub。
-    · raw 版本：https://gitee.com/jiuyuecat/windmoon_panel/raw/main/windmoon_panel/config/config.yaml
-    **无令牌、无自建 Gitea 地址**（--gitea-url 参数名保留仅为兼容，默认值是
-    Gitee API 根；仍可覆盖为其它 Forgejo/Gitea 兼容 API 供测试用）。
+      若返回登录验证页 HTML / 非 zip，不模拟 JS challenge，改用同源代码仓的
+      `git clone --depth 1` 兜底。两路都失败给明确中文错误，绝不静默换源、绝不
+      回退到第三个地址。**无令牌、无自建 Gitea 地址**（--gitea-url 参数名保留仅
+      为兼容，只写入 Updater.api_root，不参与任何归档/raw/clone URL 构造）。
 """
 
 import argparse
@@ -85,10 +93,29 @@ IGNORE_FILES = {".deploy_manifest.json"}
 
 MANIFEST_NAME = ".deploy_manifest.json"
 
-# --- 源（统一 Gitee 单一源）------------------------------------------------
+# --- 源：只允许 Gitee / GitHub 两个公开仓库（默认 Gitee）----------------------
+# 隐私红线：这里只有这两个公开源，不接受自建 Gitea 地址、令牌或任何自定义地址。
+SOURCES = ("gitee", "github")
+DEFAULT_SOURCE = "gitee"
+
 GITEE_API_ROOT = "https://gitee.com/api/v5"
 GITEE_BASE = "https://gitee.com/jiuyuecat/windmoon_panel"
 GITEE_ARCHIVE = GITEE_BASE + "/repository/archive/{branch}.zip"
+GITEE_RAW = ("https://gitee.com/{owner}/{repo}/raw/{branch}"
+             "/windmoon_panel/config/config.yaml")
+GIT_CLONE_URL = GITEE_BASE + ".git"
+GITEE_BOTH_FAIL_ERROR = "Gitee 归档下载受限，请稍后重试或确认本机已安装 git"
+
+# GitHub 公开仓库：用户未指定专用地址，沿用与 Gitee 同名的公开镜像仓库。
+# 全部为公开路径常量，不接受任何运行时传入的自定义地址。
+GITHUB_API_ROOT = "https://api.github.com"
+GITHUB_BASE = "https://github.com/jiuyuecat/windmoon_panel"
+GITHUB_ARCHIVE = "https://codeload.github.com/{owner}/{repo}/zip/refs/heads/{branch}"
+GITHUB_RAW = ("https://raw.githubusercontent.com/{owner}/{repo}/{branch}"
+              "/windmoon_panel/config/config.yaml")
+GITHUB_CLONE_URL = "https://github.com/{owner}/{repo}.git"
+GITHUB_BOTH_FAIL_ERROR = "GitHub 归档下载受限，请稍后重试或确认本机已安装 git"
+
 USER_AGENT = "windmoon-panel-updater"
 
 # --- 版本迁移 ------------------------------------------------------------
@@ -164,9 +191,45 @@ def is_ignored(rel: str) -> bool:
     return False
 
 
-# raw 读版本继续用匿名可读的 Gitee raw 地址（面板本体在 windmoon_panel/ 子目录）
-GITEE_RAW = ("https://gitee.com/{owner}/{repo}/raw/{branch}"
-             "/windmoon_panel/config/config.yaml")
+# --- 源选择：所有 URL 只由上面的公开常量构造，绝不从外部地址派生 ----------
+def normalize_source(source: Any) -> str:
+    """把 source 收拢到 'gitee' / 'github'；其它值（含任何自建地址）一律 gitee。"""
+    s = str(source or "").strip().lower()
+    return s if s in SOURCES else DEFAULT_SOURCE
+
+
+def source_label(source: Any) -> str:
+    """中文源名，用于日志与错误提示。"""
+    return "GitHub" if normalize_source(source) == "github" else "Gitee"
+
+
+def api_root_for(source: Any) -> str:
+    return GITHUB_API_ROOT if normalize_source(source) == "github" else GITEE_API_ROOT
+
+
+def archive_url_for(source: Any, owner: str, repo: str, branch: str) -> str:
+    if normalize_source(source) == "github":
+        return GITHUB_ARCHIVE.format(owner=owner, repo=repo, branch=branch)
+    # Gitee 归档是固定公开仓库路径，保持原有 URL 不变。
+    return GITEE_ARCHIVE.format(branch=branch)
+
+
+def raw_url_for(source: Any, owner: str, repo: str, branch: str) -> str:
+    if normalize_source(source) == "github":
+        return GITHUB_RAW.format(owner=owner, repo=repo, branch=branch)
+    return GITEE_RAW.format(owner=owner, repo=repo, branch=branch)
+
+
+def clone_url_for(source: Any, owner: str, repo: str) -> str:
+    if normalize_source(source) == "github":
+        return GITHUB_CLONE_URL.format(owner=owner, repo=repo)
+    return GIT_CLONE_URL
+
+
+def both_fail_error_for(source: Any) -> str:
+    if normalize_source(source) == "github":
+        return GITHUB_BOTH_FAIL_ERROR
+    return GITEE_BOTH_FAIL_ERROR
 
 
 # --- 可注入日志（Web 端可重定向；CLI 仍用 print）--------------------------
@@ -388,6 +451,31 @@ def parse_version_text(text: str) -> str | None:
     return f"{base}-DEV{int(dev)}"   # DEV01 -> DEV1
 
 
+def check_remote_version(source: Any = DEFAULT_SOURCE, timeout: int = 15) -> dict:
+    """按 source 读远端 config.yaml 里的 panel.version。
+
+    这正是 Web「检查更新」和「下载安装」共用的同源入口：只读所选公开源，
+    不跨源回退。返回 ``{'latest': str, 'error': str}``，不抛异常。
+    """
+    src = normalize_source(source)
+    label = source_label(src)
+    try:
+        url = raw_url_for(src, "jiuyuecat", "windmoon_panel", "main")
+        # 非浏览器 UA：避免触发 Gitee WAF 的验证码页。
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            text = resp.read().decode("utf-8", errors="ignore")
+        latest = parse_version_text(text)
+        return {"latest": str(latest or ""), "error": ""}
+    except urllib.error.HTTPError as exc:
+        return {"latest": "", "error": f"读取{label}远端版本失败：HTTP {exc.code}"}
+    except urllib.error.URLError as exc:
+        return {"latest": "", "error": f"连不上{label}更新源：{getattr(exc, 'reason', exc)}"}
+    except Exception as exc:
+        return {"latest": "",
+                "error": f"检查{label}远端版本失败：{type(exc).__name__}: {exc}"}
+
+
 def _version_tuple(s: Any) -> tuple[tuple[int, ...], int]:
     """把版本拆成 ((主版本号...), dev序号)。dev=0 表示正式版（最大）。
 
@@ -586,17 +674,13 @@ def run_migrate_only(workspace: Path) -> int:
 
 
 # ======================================================================
-# 下载（Gitee 单一源；匿名 HTTP 优先，git 兜底；分块 + 取消 + 进度）
+# 下载（Gitee / GitHub 单源贯穿；匿名 HTTP 优先，同源 git 兜底；分块 + 取消 + 进度）
 # ======================================================================
 
 _CHUNK = 256 * 1024
 _PROGRESS_EVERY = 0.25
 _HTTP_TIMEOUT = 120
-# 两条路都失败时的统一中文错误（不提令牌、不提自建 Gitea、不静默换源）
-GITEE_BOTH_FAIL_ERROR = (
-    "Gitee 归档下载受限，请稍后重试或确认本机已安装 git"
-)
-GIT_CLONE_URL = GITEE_BASE + ".git"      # https://gitee.com/jiuyuecat/windmoon_panel.git
+# 两源各自的失败文案与 clone 地址已在文件头部定义（both_fail_error_for / clone_url_for）。
 
 
 class DownloadCancelled(Exception):
@@ -604,7 +688,7 @@ class DownloadCancelled(Exception):
 
 
 class _ArchiveIsHTML(Exception):
-    """内部信号：Gitee 归档返回登录验证页 HTML，应切换到 git 兜底路。"""
+    """内部信号：归档返回登录验证页 HTML / 非 zip，应切换到同源 git 兜底路。"""
 
 
 def _download_archive_http(dest: Path, progress_cb, cancel_event, url: str,
@@ -614,7 +698,7 @@ def _download_archive_http(dest: Path, progress_cb, cancel_event, url: str,
     · 只发 ``User-Agent: windmoon-panel-updater`` —— **不要发浏览器 UA**，否则会
       触发 Gitee WAF 的 JS 验证码页。urllib 默认跟随 302 重定向。
     · 校验响应魔数：只有 ``PK\\x03\\x04`` 才是真 zip；HTML（验证码页）抛
-      _ArchiveIsHTML，由 download_archive 切到 git 兜底路。
+      _ArchiveIsHTML，由 download_archive 切到同源 git 兜底路。
     """
     dest = Path(dest)
     part = dest / "archive.zip.part"
@@ -624,8 +708,8 @@ def _download_archive_http(dest: Path, progress_cb, cancel_event, url: str,
         with urllib.request.urlopen(req, timeout=timeout) as resp, open(part, "wb") as fp:
             ctype = (resp.headers.get("Content-Type") or "").lower()
             first = resp.read(4)
-            # Gitee 归档受限时会返回登录验证页 HTML（200 text/html），不是 zip。
-            # 不模拟 JS challenge（太脆弱），交给 git 兜底路。
+            # 归档受限时可能返回登录验证页 HTML（200 text/html），不是 zip。
+            # 不模拟 JS challenge（太脆弱），交给同源 git 兜底路。
             if first[:2] == b"PK":
                 pass
             elif "html" in ctype or first[:2] in (b"<!", b"<h"):
@@ -673,10 +757,12 @@ def _download_archive_http(dest: Path, progress_cb, cancel_event, url: str,
 
 
 def _download_archive_git(dest: Path, progress_cb, cancel_event,
-                          timeout: int) -> Path:
+                          timeout: int, clone_url: str,
+                          both_fail_error: str) -> Path:
     """第二路：git clone --depth 1 到临时目录，再打包成 zip（供统一解压流程）。
 
-    git 不可用或失败时抛带 GITEE_BOTH_FAIL_ERROR 的 RuntimeError。
+    ``clone_url`` 与 ``both_fail_error`` 都由调用方按当前 source 从公开常量构造，
+    兜底路绝不跨源、也不读任何自定义地址。
     """
     import subprocess  # 仅在兜底路用到
     dest = Path(dest)
@@ -688,14 +774,14 @@ def _download_archive_git(dest: Path, progress_cb, cancel_event,
     def _fail(reason: str, cause=None):
         """统一构造中文错误（cause 只用于拼错误文本，不做异常链）。"""
         detail = f": {cause}" if cause is not None else ""
-        return RuntimeError(f"{GITEE_BOTH_FAIL_ERROR}（git 兜底失败：{reason}{detail}）")
+        return RuntimeError(f"{both_fail_error}（git 兜底失败：{reason}{detail}）")
 
     if cancel_event is not None and cancel_event.is_set():
         raise DownloadCancelled()
-    log("INFO", f"下载归档（git 兜底）: git clone --depth 1 {GIT_CLONE_URL}")
+    log("INFO", f"下载归档（git 兜底）: git clone --depth 1 {clone_url}")
     try:
         proc = subprocess.run(
-            ["git", "clone", "--depth", "1", GIT_CLONE_URL, str(clone_root)],
+            ["git", "clone", "--depth", "1", clone_url, str(clone_root)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             timeout=timeout,
         )
@@ -743,33 +829,40 @@ def _download_archive_git(dest: Path, progress_cb, cancel_event,
 
 def download_archive(dest: Path, progress_cb: Optional[Callable[[int, int], None]] = None,
                      cancel_event: Optional[threading.Event] = None,
-                     url: Optional[str] = None, timeout: int = _HTTP_TIMEOUT) -> Path:
-    """从 Gitee 获取整仓 zip（双路降级），写到 ``dest`` / ``archive.zip`` 并返回路径。
+                     url: Optional[str] = None, timeout: int = _HTTP_TIMEOUT,
+                     source: Any = DEFAULT_SOURCE) -> Path:
+    """按 source 获取整仓 zip（同源双路降级），写到 ``dest`` / ``archive.zip``。
 
-    1) 首选匿名 urllib（非浏览器 UA、跟随重定向）下载归档 zip；魔数为 PK 才算成功。
-    2) 若返回 HTML 验证码页（或其它失败），不模拟 JS challenge，改用
+    1) 首选匿名 urllib（非浏览器 UA、跟随重定向）下载该源的归档 zip；魔数为 PK 才行。
+    2) 若返回 HTML 验证码页（或其它失败），不模拟 JS challenge，改用**同一源**的
        ``git clone --depth 1`` 克隆公开仓库并打包成 zip。
-    3) 两条路都失败：抛带 GITEE_BOTH_FAIL_ERROR 的 RuntimeError。
+    3) 两条路都失败：抛带该源中文错误文案的 RuntimeError。
 
     ``progress_cb(downloaded, total)`` 每块/每文件回调；``cancel_event`` 被 set
     时抛 DownloadCancelled（两路都检查）。``url`` 仅用于覆盖 HTTP 路地址（测试
-    用），git 兜底路固定克隆 GIT_CLONE_URL —— 默认路径里没有任何自建 Gitea 地址。
+    用）；git 兜底路与错误文案都来自 ``source`` 对应的公开常量，绝不跨源、绝不
+    接受任何自建地址。
     """
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
-    url = url or GITEE_ARCHIVE.format(branch="main")
+    src = normalize_source(source)
+    label = source_label(src)
+    url = url or archive_url_for(src, "jiuyuecat", "windmoon_panel", "main")
+    clone_url = clone_url_for(src, "jiuyuecat", "windmoon_panel")
+    fail_error = both_fail_error_for(src)
     try:
         return _download_archive_http(dest, progress_cb, cancel_event, url, timeout)
     except DownloadCancelled:
         raise
     except _ArchiveIsHTML:
-        log("WARN", "Gitee 归档返回非 zip（疑似登录验证页），改用 git 兜底路")
+        log("WARN", f"{label} 归档返回非 zip（疑似登录验证页），改用同源 git 兜底路")
         try:
-            return _download_archive_git(dest, progress_cb, cancel_event, timeout)
+            return _download_archive_git(dest, progress_cb, cancel_event,
+                                         timeout, clone_url, fail_error)
         except DownloadCancelled:
             raise
         except RuntimeError as e:
-            raise RuntimeError(GITEE_BOTH_FAIL_ERROR) from e
+            raise RuntimeError(fail_error) from e
 
 
 def _quiet_remove(path: Path) -> None:
@@ -798,16 +891,15 @@ def _archive_root(zip_path: Path, dest_dir: Path) -> Path:
 # ======================================================================
 
 class Updater:
-    """整仓更新引擎。
+    """整仓更新引擎（source 决定 raw / 归档 / clone 三条 URL，单源贯穿）。
 
-    ``api_root`` 用于兼容其它 Forgejo/Gitea 兼容 API（测试时可覆盖），
-    但默认就是 Gitee API 根，**没有任何自建 Gitea 地址**。本类中没有令牌
-    相关参数 —— 更新源是匿名的公开 Gitee 仓库。
+    ``api_root`` 仅为兼容旧 CLI 参数保留，**不参与任何 URL 构造** —— 三条 URL
+    全部从 ``source`` 对应的公开常量生成，没有自建 Gitea 地址、没有令牌。
 
     典型用法（CLI）::
 
         Updater(workspace, GITEE_API_ROOT, "jiuyuecat", "windmoon_panel",
-                "main").run(migrate=True)
+                "main", source="github").run(migrate=True)
 
     Web 端不要自己下载/同步，请直接用 UpdateJob（它复用本类的
     ``sync_from_archive`` / ``run_migrations``）。
@@ -815,26 +907,27 @@ class Updater:
 
     def __init__(self, workspace: Path, api_root: str = GITEE_API_ROOT,
                  owner: str = "jiuyuecat", repo: str = "windmoon_panel",
-                 branch: str = "main"):
+                 branch: str = "main", source: Any = DEFAULT_SOURCE):
         self.workspace = workspace
         self.api_root = (api_root or GITEE_API_ROOT).rstrip("/")
         self.owner = owner
         self.repo = repo
         self.branch = branch
+        self.source = normalize_source(source)
 
-    # ---------------- URL 构造（供验证与覆盖；默认指向 Gitee）----------------
+    # ---------------- URL 构造（只由 source 对应的公开常量生成）----------------
     def archive_url(self) -> str:
-        return GITEE_ARCHIVE.format(branch=self.branch)
+        return archive_url_for(self.source, self.owner, self.repo, self.branch)
 
     def raw_url(self) -> str:
-        return GITEE_RAW.format(owner=self.owner, repo=self.repo, branch=self.branch)
+        return raw_url_for(self.source, self.owner, self.repo, self.branch)
 
     # ---------------- 下载 ----------------
     def download_archive(self, dest_dir: Path,
                          progress_cb: Optional[Callable[[int, int], None]] = None,
                          cancel_event: Optional[threading.Event] = None) -> Path:
         return download_archive(dest_dir, progress_cb, cancel_event,
-                                url=self.archive_url())
+                                url=self.archive_url(), source=self.source)
 
     def extract_archive(self, zip_path: Path, dest_dir: Path) -> Path:
         return _archive_root(zip_path, dest_dir)
@@ -903,17 +996,31 @@ class Updater:
             log("INFO", f"归档布局：面板部署根 = {deploy_root.relative_to(root).as_posix()}/")
 
         new_files: dict[str, Path] = {}
-        for p in deploy_root.rglob("*"):
-            if cancel_event is not None and cancel_event.is_set():
-                raise DownloadCancelled()
-            if not p.is_file():
-                continue
-            rel = p.relative_to(deploy_root).as_posix()
-            if is_ignored(rel):
-                continue
-            new_files[rel] = p
+        if deploy_root.is_dir():
+            for p in deploy_root.rglob("*"):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise DownloadCancelled()
+                if not p.is_file():
+                    continue
+                rel = p.relative_to(deploy_root).as_posix()
+                if is_ignored(rel):
+                    continue
+                new_files[rel] = p
         if not new_files:
-            log("FATAL", "归档里一个可部署文件都没有，八成是解压或路径不对，中止。")
+            # 带上实际检查过的路径与顶层内容，便于区分「解压根被提前删掉」
+            # 「归档顶层多套/少套了一层目录」「文件全被忽略规则筛掉」这几种情况。
+            def _describe(p: Path) -> str:
+                if not p.exists():
+                    return f"{p}（不存在）"
+                if p.is_file():
+                    return f"{p}（是文件，不是目录）"
+                items = [e.name for e in p.iterdir()]
+                return f"{p}（目录，顶层 {len(items)} 项: {items[:20]}）"
+
+            log("FATAL", "归档里没有可部署文件，已中止。"
+                f"检查过解压根: {_describe(root)}；"
+                f"面板部署根: {_describe(deploy_root)}"
+                f"（panel_root_of, PANEL_SUBDIR={PANEL_SUBDIR}）")
             return 1
 
         old_files = set(self.read_manifest())
@@ -1040,11 +1147,20 @@ class Updater:
 
     # ---------------- CLI 主流程 ----------------
     def run(self, migrate: bool = True) -> int:
+        # 同步必须发生在临时目录有效期内：extract_archive() 只是把文件解压到
+        # tmp 下，sync_from_archive() 随后要从那里读取。若先退出 with，临时目录
+        # 已被删除，root 变成空路径，sync 就会误报「归档里没有可部署文件」——
+        # HTTP zip 与 git clone 兜底两条路都会中招（CLI 走这里；Web 端 UpdateJob
+        # 本来就把 extract+sync 放在同一个 with 里，所以只有 CLI 暴露了该问题）。
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             zip_path = self.download_archive(tmp_path)
             root = self.extract_archive(zip_path, tmp_path)
-        return self.sync_from_archive(root, migrate=migrate)
+            rc = self.sync_from_archive(root, migrate=migrate)
+        if rc == 0:
+            log("OK", "更新安装完成。请手动重启面板使更新生效"
+                      "（更新脚本不会自动重启进程）。")
+        return rc
 
     def _backup(self, backup_dir: Path, rel: str, dest: Path) -> None:
         target = backup_dir / rel
@@ -1078,11 +1194,12 @@ class UpdateJob:
         job.status()   # 前端轮询
         job.cancel()   # 取消（下载/同步阶段检查取消事件）
 
-    不再需要传 URL / token —— 源固定为 Gitee，匿名下载。
+    源只有 gitee / github（``start(target, source=...)`` 指定，默认 gitee），
+    整个下载/安装过程单源贯穿；不需要 URL / token，匿名下载。
     """
 
     def __init__(self, workspace: str | Path, panel_version: str = "",
-                 log=None, tmp_dir: str | Path = ""):
+                 log=None, tmp_dir: str | Path = "", source: Any = DEFAULT_SOURCE):
         self.workspace = Path(workspace).resolve()
         self.current = str(panel_version or "")
         self._log = log
@@ -1091,8 +1208,25 @@ class UpdateJob:
         self._cancel = threading.Event()
         self._thread: threading.Thread | None = None
         self._state = self._blank()
-        self._updater = Updater(self.workspace, GITEE_API_ROOT,
-                                "jiuyuecat", "windmoon_panel", "main")
+        self.source = normalize_source(source)
+        self._updater = Updater(self.workspace, api_root_for(self.source),
+                                "jiuyuecat", "windmoon_panel", "main",
+                                source=self.source)
+
+    # ---------------- 源切换（不改状态字段契约）----------------
+    def set_source(self, source: Any) -> None:
+        """任务空闲时切换下载源；忙时忽略（避免半途换源）。
+
+        只替换内部 Updater 与 ``self.source``，``status()`` 的字段集合不变。
+        """
+        src = normalize_source(source)
+        with self._lock:
+            if self._busy() or src == self.source:
+                return
+            self.source = src
+            self._updater = Updater(self.workspace, api_root_for(src),
+                                    "jiuyuecat", "windmoon_panel", "main",
+                                    source=src)
 
     # ---------------- 状态 ----------------
     def _blank(self) -> dict:
@@ -1141,8 +1275,14 @@ class UpdateJob:
             raise DownloadCancelled()
 
     # ---------------- 控制 ----------------
-    def start(self, target: str) -> dict:
-        """启动后台下载+安装，立即返回状态。已有任务在跑时抛 RuntimeError。"""
+    def start(self, target: str, source: Any = None) -> dict:
+        """启动后台下载+安装，立即返回状态。已有任务在跑时抛 RuntimeError。
+
+        ``source`` 给定时先切换到该源（仅在空闲时生效），确保本次检查/下载
+        与面板里保存的源一致；状态字段集合不变。
+        """
+        if source is not None:
+            self.set_source(source)          # 在加锁前调用，避免嵌套取锁
         with self._lock:
             if self._busy():
                 raise RuntimeError("已经有一个更新任务在跑，等它结束或先取消")
@@ -1256,9 +1396,11 @@ def main() -> int:
     parser.add_argument("workspace", nargs="?",
                         default=str(Path(__file__).resolve().parent),
                         help="面板工作区目录（默认：update.py 所在目录）")
+    parser.add_argument("--source", choices=SOURCES, default=DEFAULT_SOURCE,
+                        help=f"更新源（默认 {DEFAULT_SOURCE}，只允许两个公开源）")
     parser.add_argument("--gitea-url", default=GITEE_API_ROOT,
-                        help=f"更新源 API 根地址（默认 Gitee: {GITEE_API_ROOT}；"
-                             "参数名保留仅为兼容，可覆盖为其它 Forgejo/Gitea 兼容 API）")
+                        help=f"仅为兼容保留的 API 根参数（默认 {GITEE_API_ROOT}；"
+                             "不参与归档/raw/clone URL 构造）")
     parser.add_argument("--owner", default="jiuyuecat", help="仓库属主")
     parser.add_argument("--repo", default="windmoon_panel", help="仓库名")
     parser.add_argument("--branch", default="main", help="分支名")
@@ -1285,7 +1427,8 @@ def main() -> int:
             log("FATAL", str(e))
             return 1
 
-    updater = Updater(workspace, args.gitea_url, args.owner, args.repo, args.branch)
+    updater = Updater(workspace, args.gitea_url, args.owner, args.repo, args.branch,
+                      source=args.source)
     try:
         return updater.run(migrate=not args.no_migrate)
     except Exception as e:

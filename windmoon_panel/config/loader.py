@@ -659,26 +659,31 @@ def save_panel_config(data: dict) -> dict:
 # 单独一个文件，不塞进 panel.yaml：panel.yaml 的 _normalize_panel() 只保留固定
 # 几个键（见上面），把面板更新设置放进去会被归一化丢掉。
 #
-# 更新源固定为 Gitee 公开仓库、零配置 —— 所以这里只存「是否接收测试版」
-# 这一个开关。source 仍保留在落盘内容与 API 回显里（恒为 'gitee'），供老前端
-# 兼容读取；不接受其它值。
+# 更新源只有 Gitee / GitHub 两个公开仓库 —— source 与「是否接收测试版」
+# 一起落盘、由 config 接口即时读写。隐私红线：不接受任何自建地址，非法值
+# 一律收拢到默认 'gitee'。
 _PANEL_UPDATE_FILE = "panel_update.yaml"
-_PANEL_UPDATE_SOURCE = "gitee"
-_PANEL_UPDATE_DEFAULTS = {"source": _PANEL_UPDATE_SOURCE, "include_dev": False}
+_PANEL_UPDATE_SOURCES = ("gitee", "github")
+_PANEL_UPDATE_DEFAULT_SOURCE = "gitee"
+_PANEL_UPDATE_DEFAULTS = {"source": _PANEL_UPDATE_DEFAULT_SOURCE, "include_dev": False}
 
 
 def _normalize_panel_update(raw) -> dict:
     """洗一遍自动更新设置。非法输入一律收拢到默认值，不抛异常。
 
-    source 恒为 'gitee'（传什么进来都忽略），只保留 include_dev 开关。
+    source 只接受 'gitee' / 'github'（大小写/空白不敏感），其它值（尤其是
+    自建地址）一律收拢为默认 'gitee'；include_dev 照旧做布尔归一。
     """
     raw = raw if isinstance(raw, dict) else {}
+    source = str(raw.get("source", _PANEL_UPDATE_DEFAULT_SOURCE)).strip().lower()
+    if source not in _PANEL_UPDATE_SOURCES:
+        source = _PANEL_UPDATE_DEFAULT_SOURCE
     include_dev = raw.get("include_dev", False)
     if isinstance(include_dev, str):
         include_dev = include_dev.strip().lower() in ("1", "true", "yes", "on")
     else:
         include_dev = bool(include_dev)
-    return {"source": _PANEL_UPDATE_SOURCE, "include_dev": include_dev}
+    return {"source": source, "include_dev": include_dev}
 
 
 def get_panel_update_config() -> dict:

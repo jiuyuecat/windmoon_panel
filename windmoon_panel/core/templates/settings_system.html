@@ -264,7 +264,13 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
 
     <div style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--border)">
       <div class="row wrap gap-3 items-center">
-        <span class="grow">更新源：<b>Gitee</b></span>
+        <span class="grow">更新源</span>
+        <label class="row gap-1 items-center" style="cursor:pointer">
+          <input type="radio" name="upd-source" value="gitee"> Gitee
+        </label>
+        <label class="row gap-1 items-center" style="cursor:pointer">
+          <input type="radio" name="upd-source" value="github"> GitHub
+        </label>
       </div>
       <div class="row between items-center" style="margin-top:12px">
         <b>接收测试版</b>
@@ -932,8 +938,8 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
   }
 
   /* ==================== 面板更新 ==================== */
-  // 更新源固定 Gitee 公开仓库、零配置；配置里只有「是否接收测试版」一个开关，
-  // 走 config 接口改完立即保存，不进全局脏标记。
+  // 更新源单选（Gitee / GitHub）与「接收测试版」开关都走 config 接口：改动立即保存，
+  // 不进全局脏标记；保存成功后把和源相关的陈旧状态清掉并重拉权威状态，不用刷新页面。
   // 检查、下载安装、状态轮询各走一条独立接口，轮询定时器在收尾里统一注销。
 
   var UPD = {
@@ -946,6 +952,8 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
   };
   var updTimer = null;
   var updLatest = null;   // 最近一次 check 结果，安装时从中取版本号
+  // 最后一次由服务端确认的配置；保存失败时回滚到它。
+  var updSavedConfig = { source: 'gitee', include_dev: false };
 
   function updBadge(text, kind) {
     var el = $('upd-check-badge');
@@ -954,14 +962,80 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
     el.textContent = text;
   }
 
+  /* ---------- 更新源单选：只认 gitee / github ---------- */
+
+  function updSourceRadios() {
+    return document.querySelectorAll('#upd-card input[name="upd-source"]');
+  }
+
+  function updSource() {
+    var radios = updSourceRadios();
+    for (var i = 0; i < radios.length; i++) {
+      if (radios[i].checked) {
+        // 隐私红线：更新源只有 Gitee / GitHub，别的（自建地址等）一律按 gitee。
+        return radios[i].value === 'github' ? 'github' : 'gitee';
+      }
+    }
+    return 'gitee';
+  }
+
+  function setUpdSource(source) {
+    var want = source === 'github' ? 'github' : 'gitee';
+    var radios = updSourceRadios();
+    for (var i = 0; i < radios.length; i++) {
+      if (radios[i].value === want) radios[i].checked = true;
+    }
+  }
+
+  function applyUpdateConfig(d) {
+    d = d || {};
+    setUpdSource(d.source);
+    if ($('upd-dev')) $('upd-dev').checked = !!d.include_dev;
+    // 以界面实际选中的值为准（含非法值收拢），作为下次失败回滚的基线。
+    updSavedConfig = {
+      source: updSource(),
+      include_dev: !!($('upd-dev') && $('upd-dev').checked)
+    };
+  }
+
+  function setUpdateControlsDisabled(disabled) {
+    var radios = updSourceRadios();
+    for (var i = 0; i < radios.length; i++) radios[i].disabled = disabled;
+    if ($('upd-dev')) $('upd-dev').disabled = disabled;
+  }
+
+  /* ---------- 源 / 开关改动后：清掉陈旧状态，重拉权威状态 ---------- */
+
+  function clearStaleUpdateState() {
+    updLatest = null;                        // 别让安装拿到上一个源的检查结果
+    updBadge('未检查');                       // 「检查更新」徽标归位
+    if ($('upd-latest')) $('upd-latest').textContent = '–';
+    if ($('upd-published-row')) $('upd-published-row').style.display = 'none';
+    if ($('upd-notes-row')) $('upd-notes-row').style.display = 'none';
+    // 进度区是安装任务状态，与源无关；正在跑的任务别动，空闲时清掉旧错误提示。
+    if (!updTimer && $('upd-result')) $('upd-result').textContent = '';
+  }
+
+  function refreshUpdateState() {
+    clearStaleUpdateState();
+    // 重新拉一次状态：只有确实有任务在跑才重画进度区，避免空闲时露出进度条。
+    WM.fetchJSON(UPD.status).then(function (res) {
+      if (!$('upd-progress-box') || !res.ok) return;
+      var st = res.data || {};
+      if (['checking', 'downloading', 'installing'].indexOf(st.state) >= 0) {
+        paintUpdateStatus(st);
+        startUpdatePoll();
+      }
+    });
+  }
+
   /* ---------- 加载配置 / 当前版本 ---------- */
 
   function loadUpdateConfig() {
     return WM.fetchJSON(UPD.config).then(function (res) {
       if (!$('upd-dev')) return;            // 请求期间已切页
       if (!res.ok) return;                 // 配置读取失败保持默认，别打断页面
-      var d = res.data || {};
-      $('upd-dev').checked = !!d.include_dev;
+      applyUpdateConfig(res.data || {});
     });
   }
 
@@ -981,31 +1055,49 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
     });
   }
 
-  /* ---------- 保存配置（开关 / 源选择改动时立即调用） ---------- */
+  /* ---------- 保存配置（源选择 / 开关改动时立即调用） ---------- */
 
   function saveUpdateConfig() {
-    var body = { include_dev: !!$('upd-dev').checked };
+    var body = {
+      source: updSource(),
+      include_dev: !!($('upd-dev') && $('upd-dev').checked)
+    };
     return WM.fetchJSON(UPD.config, { method: 'POST', body: body })
       .then(function (res) {
         if (!res.ok) {
           WM.toast(res.message || '保存更新设置失败', 'danger');
-          return false;
+          return false;                    // 401 已由 WM.fetchJSON 统一跳登录页
         }
         WM.toast(res.message || '已保存更新设置', 'ok');
+        // 用后端回显的权威值同步（非法源会被收拢到 gitee），缺字段时退回本次提交值。
+        var d = res.data || {};
+        applyUpdateConfig({
+          source: d.source !== undefined ? d.source : body.source,
+          include_dev: d.include_dev !== undefined ? d.include_dev : body.include_dev
+        });
+        refreshUpdateState();
         return true;
       });
   }
 
-  // 接收测试版开关：改完立即保存，失败回滚到改动前的状态。
-  $('upd-dev').addEventListener('change', function () {
-    var cb = this;
-    var before = !cb.checked;
-    cb.disabled = true;
+  // 源单选和「接收测试版」开关：改完立即保存；失败回滚到上次服务端确认的值。
+  function onUpdateSettingChange() {
+    var before = { source: updSavedConfig.source, include_dev: updSavedConfig.include_dev };
+    setUpdateControlsDisabled(true);       // 保存期间锁住同页控件，避免并发提交
     saveUpdateConfig().then(function (ok) {
-      cb.disabled = false;
-      if (!ok) cb.checked = before;
+      setUpdateControlsDisabled(false);
+      if (!ok) {
+        setUpdSource(before.source);
+        if ($('upd-dev')) $('upd-dev').checked = before.include_dev;
+      }
     });
-  });
+  }
+
+  var updSourceEls = updSourceRadios();
+  for (var updSrcIdx = 0; updSrcIdx < updSourceEls.length; updSrcIdx++) {
+    updSourceEls[updSrcIdx].addEventListener('change', onUpdateSettingChange);
+  }
+  $('upd-dev').addEventListener('change', onUpdateSettingChange);
 
   /* ---------- 检查更新 ---------- */
 

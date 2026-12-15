@@ -247,7 +247,11 @@ def quit_save():
 # ======================================================================
 
 def rename_get():
-    cfg = settings.get("rename_options")
+    # 拷一份再归一化：历史配置里可能存了非法匹配模式，返回前统一兜到 contains，
+    # 但读取不该顺手改库（也不原地修改 settings.get 返回的对象）。
+    cfg = dict(settings.get("rename_options") or {})
+    cfg["groupMessageMatchMode"] = settings.rename_match_mode(
+        cfg.get("groupMessageMatchMode"))
     return ok(config=cfg)
 
 
@@ -255,10 +259,14 @@ def rename_save():
     payload = body()
     cfg = settings.get("rename_options")
     bool_keys = ("enableModifyGroupNickName", "forceModifyGroupNickName",
-                 "ignoreIfNameExists", "renamePassOwner", "renamePassAdmin")
+                 "ignoreIfNameExists", "renamePassOwner", "renamePassAdmin",
+                 "checkOnGroupMessage")
     for key in bool_keys:
         if key in payload:
             cfg[key] = truthy(payload.get(key))
+    if "groupMessageMatchMode" in payload:
+        cfg["groupMessageMatchMode"] = settings.rename_match_mode(
+            payload.get("groupMessageMatchMode"))
     settings.save("rename_options", cfg)
     return ok(message="群名片设置已保存", config=settings.get("rename_options"))
 

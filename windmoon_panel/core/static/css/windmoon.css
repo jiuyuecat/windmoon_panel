@@ -924,6 +924,9 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 }
 .crumb { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--subtle); }
 .crumb b { color: var(--text); font-weight: 600; }
+/* 面包屑合并后各项可点：链接走主题蓝并给悬停下划线，当前项 <b> 仍是普通文本。 */
+.crumb a { color: var(--primary); }
+.crumb a:hover { text-decoration: underline; }
 .topbar .grow { flex: 1; }
 .search {
   display: flex; align-items: center; gap: 7px;

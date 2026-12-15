@@ -15,6 +15,7 @@ import platform
 import re
 import sys
 import json
+import secrets
 import time
 import gzip
 import socket
@@ -550,20 +551,21 @@ log.addHandler(log_capture)
 # 面板自动更新的后台任务（模块级单例，页面轮询它拿进度）。
 # 下载/安装跑在它自己起的后台线程里，不阻塞 gevent 请求线程。
 # 进度与取消由 UpdateJob 内部维护，Web 端只负责启任务 / 查状态 / 取消。
-web_update_job = UpdateJob(workspace=PANEL_ROOT, panel_version=PANEL_VERSION, log=log)
+web_update_job = UpdateJob(workspace=PANEL_ROOT, panel_version=PANEL_VERSION,
+                           log=log, source=get_panel_update_config()['source'])
 
 
-def _panel_update_check_remote():
-    """检查远端版本，统一返回 (latest, error)。
+def _panel_update_check_remote(source=None):
+    """按当前 source 检查远端版本，统一返回 (latest, error)。
 
-    用 update.py 暴露的 Gitee raw 地址与版本解析函数（源的唯一真值在 update.py），
-    匿名读取（不要发浏览器 UA，避免触发 Gitee WAF 的验证码页）。若 update.py
-    以后补出模块级 check_remote_version()，优先走它。
+    源的唯一真值在 update.py：优先走它的 check_remote_version(source)，
+    让「检查」和「下载安装」读同一个公开源，绝不跨源混用。
     """
+    src = panel_updater.normalize_source(source)
     fn = getattr(panel_updater, "check_remote_version", None)
     if callable(fn):
         try:
-            res = fn()
+            res = fn(src)
         except Exception as exc:
             return "", f"检查远端版本失败：{type(exc).__name__}: {exc}"
         if isinstance(res, dict):
@@ -571,10 +573,10 @@ def _panel_update_check_remote():
                 str(res.get("error") or "")
         return str(res or ""), ""
 
-    # update.py 提供 raw 地址与解析器：用它的 Updater.raw_url() 保证同源。
+    # 兜底：update.py 没有 check_remote_version 时，用它的 Updater.raw_url() 保证同源。
     try:
         url = panel_updater.Updater(
-            Path(PANEL_ROOT), panel_updater.GITEE_API_ROOT).raw_url()
+            Path(PANEL_ROOT), panel_updater.api_root_for(src), source=src).raw_url()
         parse = panel_updater.parse_version_text
         req = urllib.request.Request(
             url, headers={"User-Agent": panel_updater.USER_AGENT})
@@ -631,10 +633,24 @@ except RuntimeError as exc:
     print("")
     print("  修好那个文件再启动；或者确认不需要旧账号时，")
     print("  把 auth.broken-*.yaml 删掉、data/auth.yaml 也删掉，")
-    print("  下次启动会自动重建 admin / admin。")
+    print("  下次启动会进入首启引导页 /setup，重新设置管理员。")
     print("=" * 66)
     sys.exit(1)
-app_user_auth.ensure_default_admin()
+
+# ---- 首启引导（方案 B + C）----
+# 旧版这里无条件 ensure_default_admin() 建 admin/admin，还在控制台打印明文
+# 默认密码。现在改成：首启（一个用户都没有、且引导从未完成）跳过自动建号，
+# 走 /setup 引导页；一次性 token 只存内存、只打印到 stdout，绝不写进日志。
+is_first_start = (app_user_auth.user_count() == 0 and
+                  not app_user_auth.is_setup_completed())
+_setup_token = None          # 一次性引导口令：仅内存，提交成功或重启即失效
+if is_first_start:
+    # 口令不在模块加载阶段打印（那时日志还没开始，会被顶到最上面）。
+    # 改到 WebUI 启动日志段统一输出，格式与位置见 wsgi_run。
+    _setup_token = secrets.token_urlsafe(24)
+elif not app_user_auth.is_setup_completed():
+    # 非首启保持原逻辑（此时一定有用户，ensure_default_admin 是空操作）
+    app_user_auth.ensure_default_admin()
 
 invite_mgr = InviteManager()
 
@@ -673,6 +689,13 @@ def require_admin(f):
     return decorated
 
 
+def _setup_pending() -> bool:
+    """是否处于「首启未初始化」状态：没有用户、且 auth.yaml 里没写过
+    setup_completed。引导页只在此时可用；一旦初始化完成就永久锁定。"""
+    return (app_user_auth.user_count() == 0 and
+            not app_user_auth.is_setup_completed())
+
+
 # =====================================================================
 # 全局请求守卫
 # =====================================================================
@@ -697,6 +720,8 @@ def require_admin(f):
 PUBLIC_RULES = {
     '/login', '/register', '/logout',
     '/api/login', '/api/register', '/api/logout',
+    # 首启引导页和它的提交接口必须免登录：此时一个用户都没有，没人能登录。
+    '/setup', '/api/setup',
     '/static/<path:filename>',
 }
 
@@ -749,6 +774,13 @@ def _guard_request():
         return None                     # 没匹配上任何路由，交给 Flask 出 404
 
     path = rule.rule
+
+    # 首启未初始化：面板页面（含 / 和 /login）一律先去引导页。
+    # 必须放在 PUBLIC_RULES 放行之前 —— /login 本身是免登录的，否则这里
+    # 会先被放行，用户就看到一个「没有任何账号」的死登录页。
+    if _setup_pending() and (path in HTML_RULES or path == '/login'):
+        return redirect('/setup')
+
     if path in PUBLIC_RULES:
         return None
     if path.startswith(PUBLIC_PREFIXES):
@@ -871,6 +903,55 @@ def login_page():
     if 'username' in session:
         return redirect('/')
     return render_template('login.html')
+
+
+@app.route('/setup', methods=['GET'])
+def setup_page():
+    """首启引导页。初始化完成后一律不可用（回到登录页）。"""
+    if not _setup_pending():
+        return redirect('/login')
+    return render_template('setup.html')
+
+
+@app.route('/api/setup', methods=['POST'])
+def api_setup():
+    """首启引导提交：校验一次性 token 后创建第一个管理员。
+
+    前端契约：body {token, username, password, confirm}，
+    返回 {success, message}。token 只存内存、提交成功或重启即失效；
+    真正的「无用户且未初始化」二次检查与创建在 AuthManager 的锁内完成。
+    """
+    global _setup_token
+    if not _setup_pending():
+        return jsonify({'success': False, 'message': '初始化已完成，引导页不可用'}), 403
+
+    data = request.get_json(silent=True) or {}
+    token = str(data.get('token') or '')
+    if (not _setup_token or not secrets.compare_digest(
+            token.encode('utf-8'), _setup_token.encode('utf-8'))):
+        return jsonify({'success': False, 'message': '引导口令无效或已失效'}), 403
+
+    username = str(data.get('username') or '').strip()
+    password = str(data.get('password') or '')
+    confirm = str(data.get('confirm') or '')
+    if not username:
+        return jsonify({'success': False, 'message': '用户名不能为空'}), 400
+    if len(username) > 32:
+        return jsonify({'success': False, 'message': '用户名太长（最多 32 个字符）'}), 400
+    if len(password) < 4:
+        return jsonify({'success': False, 'message': '密码至少 4 位'}), 400
+    if password != confirm:
+        return jsonify({'success': False, 'message': '两次输入的密码不一致'}), 400
+    if app_user_auth.user_exists(username):
+        return jsonify({'success': False, 'message': '用户名已存在'}), 409
+
+    # 锁内二次检查 + 创建管理员(role=admin) + 写 meta.setup_completed=true
+    if not app_user_auth.setup_initial_admin(username, password, role="admin"):
+        return jsonify({'success': False, 'message': '初始化失败：已完成初始化或已有用户'}), 409
+
+    _setup_token = None                      # 一次性口令立即失效，重启也不会复活
+    log.info("首启引导完成，已创建管理员 %s" % username)
+    return jsonify({'success': True, 'message': '管理员已创建，请登录'})
 
 
 @app.route('/register', methods=['GET'])
@@ -1120,6 +1201,69 @@ def _is_virtual_nic(name: str) -> bool:
     if not n or 'loopback' in n or n in _NET_SKIP_EXACT:
         return True
     return n.startswith(_NET_SKIP_PREFIX)
+
+
+def get_lan_ip() -> str:
+    """挑一个最像「主网卡」的局域网 IPv4，仅用于启动日志展示。
+
+    复用 _is_virtual_nic() 滤掉 docker/veth 等虚拟口；只收 AF_INET；
+    排除 127.0.0.1 和 169.254.*；优先 isup 的网卡，再按累计流量排序。
+    取不到就返回空串 —— 这是纯展示信息，任何异常都不能影响面板启动。
+    """
+    try:
+        addrs = psutil.net_if_addrs()
+    except Exception:
+        addrs = {}
+    try:
+        stats = psutil.net_if_stats()
+    except Exception:
+        stats = {}
+    try:
+        counters = psutil.net_io_counters(pernic=True)
+    except Exception:
+        counters = {}
+
+    def _traffic(name):
+        c = (counters or {}).get(name)
+        if not c:
+            return 0
+        try:
+            return int(c.bytes_sent) + int(c.bytes_recv)
+        except Exception:
+            return 0
+
+    candidates = []
+    for name, entries in (addrs or {}).items():
+        if _is_virtual_nic(name):
+            continue
+        st = (stats or {}).get(name)
+        if not getattr(st, 'isup', False):
+            continue
+        for e in entries or []:
+            if getattr(e, 'family', None) != socket.AF_INET:
+                continue
+            ip = getattr(e, 'address', '') or ''
+            if not ip or ip.startswith('127.') or ip.startswith('169.254.'):
+                continue
+            candidates.append((_traffic(name), ip))
+            break                       # 一块网卡只取第一个 IPv4
+    if candidates:
+        candidates.sort(key=lambda x: x[0], reverse=True)
+        return candidates[0][1]
+
+    # 兜底：UDP connect 不真的发包，只是让内核选出出口网卡和本机 IP
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+        finally:
+            s.close()
+        if ip and not ip.startswith('127.') and not ip.startswith('169.254.'):
+            return ip
+    except Exception:
+        pass
+    return ""
 
 
 def _net_interfaces():
@@ -1510,6 +1654,39 @@ def admin_list_users():
         'plugins': assignable_plugins(),
         'system_pages': system_page_catalog(),
     })
+
+
+@app.route('/api/admin/users/create', methods=['POST'])
+@require_admin
+def admin_create_user():
+    """管理员直接新建用户（不走邀请码），可指定角色 admin / user。
+
+    前端契约：body {username, password, role}，
+    返回 {success, message, username} —— 和其余 /api/admin/users/* 一样是
+    flat 结构，不走 data 包装，WM.fetchJSON 会归一成 {ok,status,message,data}。
+    """
+    data = request.get_json(silent=True) or {}
+    username = str(data.get('username') or '').strip()
+    password = str(data.get('password') or '')
+    role = str(data.get('role') or 'user')
+
+    if not username:
+        return jsonify({'success': False, 'message': '用户名不能为空'}), 400
+    if len(username) > 32:
+        return jsonify({'success': False, 'message': '用户名太长（最多 32 个字符）'}), 400
+    if len(password) < 4:
+        return jsonify({'success': False, 'message': '密码至少 4 位'}), 400
+    if role not in ('admin', 'user'):
+        return jsonify({'success': False, 'message': '无效的角色'}), 400
+    if app_user_auth.user_exists(username):
+        return jsonify({'success': False, 'message': f'用户名 {username} 已存在'}), 409
+
+    if not app_user_auth.create_user(username, password, role=role):
+        return jsonify({'success': False, 'message': '创建失败'}), 500
+
+    log.info(f"管理员 {session.get('username')} 创建了用户 {username}")
+    return jsonify({'success': True, 'message': f'用户 {username} 已创建',
+                    'username': username})
 
 
 @app.route('/api/admin/users/<username>/plugins', methods=['PUT'])
@@ -2105,6 +2282,20 @@ def wsgi_run(host="0.0.0.0", port=56789, app=None, after_listen=None):
             # 这里绝不能往上抛：面板已经具备服务能力，不该因为一个可选组件启动失败
             # 而退回「什么都用不了」的状态。
             log.error(f"启动后置任务失败（面板继续运行）: {type(e).__name__}: {e}")
+
+    # 启动可见性：端口已绑定、面板已就绪，把访问地址与首启口令打到这里
+    # （原来口令在最开头模块加载阶段打印，会被顶到日志最上面，改到这里集中输出）。
+    # get_lan_ip() 取不到时只打监听地址，绝不让 IP 获取失败影响启动。
+    lan_ip = get_lan_ip()
+    if lan_ip:
+        log.info(f"[INFO] WebUI 已启动监听 {host},局域网可访问: http://{lan_ip}:{port}/")
+    else:
+        log.info(f"[INFO] WebUI 已启动监听 {host}")
+    if is_first_start:
+        log.info(f"[INFO] 首次启动请使用此口令创建管理员账户：{_setup_token}")
+        setup_url = f"http://{lan_ip}:{port}/setup" if lan_ip else f"http://{host}:{port}/setup"
+        log.info(f"[INFO] 请在浏览器打开 {setup_url} 完成管理员初始化")
+
     server.serve_forever()
 
 # =====================================================================
@@ -2818,15 +3009,15 @@ class MainApplication:
                          require_admin(_admin_render_install_cancel), methods=['POST'])
 
         # ---- 面板自动更新（管理员专属）----
-        # 更新源固定 Gitee 公开仓库、零配置；整套「检查 → 下载安装 → 轮询状态」
-        # 直接复用 update.py 的 UpdateJob。生效方式：只覆盖文件 + 提示用户手动重启，
+        # 更新源配置只允许 gitee / github（不接受任何自建地址），与「接收测试版」
+        # 一起走 config 接口即时保存。整套「检查 → 下载安装 → 轮询状态」仍复用
+        # update.py 的 UpdateJob。生效方式：只覆盖文件 + 提示用户手动重启，
         # 绝不自动重启进程。
         def _admin_panel_update_config_get():
             cfg = get_panel_update_config()
-            # source 恒为 'gitee'（保留字段供老前端兼容），无其它可配字段。
             return flask.jsonify({
                 'success': True,
-                'source': 'gitee',
+                'source': cfg['source'],
                 'include_dev': cfg['include_dev'],
             })
 
@@ -2834,18 +3025,22 @@ class MainApplication:
             body = flask.request.get_json(silent=True) or {}
             old = get_panel_update_config()
             patch = dict(old)
-            # source 若传来仍然接受，但忽略并固定 gitee。
+            # source 仅接受 gitee / github，其余由 loader 收拢为 gitee；
+            # 绝不写入任何自建地址。
+            if 'source' in body:
+                patch['source'] = body.get('source')
             if 'include_dev' in body:
                 patch['include_dev'] = bool(body.get('include_dev'))
             saved = save_panel_update_config(patch)
             return flask.jsonify({
                 'success': True, 'message': '更新设置已保存',
-                'source': 'gitee', 'include_dev': saved['include_dev'],
+                'source': saved['source'], 'include_dev': saved['include_dev'],
             })
 
         def _admin_panel_update_check():
             cfg = get_panel_update_config()
-            latest, error = _panel_update_check_remote()
+            # 检查与下面的安装都读同一份保存的 source，单源贯穿。
+            latest, error = _panel_update_check_remote(cfg['source'])
             result = {
                 'success': False if error else True,
                 'current': PANEL_VERSION,
@@ -2874,9 +3069,10 @@ class MainApplication:
         def _admin_panel_update_install():
             body = flask.request.get_json(silent=True) or {}
             target = str(body.get('target') or '').strip()
-            # 下载地址由 update.py 的 Gitee 源自己解析；前端老字段 url 仅兼容忽略。
+            # 下载源取当前保存的 source，和检查更新同源；前端老字段 url 仅兼容忽略。
+            cfg = get_panel_update_config()
             try:
-                web_update_job.start(target)
+                web_update_job.start(target, source=cfg['source'])
             except RuntimeError as exc:
                 return flask.jsonify({'success': False, 'message': str(exc)}), 409
             # 直接返回完整状态字典（和 status 路由同样的形状），前端按
@@ -2897,7 +3093,7 @@ class MainApplication:
             return flask.jsonify({
                 'success': True,
                 'version': PANEL_VERSION,
-                'source': 'gitee',
+                'source': get_panel_update_config()['source'],
             })
 
         app.add_url_rule('/api/admin/panel-update/config',
@@ -3113,6 +3309,22 @@ class MainApplication:
 
         # ---- 自动注册面板自带的侧边栏 ----
         self.register_builtin_sidebar()
+
+        # ---- 插件依赖后台预装（方案 A）----
+        # 带 requirements.txt 的插件先在后台线程开装：start_install() 立即返回，
+        # 不阻塞启动。load_plugin() 里的 ensure_sync() 仍是等待点 —— 它抢同一把
+        # 安装锁，装完才 import，所以并发时序天然正确。不改加载顺序和服务时序。
+        try:
+            _pre_configs = self.plugin_controller.scan_plugins() or {}
+            for _cfg in _pre_configs.values():
+                try:
+                    _req = self.plugin_dep_manager.requirements_path(_cfg.plugin_dir_name)
+                    if _req and os.path.isfile(_req):
+                        self.plugin_dep_manager.start_install(_cfg.plugin_dir_name)
+                except Exception as _e:
+                    log.warning(f"插件 {_cfg.name} 依赖预装启动失败（不影响加载）: {_e}")
+        except Exception as _e:
+            log.warning(f"插件依赖预装扫描失败（不影响启动）: {_e}")
 
         log.info("插件系统初始化完成，开始加载插件!")
         self.plugin_controller.plugins_loads()

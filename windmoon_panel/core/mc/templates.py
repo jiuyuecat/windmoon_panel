@@ -249,6 +249,8 @@ def get_package(pid: str) -> Optional[dict]:
     item = normalize_manifest(raw, os.path.basename(path))
     item["mtime"] = _dir_mtime(path)
     item["size"] = _dir_size(path)
+    item["has_viewport_protocol"] = package_has_viewport_protocol(
+        path, (item["mtime"], item["size"]))
     return item
 
 
@@ -464,6 +466,60 @@ def _is_single_file_router(root: str) -> bool:
     """这个包是不是单页应用（manifest 里 `single_file_router: true`）。"""
     raw = read_manifest(os.path.join(root, "manifest.json")) or {}
     return bool(raw.get("single_file_router"))
+
+
+#: 模板包自己实现的 EasyBot viewport 上报协议标志。模板在渲染完成后调用
+#: `__internal_set_viewport({width, height})`，宿主据此把无头浏览器视口改成
+#: 卡片实际尺寸再截图（否则会带一圈页面空白/黑边）。
+_VIEWPORT_PROTOCOL_RE = re.compile(
+    rb"(?<![A-Za-z0-9_$])__internal_set_viewport(?![A-Za-z0-9_$])")
+_VIEWPORT_SCAN_EXTS = (".html", ".htm", ".js", ".mjs", ".cjs")
+
+#: 包目录 → ((mtime, size), bool)。get_package 每次都要算 mtime/size，
+#: 这里用同一份指纹做缓存，避免每次渲染都重新读一遍包里的 JS。
+_viewport_protocol_cache = {}
+
+
+def _file_has_viewport_protocol(path: str) -> bool:
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return False
+    return bool(_VIEWPORT_PROTOCOL_RE.search(data))
+
+
+def package_has_viewport_protocol(root: str, fingerprint=None) -> bool:
+    """扫描模板包**自身文件**，判断它是否实现了 EasyBot viewport 协议。
+
+    只扫 `.html` / `.js` 等模板源码；面板注入的 `window.__wm_viewport` 不在
+    包目录里，不会参与判断。匹配用标识符边界，`__wm_...` 之类的名字即使
+    出现在模板里也不会被误判成 `__internal_set_viewport`。
+
+    fingerprint 传 `(mtime, size)` 可复用 get_package 已算好的结果；
+    不传则现场计算。结果按包目录缓存，包内容变化（覆盖安装）后指纹变化自动失效。
+    """
+    if not root or not os.path.isdir(root):
+        return False
+    root = os.path.abspath(root)
+    if fingerprint is None:
+        fingerprint = (_dir_mtime(root), _dir_size(root))
+    cached = _viewport_protocol_cache.get(root)
+    if cached is not None and cached[0] == fingerprint:
+        return cached[1]
+
+    found = False
+    for base, _dirs, files in os.walk(root):
+        for name in files:
+            if not name.lower().endswith(_VIEWPORT_SCAN_EXTS):
+                continue
+            if _file_has_viewport_protocol(os.path.join(base, name)):
+                found = True
+                break
+        if found:
+            break
+    _viewport_protocol_cache[root] = (fingerprint, found)
+    return found
 
 
 _MIME = {
@@ -843,6 +899,11 @@ def render_template(pid: str, key: str, context: dict, *,
     url = f"{server}/template/proxy/{pid}/{rel}?ctx={token}"
     # 模板自报的宽度优先；没写就用 760（EasyBot 那几套常见宽度都在 500~900 之间）
     width = int(found["template"].get("width") or 0) or 760
+    pkg = found["package"]
+    has_viewport = pkg.get("has_viewport_protocol")
+    if has_viewport is None:
+        # 兼容手工构造的 package 字典（没经过 get_package）：现场扫一遍包目录
+        has_viewport = package_has_viewport_protocol(package_dir(pid))
     return service.render(
         url=url,
         width=width,
@@ -850,9 +911,11 @@ def render_template(pid: str, key: str, context: dict, *,
         # 和模板设置页里「900px」的预期不一致。
         scale=1,
         inject=render_context_html(context),
-        # 单页应用模板（玩家信息模板）会把卡片实际宽高写进
-        # __wm_viewport；渲染器读到后按它截图，才不会带一圈页面空白。
-        fit_viewport=bool((found["package"].get("_raw") or {}).get("single_file_router")),
+        # 实现了 EasyBot viewport 协议（包内源码调用 __internal_set_viewport）
+        # 的模板会把卡片实际宽高写进 __wm_viewport，渲染器读到后按它截图，
+        # 才不会带一圈页面空白/黑边。是否等待上报只看协议实现，与
+        # single_file_router（是否需要 index.html 回落）无关。
+        fit_viewport=bool(has_viewport),
         timeout_ms=timeout_ms or 0,
     )
 

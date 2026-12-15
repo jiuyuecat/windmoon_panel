@@ -26,7 +26,13 @@ import shlex
 import re
 import subprocess
 import sys
+import tempfile
+import threading
+import time
 from pathlib import Path
+
+# 并行下载辅助模块：只用标准库，不会把第三方包带进自举流程（与 bootstrap 同源）。
+from . import bootstrap_download
 
 # 默认源（测速都失败时的兜底）；想强制指定就设置环境变量 WINDMOON_PIP_INDEX
 DEFAULT_INDEX = "https://mirrors.aliyun.com/pypi/simple/"
@@ -162,24 +168,148 @@ def _write_pip_log(log, text: str) -> None:
               flush=True)
 
 
+def _installed_count(line: str) -> int:
+    """从 pip 的 `Installing collected packages: a, b, c` 行里数出包总数。
+
+    拿不到（或者 pip 没打这行）就返回 0，调用方退化为「纯 spinner + 用时」。
+    """
+    if not line.startswith("Installing collected packages:"):
+        return 0
+    return len([n for n in line.split(":", 1)[1].split(",") if n.strip()])
+
+
+def _stream_is_tty(stream) -> bool:
+    try:
+        return bool(stream is not None and stream.isatty())
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+class _ActivityIndicator:
+    """安装阶段的轻量活动指示器（只写控制台，不碰 pip 日志）。
+
+    * TTY：用 \r 覆盖同一行，spinner 自转 + 已用秒数（+ 解析到的包总数）；
+    * 非 TTY（管道 / 重定向）：\r 不会覆盖，改为每隔几秒打一行状态，保证不刷屏。
+
+    pip 原始输出仍由调用方逐行写进日志；本类只负责「控制台一直有反馈」，
+    不伪造百分比。`\r` 覆盖与主线程打印 pip 行之间用锁协调，避免文字叠在一起。
+    """
+
+    FRAMES = ("|", "/", "-", "\\")
+    TICK = 0.15        # TTY 自转间隔（秒）
+    IDLE_PRINT = 3.0   # 非 TTY 状态行的最小间隔（秒）
+
+    def __init__(self, stream=None, label: str = "正在安装"):
+        self._stream = stream if stream is not None else sys.stdout
+        self._label = label
+        self._tty = _stream_is_tty(self._stream)
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = None
+        self._started = 0.0
+        self._total = 0
+        self._frame = 0
+        self._last_len = 0       # TTY 下上一行的可见宽度，用于擦除
+        self._last_print = 0.0   # 非 TTY 上次打印状态行的时间
+
+    def start(self) -> None:
+        if self._thread is not None:
+            return
+        self._started = time.monotonic()
+        self._last_print = self._started
+        self._thread = threading.Thread(
+            target=self._run, name="windmoon-install-indicator", daemon=True)
+        self._thread.start()
+
+    def set_total(self, count: int) -> None:
+        if count > 0:
+            with self._lock:
+                self._total = count
+
+    def print_line(self, text: str) -> None:
+        """主线程打印 pip 行：TTY 下先擦掉 spinner 行，避免文字叠在一起。"""
+        with self._lock:
+            self._clear()
+            try:
+                self._stream.write(text + "\n")
+                self._stream.flush()
+            except (OSError, ValueError):
+                pass  # 控制台关了也不能拖垮安装
+            # 长 pip 行比 spinner 行宽，记下它的宽度，下次红绘前才能擦干净残留。
+            self._last_len = len(text)
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=1.0)
+            self._thread = None
+        with self._lock:
+            self._clear()
+
+    def _render(self) -> str:
+        frame = self.FRAMES[self._frame % len(self.FRAMES)]
+        self._frame += 1
+        elapsed = time.monotonic() - self._started
+        if self._total:
+            return f"[自举]   {frame} {self._label} {self._total} 个包… 已用 {elapsed:.0f}s"
+        return f"[自举]   {frame} {self._label}… 已用 {elapsed:.0f}s"
+
+    def _clear(self) -> None:
+        if not self._tty or not self._last_len:
+            return
+        try:
+            self._stream.write("\r" + " " * self._last_len + "\r")
+            self._stream.flush()
+        except (OSError, ValueError):
+            pass
+        self._last_len = 0
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            with self._lock:
+                if self._stop.is_set():
+                    break
+                text = self._render()
+                now = time.monotonic()
+                try:
+                    if self._tty:
+                        self._clear()  # 擦掉 spinner 行或刚打过的长 pip 行的残留
+                        self._stream.write("\r" + text)
+                        self._stream.flush()
+                        self._last_len = len(text)
+                    elif now - self._last_print >= self.IDLE_PRINT:
+                        self._stream.write(text + "\n")
+                        self._stream.flush()
+                        self._last_print = now
+                except (OSError, ValueError):
+                    pass
+            self._stop.wait(self.TICK)
+
+
 def _run_pip_install(cmd: list[str], root: Path, log) -> tuple[int, list[str]]:
-    """正常进度照常显示，错误和 traceback 只写完整日志。"""
+    """正常进度照常显示，错误和 traceback 只写完整日志；安装期间显示活动指示。"""
     output = deque(maxlen=200)
     _write_pip_log(log, f"\n[{datetime.now().isoformat(timespec='seconds')}] {shlex.join(cmd)}\n")
+    indicator = _ActivityIndicator(sys.stdout)
     with subprocess.Popen(
         cmd, cwd=str(root), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, encoding="utf-8", errors="replace", bufsize=1,
     ) as proc:
         failed = False
         try:
+            indicator.start()
             for raw in proc.stdout:
                 _write_pip_log(log, raw)
                 line = raw.rstrip()
                 output.append(line)
+                count = _installed_count(line)
+                if count:
+                    indicator.set_total(count)
                 if line.lstrip().startswith(("ERROR:", "Traceback (most recent call last)")):
                     failed = True
-                if not failed and line:
-                    print(line, flush=True)
+                # pip 的原始行（Looking in links / Processing ... / Saved ...）只进
+                # 日志文件，不再逐行打到控制台——控制台只保留活动指示器那一行，
+                # 避免安装阶段刷屏。失败原因仍由调用方从 output/日志里取。
             return proc.wait(), list(output)
         except KeyboardInterrupt:
             proc.terminate()
@@ -189,6 +319,8 @@ def _run_pip_install(cmd: list[str], root: Path, log) -> tuple[int, list[str]]:
                 proc.kill()
                 proc.wait()
             raise SystemExit("[自举] 安装已取消，下次启动会继续检查缺少的依赖。")
+        finally:
+            indicator.stop()
 
 
 def _install_missing(venv_python: Path, requirements: Path, root: Path,
@@ -204,6 +336,13 @@ def _install_missing(venv_python: Path, requirements: Path, root: Path,
         print(f"[自举] 测速失败（{e}），直接用默认源", flush=True)
         ranked = [{"name": "默认源", "url": DEFAULT_INDEX}]
 
+    # 并行下载要用到顶层 requirement 行；沿用同一个解析函数，读不到就跳过并行，
+    # 交给下面原封不动的串行流程去报错（不让自举逻辑本身成为启动失败的原因）。
+    try:
+        req_lines = parse_requirements_lines(requirements.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError):
+        req_lines = []
+
     log_path = root / "logs" / "bootstrap-pip.log"
     log = None
     try:
@@ -212,10 +351,42 @@ def _install_missing(venv_python: Path, requirements: Path, root: Path,
     except OSError as e:
         print(f"[自举] 无法写入安装日志：{e}", flush=True)
 
+    # 并行路径只要失败过一次，本次运行后续镜像就不再尝试，直接用串行兜底。
+    parallel_enabled = len(req_lines) > 1
     try:
         for attempt, item in enumerate(ranked):
             index = item["url"]
             print(f"[自举] 正在从 {index} 安装…", flush=True)
+
+            # ---- 并行下载（含传递依赖）+ 一条串行安装 ----
+            # 任何环节失败都回退到下面的串行流程；SystemExit（Ctrl+C 取消）原样上抛。
+            if parallel_enabled:
+                print(f"[自举] 并行下载 {len(req_lines)} 个顶层依赖（含传递依赖）…",
+                      flush=True)
+                try:
+                    with tempfile.TemporaryDirectory(prefix="windmoon-pip-") as tmp:
+                        wheel_dirs = bootstrap_download.parallel_download(
+                            venv_python, index, req_lines, Path(tmp),
+                            log_write=lambda s: _write_pip_log(log, s),
+                            say=lambda s: print(s, flush=True),
+                        )
+                        cmd = bootstrap_download.build_install_cmd(
+                            venv_python, requirements, wheel_dirs)
+                        print(f"[自举]   并行下载完成（{len(wheel_dirs)}/{len(req_lines)}），开始安装…",
+                              flush=True)
+                        code, output = _run_pip_install(cmd, root, log)
+                    if code == 0:
+                        importlib.invalidate_caches()
+                        print("[自举] 依赖安装完成。", flush=True)
+                        return
+                    print("[自举] 并行下载后的安装未成功，回退到串行安装…", flush=True)
+                except SystemExit:
+                    raise
+                except Exception as e:
+                    print(f"[自举] 并行下载失败（{e}），回退到串行安装…", flush=True)
+                parallel_enabled = False
+
+            # ---- 原来的串行流程（兜底，同时参与镜像重试） ----
             cmd = [str(venv_python), "-X", "utf8", "-m", "pip", "install",
                    "-r", str(requirements), "-i", index,
                    "--disable-pip-version-check", "--no-cache-dir",

@@ -85,8 +85,6 @@ _CSS = """
 .mctpl-ops { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 
 /* ---------- 设置页 ---------- */
-.mctpl-crumb { display: flex; align-items: center; gap: 8px; font-size: 13px;
-  color: var(--muted); margin-bottom: 12px; flex-wrap: wrap; }
 .mctpl-frame { width: 100%; height: calc(100vh - 190px); min-height: 520px;
   border: 1px solid var(--border); border-radius: var(--r-sm); background: #fff;
   display: block; }
@@ -102,6 +100,40 @@ _JS = r'''
 ''' + JS_KIT + r'''
   var root = document.getElementById('mc-root');
   if (!root) return;
+
+  /* ---- 面包屑：把面板外壳那条 crumb 和设置页自己那条合成一条 ----
+     外壳的 .crumb 在 base.html 里，#crumb 由 windmoon.js 的 setActive() 写成当前
+     菜单名（本页是「图片模板」）。设置视图里把完整路径连同链接写进 .crumb，
+     离开本页时由 cleanup 还原——否则下一页会顶着这条设置页面包屑。 */
+  var shellCrumb = document.querySelector('.crumb');
+  var shellCrumbHTML = shellCrumb ? shellCrumb.innerHTML : '';
+
+  function restoreShellCrumb() {
+    if (shellCrumb) shellCrumb.innerHTML = shellCrumbHTML;
+  }
+
+  /* 「图片模板 / 图片模板列表 / 玩家信息模板」和当前页共用同一个 hash，光靠 href
+     改 hash 不会触发 hashchange，所以按本页已有的视图状态切换。玩家信息模板用
+     S.cur.id 走本页既有的 openDetail() 进详情，不是死链。 */
+  function onShellCrumbClick(e) {
+    var a = e.target.closest && e.target.closest('[data-wmcrumb]');
+    if (!a) return;
+    e.preventDefault();
+    restoreShellCrumb();
+    var what = a.getAttribute('data-wmcrumb');
+    if (what === 'list') {
+      S.view = 'list';
+      S.cur = null;
+      paint();
+    } else if (what === 'detail' && S.cur) {
+      openDetail(S.cur.id);
+    }
+  }
+  if (shellCrumb) shellCrumb.addEventListener('click', onShellCrumbClick);
+  WM.onPageCleanup(function () {
+    if (shellCrumb) shellCrumb.removeEventListener('click', onShellCrumbClick);
+    restoreShellCrumb();
+  });
 
   var API = {
     list:     '/api/mc/admin/templates',
@@ -531,16 +563,24 @@ _JS = r'''
        /template/api/<id>/options，读不到已保存的配置。 */
     var path = String(S.setPath || settingsPathOf(p) || '').replace(/^\//, '');
     var url = '/template/proxy/' + encodeURIComponent(p.id) + '/' + path;
-    body.innerHTML =
-      '<div class="mctpl-crumb">' +
-        '<span>图片模板列表</span>' +
-        '<span>/</span><span>' + K.esc(p.name) + '</span>' +
-        '<span>/</span><span>设置页面</span>' +
-        '<div class="grow"></div>' +
-        '<button class="btn btn--sm" data-act="back" type="button">' +
-          K.icon('arrow-left') + '返回</button>' +
-      '</div>' +
-      '<iframe class="mctpl-frame" src="' + K.esc(url) + '"></iframe>';
+
+    /* 合并成唯一一条面包屑，直接写进外壳的 .crumb（内容区不再另画一条）：
+       Windmoon Panel / 图片模板 / 图片模板列表 / 玩家信息模板 / 设置页面
+       - Windmoon Panel → #/dashboard（面板首页）
+       - 图片模板 / 图片模板列表 → #/mc_page_ext_template（本页即入口页=列表页）
+       - 玩家信息模板 → 本页 openDetail(p.id) 进该模板详情（无独立 hash 路由）
+       - 设置页面 → 当前页，普通文本 */
+    if (shellCrumb) {
+      shellCrumb.innerHTML =
+        '<a href="#/dashboard">Windmoon Panel</a><span>/</span>' +
+        '<a href="#/mc_page_ext_template" data-wmcrumb="list">图片模板</a><span>/</span>' +
+        '<a href="#/mc_page_ext_template" data-wmcrumb="list">图片模板列表</a><span>/</span>' +
+        '<a href="#/mc_page_ext_template" data-wmcrumb="detail" title="' +
+          K.esc(p.name) + '（模板 id：' + K.esc(p.id) + '）">' + K.esc(p.name) + '</a><span>/</span>' +
+        '<b>设置页面</b>';
+    }
+
+    body.innerHTML = '<iframe class="mctpl-frame" src="' + K.esc(url) + '"></iframe>';
   }
 
   /* ---------------- 上传 ---------------- */
@@ -556,9 +596,10 @@ _JS = r'''
 
     var body =
       '<div><label class="text-sm">模板包（zip）</label>' +
-      '<input class="input mt-1" id="mc-tpl-file" type="file" accept=".zip,application/zip">' +
+      '<input class="input mt-1" id="mc-tpl-file" type="file" accept=".zip,.ezimg,application/zip">' +
       '<p class="hint mt-1">就是模板包目录压成 zip：**压缩包根目录里**要有 ' +
-      '<code class="mono">manifest.json</code>（别多套一层文件夹）。</p></div>' +
+      '<code class="mono">manifest.json</code>（别多套一层文件夹）。' +
+      '也支持 EasyBot 的 .ezimg 模板包，上传后自动转换。</p></div>' +
       '<div class="row between items-center" style="margin-top:14px">' +
         '<div><div class="text-sm">覆盖安装</div>' +
         '<p class="hint">同名包已存在时直接替换（包里的配置会保留）</p></div>' +

@@ -10,28 +10,28 @@ playwright wheel，阿里云只有 0.6~0.8 MB/s，华为云 7~9 MB/s，能差十
 测速方式（贴近 pip 真实行为）：
   1. 取某个包的 simple 索引页，从里面拿一个真实 wheel 链接 —— 不能自己拼路径，
      各镜像的仓库布局都不一样（阿里云是 /pypi/packages/…，清华是 /packages/…）；
-  2. 对这个 wheel 发 Range 请求只读前面一小段，算 字节数 / 耗时。
+  2. 对这个 wheel 发 Range 请求只读前面 8MB，算 字节数 / 耗时。
 
-结果缓存到 data/pip_mirror.json（默认 12 小时），所以只有「真的要装包」时才付一次
-几秒的测速成本；装好了再启动就直接读缓存，不联网。
+竞速模式：所有源同时开测，谁先成功读完 8MB 就立刻用谁，不等其它慢节点；失败的
+源（超时 / 异常 / 测不出速度）不参与。每次调用都重新测，不读也不写缓存 —— 网络
+环境会变，缓存会选到「小样本快、大文件限速」的源。
 
 环境变量：
   WINDMOON_PIP_INDEX     指定唯一源，跳过测速（特殊网络环境 / 测试用）
   WINDMOON_PIP_PROBE=0   不测速，按内置顺序用（仍是国内源优先）
 """
 
-import json
 import os
+import queue
 import re
 import threading
 import time
 import urllib.parse
 import urllib.request
-from pathlib import Path
 
 USER_AGENT = "windmoon-panel-pip-mirror/1.0"
 
-# 参与测速的国内源（顺序只是并列时的先后，实际按测速结果排）
+# 参与测速的国内源（顺序只是并发启动的先后，实际由竞速结果决定谁胜出）
 MIRRORS = [
     ("华为云", "https://repo.huaweicloud.com/repository/pypi/simple/"),
     ("腾讯云", "https://mirrors.cloud.tencent.com/pypi/simple/"),
@@ -47,14 +47,12 @@ FALLBACK_MIRRORS = [
     ("PyPI 官方", "https://pypi.org/simple/"),
 ]
 
-# 拿有几十兆 wheel 的包来测，小文件测出来的是延迟不是带宽
+# 拿有几十兆 wheel 的包来测，小文件测出来的是延迟不是带宽；样本取 8MB，
+# 慢源（如阿里云对 playwright 限速 0.5MB/s）才会明显落后，快源半秒左右就完成。
 PROBE_PACKAGE = "playwright"
 PROBE_FALLBACK_PACKAGES = ("pillow", "pip")
-PROBE_BYTES = 1024 * 1024
-PROBE_TIMEOUT = 5
-
-CACHE_NAME = "pip_mirror.json"
-CACHE_TTL = 12 * 3600
+PROBE_BYTES = 8 * 1024 * 1024
+PROBE_TIMEOUT = 12
 
 
 def _normalize(url: str) -> str:
@@ -113,74 +111,46 @@ def probe_mirror(name: str, base: str, timeout: float = PROBE_TIMEOUT,
 
 def probe_all(mirrors=None, log=_noop, timeout: float = PROBE_TIMEOUT,
               sample: int = PROBE_BYTES) -> list:
-    """并发测所有源，按从快到慢排（测不出来的排最后）。"""
+    """竞速测速：所有源并发，第一个成功测完的源立刻胜出返回，不等其它慢源。
+
+    返回列表通常只有一个元素（胜出的源）；全部失败时返回空列表，由调用方兜底。
+    失败的源（超时 / 异常 / mbps 为 None）不会进入结果队列。拿到首胜后设置 stop，
+    其余线程是 daemon 且不再写入队列，不阻塞进程退出。
+    """
     mirrors = mirrors or MIRRORS
-    results = [None] * len(mirrors)
+    winner_q = queue.Queue()
+    stop = threading.Event()
 
-    def work(index, name, base):
-        results[index] = probe_mirror(name, base, timeout, sample)
+    def work(name, base):
+        result = probe_mirror(name, base, timeout, sample)
+        # 只有真正测出速度的源才算成功；首胜产生后其它线程不再往队列写。
+        if result.get("mbps") is not None and not stop.is_set():
+            winner_q.put(result)
 
-    threads = []
-    for i, (name, base) in enumerate(mirrors):
-        t = threading.Thread(target=work, args=(i, name, base), daemon=True)
-        t.start()
-        threads.append(t)
+    for name, base in mirrors:
+        threading.Thread(target=work, args=(name, base), daemon=True).start()
 
+    # 最坏等到超时上限；期间只要有一个源成功就立刻取走返回。失败源不会 put，
+    # 于是自然继续等下一个成功的源。
     deadline = time.monotonic() + timeout + 2
-    for t in threads:
-        t.join(max(0.05, deadline - time.monotonic()))
-
-    out = []
-    for i, (name, base) in enumerate(mirrors):
-        item = results[i] or {"name": name, "url": _normalize(base), "mbps": None,
-                              "error": "测速超时"}
-        out.append(item)
-    out.sort(key=lambda r: (r["mbps"] is None, -(r["mbps"] or 0)))
-    for item in out:
-        if item["mbps"] is None:
-            log(f"  {item['name']}：不可用（{item.get('error', '未知原因')}）")
-        else:
-            log(f"  {item['name']}：{item['mbps']} MB/s（{item['bytes'] // 1024} KB / "
-                f"{item['seconds']}s）")
-    return out
-
-
-def _cache_path(root) -> Path:
-    return Path(root) / "data" / CACHE_NAME
-
-
-def _load_cache(root) -> list:
     try:
-        data = json.loads(_cache_path(root).read_text(encoding="utf-8"))
-    except Exception:
+        winner = winner_q.get(timeout=max(0.05, deadline - time.monotonic()))
+    except queue.Empty:
         return []
-    if not isinstance(data, dict) or data.get("version") != 1:
-        return []
-    if time.time() - float(data.get("probed_at") or 0) > CACHE_TTL:
-        return []
-    results = data.get("results")
-    if not isinstance(results, list) or not results:
-        return []
-    return [r for r in results if isinstance(r, dict) and r.get("url")]
+    stop.set()
 
-
-def _save_cache(root, results: list) -> None:
-    path = _cache_path(root)
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"version": 1, "probed_at": int(time.time()), "results": results}
-        tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
-    except Exception:
-        pass
+    log(f"竞速选中 {winner['name']}：{winner['mbps']} MB/s"
+        f"（{winner['bytes'] // 1024} KB / {winner['seconds']}s）")
+    return [winner]
 
 
 def rank_indexes(root=None, log=None, force: bool = False,
                  timeout: float = PROBE_TIMEOUT, sample: int = PROBE_BYTES) -> list:
-    """返回按速度排好的源列表（最快在前）。列表每个元素含 name / url / mbps。
+    """返回源列表（每个元素含 name / url / mbps / bytes / seconds）。
 
-    末尾一定跟着 FALLBACK_MIRRORS（官方源），保证「国内全挂了」时还有源可用。
+    每次调用都实时竞速测速，不读也不写 data/pip_mirror.json。竞速模式通常只返回
+    一个源；末尾仍带 FALLBACK_MIRRORS（官方源），保证国内源全挂时调用方还有兜底。
+    root / force 仅为兼容既有调用方保留，现已不使用。
     """
     say = log or _noop
     env = (os.environ.get("WINDMOON_PIP_INDEX") or "").strip()
@@ -192,13 +162,6 @@ def rank_indexes(root=None, log=None, force: bool = False,
     if os.environ.get("WINDMOON_PIP_PROBE", "").strip().lower() in ("0", "false", "no", "off"):
         return [{"name": n, "url": _normalize(u), "mbps": None} for n, u in MIRRORS] + fallbacks
 
-    if root and not force:
-        cached = _load_cache(root)
-        if cached:
-            return cached + fallbacks
-
-    say(f"正在测速 {len(MIRRORS)} 个 PyPI 源…")
+    say(f"正在竞速测速 {len(MIRRORS)} 个 PyPI 源…")
     results = probe_all(log=say, timeout=timeout, sample=sample)
-    if root and any(r.get("mbps") for r in results):
-        _save_cache(root, results)
     return results + fallbacks

@@ -504,7 +504,12 @@ class PluginDepManager:
                     continue
                 output.append(line)
                 output = output[-200:]
-                if not quiet:
+                # pip 的原始行（Collecting / Downloading / Installing build
+                # dependencies / 12.6/12.6 MB ...）只收集到 output 供失败诊断，
+                # 不再逐行刷到面板日志——ensure_sync 已有「开始安装 / 安装完成 /
+                # 换下一个源」的汇总提示。仅错误行保留输出，方便定位失败原因。
+                if not quiet and line.lstrip().startswith(
+                        ("ERROR:", "Traceback (most recent call last)")):
                     self._say(plugin_dir_name, line)
                     if self.log:
                         self.log.info(f"[插件依赖] {plugin_dir_name}: {line}")
