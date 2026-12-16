@@ -101,38 +101,71 @@ _JS = r'''
   var root = document.getElementById('mc-root');
   if (!root) return;
 
-  /* ---- 面包屑：把面板外壳那条 crumb 和设置页自己那条合成一条 ----
+  /* ---- 面包屑：三个视图都渲染完整层级，首级 Windmoon Panel 为普通文本，
+     其余各级（含末级）都可点 ----
      外壳的 .crumb 在 base.html 里，#crumb 由 windmoon.js 的 setActive() 写成当前
-     菜单名（本页是「图片模板」）。设置视图里把完整路径连同链接写进 .crumb，
-     离开本页时由 cleanup 还原——否则下一页会顶着这条设置页面包屑。 */
+     菜单名。这里按 S.view 把整条路径写进 .crumb：
+       list     Windmoon Panel / 图片模板
+       detail   Windmoon Panel / 图片模板 / <模板名>
+       settings Windmoon Panel / 图片模板 / <模板名> / 配置
+     末级用 aria-current="page" 标记「当前页」，但仍是 <a> 不是死链 <b>：
+     点击时重新进入本视图。换页时由 cleanup 还原默认 HTML，setActive 才能写 #crumb。 */
   var shellCrumb = document.querySelector('.crumb');
   var shellCrumbHTML = shellCrumb ? shellCrumb.innerHTML : '';
 
-  function restoreShellCrumb() {
-    if (shellCrumb) shellCrumb.innerHTML = shellCrumbHTML;
+  function syncShellCrumb() {
+    if (!shellCrumb) return;
+    /* 详情/配置视图才有 S.cur（list/back/删除分支会把它清空）；列表视图只到
+       「图片模板」。模板名和 id 统一从 S.cur 读，详情那条把 id 写进 data-pid。 */
+    var p = (S.view === 'detail' || S.view === 'settings') ? S.cur : null;
+    var html = '<span>Windmoon Panel</span><span>/</span>' +
+      '<a href="#/mc_page_ext_template" data-wmaction="entry"' +
+        (S.view === 'list' ? ' aria-current="page"' : '') + '>图片模板</a>';
+    if (p) {
+      html += '<span>/</span>' +
+        '<a href="#/mc_page_ext_template" data-wmaction="detail" data-pid="' +
+          K.esc(p.id) + '"' + (S.view === 'detail' ? ' aria-current="page"' : '') + '>' +
+          K.esc(p.name) + '</a>';
+      if (S.view === 'settings') {
+        html += '<span>/</span><a href="#/mc_page_ext_template" data-wmaction="settings" data-pid="' +
+          K.esc(p.id) + '" aria-current="page">配置</a>';
+      }
+    }
+    shellCrumb.innerHTML = html;
   }
 
-  /* 「图片模板 / 图片模板列表 / 玩家信息模板」和当前页共用同一个 hash，光靠 href
-     改 hash 不会触发 hashchange，所以按本页已有的视图状态切换。玩家信息模板用
-     S.cur.id 走本页既有的 openDetail() 进详情，不是死链。 */
+  /* 点面包屑：先把 action / pid 读出来再动 DOM。后几项和当前页共用同一个 hash，
+     改 href 不会触发 hashchange，所以走本页既有的视图切换，不刷新整页。
+     首级 Windmoon Panel 是普通 <span>，没有 data-wmaction，不进这个委托。 */
   function onShellCrumbClick(e) {
-    var a = e.target.closest && e.target.closest('[data-wmcrumb]');
+    var a = e.target.closest && e.target.closest('[data-wmaction]');
     if (!a) return;
+    var action = a.getAttribute('data-wmaction');
+    var pid = a.getAttribute('data-pid');
     e.preventDefault();
-    restoreShellCrumb();
-    var what = a.getAttribute('data-wmcrumb');
-    if (what === 'list') {
+    if (action === 'entry') {
+      S.kw = '';                          // 入口 = 清掉筛选，全新进入列表
+      var input = document.getElementById('mc-tpl-search');
+      if (input) input.value = '';
       S.view = 'list';
       S.cur = null;
       paint();
-    } else if (what === 'detail' && S.cur) {
-      openDetail(S.cur.id);
+    } else if (action === 'detail') {
+      openDetail(pid || (S.cur && S.cur.id));
+    } else if (action === 'settings') {
+      var target = (S.cur && String(S.cur.id) === String(pid)) ? S.cur : find(pid);
+      if (!target) return;
+      var from = S.settingsFrom;          // 重进配置时保留来源，别把「返回详情」弄丢
+      openSettings(target.id, S.setPath);
+      S.settingsFrom = from;
     }
   }
   if (shellCrumb) shellCrumb.addEventListener('click', onShellCrumbClick);
   WM.onPageCleanup(function () {
-    if (shellCrumb) shellCrumb.removeEventListener('click', onShellCrumbClick);
-    restoreShellCrumb();
+    if (shellCrumb) {
+      shellCrumb.removeEventListener('click', onShellCrumbClick);
+      shellCrumb.innerHTML = shellCrumbHTML;
+    }
   });
 
   var API = {
@@ -260,6 +293,7 @@ _JS = r'''
       var broken = document.getElementById('mc-tpl-broken-card');
       if (broken) broken.hidden = true;
     }
+    syncShellCrumb();   // 面包屑跟随视图：任何切换都不会留下上一条
     if (S.view === 'detail') { paintDetail(); return; }
     if (S.view === 'settings') { paintSettings(); return; }
     paintList(body);
@@ -342,12 +376,16 @@ _JS = r'''
   /* ---------- 详情 ---------- */
 
   function openDetail(pid) {
-    var p = find(pid);
+    /* 面包屑那条已经把当前 id 写进 data-pid。S.items 万一还没加载完 / 被重载，
+       find() 会落空——原来这里直接 return，就是「点了详情没反应（看着像回列表）」
+       的根因之一；现在用 S.cur 兜底（id 必须对得上，绝不打开错的模板）。 */
+    var p = find(pid) || (S.cur && String(S.cur.id) === String(pid) ? S.cur : null);
     if (!p) return;
     S.cur = p;
     S.view = 'detail';
     S.dirty = false;
     location.hash = '#/mc_page_ext_template';
+    paint();   // 先同步切到详情视图，不用等关键词请求回来
     K.get(API.keywords, { id: pid }).then(function (res) {
       if (!res.ok) { WM.toast(res.message, 'danger'); return; }
       var d = res.data || {};
@@ -564,22 +602,7 @@ _JS = r'''
     var path = String(S.setPath || settingsPathOf(p) || '').replace(/^\//, '');
     var url = '/template/proxy/' + encodeURIComponent(p.id) + '/' + path;
 
-    /* 合并成唯一一条面包屑，直接写进外壳的 .crumb（内容区不再另画一条）：
-       Windmoon Panel / 图片模板 / 图片模板列表 / 玩家信息模板 / 设置页面
-       - Windmoon Panel → #/dashboard（面板首页）
-       - 图片模板 / 图片模板列表 → #/mc_page_ext_template（本页即入口页=列表页）
-       - 玩家信息模板 → 本页 openDetail(p.id) 进该模板详情（无独立 hash 路由）
-       - 设置页面 → 当前页，普通文本 */
-    if (shellCrumb) {
-      shellCrumb.innerHTML =
-        '<a href="#/dashboard">Windmoon Panel</a><span>/</span>' +
-        '<a href="#/mc_page_ext_template" data-wmcrumb="list">图片模板</a><span>/</span>' +
-        '<a href="#/mc_page_ext_template" data-wmcrumb="list">图片模板列表</a><span>/</span>' +
-        '<a href="#/mc_page_ext_template" data-wmcrumb="detail" title="' +
-          K.esc(p.name) + '（模板 id：' + K.esc(p.id) + '）">' + K.esc(p.name) + '</a><span>/</span>' +
-        '<b>设置页面</b>';
-    }
-
+    /* 面包屑统一由 paint() → syncShellCrumb() 按视图渲染，这里只负责 iframe。 */
     body.innerHTML = '<iframe class="mctpl-frame" src="' + K.esc(url) + '"></iframe>';
   }
 
