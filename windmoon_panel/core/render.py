@@ -62,13 +62,19 @@ from typing import Optional
 # 顺序即优先级：Chrome 的画质和兼容性最好，Edge 是 Chromium 内核同样可用。
 # 允许用户在系统设置里手动指定路径，指定了就用指定的（放在最前）。
 
-_WINDOWS_CANDIDATES = [
+_WINDOWS_CHROME_CANDIDATES = [
     r"%ProgramFiles%\Google\Chrome\Application\chrome.exe",
     r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe",
     r"%LocalAppData%\Google\Chrome\Application\chrome.exe",
+]
+
+_WINDOWS_EDGE_CANDIDATES = [
     r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe",
     r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
+    r"%LocalAppData%\Microsoft\Edge\Application\msedge.exe",
 ]
+
+_WINDOWS_CANDIDATES = _WINDOWS_CHROME_CANDIDATES + _WINDOWS_EDGE_CANDIDATES
 
 _LINUX_CANDIDATES = [
     "/usr/bin/google-chrome",
@@ -88,15 +94,128 @@ _MAC_CANDIDATES = [
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
 ]
 
+# PATH 兜底的常见可执行文件名（有些发行版装在非标准位置）
+_PATH_BROWSER_NAMES = (
+    "google-chrome", "google-chrome-stable", "chromium",
+    "chromium-browser", "chrome", "msedge",
+)
+
+
+def _windows_registry_paths(exe: str) -> list:
+    """Windows 注册表 App Paths 里某个浏览器可执行文件的登记路径。
+
+    有些机器把 Chrome / Edge 装在非默认目录，静态候选扫不到，但安装器通常
+    会在 App Paths 里留下登记。winreg 只在 Windows 上存在，读注册表也可能
+    因权限或键缺失失败 —— 全部吞掉，不影响其它探测。
+    """
+    if not sys.platform.startswith("win"):
+        return []
+    try:
+        import winreg
+    except Exception:
+        return []
+    out = []
+    base = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths"
+    try:
+        hives = (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER)
+    except Exception:
+        return []
+    for hive in hives:
+        try:
+            with winreg.OpenKey(hive, base + "\\" + exe) as key:
+                value, _kind = winreg.QueryValueEx(key, "")
+        except Exception:
+            continue
+        if not value:
+            continue
+        try:
+            path = os.path.expandvars(str(value).strip().strip('"'))
+            exists = bool(path) and os.path.isfile(path)
+        except Exception:
+            continue
+        if exists and path not in out:
+            out.append(path)
+    return out
+
+
+def _windows_registry_candidates() -> list:
+    return (_windows_registry_paths("chrome.exe")
+            + _windows_registry_paths("msedge.exe"))
+
+
+def _system_candidate_paths() -> list:
+    if sys.platform.startswith("win"):
+        raw = (list(_WINDOWS_CHROME_CANDIDATES)
+               + _windows_registry_paths("chrome.exe")
+               + list(_WINDOWS_EDGE_CANDIDATES)
+               + _windows_registry_paths("msedge.exe"))
+    elif sys.platform == "darwin":
+        raw = list(_MAC_CANDIDATES)
+    else:
+        raw = list(_LINUX_CANDIDATES)
+    out = []
+    for p in raw:
+        try:
+            expanded = os.path.expandvars(p)
+        except Exception:
+            continue
+        if expanded:
+            out.append(expanded)
+    return out
+
+
+def _which_candidate_paths() -> list:
+    out = []
+    for name in _PATH_BROWSER_NAMES:
+        try:
+            found = shutil.which(name)
+        except Exception:
+            found = None
+        if found:
+            out.append(found)
+    return out
+
 
 def _candidates() -> list:
-    if sys.platform.startswith("win"):
-        raw = _WINDOWS_CANDIDATES
-    elif sys.platform == "darwin":
-        raw = _MAC_CANDIDATES
-    else:
-        raw = _LINUX_CANDIDATES
-    return [os.path.expandvars(p) for p in raw]
+    """系统标准安装位置（含 Windows 注册表 App Paths）的候选路径。"""
+    return _system_candidate_paths()
+
+
+def _browser_kind(path: str) -> str:
+    """从路径猜浏览器类型：chrome / msedge / chromium / 空串。"""
+    if not path:
+        return ""
+    low = path.replace("\\", "/").lower()
+    base = os.path.basename(low)
+    if (base.startswith("msedge") or "microsoft edge" in low
+            or "/microsoft/edge/" in low):
+        return "msedge"
+    if "chromium" in base or "/chromium/" in low or "/chromium-" in low:
+        return "chromium"
+    if "chrome" in base or "google-chrome" in base or "chrome for testing" in low:
+        return "chrome"
+    return ""
+
+
+def _suggest_channel(kind: str, source: str) -> str:
+    """系统 Chrome / Edge 优先尝试对应的 Playwright channel；其余直接走路径。"""
+    if source != "system":
+        return ""
+    if kind == "chrome":
+        return "chrome"
+    if kind == "msedge":
+        return "msedge"
+    return ""
+
+
+def _make_candidate(path: str, source: str) -> dict:
+    kind = _browser_kind(path)
+    return {
+        "path": path,
+        "kind": kind,
+        "source": source,
+        "channel": _suggest_channel(kind, source),
+    }
 
 
 # ---- 面板自己下载的浏览器核心 -----------------------------------------------
@@ -216,13 +335,64 @@ def _under_panel_dir(path: str) -> bool:
     return os.path.abspath(path).startswith(os.path.abspath(root) + os.sep)
 
 
+def browser_candidates() -> list:
+    """按优先级返回**本机实际存在**的浏览器候选。
+
+    每项是 dict：path、kind（chrome/msedge/chromium/空串）、source
+    （system / panel）、channel（建议优先尝试的 Playwright channel，
+    空串表示直接走 executable_path）。
+
+    顺序：系统标准路径（含 Windows 注册表 App Paths）→ 面板下载内核 → PATH
+    里的常见名字。`find_browser()` 返回第一个；渲染时按同样顺序逐个尝试启动。
+    """
+    out = []
+    seen = set()
+
+    def add(path: str, source: str) -> None:
+        if not path:
+            return
+        try:
+            if not os.path.isfile(path):
+                return
+            key = os.path.normcase(os.path.abspath(path))
+        except OSError:
+            return
+        if key in seen:
+            return
+        seen.add(key)
+        out.append(_make_candidate(path, source))
+
+    for path in _system_candidate_paths():
+        add(path, "system")
+    panel = find_panel_browser()
+    if panel:
+        add(panel, "panel")
+    for path in _which_candidate_paths():
+        add(path, "system")
+    return out
+
+
+def find_system_browser() -> Optional[str]:
+    """只探测**设备本身**已安装的浏览器（标准路径 / Windows 注册表 / PATH）。
+
+    不包含 data/browsers/ 下面板自己下载的内核。找不到返回 None。
+    """
+    for path in _system_candidate_paths():
+        if os.path.isfile(path):
+            return path
+    for path in _which_candidate_paths():
+        if os.path.isfile(path):
+            return path
+    return None
+
+
 def find_browser() -> Optional[str]:
     """找可用的浏览器可执行文件。返回绝对路径，找不到返回 None。
 
     浏览器由面板自己下载（系统设置 →「下载浏览器核心」），所以顺序是：
-    系统已装的候选路径 → 面板下载的内核 → PATH 里的常见名字。
+    系统已装的候选路径（含注册表）→ 面板下载的内核 → PATH 里的常见名字。
     """
-    for path in _candidates():
+    for path in _system_candidate_paths():
         if os.path.isfile(path):
             return path
     # 系统里没有，就轮到面板自己下载的那个内核（设置页「下载浏览器核心」装的）
@@ -230,11 +400,9 @@ def find_browser() -> Optional[str]:
     if downloaded:
         return downloaded
     # 最后再试 PATH 里的名字（有些发行版装在非标准位置）
-    for name in ("google-chrome", "google-chrome-stable", "chromium",
-                 "chromium-browser", "chrome", "msedge"):
-        found = shutil.which(name)
-        if found:
-            return found
+    for path in _which_candidate_paths():
+        if os.path.isfile(path):
+            return path
     return None
 
 
@@ -307,7 +475,10 @@ class RenderService:
     def status(self) -> dict:
         """给系统设置页看的当前状态。"""
         cfg = self.settings()
-        browser = find_browser()
+        candidates = browser_candidates()
+        browser = candidates[0]["path"] if candidates else ""
+        browser_kind = candidates[0]["kind"] if candidates else ""
+        system_browser = find_system_browser() or ""
         panel_browser = find_panel_browser() or ""
         if browser and panel_browser and os.path.abspath(browser) == os.path.abspath(panel_browser):
             source = "panel"
@@ -315,7 +486,7 @@ class RenderService:
             source = "system"
         else:
             source = ""
-        engine = self._pick_engine()
+        engine = self._pick_engine(browser)
         # 先把信号量跟当前配置对齐再报并发数。只在 render() 里对齐的话，
         # 用户在系统设置里把并发从 2 改成 8 之后，页面上的「并发」还显示 2，
         # 直到下一次渲染才变 —— 看起来像是设置没保存成功。
@@ -325,6 +496,10 @@ class RenderService:
             "browser": browser or "",
             "browser_found": bool(browser),
             "browser_source": source,
+            "browser_kind": browser_kind or "",
+            # 本机（系统）检测到的浏览器路径 —— 和实际使用的 browser 分开报，
+            # 这样即使用了面板内核，页面也能告诉用户「本机其实有浏览器」
+            "system_browser": system_browser,
             # 面板自己下载的那个（不管这次实际用的是不是它）—— 页面要能显示
             # 「已经下过一个内核了」，用户才知道「重新探测」为什么没换浏览器
             "panel_browser": panel_browser,
@@ -388,7 +563,8 @@ class RenderService:
         # settings() 和两遍 find_browser()（后者是实打实的文件系统探测）。
         # 改动设置不用重启的语义没变 —— 每次渲染仍然现读，只是同一次渲染内复用。
         cfg = self.settings()
-        browser_path = find_browser()
+        candidates = browser_candidates()
+        browser_path = candidates[0]["path"] if candidates else ""
         engine = self._pick_engine(browser_path)
         if not engine:
             # 这条也在 `_set_error` 之外（下面那个 try 还没进），所以得单独记一笔：
@@ -397,14 +573,16 @@ class RenderService:
             # 分开说清是「缺包」还是「缺浏览器」：这两种要装的东西完全不一样，
             # 含糊成一句「都没装或者没找到浏览器」等于让人自己猜。
             if not _has_module("playwright"):
-                message = ("没有可用的渲染引擎：playwright 没装。"
+                message = ("没有可用的渲染引擎：缺少 playwright 包。"
                            "去「系统设置 → 图片渲染」点「下载浏览器核心」"
                            "（面板会连包带浏览器一起装好），"
-                           "或者在面板用的那个 Python 里执行 pip install playwright。")
+                           "或者在面板用的那个 Python 里执行 pip install playwright。"
+                           "playwright 是 requirements.txt 依赖，正常自举应已装好，"
+                           "缺失时需要手动安装。")
             else:
-                message = ("渲染引擎装了，但没找到本机的 Chrome / Edge。"
-                           "去「系统设置 → 图片渲染」点「下载浏览器核心」，"
-                           "或者在那里手动填浏览器路径。")
+                message = ("未检测到本机浏览器（Chrome / Edge）。"
+                           "去「系统设置 → 图片渲染」点「下载浏览器核心」下载内核，"
+                           "或直接使用本机已安装的 Chrome / Edge（装好后重新打开面板即可识别）。")
             self._set_error(f"RenderUnavailable: {message}")
             with self._lock:
                 self._stats["fail"] += 1
@@ -422,7 +600,7 @@ class RenderService:
                                               selector, timeout, cfg,
                                               inject, wait_ms, full_page,
                                               omit_background, browser_path,
-                                              fit_viewport)
+                                              fit_viewport, candidates=candidates)
             except Exception as exc:
                 self._set_error(f"{type(exc).__name__}: {exc}")
                 with self._lock:
@@ -437,30 +615,58 @@ class RenderService:
 
     def _render_playwright(self, html, url, width, height, scale, selector,
                            timeout, cfg, inject, wait_ms, full_page,
-                           omit_background, browser_path, fit_viewport=False):
-        if not browser_path:
-            raise RenderUnavailable("找不到浏览器（Chrome / Edge / Chromium）")
+                           omit_background, browser_path, fit_viewport=False,
+                           candidates=None):
+        if not candidates:
+            if not browser_path:
+                raise RenderUnavailable("找不到浏览器（Chrome / Edge / Chromium）")
+            # 直接调用（绕过 render）时只有路径，按面板内核/系统浏览器构造一个候选
+            source = "panel" if _under_panel_dir(browser_path) else "system"
+            candidates = [_make_candidate(browser_path, source)]
 
         viewport = {"width": int(width) if width else 900,
                     "height": int(height) if height else 600}
+        headless = bool(cfg.get("headless", True))
         with _playwright_with_tmp() as pw:
-            launch_kwargs = {"headless": bool(cfg.get("headless", True))}
-            if _under_panel_dir(browser_path):
-                # 面板自己下载的内核 —— 直接指可执行文件，不能走 channel：
-                # channel 只认系统装的 Chrome，服务器上通常没有，试一次就是
-                # 白等一个失败的进程。
-                launch_kwargs["executable_path"] = browser_path
-            else:
-                # 走 channel 复用系统 Chrome，比 executable_path 更省心
-                # （playwright 会自己加对参数）。装了 Edge 的机器上
-                # channel="chrome" 找不到时再退回 executable_path。
-                launch_kwargs["channel"] = "chrome"
-            try:
-                browser = pw.chromium.launch(**launch_kwargs)
-            except Exception:
-                launch_kwargs.pop("channel", None)
-                launch_kwargs["executable_path"] = browser_path
-                browser = pw.chromium.launch(**launch_kwargs)
+            browser = None
+            failures = []
+            for cand in candidates:
+                path = str(cand.get("path") or "")
+                if not path:
+                    continue
+                kind = cand.get("kind") or _browser_kind(path)
+                source = cand.get("source") or (
+                    "panel" if _under_panel_dir(path) else "system")
+                channel = cand.get("channel") or ""
+                if not channel and source == "system":
+                    channel = _suggest_channel(kind, source)
+
+                notes = []
+                # 系统 Chrome / Edge 优先用对应的 channel（playwright 会自己加
+                # 对参数）；channel 失败再退回 executable_path 试同一个候选。
+                # 面板下载的内核和未知浏览器直接走 executable_path。
+                if channel and source == "system":
+                    try:
+                        browser = pw.chromium.launch(
+                            headless=headless, channel=channel)
+                    except Exception as exc:
+                        notes.append(f"channel={channel} 启动失败：{_short_error(exc)}")
+                        browser = None
+                    if browser is not None:
+                        break
+                try:
+                    browser = pw.chromium.launch(
+                        headless=headless, executable_path=path)
+                except Exception as exc:
+                    notes.append(f"executable_path 启动失败：{_short_error(exc)}")
+                    browser = None
+                if browser is not None:
+                    break
+                failures.append(f"{path}（{kind or '未知'}）: " + "；".join(notes))
+
+            if browser is None:
+                summary = "；".join(failures) if failures else "没有可用的浏览器候选"
+                raise RenderUnavailable(f"所有浏览器候选都启动失败：{summary}")
             try:
                 page = browser.new_page(viewport=viewport,
                                         device_scale_factor=max(1, int(scale)))
@@ -583,6 +789,14 @@ def _has_module(name: str) -> bool:
         return importlib.util.find_spec(name) is not None
     except (ImportError, ValueError):
         return False
+
+
+def _short_error(exc: Exception, limit: int = 240) -> str:
+    """把浏览器启动异常压成一行摘要，避免错误提示被完整堆栈淹没。"""
+    text = " ".join(str(exc).split())
+    if len(text) > limit:
+        text = text[:limit] + "…"
+    return f"{type(exc).__name__}: {text}"
 
 
 _PROBE_HTML = """<!DOCTYPE html>

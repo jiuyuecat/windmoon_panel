@@ -44,6 +44,7 @@ ES module、还会回头请求 `/template/api/...`。用 `set_content` 塞一段
 挑对应的那一条。
 """
 
+import io
 import json
 import os
 import posixpath
@@ -52,7 +53,7 @@ import shutil
 import time
 import uuid
 import zipfile
-from typing import Optional
+from typing import Optional, Tuple
 
 from . import ctx, db, settings
 
@@ -386,6 +387,55 @@ def install_zip(data: bytes, *, overwrite: bool = False) -> dict:
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+def export_zip(pid: str) -> Optional[Tuple[bytes, str]]:
+    """把一个模板包打成 zip，供浏览器下载。返回 `(zip字节, 文件名)`。
+
+    打出来的包跟 `install_zip` 吃的布局一致：根目录直接是 manifest.json + 资源，
+    所以导出的 zip 能原样再导回来。只含模板包自身的文件 —— 关键词、模板设置这些
+    存在 kvs 里的运行时配置不属于包，不会混进去。包不存在/目录里没有 manifest.json
+    时返回 None。
+    """
+    root = package_dir(pid)          # 已做 pid 校验与路径穿越防护
+    if not root or not os.path.isdir(root):
+        return None
+    raw = read_manifest(os.path.join(root, "manifest.json"))
+    if raw is None:
+        return None
+
+    root_abs = os.path.abspath(root)
+    buf = io.BytesIO()
+    count, total = 0, 0
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for base, dirs, files in os.walk(root):
+            # 符号链接目录不跟进去，避免顺着链接把包外的文件打进来
+            dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(base, d))]
+            for name in files:
+                path = os.path.join(base, name)
+                if os.path.islink(path):
+                    continue
+                path_abs = os.path.abspath(path)
+                # 二次防逃逸：归一化后必须仍在包目录内
+                if os.path.commonpath([root_abs, path_abs]) != root_abs:
+                    continue
+                try:
+                    total += os.path.getsize(path)
+                except OSError:
+                    continue
+                count += 1
+                # 复用安装侧的体量上限，别导一个 install_zip 自己都拒收的包出来
+                if count > _MAX_FILES or total > _MAX_TOTAL:
+                    return None
+                arcname = os.path.relpath(path_abs, root_abs).replace(os.sep, "/")
+                # zf.write 直接读原始字节：manifest.json 原样保留，不重新序列化
+                zf.write(path, arcname)
+
+    name = str(raw.get("name") or pid)
+    version = str(raw.get("version") or "")
+    stem = name + ("-" + version if version else "")
+    stem = _BAD_NAME.sub("_", stem).strip(" .") or str(pid)
+    return buf.getvalue(), stem + ".zip"
 
 
 def delete_package(pid: str) -> dict:

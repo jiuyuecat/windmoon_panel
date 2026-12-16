@@ -153,6 +153,7 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
         </label>
       </div>
     </div>
+    <p class="hint" id="sys-render-browser-info" style="margin-top:12px">正在检测浏览器…</p>
 
     <div style="border-top:1px dashed var(--border);margin-top:14px;padding-top:14px">
       <div class="row wrap gap-3 items-center">
@@ -167,6 +168,7 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
         <button class="btn btn--sm btn--danger-ghost" id="sys-render-install-cancel"
                 type="button" style="display:none">取消</button>
       </div>
+      <p class="hint" id="sys-render-install-note" style="margin-top:8px;display:none"></p>
       <div id="sys-render-install-box" style="display:none;margin-top:10px">
         <div class="row gap-3 items-center" style="margin-bottom:6px">
           <span class="hint grow" id="sys-render-install-msg"></span>
@@ -428,9 +430,60 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
   function paintRender(status) {
     status = status || {};
     var badge = $('sys-render-badge');
+    if (!badge) return;
+    var info = $('sys-render-browser-info');
+    var note = $('sys-render-install-note');
     var ok = !!status.engine_effective && !!status.browser_found;
-    badge.className = ok ? 'badge badge--ok' : 'badge badge--danger';
-    badge.textContent = ok ? ('可用 · ' + status.engine_effective) : '不可用';
+    var source = status.browser_source || '';
+    var browser = status.browser || '';
+    var systemBrowser = status.system_browser || '';
+    var panelBrowser = status.panel_browser || '';
+    var kind = status.browser_kind ? '（' + status.browser_kind + '）' : '';
+    var hasSystem = !!systemBrowser || source === 'system';
+
+    if (ok) {
+      var fromPanel = source === 'panel';
+      badge.className = 'badge badge--ok';
+      badge.textContent = '可用 · ' + (fromPanel ? '面板下载内核' : '本机浏览器');
+      if (info) {
+        var line = fromPanel
+          ? '正在使用面板下载内核：' + (browser || panelBrowser || '未知路径') + kind
+          : '已检测到本机浏览器，直接使用：' + (browser || systemBrowser) + kind;
+        if (fromPanel && systemBrowser && systemBrowser !== browser) {
+          line += '；本机也检测到浏览器：' + systemBrowser;
+        }
+        info.textContent = line;
+      }
+      if (note) {
+        note.style.display = '';
+        note.textContent = hasSystem
+          ? '已检测到本机浏览器，无需下载（仍可下载备用内核）。'
+          : '当前使用的是面板下载内核；本机未检测到 Chrome / Edge。';
+      }
+    } else if (!status.playwright) {
+      badge.className = 'badge badge--danger';
+      badge.textContent = '不可用 · 缺少 playwright';
+      if (info) {
+        info.textContent = '缺少 playwright 包：正常启动面板时应已自动安装；' +
+          '可点「下载浏览器核心」重试，或在面板用的 Python 里执行 pip install playwright。' +
+          (systemBrowser ? ' 已检测到本机浏览器：' + systemBrowser : '');
+      }
+      if (note) {
+        note.style.display = '';
+        note.textContent = '缺少 playwright 包，需要先安装后才能渲染。';
+      }
+    } else {
+      badge.className = 'badge badge--danger';
+      badge.textContent = '不可用 · 未检测到本机浏览器';
+      if (info) {
+        info.textContent = '未检测到本机浏览器（Chrome / Edge），请下载浏览器核心，' +
+          '或安装 Chrome / Edge 后重试。';
+      }
+      if (note) {
+        note.style.display = '';
+        note.textContent = '未检测到本机浏览器，请下载浏览器核心（约 100+ MB）。';
+      }
+    }
   }
 
   function fillRender(panel, status) {
@@ -501,7 +554,9 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
     // 404、连不上、没权限……处理办法完全不同）
     if (st.state === 'failed' && st.error) text = (text || '下载失败') + '：' + st.error;
     $('sys-render-install-msg').textContent = (step ? '[' + step + '] ' : '') + text;
-    if (st.total) {
+    if (st.skipped) {
+      $('sys-render-install-pct').textContent = st.state === 'done' ? '已完成' : '';
+    } else if (st.total) {
       $('sys-render-install-pct').textContent =
         WM.fmtBytes(st.received) + ' / ' + WM.fmtBytes(st.total) +
         (st.percent != null ? '（' + st.percent + '%）' : '');
@@ -536,7 +591,11 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
       if (st.state === 'running') return;
       stopInstallPoll();
       if (st.state === 'done') {
-        WM.toast('浏览器核心已装好，点「自检」试试出图');
+        if (st.skipped) {
+          WM.toast('已检测到本机浏览器，直接使用，无需下载内核');
+        } else {
+          WM.toast('浏览器核心已装好，点「自检」试试出图');
+        }
         refreshBrowsers();            // 把「浏览器」那行刷成刚装好的内核
       } else if (st.state === 'failed') {
         WM.toast('下载失败：' + (st.error || st.message || ''), 'danger');

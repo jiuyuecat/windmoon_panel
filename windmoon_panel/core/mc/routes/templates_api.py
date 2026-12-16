@@ -7,6 +7,7 @@
     GET    /api/mc/admin/templates                包列表 + 关键词摘要 + 渲染器状态
     POST   /api/mc/admin/templates/install        zip / .ezimg 上传安装（base64 传，见下）
     POST   /api/mc/admin/templates/delete         删包（连关键词与设置一起清）
+    GET    /api/mc/admin/templates/export         把一个包打成 zip 下载
     GET    /api/mc/admin/templates/keywords       某包的关键词配置
     POST   /api/mc/admin/templates/keywords/save  存关键词
     POST   /api/mc/admin/templates/preview        试渲染一张图 → 返回 base64 预览
@@ -19,8 +20,9 @@ base64 塞进 JSON 请求体是这里最省事、最不容易在部署环境上�
 
 import base64
 import binascii
+from io import BytesIO
 
-from flask import request
+from flask import request, send_file
 
 from .. import ctx, templates
 from ..ezimg import is_ezimg, ezimg_to_zip
@@ -111,6 +113,24 @@ def templates_delete():
     if not result.get("ok"):
         return fail(result.get("message") or "删除失败")
     return ok(message=result["message"])
+
+
+def templates_export():
+    """把一个模板包打成 zip 下载。必须走 GET —— 只有 GET 才能用 `<a>`/导航
+    触发浏览器下载；响应走 send_file，错误仍按本文件约定返回 JSON。"""
+    pid = str(request.args.get("id") or "").strip()
+    result = templates.export_zip(pid)
+    if not result:
+        return fail("模板包不存在或无法导出", 404)
+    data, filename = result
+    resp = send_file(
+        BytesIO(data),
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name=filename,
+    )
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 def keywords_get():
@@ -204,6 +224,7 @@ ROUTES = [
     (templates_get, "/api/mc/admin/templates", ["GET"]),
     (templates_install, "/api/mc/admin/templates/install", ["POST"]),
     (templates_delete, "/api/mc/admin/templates/delete", ["POST"]),
+    (templates_export, "/api/mc/admin/templates/export", ["GET"]),
     (keywords_get, "/api/mc/admin/templates/keywords", ["GET"]),
     (keywords_save, "/api/mc/admin/templates/keywords/save", ["POST"]),
     (templates_preview, "/api/mc/admin/templates/preview", ["POST"]),

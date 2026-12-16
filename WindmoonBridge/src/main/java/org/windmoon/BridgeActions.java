@@ -129,7 +129,7 @@ final class BridgeActions implements BridgeClient.ActionHandler {
             if (!messages.isEmpty()) {
                 result.complete(ok(note + String.join("\n", messages)));
             } else if (handled) {
-                result.complete(ok(note + "命令已执行（这条命令没有回显）"));
+                result.complete(ok(note + "命令已执行"));
             } else {
                 result.complete(fail("UNKNOWN_COMMAND", note + "服务器里没有这条命令：" + command));
             }

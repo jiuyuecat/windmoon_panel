@@ -12,7 +12,13 @@
         已执行的迁移记录，结构 {"applied": ["1.0.1", "1.1.0"]}，原子写入。
 
 安全边界：
-    · 压缩包必须只有一个顶层目录，且顶层目录下必须有 config.json；
+    · 支持两种包布局（校验后统一规范化成「相对插件根目录」的成员）：
+        - 带外壳：mcsm/config.json、mcsm/main.py、mcsm/web/page.py
+          安装目录名取唯一顶层目录 mcsm；
+        - 根目录直装：config.json、main.py、web/page.py
+          安装目录名取 config.json 里的 main.name；
+    · 有且只有一个 config.json；根目录 config.json 与 xxx/config.json
+      同时出现，或多个子目录各带 config.json，一律拒绝；
     · 拒绝绝对路径、..、盘符、反斜杠穿越、符号链接；
     · 上传前把旧插件目录整个移到回收站，迁移失败时原样移回。
 """
@@ -126,11 +132,19 @@ def _is_symlink(info: zipfile.ZipInfo) -> bool:
     return mode == _SYMLINK_MODE
 
 
-def _validated_entries(zf: zipfile.ZipFile) -> List[Tuple[zipfile.ZipInfo, str, Tuple[str, ...]]]:
-    """遍历所有成员并校验，返回 (info, 规范化相对路径, 路径分段)。"""
-    entries: List[Tuple[zipfile.ZipInfo, str, Tuple[str, ...]]] = []
-    tops = set()
+# 一条「已校验成员」：(ZipInfo, 相对插件根目录的规范化路径, 路径分段)。
+# 无论原包是带外壳还是根目录直装，进入后续流程的 entries 都是这个形态，
+# 且 rel / parts 都已经去掉外壳前缀（如果存在）。
+Entry = Tuple[zipfile.ZipInfo, str, Tuple[str, ...]]
 
+
+def _validated_entries(zf: zipfile.ZipFile) -> List[Entry]:
+    """遍历所有成员并做安全校验，返回 (info, 规范化路径, 路径分段)。
+
+    这里只管「路径本身是否安全」，不判断包布局 —— 带外壳与根目录直装
+    都先经过这一层。布局识别交给后面的 _normalize_layout。
+    """
+    entries: List[Entry] = []
     for info in zf.infolist():
         raw_name = info.filename
         rel = _normalize_member(raw_name)
@@ -140,33 +154,81 @@ def _validated_entries(zf: zipfile.ZipFile) -> List[Tuple[zipfile.ZipInfo, str, 
             raise PluginPackageError(f"压缩包包含符号链接，已拒绝: {raw_name}")
 
         parts = _check_member_path(raw_name, rel)
-        normalized = "/".join(parts)
-        tops.add(parts[0])
-        entries.append((info, normalized, parts))
+        entries.append((info, "/".join(parts), parts))
 
     if not entries:
         raise PluginPackageError("压缩包是空的")
-
-    if len(tops) != 1:
-        preview = "、".join(sorted(tops)[:5])
-        raise PluginPackageError(
-            f"压缩包必须只包含一个插件目录（当前顶层项：{preview}）")
-
-    top = next(iter(tops))
-    if top in ("", ".", ".."):
-        raise PluginPackageError(f"压缩包顶层目录名不合法: {top}")
-
-    # 顶层必须是一个目录：所有内容都在 top/ 下面。
-    has_nested = any(len(parts) > 1 or info.is_dir() for info, _rel, parts in entries)
-    if not has_nested:
-        raise PluginPackageError("压缩包顶层必须是一个目录，不能是单个文件")
-
     return entries
 
 
-def _safe_extract(zf: zipfile.ZipFile,
-                  entries: Sequence[Tuple[zipfile.ZipInfo, str, Tuple[str, ...]]],
-                  dest: Path) -> None:
+def _config_candidates(entries: Sequence[Entry]) -> Tuple[Optional[zipfile.ZipInfo],
+                                                            Dict[str, zipfile.ZipInfo]]:
+    """找出可作为插件入口的 config.json。
+
+    只认两层：根目录的 config.json（根目录直装）和 <顶层目录>/config.json
+    （带外壳）。更深层的同名文件（如 web/config.json）视为插件自身内容，不算入口。
+    """
+    root_cfg: Optional[zipfile.ZipInfo] = None
+    nested: Dict[str, zipfile.ZipInfo] = {}
+    for info, _rel, parts in entries:
+        if info.is_dir():
+            continue
+        if len(parts) == 1 and parts[0] == "config.json":
+            root_cfg = info
+        elif len(parts) == 2 and parts[1] == "config.json":
+            nested[parts[0]] = info
+    return root_cfg, nested
+
+
+def _normalize_layout(entries: Sequence[Entry]) -> Tuple[List[Entry], Optional[str], zipfile.ZipInfo]:
+    """识别包布局，返回 (规范化 entries, 外壳 top, config.json 的 ZipInfo)。
+
+    规范化 entries 的 rel / parts 都相对插件根目录：带外壳时去掉 <top>/ 前缀，
+    根目录直装时保持原样。外壳 top 只有带外壳布局才有；根目录直装时为 None，
+    由 _analyze_zip 从 config.json 的 main.name 取。
+
+    两处「看起来像插件入口」的 config.json 同时存在时拒绝，避免把多个插件
+    塞进一个包，或者把两种结构混在一起。
+    """
+    root_cfg, nested = _config_candidates(entries)
+
+    if root_cfg is not None and nested:
+        preview = "、".join(sorted(nested))
+        raise PluginPackageError(
+            "检测到两种结构混杂：压缩包根目录和子目录（" + preview +
+            "）下都发现了 config.json，请使用「带插件目录」或「根目录直装」其中一种结构")
+    if len(nested) > 1:
+        preview = "、".join(sorted(nested))
+        raise PluginPackageError(
+            f"压缩包包含多个插件（在 {preview} 下都发现了 config.json），一次只能上传一个插件")
+    if root_cfg is not None:
+        # 根目录直装：top 稍后由 main.name 决定，成员路径保持原样。
+        return list(entries), None, root_cfg
+    if len(nested) == 1:
+        top = next(iter(nested))
+        # 带外壳：外壳之下必须是干净的单目录，不能混进别的外层文件。
+        strays = sorted({parts[0] for _info, _rel, parts in entries
+                         if parts[0] != top})
+        if strays:
+            raise PluginPackageError(
+                f"压缩包顶层项不统一：插件目录 {top}/ 之外还有 " +
+                "、".join(strays) + "，请只保留插件目录或改用根目录直装")
+        normalized: List[Entry] = []
+        for info, _rel, parts in entries:
+            rest = parts[1:]           # 去掉外壳前缀
+            if not rest:               # 外壳目录条目自身
+                continue
+            normalized.append((info, "/".join(rest), rest))
+        if not normalized:
+            raise PluginPackageError(f"插件目录 {top}/ 下没有文件")
+        return normalized, top, nested[top]
+
+    # 两种布局都没有 config.json —— 和「混杂」明确区分开。
+    raise PluginPackageError(
+        "压缩包中找不到 config.json：应位于根目录（根目录直装）或唯一的顶层插件目录中")
+
+
+def _safe_extract(zf: zipfile.ZipFile, entries: Sequence[Entry], dest: Path) -> None:
     """按校验过的相对路径解压，绝不使用 zip 里的原始字符串拼目标路径。"""
     dest = Path(dest)
     dest_resolved = dest.resolve()
@@ -191,8 +253,8 @@ def _is_core_name(candidate: Any, core_names: Iterable[str]) -> bool:
     return value in {str(name).casefold() for name in (core_names or ())}
 
 
-def _meta_from_config(top: str, config: Any) -> Dict[str, Any]:
-    """从已读出的 config.json 里提取插件元信息（含全部字段校验）。"""
+def _extract_plugin_name(config: Any) -> str:
+    """读出并校验 config.json 的 main.name，作为合法的插件目录名。"""
     if not isinstance(config, dict):
         raise PluginPackageError("config.json 顶层必须是 JSON 对象")
     main = config.get("main")
@@ -205,8 +267,15 @@ def _meta_from_config(top: str, config: Any) -> Dict[str, Any]:
     name = str(name_raw).strip()
     if name in (".", "..") or "/" in name or "\\" in name or ":" in name:
         raise PluginPackageError(f"config.json 的 main.name 不合法: {name}")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
+        raise PluginPackageError(f"config.json 的 main.name 含控制字符，不合法: {name!r}")
+    return name
 
-    version_raw = main.get("version")
+
+def _meta_from_config(top: str, config: Any) -> Dict[str, Any]:
+    """从已读出的 config.json 里提取插件元信息（含全部字段校验）。"""
+    name = _extract_plugin_name(config)
+    version_raw = config.get("main", {}).get("version")
     version_missing = version_raw is None or (
         isinstance(version_raw, str) and not version_raw.strip())
     version = "0.0.0" if version_missing else str(version_raw).strip()
@@ -219,7 +288,30 @@ def _meta_from_config(top: str, config: Any) -> Dict[str, Any]:
     }
 
 
-def _read_zip_all(zip_path: PathLike) -> Tuple[Dict[str, Any], List[Tuple[zipfile.ZipInfo, str, Tuple[str, ...]]]]:
+def _analyze_zip(zf: zipfile.ZipFile) -> Tuple[Dict[str, Any], List[Entry]]:
+    """对一个已打开的 zip 完成布局识别、安全校验与 config 解析。
+
+    返回 (meta, entries)，其中 entries 已规范化成相对插件根目录的路径，
+    两种布局从这里开始走同一套后续逻辑。
+    """
+    entries = _validated_entries(zf)
+    normalized, top_hint, cfg_info = _normalize_layout(entries)
+
+    try:
+        raw = zf.read(cfg_info)
+    except Exception as exc:  # 加密、损坏、CRC 错误等
+        raise PluginPackageError(f"读取 config.json 失败: {exc}")
+    try:
+        config = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise PluginPackageError(f"config.json 不是合法的 UTF-8 JSON: {exc}")
+
+    # 带外壳：top 是外壳目录名；根目录直装：top 就是 config 的 main.name。
+    top = top_hint if top_hint is not None else _extract_plugin_name(config)
+    return _meta_from_config(top, config), normalized
+
+
+def _read_zip_all(zip_path: PathLike) -> Tuple[Dict[str, Any], List[Entry]]:
     """打开一次压缩包，完成全部结构校验与 config 解析，返回 (meta, entries)。
 
     plan_upload / apply_upload 都要「包元信息 + 校验过的成员列表」两样东西
@@ -229,36 +321,12 @@ def _read_zip_all(zip_path: PathLike) -> Tuple[Dict[str, Any], List[Tuple[zipfil
     try:
         if not zipfile.is_zipfile(path):
             raise PluginPackageError("不是有效的 ZIP 文件")
-
         with zipfile.ZipFile(path, "r") as zf:
-            entries = _validated_entries(zf)
-            top = entries[0][2][0]
-
-            cfg_info = None
-            for info, rel, _parts in entries:
-                if rel == f"{top}/config.json" and not info.is_dir():
-                    cfg_info = info
-                    break
-            if cfg_info is None:
-                raise PluginPackageError(
-                    f"压缩包顶层目录 {top}/ 下缺少 config.json")
-
-            try:
-                raw = zf.read(cfg_info)
-            except Exception as exc:  # 加密、损坏、CRC 错误等
-                raise PluginPackageError(f"读取 config.json 失败: {exc}")
-
-            try:
-                config = json.loads(raw.decode("utf-8-sig"))
-            except (UnicodeDecodeError, ValueError) as exc:
-                raise PluginPackageError(f"config.json 不是合法的 UTF-8 JSON: {exc}")
-
+            return _analyze_zip(zf)
     except PluginPackageError:
         raise
     except (OSError, zipfile.BadZipFile) as exc:
         raise PluginPackageError(f"读取压缩包失败: {exc}")
-
-    return _meta_from_config(top, config), entries
 
 
 # ======================================================================
@@ -337,14 +405,16 @@ def _filter_versions(versions: Iterable[str], old_version: Any,
     return kept
 
 
-def _list_zip_migrations(entries: Sequence[Tuple[zipfile.ZipInfo, str, Tuple[str, ...]]],
-                         top: str) -> List[str]:
-    """从**已校验的包成员**里列出 <top>/update/migrations/<版本>.py 的版本。
+def _list_zip_migrations(entries: Sequence[Entry]) -> List[str]:
+    """从**已校验、已规范化**的包成员里列出 update/migrations/<版本>.py。
+
+    entries 的 rel 已经相对插件根目录（外壳前缀已去掉），所以两种布局
+    都用同一个 update/migrations/ 前缀，不再关心外壳叫什么。
 
     新版本的迁移脚本通常只存在于新包里（老目录当然没有），所以计划阶段
     必须把这一份也算上，否则前端永远提示「0 个迁移」。
     """
-    prefix = f"{top}/update/migrations/"
+    prefix = "update/migrations/"
     versions: List[str] = []
     for info, rel, _parts in entries:
         if info.is_dir() or not rel.startswith(prefix):
@@ -408,7 +478,7 @@ def plan_upload(zip_path: PathLike, plugin_dir: PathLike,
             # 迁移脚本可能只在旧目录里，也可能只在新包里 —— 两边合起来算。
             migrations = _filter_versions(
                 list(_list_pending_migrations(target, old_version, new_version))
-                + _list_zip_migrations(zip_entries, top),
+                + _list_zip_migrations(zip_entries),
                 old_version, new_version)
         elif cmp < 0:
             action = "downgrade"
@@ -780,7 +850,7 @@ def apply_upload(zip_path: PathLike, plugin_dir: PathLike, trash_dir: PathLike,
         if raw_migrations is None:
             migrations = _filter_versions(
                 list(_list_pending_migrations(target, old_version, new_version))
-                + _list_zip_migrations(zip_entries, top),
+                + _list_zip_migrations(zip_entries),
                 old_version, new_version)
         else:
             migrations = _filter_versions(
@@ -819,14 +889,17 @@ def apply_upload(zip_path: PathLike, plugin_dir: PathLike, trash_dir: PathLike,
     try:
         tmp_root = Path(tempfile.mkdtemp(prefix="wm-plugin-upload-"))
         with zipfile.ZipFile(zip_path, "r") as zf:
-            entries = _validated_entries(zf)
-            if entries[0][2][0] != top:
+            # 计划与落盘之间包可能被换掉，这里重新完整校验一次；确认元信息一致。
+            # _analyze_zip 返回的 entries 已规范化成相对插件根目录，两种布局通用。
+            fresh_meta, extract_entries = _analyze_zip(zf)
+            if fresh_meta["top"] != top or fresh_meta["name"] != name:
                 raise PluginPackageError("压缩包内容在读取后发生变化")
-            _safe_extract(zf, entries, tmp_root)
+            _safe_extract(zf, extract_entries, tmp_root)
 
-        extracted = tmp_root / top
-        if not extracted.is_dir():
-            raise PluginPackageError(f"解压后找不到插件目录: {top}")
+        # 规范化 entries 直接落在 tmp_root 里，它本身就是插件根目录。
+        extracted = tmp_root
+        if not (extracted / "config.json").is_file():
+            raise PluginPackageError("解压后找不到 config.json")
         if target.exists():
             raise RuntimeError(f"目标目录仍然存在: {target}")
 

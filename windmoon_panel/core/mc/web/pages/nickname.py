@@ -69,7 +69,7 @@ _JS = r'''
           '<div style="min-width:0"><div class="text-sm">群聊消息匹配模式</div>' +
             '<p class="hint">不区分大小写。包含：群昵称包含游戏 ID 就不改；' +
             '严格：群昵称必须严格等于游戏 ID 才不改，否则改成游戏 ID</p></div>' +
-          '<select class="select shrink-0" id="mc-rn-match-mode">' +
+          '<select class="select shrink-0" id="mc-rn-match-mode" style="width:180px;max-width:48%">' +
             MATCH_MODES.map(function (m) {
               return '<option value="' + m[0] + '"' +
                 (m[0] === mode ? ' selected' : '') + '>' + K.esc(m[1]) + '</option>';

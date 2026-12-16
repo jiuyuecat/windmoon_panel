@@ -156,8 +156,9 @@ class BrowserInstaller:
         """给页面轮询的状态快照。
 
         只回前端真正读的字段（state/step/message/received/total/percent/
-        error/mirror/version/tag/started_at）。logs 只留给内部去重（页面没有
-        展开日志的 UI），url/browser/finished_at 同样没人读 —— 都不出门。
+        error/mirror/mirror_name/version/tag/started_at/skipped）。logs 只留给
+        内部去重（页面没有展开日志的 UI），url/browser/finished_at 同样没人读
+        —— 都不出门。skipped=True 表示检测到本机浏览器、跳过了内核下载。
         """
         with self._lock:
             state = dict(self._state)
@@ -224,6 +225,7 @@ class BrowserInstaller:
             "mirror": "", "mirror_name": "", "version": "", "tag": "",
             "url": "", "browser": "", "error": "", "logs": [],
             "started_at": 0, "finished_at": 0,
+            "skipped": False,
         }
 
     def _set(self, **fields) -> None:
@@ -261,6 +263,24 @@ class BrowserInstaller:
                 self._set(step="pip", message="正在安装 Playwright（pip）…")
                 self._pip_install(mirror)
             self._check_cancel()
+
+            # 下载内核之前先看本机有没有现成的 Chrome / Edge：有就直接用，
+            # 不白下这一百多兆。只有系统里真的没有才走原来的下载流程。
+            try:
+                system_browser = _render.find_system_browser() or ""
+            except Exception as exc:
+                system_browser = ""
+                if self.log:
+                    self.log.warning(
+                        f"[浏览器核心] 探测本机浏览器失败，继续下载内核：{exc}")
+            if system_browser and os.path.isfile(system_browser):
+                self._check_cancel()
+                message = f"已检测到本机浏览器，直接使用，未下载内核：{system_browser}"
+                self._finish("done", message, browser=system_browser,
+                             percent=100, skipped=True, step="")
+                if self.log:
+                    self.log.info(f"[浏览器核心] {message}")
+                return
 
             self._set(step="download", message="正在下载浏览器核心…",
                       received=0, total=0, percent=None)

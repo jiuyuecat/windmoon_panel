@@ -28,11 +28,27 @@
 用户看得见「为什么没全出」，而不是以为功能坏了。
 """
 
+import time
+
 from . import ctx, db, render, settings, templates
 from .ctx import plain_text
 
 #: 一条群消息最多出几张图（每个模板一张）
 MAX_IMAGES = 3
+
+#: OneBot 重连、多个机器人账号或误部署两个面板实例，都可能把同一条群消息
+#: 投递两次。这里按 (群号, message_id) 做短 TTL 去重 —— 只认 OneBot 带了
+#: message_id 的消息，没带就照旧处理，避免误杀正常的连续相同提问。
+_DEDUPE_TTL = 10.0
+_RECENT_MESSAGES = {}
+
+
+def _prune_recent(now: float) -> None:
+    """顺手清掉过期记录，别让这个字典随群消息无限增长。"""
+    cutoff = now - _DEDUPE_TTL
+    for key, seen_at in list(_RECENT_MESSAGES.items()):
+        if seen_at < cutoff:
+            _RECENT_MESSAGES.pop(key, None)
 
 
 # ======================================================================
@@ -97,6 +113,18 @@ async def on_group_message(ev) -> None:
         return
 
     gid, uid = str(ev.gid or ""), str(ev.uid or "")
+
+    # 同一条消息被重复投递时，只处理第一次；否则会渲染并发送两张图。
+    message_id = (ev.data or {}).get("message_id")
+    if message_id is not None:
+        key = (gid, str(message_id))
+        now = time.monotonic()
+        _prune_recent(now)
+        if _RECENT_MESSAGES.get(key, 0) > now - _DEDUPE_TTL:
+            ctx.info("[模板] 同一条群消息重复投递，已忽略")
+            return
+        _RECENT_MESSAGES[key] = now
+
     players, servers = await _accounts_of(uid)
 
     hits = []

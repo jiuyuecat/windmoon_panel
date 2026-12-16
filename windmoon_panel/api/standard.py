@@ -6,9 +6,18 @@ StandardAPI - 标准 API
 """
 
 import logging
+import threading
 from typing import Callable, Optional, List
 
+from werkzeug.routing import Rule
+
 from .state import AppState, current_plugin
+
+
+# 运行期上传/重载插件时，init 可能发生在面板已经处理过第一个请求之后。
+# 这把锁把「查 view_functions → 改 url_map/view_functions」串成原子操作，
+# 避免并发上传/重载互相踩踏（典型症状：重复 Rule 或视图被旧插件覆盖）。
+_REGISTER_LOCK = threading.RLock()
 
 
 def _make_unloaded_view(plugin_name: str) -> Callable:
@@ -59,29 +68,52 @@ class MainAppAPI:
         而不是注册两个。
 
         不同插件注册同一个路径时会拒绝后注册的那个并记 error，而不是崩溃。
+
+        运行期加载（上传插件、热重载、后台装完依赖后加载）时，init 可能发生在
+        面板已经处理过第一个请求之后。Flask 不允许首请求后再调 `add_url_rule`
+        （setupmethod 守卫抛 AssertionError）。此时回退为直接往 url_map 加 Rule
+        并写入 view_functions —— Werkzeug 的 `Map.add` 会把 matcher 标脏，后续
+        请求照样能匹配到新路由。首请求前仍走原来的 `add_url_rule`，路径不变。
         """
         if methods is None:
             methods = ['GET', 'POST']
-        owner = current_plugin()
-        existing_owner = self.state.web_endpoint_owners.get(endpoint)
 
-        if existing_owner is not None and owner and existing_owner != owner:
-            self.log.error(
-                f"路由 {endpoint} 已被插件 {existing_owner} 注册，"
-                f"插件 {owner} 的注册被拒绝"
-            )
-            return False
+        with _REGISTER_LOCK:
+            owner = current_plugin()
+            existing_owner = self.state.web_endpoint_owners.get(endpoint)
 
-        if endpoint in self.main_app.view_functions:
-            self.main_app.view_functions[endpoint] = page
-            self.log.info(f"网页已更新: {endpoint}")
-        else:
-            self.main_app.add_url_rule(endpoint, endpoint, view_func=page, methods=methods)
-            self.log.debug(f"网页已注册: {endpoint}")
+            if existing_owner is not None and owner and existing_owner != owner:
+                self.log.error(
+                    f"路由 {endpoint} 已被插件 {existing_owner} 注册，"
+                    f"插件 {owner} 的注册被拒绝"
+                )
+                return False
 
-        if owner:
-            self.state.web_endpoint_owners[endpoint] = owner
-        return True
+            if endpoint in self.main_app.view_functions:
+                self.main_app.view_functions[endpoint] = page
+                self.log.info(f"网页已更新: {endpoint}")
+            else:
+                try:
+                    self.main_app.add_url_rule(
+                        endpoint, endpoint, view_func=page, methods=methods
+                    )
+                    self.log.debug(f"网页已注册: {endpoint}")
+                except AssertionError as e:
+                    # 只兜「首请求后 setupmethod 被封」这一种断言；其它断言
+                    # （如 endpoint 被外部代码重复注册）照原样抛出，别掩盖 bug。
+                    if ("can no longer be called" not in str(e)
+                            and not getattr(self.main_app, "_got_first_request", False)):
+                        raise
+                    self.main_app.url_map.add(
+                        Rule(endpoint, endpoint=endpoint, methods=methods)
+                    )
+                    # Rule 匹配到之后 Flask 要按 endpoint 取视图函数，必须显式写入。
+                    self.main_app.view_functions[endpoint] = page
+                    self.log.info(f"网页已注册（首请求后热加载）: {endpoint}")
+
+            if owner:
+                self.state.web_endpoint_owners[endpoint] = owner
+            return True
 
     def register_AJAX_webpage(self, page: str, name: str):
         """注册新的 AJAX 网页"""

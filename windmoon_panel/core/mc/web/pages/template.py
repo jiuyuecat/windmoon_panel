@@ -172,6 +172,7 @@ _JS = r'''
     list:     '/api/mc/admin/templates',
     install:  '/api/mc/admin/templates/install',
     del:      '/api/mc/admin/templates/delete',
+    export:   '/api/mc/admin/templates/export',
     keywords: '/api/mc/admin/templates/keywords',
     kwSave:   '/api/mc/admin/templates/keywords/save',
     preview:  '/api/mc/admin/templates/preview'
@@ -259,6 +260,46 @@ _JS = r'''
       S.root = d.root || '';
       paintRenderer();
       paint();
+    });
+  }
+
+  /* 下载模板包：走原生 fetch 而不是 K.get/WM.fetchJSON —— 后者只解析 JSON，
+     收不了二进制。同站点相对路径自动带登录 cookie；出错时用后端 JSON 里的
+     message 弹中文 toast，成功则 res.blob() 交给隐藏的 <a download> 落盘。 */
+  function downloadName(res) {
+    var cd = res.headers.get('Content-Disposition') || '';
+    var m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+    if (m) {
+      try { return decodeURIComponent(m[1].trim().replace(/^"|"$/g, '')); } catch (e) {}
+    }
+    m = /filename="?([^";]+)"?/i.exec(cd);
+    return m ? m[1].trim() : 'template.zip';
+  }
+
+  function downloadTemplate(btn) {
+    var pid = btn.dataset.pid;
+    K.run(btn, function () {
+      return fetch(API.export + '?id=' + encodeURIComponent(pid)).then(function (res) {
+        if (!res.ok) {
+          return res.text().then(function (t) {
+            var msg = '';
+            try { var d = JSON.parse(t); msg = d.message || d.msg || ''; } catch (e) {}
+            throw new Error(msg || ('下载失败（HTTP ' + res.status + '）'));
+          });
+        }
+        var name = downloadName(res);
+        return res.blob().then(function (blob) {
+          var objUrl = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = objUrl;
+          a.download = name;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(objUrl); }, 1000);
+          WM.toast('模板包已开始下载', 'ok');
+        });
+      });
     });
   }
 
@@ -350,6 +391,8 @@ _JS = r'''
         (hasSettings
           ? '<button class="btn btn--sm btn--ghost btn--icon" data-act="settings" data-pid="' + K.esc(p.id) +
             '" type="button" title="模板设置">' + K.icon('sliders') + '</button>' : '') +
+        '<button class="btn btn--sm btn--ghost btn--icon" data-act="download" data-pid="' + K.esc(p.id) +
+          '" type="button" title="下载模板包">' + K.icon('download') + '</button>' +
         '<button class="btn btn--sm btn--ghost btn--icon" data-act="detail" data-pid="' + K.esc(p.id) +
           '" type="button" title="模板详情">' + K.icon('chevron-right') + '</button>' +
       '</div>' +
@@ -810,6 +853,7 @@ _JS = r'''
     if (btn) {
       var pid = btn.dataset.pid;
       var act = btn.dataset.act;
+      if (act === 'download') { downloadTemplate(btn); return; }
       if (act === 'detail') { openDetail(pid); return; }
       if (act === 'keywords') { openDetail(pid); return; }
       if (act === 'settings') { openSettings(pid); return; }
