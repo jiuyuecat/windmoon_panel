@@ -30,19 +30,16 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
 .badge--muted { background: var(--surface-2); color: var(--muted); }
 .badge-dot { width: 6px; height: 6px; background: currentColor; border-radius: 50%; }
 
-/* 图片渲染 | 转发设置 | QQ 连接 三列同排。图片渲染内容最多（4 个输入框 +
-   下载核心那一整行），所以给它多一点宽度；另外两张是窄卡，1fr 就够。
-   窄屏先收两列（第三张掉到下一行），再窄收一列。 */
-.sys-row3 {
+/* 图片渲染 | QQ 连接 两列同排（转发设置卡已整张移到「玩家反馈」页）。
+   图片渲染内容最多（4 个输入框 + 下载核心那一整行），所以给它多一点宽度；
+   QQ 连接是窄卡，1fr 就够。窄屏收一列。 */
+.sys-row2 {
   display: grid; gap: 16px;
-  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
 }
-.sys-row3 > .card + .card { margin-top: 0; }
-@media (max-width: 1200px) {
-  .sys-row3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
+.sys-row2 > .card + .card { margin-top: 0; }
 @media (max-width: 900px) {
-  .sys-row3 { grid-template-columns: 1fr; }
+  .sys-row2 { grid-template-columns: 1fr; }
 }
 
 /* 面板更新：信息行复用 .info-list/.info-row（同一套边框与 k/v 对齐），
@@ -116,9 +113,10 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
   </div>
 </div>
 
-<!-- ===================== 图片渲染 | 转发设置 | QQ 连接 ===================== -->
-<!-- 三张卡同排：图片渲染最宽（内容最多），转发设置和 QQ 连接各占一列窄卡。 -->
-<div class="sys-row3">
+<!-- ===================== 图片渲染 | QQ 连接 ===================== -->
+<!-- 两张卡同排：图片渲染最宽（内容最多），QQ 连接占一列窄卡。
+     转发设置卡已整张移到「玩家反馈」页。 -->
+<div class="sys-row2">
 <div class="card">
   <div class="card-head">
     <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-eye"></use></svg>
@@ -183,44 +181,6 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
   </div>
 </div>
 
-<!-- ===================== 转发设置 ===================== -->
-<!-- 从「MC 服务器」页搬过来的（3.12.10）。这张卡自己带「保存设置」按钮，走
-     mc_console 自己的 /api/mc/admin/settings —— 不并进上面那个全局保存，
-     那边的白名单只认 panel.yaml 的键。 -->
-<div class="card">
-  <div class="card-head">
-    <svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-sliders"></use></svg>
-    <div><h3>转发设置</h3></div>
-    <span class="badge" id="mc-qq-badge" style="margin-left:auto">–</span>
-  </div>
-  <div class="card-body">
-    <!-- 窄卡：四行竖排（原来是两列，收窄后两列会把开关和输入框挤到一起） -->
-    <div class="grid" style="gap:14px">
-      <div class="row between items-center">
-        <div class="text-sm">转发到 QQ 群</div>
-        <span class="switch shrink-0"><input type="checkbox" id="mc-fwd-enabled"><i></i></span>
-      </div>
-      <div>
-        <label class="text-sm" for="mc-group">转发群号</label>
-        <input class="input mt-1" id="mc-group" type="text" inputmode="numeric" placeholder="例如 123456789">
-      </div>
-      <div class="row between items-center">
-        <div class="text-sm">服务器上线通知</div>
-        <span class="switch shrink-0"><input type="checkbox" id="mc-notify-online"><i></i></span>
-      </div>
-      <div class="row between items-center">
-        <div class="text-sm">服务器离线通知</div>
-        <span class="switch shrink-0"><input type="checkbox" id="mc-notify-offline"><i></i></span>
-      </div>
-    </div>
-    <div class="row mt-1" style="margin-top:16px">
-      <button class="btn btn--primary" id="mc-save" type="button">
-        <svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存设置
-      </button>
-    </div>
-  </div>
-</div>
-
 <!-- ===================== QQ 连接 ===================== -->
 <!-- 从「仪表盘」页搬过来的（2026-11-16）。原来是仪表盘右栏的一张只读卡片，
      跟「系统信息」并排；QQ 连接本质是面板级配置，跟这一页的其它卡片同类，
@@ -245,7 +205,7 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
   </div>
 </div>
 
-</div><!-- /图片渲染 | 转发设置 | QQ 连接 三列 -->
+</div><!-- /图片渲染 | QQ 连接 两列 -->
 
 <!-- ===================== 面板更新（整宽） ===================== -->
 <div class="card" id="upd-card">
@@ -707,56 +667,6 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
     document.addEventListener('wm:layedit', onLayEditEvt);
     paintLayEdit();
   }
-
-  /* ==================== 转发设置 ==================== */
-  // 从「MC 服务器」页搬过来的（3.12.10）。这张卡自己带保存按钮，走
-  // mc_console 自己的 /api/mc/admin/settings —— 不并进上面的全局保存
-  // （那边只认 panel.yaml 的键，转发设置存在 mc_console 的桥配置里）。
-
-  function paintForwardSettings(d) {
-    var c = (d && d.settings) || {};
-    $('mc-fwd-enabled').checked = c.forward_enabled !== false;
-    $('mc-group').value = c.forward_group || '';
-    $('mc-notify-online').checked = c.notify_online !== false;
-    $('mc-notify-offline').checked = c.notify_offline !== false;
-
-    var badge = $('mc-qq-badge');
-    if (!badge) return;
-    if (d && d.qq_connected) {
-      badge.className = 'badge badge--ok';
-      badge.innerHTML = '<i class="dot dot-live"></i>QQ 已连接';
-    } else {
-      badge.className = 'badge badge--danger';
-      badge.innerHTML = '<i class="dot"></i>QQ 未连接';
-    }
-  }
-
-  function loadForwardSettings() {
-    WM.fetchJSON('/api/mc/admin/state').then(function (res) {
-      if (!$('mc-fwd-enabled')) return;      // 请求期间用户已经切走了
-      if (!res.ok) {
-        WM.toast(res.message || '转发设置读取失败', 'danger');
-        return;
-      }
-      paintForwardSettings(res.data || {});
-    });
-  }
-
-  $('mc-save').addEventListener('click', function () {
-    var body = {
-      forward_enabled: $('mc-fwd-enabled').checked,
-      forward_group: ($('mc-group').value || '').trim(),
-      notify_online: $('mc-notify-online').checked,
-      notify_offline: $('mc-notify-offline').checked
-    };
-    var restore = WM.busy($('mc-save'), '保存中');
-    WM.fetchJSON('/api/mc/admin/settings', { method: 'POST', body: body })
-      .then(function (res) {
-        restore();
-        WM.toast(res.message, res.ok ? 'ok' : 'danger');
-        if (res.ok) loadForwardSettings();
-      });
-  });
 
   /* ==================== 从 EasyBot 导入数据 ==================== */
   // 从「MC 服务器」页搬过来的（3.12.10）。原来那段是一个自带一份 JS_KIT 的
@@ -1484,8 +1394,7 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
   }
 
   loadAll();
-  // 转发设置和 EasyBot 导入是从「MC 服务器」页搬来的，各自独立取数
-  loadForwardSettings();
+  // EasyBot 导入是从「MC 服务器」页搬来的，独立取数
   initMigrateCard();
   // QQ 连接卡是 2026-11-16 从仪表盘搬过来的
   loadQqStatus();

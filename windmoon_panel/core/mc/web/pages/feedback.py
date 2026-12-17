@@ -12,6 +12,9 @@
 **桥接参数**也搬到了这一页，放在反馈列表上面：双向桥是收工单这条链路的入口
 （工单是插件通过它送上来的），配置放在反馈页比放在服务器页更顺路。
 
+**转发设置**（连同服务器上线/离线通知）从「系统设置」页整张搬来，夹在桥接参数和
+反馈列表之间：转发的群就是收玩家反馈用的，放一起才好配。
+
 默认只看**待处理**的；处理完点一下「标记已处理」，没转发进群的可以「补发」。
 """
 
@@ -220,6 +223,47 @@ _JS = r'''
     });
   }
 
+  /* ---------------- 转发设置 ----------------
+     整张卡从「系统设置」页搬过来：转发的群就是收玩家反馈用的，服务器
+     上线/离线通知跟着一起搬。GET/POST 共用 API.save（和桥接参数同一路径，
+     各写自己的键，互不覆盖）：加载时 GET 填表单，保存成功后回填、不整页刷新。 */
+
+  function paintForward(s) {
+    var set = (s && s.settings) || {};
+    var fwd = $('mc-fwd-enabled');
+    if (!fwd) return;                       // 请求期间用户已经切页
+    fwd.checked = set.forward_enabled !== false;
+    $('mc-group').value = set.forward_group ? String(set.forward_group) : '';
+    $('mc-notify-online').checked = set.notify_online !== false;
+    $('mc-notify-offline').checked = set.notify_offline !== false;
+  }
+
+  function loadForward() {
+    return K.get(API.save).then(function (res) {
+      if (!K.page()) return;
+      if (!res.ok) { WM.toast(res.message || '转发设置读取失败', 'danger'); return; }
+      paintForward(res.data || {});
+    });
+  }
+
+  var saveForwardBtn = $('mc-fwd-save');
+  if (saveForwardBtn) {
+    saveForwardBtn.addEventListener('click', function () {
+      K.run(this, function () {
+        return K.post(API.save, {
+          forward_enabled: $('mc-fwd-enabled').checked,
+          forward_group: ($('mc-group').value || '').trim(),
+          notify_online: $('mc-notify-online').checked,
+          notify_offline: $('mc-notify-offline').checked
+        }).then(function (res) {
+          WM.toast(res.message || (res.ok ? '转发设置已保存' : '保存失败'),
+                   res.ok ? 'ok' : 'danger');
+          if (res.ok) loadForward();        // 用服务端归一化后的值回填
+        });
+      });
+    });
+  }
+
   /* ---------------- 自动刷新（SSE，3.13.8 起替代 15 秒轮询） ---------------- */
 
   // 定时器与 visibilitychange 监听的换页清理由 K.autoTimer 自己登记，
@@ -242,6 +286,7 @@ _JS = r'''
 
   reload();          // 首次加载也把 filter 带上，别依赖服务端的默认值
   loadBridge();
+  loadForward();
 })();
 '''
 
@@ -288,6 +333,42 @@ def get_html() -> str:
         '<div class="row" style="margin-top:12px;justify-content:flex-end">'
         '<button class="btn btn--primary btn--sm" id="mc-bs-save" type="button">'
         '<svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存并重启桥'
+        '</button>'
+        '</div>'
+        '</div></div>'
+    )
+    # 转发设置：从「系统设置」页整张搬过来（转发的群就是收玩家反馈用的），
+    # 服务器上线/离线通知跟着一起搬。四个控件 + 保存按钮，布局与桥接参数卡一致。
+    body += (
+        '<div class="card">'
+        '<div class="card-head">'
+        '<svg class="ic ic-18" style="color:var(--primary)"><use href="/static/icons.svg#i-sliders"></use></svg>'
+        '<div class="grow" style="min-width:0"><h3>转发设置</h3></div>'
+        '</div>'
+        '<div class="card-body">'
+        '<div class="grid cols-2" style="gap:14px 16px">'
+        '<div class="row between items-center">'
+        '<span class="text-sm">转发到 QQ 群</span>'
+        '<span class="switch shrink-0"><input type="checkbox" id="mc-fwd-enabled"><i></i></span>'
+        '</div>'
+        '<div>'
+        '<label class="text-sm" for="mc-group">转发群号</label>'
+        '<input class="input mt-1" id="mc-group" type="text" inputmode="numeric" placeholder="例如 123456789">'
+        '</div>'
+        '</div>'
+        '<div class="grid cols-2" style="gap:14px 16px;margin-top:14px">'
+        '<div class="row between items-center">'
+        '<span class="text-sm">服务器上线通知</span>'
+        '<span class="switch shrink-0"><input type="checkbox" id="mc-notify-online"><i></i></span>'
+        '</div>'
+        '<div class="row between items-center">'
+        '<span class="text-sm">服务器离线通知</span>'
+        '<span class="switch shrink-0"><input type="checkbox" id="mc-notify-offline"><i></i></span>'
+        '</div>'
+        '</div>'
+        '<div class="row" style="margin-top:16px;justify-content:flex-end">'
+        '<button class="btn btn--primary btn--sm" id="mc-fwd-save" type="button">'
+        '<svg class="ic ic-13"><use href="/static/icons.svg#i-save"></use></svg>保存设置'
         '</button>'
         '</div>'
         '</div></div>'

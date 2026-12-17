@@ -14,11 +14,18 @@ repositories {
         name = 'huaweicloud'
         url = 'https://repo.huaweicloud.com/repository/maven/'
     }
+    maven {
+        // 仅编译期需要 PlaceholderAPI 的 API；运行时由服务器上的 PlaceholderAPI 插件提供
+        name = 'placeholderapi'
+        url = 'https://repo.extendedclip.com/content/repositories/placeholderapi/'
+    }
     mavenCentral()
 }
 
 dependencies {
     compileOnly 'io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT'
+    // provided/soft 依赖：不打包进 jar，没装 PlaceholderAPI 的服务器也能正常加载桥插件
+    compileOnly 'me.clip:placeholderapi:2.11.6'
 }
 
 java {

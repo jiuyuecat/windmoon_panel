@@ -42,6 +42,7 @@ public final class WindmoonBridge extends JavaPlugin {
         papiAvailable = Bukkit.getPluginManager().getPlugin("PlaceholderAPI") != null;
         if (papiAvailable) {
             getLogger().info("检测到 PlaceholderAPI，变量查询可用");
+            registerEzStatisticExpansion();
         }
 
         getServer().getPluginManager().registerEvents(new BridgeListener(this), this);
@@ -67,6 +68,32 @@ public final class WindmoonBridge extends JavaPlugin {
             return v != null && !v.isBlank() ? v : "?";
         } catch (Throwable e) {
             return "?";
+        }
+    }
+
+    /**
+     * 独立注册 ez-statistic 统计占位符，让不装 EasyBot 的服务器也能解析
+     * {@code %ez-statistic_PLAY_ONE_MINUTE%} 这类变量。
+     *
+     * <p>冲突保护：注册前先看 PAPI 是否已有 identifier 为 {@code ez-statistic} 的扩展
+     * （例如服务器真装了 EasyBot），有就跳过并记 INFO，绝不覆盖。整个过程 try/catch 包住，
+     * 任何失败都只打日志，不影响桥插件核心功能。
+     */
+    private void registerEzStatisticExpansion() {
+        try {
+            if (me.clip.placeholderapi.PlaceholderAPI.isRegistered("ez-statistic")) {
+                getLogger().info("检测到已注册的 ez-statistic 占位符扩展（例如 EasyBot），跳过注册以避免冲突");
+                return;
+            }
+            EzStatisticExpansion expansion = new EzStatisticExpansion(this);
+            if (expansion.register()) {
+                getLogger().info("已独立注册 ez-statistic 统计占位符扩展（无需 EasyBot）");
+            } else {
+                getLogger().warning("ez-statistic 统计占位符扩展注册失败，跳过（不影响桥插件核心功能）");
+            }
+        } catch (Throwable t) {
+            getLogger().warning("注册 ez-statistic 统计占位符扩展时出错: "
+                    + t.getClass().getSimpleName() + ": " + t.getMessage());
         }
     }
 

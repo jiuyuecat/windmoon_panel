@@ -881,7 +881,7 @@ _JS = r'''
         user_id: m.el.querySelector('#mc-pv-uid').value.trim()
       };
       K.run(go, function () {
-        WM.loadingInto(out, '正在渲染…（第一次会慢一点）');
+        WM.loadingInto(out, '正在渲染…');
         return K.post(API.preview, payload).then(function (res) {
           if (!res.ok) { WM.errorInto(out, res.message); return; }
           var d = res.data || {};

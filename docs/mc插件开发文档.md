@@ -29,14 +29,14 @@ WindmoonBridge/
 ├── gradlew / gradlew.bat
 ├── gradle/wrapper/            # Gradle 9.7.1
 └── src/main/
-    ├── java/org/windmoon/     # 14 个类
+    ├── java/org/windmoon/     # 15 个类
     └── resources/
         ├── plugin.yml         # version: '${version}'，构建期替换
         └── config.yml         # 默认配置
 ```
 
 - 目标 Java 21；`compileOnly io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT`。
-- 只依赖 Paper API 与 JDK，**没有第三方库**，不需要 shadow/shade。
+- 产物只依赖 Paper API 与 JDK，不需要 shadow/shade。PlaceholderAPI 以 `compileOnly me.clip:placeholderapi:2.11.6` 引入，仅供编译期引用类，**不打包进 jar**，运行时由服务器上的 PlaceholderAPI 插件提供（没装也能正常加载）。
 - `plugin.yml` 的 `version: '${version}'` 由 `processResources` 用 `gradle.properties` 的
   `version` 替换；产物名 `WindmoonBridge-<版本>.jar`。
 - 构建：
@@ -90,6 +90,7 @@ unzip -p build/libs/WindmoonBridge-3.0.1.jar plugin.yml | grep version
 | `FeedbackTabCompleter` | `/wm feedback` 的 tab 补全（服务器名候选来自面板下发） |
 | `PlayerActivity` | 玩家活跃采样：AFK 判定与进退服时的活跃统计 |
 | `Schedulers` | Paper / Folia 调度器封装：异步、全局区域、玩家实体调度统一入口 |
+| `EzStatisticExpansion` | 独立注册的 PAPI 扩展：照抄 EasyBot 算法解析 `%ez-statistic_*`（含离线玩家）；同名扩展已存在时跳过注册 |
 
 ## 四、桥接协议
 
@@ -269,8 +270,11 @@ bridge:
 - **调度器 / Folia**：统一走 `Schedulers`，内部使用 Paper 的 `AsyncScheduler` /
   `GlobalRegionScheduler` / `Entity#getScheduler()`，这套 API 兼容 Folia；不要再写
   Bukkit 的旧调度器。Folia 上没有全局 TPS/MSPT，取不到时返回 `-1` 且不写进状态帧。
-- **PAPI**：只反射 `PlaceholderAPI.setPlaceholders(OfflinePlayer, String)`；在线玩家直接传
+- **PAPI**：查询变量仍只反射 `PlaceholderAPI.setPlaceholders(OfflinePlayer, String)`；在线玩家直接传
   `Player`，离线用 `Bukkit.getOfflinePlayerIfCached(name)`，缓存未命中可能为 null，调用处要兜底。
+  另外 `EzStatisticExpansion` 独立注册 `ez-statistic` 统计占位符（照抄 EasyBot 算法，支持离线玩家），
+  让不装 EasyBot 的服务器也能解析 `%ez-statistic_PLAY_ONE_MINUTE%`；**若服务器已装 EasyBot 或任何插件
+  注册了同名扩展，`onEnable` 会跳过注册、不重复注册、不覆盖**。
 - **颜色**：所有发给玩家的文本必须走 `LegacyText`，不要在别处手写颜色替换。
 - **远程命令身份**：默认用 `Bukkit.createCommandSender(...)` 合成控制台级 sender（`isOp=true`，
   不是 Player）来捕获输出；**不要用 `getConsoleSender()`**，那样输出只进日志。

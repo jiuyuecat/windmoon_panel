@@ -89,6 +89,7 @@ python main.py
 （独立 Gradle 工程，构建产物 `build/libs/WindmoonBridge-<版本>.jar`）。
 
 - 支持 **Paper / Leaf / Folia**（Paper 系 API；Folia 上 TPS 显示为 `–`，架构上没有全局 TPS 概念）
+- 独立注册 `ez-statistic` 统计占位符（如 `%ez-statistic_PLAY_ONE_MINUTE%`），无需安装 EasyBot；若服务器已装 EasyBot 并注册了同名扩展则不重复注册
 - 双向 WebSocket，一个地址就够：
 
 ```yaml

@@ -440,6 +440,15 @@ def api_tickets_clear():
     return jsonify({"success": True, "message": f"已清掉 {removed} 条工单"})
 
 
+def api_settings_get():
+    """读桥设置（转发 / 通知 / 桥接参数）。给「玩家反馈」页转发设置卡加载用。
+
+    和保存共用 /api/mc/admin/settings 这个路径：前端 GET 填表单、POST 保存，
+    不必再绕道 api_state（那个会把服务器清单和工单一起带回来）。
+    """
+    return jsonify({"success": True, "settings": _bridge_cfg()})
+
+
 def api_settings_save():
     body = _body()
     section = _bridge_cfg()

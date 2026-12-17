@@ -114,17 +114,6 @@ async def on_group_message(ev) -> None:
 
     gid, uid = str(ev.gid or ""), str(ev.uid or "")
 
-    # 同一条消息被重复投递时，只处理第一次；否则会渲染并发送两张图。
-    message_id = (ev.data or {}).get("message_id")
-    if message_id is not None:
-        key = (gid, str(message_id))
-        now = time.monotonic()
-        _prune_recent(now)
-        if _RECENT_MESSAGES.get(key, 0) > now - _DEDUPE_TTL:
-            ctx.info("[模板] 同一条群消息重复投递，已忽略")
-            return
-        _RECENT_MESSAGES[key] = now
-
     players, servers = await _accounts_of(uid)
 
     hits = []
@@ -136,6 +125,20 @@ async def on_group_message(ev) -> None:
     hits = _dedupe(hits)
     if not hits:
         return
+
+    # 同一条消息被重复投递时，只处理第一次；否则会渲染并发送两张图。
+    # 必须放在关键词命中之后：否则群里任何普通聊天都会占用 message_id 记录，
+    # 一旦机器人把不同消息的 message_id 填成同一个值，真正的关键词消息就会被
+    # 误判成“重复投递”而静默跳过 —— 表现就是所有模板突然都不触发。
+    message_id = (ev.data or {}).get("message_id")
+    if message_id is not None:
+        key = (gid, str(message_id))
+        now = time.monotonic()
+        _prune_recent(now)
+        if _RECENT_MESSAGES.get(key, 0) > now - _DEDUPE_TTL:
+            ctx.info("[模板] 同一条群消息重复投递，已忽略")
+            return
+        _RECENT_MESSAGES[key] = now
 
     # 群级白名单：群组管理里没启用这个群（或没同步进列表）就不出图，也不
     # ev.stop() —— 放给后面的插件。命中了才查库，普通聊天不付这次查询。

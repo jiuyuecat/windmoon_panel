@@ -5,6 +5,8 @@ api-version: '1.21'
 # Folia / Luminol 要求显式声明才加载
 folia-supported: true
 load: POSTWORLD
+# 若装了 PlaceholderAPI，保证它先启用，便于在 onEnable 里注册 ez-statistic 扩展；没装也能独立运行
+softdepend: [PlaceholderAPI]
 authors: [jiuyuecat]
 description: 风月小镇服务器与风月面板的连接桥
 
