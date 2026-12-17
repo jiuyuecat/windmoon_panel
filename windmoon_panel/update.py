@@ -175,6 +175,18 @@ def is_no_delete(rel: str) -> bool:
     return any(fnmatch.fnmatch(rel, pat) for pat in NO_DELETE_PATTERNS)
 
 
+# --- 内置图片模板种子目录：归档 / git 里有新模板也不随更新拉取 ----------------
+# 用户实际在用的模板在 data/mc/templates/（已被 RUNTIME_PATTERNS 的 data/mc/*
+# 保护，不用重复处理）。这里只挡面板仓库里的种子目录：不写入、不删除、不进清单。
+# 不放进 RUNTIME_PATTERNS —— 那份清单还会用于别的逻辑，塞进去会误伤。
+TEMPLATE_SEED_PREFIX = "core/mc/templates/"
+
+
+def is_template_seed(rel: str) -> bool:
+    """rel 是否位于内置图片模板种子目录 core/mc/templates/ 下。"""
+    return rel == TEMPLATE_SEED_PREFIX.rstrip("/") or rel.startswith(TEMPLATE_SEED_PREFIX)
+
+
 def is_ignored(rel: str) -> bool:
     """rel 是归档内 / 工作区内的相对路径，用 / 分隔"""
     if rel in RUNTIME_KEEP:
@@ -251,6 +263,234 @@ def log(level: str, msg: str) -> None:
 
 
 # ======================================================================
+# 配置模板合并（更新时保留用户已改过的 config/config.yaml）
+# ======================================================================
+#
+# 为什么不依赖 PyYAML：
+#   config.yaml 里有大量注释、固定引号风格和排版，loader.py 明确说明不能
+#   yaml.safe_dump 整体回写（会把注释冲掉、改掉引号风格）。若走
+#   「反序列化 → 合并 → 序列化」，用户加的注释和排版就没了。所以这里做纯文本
+#   合并：按「行 + 缩进」识别 mapping 块，只把模板里缺的整段原文追加进去；
+#   用户已有的键（标量 / list / 空值 / 映射）一律原样保留。
+#
+# 规则（old_bytes = 用户现有文件，权威；new_bytes = 归档模板，默认值）：
+#   · 模板有、用户没有的键 → 把该键整段（含前置注释）追加到该层末尾；
+#   · 两边都有且都是 mapping → 递归补嵌套缺失键；
+#   · 用户已有该键 → 原样保留，绝不覆盖 / 删除；
+#   · 用户文件里模板没有的键保留，键顺序也保持用户原顺序；
+#   · MANAGED_KEYS 里的键（panel.version）是例外：始终强制取模板值，否则
+#     同步后读到的还是旧版本，版本迁移与 Web 更新核对都会失效。
+#
+# 安全退化：遇到块标量 |/>、锚点 &、别名 *、合并键 <<、显式 tag !!、跨行 flow
+#   集合等无法可靠解析的写法时，不尝试嵌套合并，只在该顶层键缺失时追加整段，
+#   并打一条 WARN —— 宁可少补一个键，也绝不误改用户的值。
+
+CONFIG_REL = "config/config.yaml"
+
+# 用户改过、但每次更新都必须强制跟模板走的键（tuple 表示层级路径）。
+MANAGED_KEYS = {("panel", "version")}
+
+def _indent_of(line: str) -> int:
+    """行首空白字符数（空格 + tab 都算一格；配置统一用 2 空格缩进）。"""
+    return len(line) - len(line.lstrip(' \t'))
+
+
+def _section_re(section: str) -> re.Pattern:
+    """匹配顶层 section 的整段（缩进续行），与版本模块用的面板块正则同构。"""
+    return re.compile(r'^' + re.escape(section) + r':[ \t]*\r?\n'
+                      r'((?:[ \t]+.*(?:\r?\n|$))*)', re.MULTILINE)
+
+
+def _extract_scalar(text: str, section: str, key: str) -> Optional[str]:
+    """从 text 的 section 段里读 key 的标量 token（含引号），读不到返回 None。"""
+    sec = _section_re(section).search(text)
+    if not sec:
+        return None
+    km = re.search(r'^[ \t]*' + re.escape(key) + r'[ \t]*:[ \t]*'
+                   r'("[^\"]*"|\'[^\']*\'|[^\s#]+)', sec.group(1), re.MULTILINE)
+    return km.group(1) if km else None
+
+
+def _forced_scalar(text: str, section: str, key: str, value: str) -> str:
+    """只替换 section 段里 key 的那一个标量 token，其余字符（含行内注释）不动。"""
+    sec = _section_re(section).search(text)
+    if not sec:
+        return text
+    body = sec.group(1)
+    km = re.search(r'^([ \t]*' + re.escape(key) + r'[ \t]*:[ \t]*)'
+                   r'("[^\"]*"|\'[^\']*\'|[^\s#]+)', body, re.MULTILINE)
+    if not km:
+        return text
+    new_body = body[:km.start(2)] + value + body[km.end(2):]
+    return text[:sec.start(1)] + new_body + text[sec.end(1):]
+
+
+def _parse_level(lines: list, indent: int):
+    """把 lines 按给定缩进解析成 (前置行, 块列表, 尾随行)。
+
+    每个块 = {"prefix": 前置注释/空行, "key": 键名, "header": 键行, "body": 段内行}。
+    缩进不深于本层的注释 / 空行归入「下一块的前置」，更深的归入当前块 body ——
+    这样无论怎么拆，按原顺序拼回去都与原文逐字一致（无损）。
+    """
+    pat = re.compile(r'^ {' + str(indent) + r'}([A-Za-z_][\w-]*):')
+    blocks: list = []
+    pre: list = []
+    pending: list = []
+    cur = None
+    for line in lines:
+        m = pat.match(line)
+        if m:
+            cur = {"prefix": pending, "key": m.group(1),
+                   "header": line, "body": []}
+            blocks.append(cur)
+            pending = []
+            continue
+        stripped = line.lstrip(' \t')
+        if not stripped or stripped.startswith('#'):
+            if _indent_of(line) <= indent or cur is None:
+                pending.append(line)
+            else:
+                cur["body"].append(line)
+            continue
+        if cur is None:
+            pre.append(line)
+        else:
+            cur["body"].append(line)
+    return pre, blocks, pending
+
+
+def _join_level(pre: list, blocks: list, trail: list) -> list:
+    """_parse_level 的逆操作：把前置行、块、尾随行按原顺序拼回行列表。"""
+    out = list(pre)
+    for b in blocks:
+        out.extend(b["prefix"])
+        out.append(b["header"])
+        out.extend(b["body"])
+    out.extend(trail)
+    return out
+
+
+def _child_indent(body: list) -> Optional[int]:
+    """body 里第一层子键的缩进（忽略注释/空行）；没有子键返回 None。"""
+    inds = [_indent_of(line) for line in body
+            if line.strip() and not line.lstrip(' \t').startswith('#')]
+    return min(inds) if inds else None
+
+
+def _is_complex(lines: list) -> bool:
+    """块里是否出现无法可靠解析的 YAML 写法（需要退化为安全追加）。"""
+    for line in lines:
+        s = line.strip()
+        if not s or s.startswith('#'):
+            continue
+        if re.search(r':\s*[|>][+-]?\d*\s*$', s):              # 块标量 | / >
+            return True
+        if re.search(r'(^|[\s:])[&*][A-Za-z_][\w-]*', s):    # 锚点 & / 别名 *
+            return True
+        if re.match(r'<<\s*:', s) or re.search(r'[\s:]<<\s*:', s):  # 合并键 <<
+            return True
+        if '!!' in s:                                          # 显式 tag
+            return True
+        if s.count('[') + s.count('{') > s.count(']') + s.count('}'):  # 跨行 flow
+            return True
+    return False
+
+
+def _reindent(lines: list, old_indent: int, new_indent: int) -> list:
+    """把追加块的行首缩进从模板缩进换算到用户文件的缩进。"""
+    if old_indent == new_indent:
+        return list(lines)
+    delta = new_indent - old_indent
+    out = []
+    for line in lines:
+        if not line.strip():
+            out.append(line)
+            continue
+        n = _indent_of(line)
+        out.append(' ' * max(0, n + delta) + line[n:])
+    return out
+
+
+def _merge_existing_block(ub: dict, tb: dict, warnings: list) -> dict:
+    """用户已有该键：递归补嵌套缺失键，用户现有内容一律不动。"""
+    ub_lines = ub["prefix"] + [ub["header"]] + ub["body"]
+    tb_lines = tb["prefix"] + [tb["header"]] + tb["body"]
+    if _is_complex(ub_lines) or _is_complex(tb_lines):
+        warnings.append(ub["key"])
+        return ub
+    ti = _child_indent(tb["body"])
+    ui = _child_indent(ub["body"])
+    if ti is None or ui is None:
+        # 非 mapping（标量 / list / 空值）：用户值权威，原样保留。
+        return ub
+    _, t_children, _ = _parse_level(tb["body"], ti)
+    u_pre, u_children, u_trail = _parse_level(ub["body"], ui)
+    t_map = {c["key"]: c for c in t_children}
+    u_keys = {c["key"] for c in u_children}
+    merged = []
+    for uc in u_children:
+        tc = t_map.get(uc["key"])
+        merged.append(_merge_existing_block(uc, tc, warnings) if tc else uc)
+    for tc in t_children:
+        if tc["key"] not in u_keys:
+            merged.append({
+                "prefix": _reindent(tc["prefix"], ti, ui),
+                "key": tc["key"],
+                "header": _reindent([tc["header"]], ti, ui)[0],
+                "body": _reindent(tc["body"], ti, ui),
+            })
+    body = u_pre + _join_level([], merged, []) + u_trail
+    return {"prefix": ub["prefix"], "key": ub["key"],
+            "header": ub["header"], "body": body}
+
+
+def merge_config_template(old_bytes: bytes, new_bytes: bytes) -> bytes:
+    """把归档模板的新键补进用户现有 config.yaml，保留用户所有已改过的值。
+
+    归档模板是默认值，用户现有文件是权威值：只追加模板里用户缺的键 / 段，
+    已存在的键（含空值、list、标量、映射）原样保留；MANAGED_KEYS 里的
+    panel.version 例外，强制取模板值。纯文本处理，不动注释与排版。
+    """
+    try:
+        old_text = old_bytes.decode("utf-8")
+        new_text = new_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        log("WARN", "config/config.yaml 不是 UTF-8，跳过模板合并，保留用户文件原样。")
+        return old_bytes
+
+    u_pre, u_blocks, u_trail = _parse_level(old_text.splitlines(keepends=True), 0)
+    t_pre, t_blocks, t_trail = _parse_level(new_text.splitlines(keepends=True), 0)
+
+    warnings = []
+    t_map = {b["key"]: b for b in t_blocks}
+    u_keys = {b["key"] for b in u_blocks}
+
+    merged_blocks = []
+    for ub in u_blocks:
+        tb = t_map.get(ub["key"])
+        merged_blocks.append(_merge_existing_block(ub, tb, warnings) if tb else ub)
+    # 模板里用户没有的顶层键：整段追加到末尾（含前置注释）；先查重避免重复键。
+    for tb in t_blocks:
+        if tb["key"] not in u_keys:
+            merged_blocks.append(tb)
+
+    merged_text = "".join(_join_level(u_pre, merged_blocks, u_trail))
+
+    for section, key in sorted(MANAGED_KEYS):
+        val = _extract_scalar(new_text, section, key)
+        if val is None:
+            log("WARN", f"归档模板缺少 {section}.{key}，无法强制同步，保留用户值。")
+            continue
+        merged_text = _forced_scalar(merged_text, section, key, val)
+
+    if warnings:
+        log("WARN", f"config/config.yaml 有 {len(warnings)} 个段结构复杂"
+                    f"（{'、'.join(warnings)}），已跳过这些段的嵌套合并；"
+                    "仅保留用户现有值，只在顶层键缺失时追加整段。")
+    return merged_text.encode("utf-8")
+
+
+# ======================================================================
 # 仓库布局与错位修复
 # ======================================================================
 #
@@ -310,7 +550,9 @@ def repair_layout(workspace: Path) -> bool:
     规则：
       · 只复制面板部署该有的文件；RUNTIME_PATTERNS 里的运行时数据一律跳过，
         **绝不覆盖** data/、config/qqbot.yaml、config/layout.yaml、plugins/*/data、
-        plugins/*/config.json 这些线上数据；
+        plugins/*/config.json 这些线上数据；core/mc/templates/ 种子模板同样跳过；
+      · config/config.yaml 目标已存在时走 merge_config_template（只补缺失键，
+        保留用户改过的 server.port 等值），不做整文件覆盖；
       · 覆盖前把工作区原文件备份到 `<工作区>/_backup/repair-<时间戳>/overwritten/`；
       · 复制成功（根目录 main.py + config/config.yaml 都在）后，把整个
         windmoon_panel/ 挪进 _backup，再把误放的 docs/、WindmoonBridge/、README.md
@@ -332,7 +574,7 @@ def repair_layout(workspace: Path) -> bool:
         if not p.is_file():
             continue
         rel = p.relative_to(src).as_posix()
-        if is_ignored(rel):
+        if is_ignored(rel) or is_template_seed(rel):
             skipped += 1
             continue
         dest = workspace / rel
@@ -343,7 +585,13 @@ def repair_layout(workspace: Path) -> bool:
                 shutil.copy2(dest, old)
             dest.parent.mkdir(parents=True, exist_ok=True)
             tmp_dest = dest.with_name(dest.name + ".tmp-repair")
-            shutil.copy2(p, tmp_dest)
+            if dest.exists() and rel == CONFIG_REL:
+                # 用户已改过的配置只补模板新键，别把 server.port 盖回模板值。
+                tmp_dest.write_bytes(merge_config_template(dest.read_bytes(),
+                                                           p.read_bytes()))
+                shutil.copystat(str(p), str(tmp_dest))
+            else:
+                shutil.copy2(p, tmp_dest)
             os.replace(tmp_dest, dest)
             copied += 1
         except Exception as e:
@@ -1003,7 +1251,8 @@ class Updater:
                 if not p.is_file():
                     continue
                 rel = p.relative_to(deploy_root).as_posix()
-                if is_ignored(rel):
+                # 内置图片模板种子目录不随更新部署：不写入、不删除、不进清单。
+                if is_ignored(rel) or is_template_seed(rel):
                     continue
                 new_files[rel] = p
         if not new_files:
@@ -1039,13 +1288,18 @@ class Updater:
             dest = workspace / rel
             try:
                 src_bytes = src.read_bytes()
-                if dest.exists() and dest.read_bytes() == src_bytes:
-                    stats["没变"] += 1
-                    done += 1
-                    if progress_cb:
-                        progress_cb(done, total)
-                    continue
-                if dest.exists():
+                dest_bytes = dest.read_bytes() if dest.exists() else None
+                if dest_bytes is not None:
+                    if rel == CONFIG_REL:
+                        # 用户改过的 config.yaml 只补模板新键，保留 server.port 等值。
+                        # panel.version 仍由 merge 内部强制取模板值，保证迁移/版本核对正常。
+                        src_bytes = merge_config_template(dest_bytes, src_bytes)
+                    if src_bytes == dest_bytes:
+                        stats["没变"] += 1
+                        done += 1
+                        if progress_cb:
+                            progress_cb(done, total)
+                        continue
                     self._backup(backup_dir, rel, dest)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 tmp_dest = dest.with_name(dest.name + ".tmp-update")
@@ -1066,7 +1320,7 @@ class Updater:
         for rel in sorted(old_files - new_set):
             if cancel_event is not None and cancel_event.is_set():
                 raise DownloadCancelled()
-            if is_ignored(rel) or is_no_delete(rel):
+            if is_ignored(rel) or is_no_delete(rel) or is_template_seed(rel):
                 continue
             dest = workspace / rel
             if not dest.exists():

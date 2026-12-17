@@ -638,8 +638,13 @@
     var shownPage = null;
 
     function getPageFromHash() {
-      try { return decodeURIComponent(location.hash.replace(/^#\/?/, '')) || null; }
-      catch (e) { return null; }
+      /* 页面级 hash 只取第一段：#/mc_page_ext_template/<id>/detail 这类子路由
+         仍然属于 mc_page_ext_template 这一页，由页面自己处理，别在这里被当成
+         非法页面剥掉 hash。 */
+      try {
+        var page = location.hash.replace(/^#\/?/, '').split('/')[0];
+        return decodeURIComponent(page) || null;
+      } catch (e) { return null; }
     }
 
     function setActive(page) {
@@ -1214,7 +1219,11 @@
       var hashPage = getPageFromHash();
       var valid = hashPage && visiblePages(groups).indexOf(hashPage) >= 0;
       if (hashPage && !valid) history.replaceState(null, '', location.pathname + location.search);
-      navigateTo(valid ? hashPage : DEFAULT_PAGE, { updateHash: !!valid });
+      /* 带子路由的 hash（如 #/mc_page_ext_template/<id>/detail）已经是页面自己
+         的完整地址，别在这里把它改写成 #/<page>，否则刚打开就被打回列表。 */
+      var hasSubroute = location.hash.replace(/^#\/?/, '').indexOf('/') >= 0;
+      navigateTo(valid ? hashPage : DEFAULT_PAGE,
+                 { updateHash: !!valid && !hasSubroute });
       // 上次退出前开着布局编辑模式的话，接着开。必须等这次 loadSidebar 落定再进：
       // 两边的 fetch 同时飞的话，晚到的那个会把先到的渲染整个盖掉。
       if (editEnabled()) enterEditMode();

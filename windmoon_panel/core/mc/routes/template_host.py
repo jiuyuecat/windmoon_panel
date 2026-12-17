@@ -45,7 +45,11 @@ token，或模板回传的那份 `context`），裸请求直接 403。这样「�
 不会去猜用户想干什么。
 """
 
+import ast
 import json
+import math
+import operator
+import re
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
@@ -267,8 +271,11 @@ def api_placeholder(pid: str):
     if body is None:
         return Response(local_text, mimetype="text/plain")
     # PAPI 对不认识的 expansion 会原样保留 `%xxx%`；名字类变量这边再兜一次。
-    return Response(_local_substitute(body, player, server_name, player_uuid),
-                    mimetype="text/plain")
+    resolved = _local_substitute(body, player, server_name, player_uuid)
+    # 服务器没装 MathExpansion 时 `%math_...%` 会被 PAPI 原样退回；这里自己算一遍。
+    # 装了的话 PAPI 已经把 token 替换掉，正则自然不命中，行为不变。
+    resolved = _resolve_math_tokens(resolved, server_id, player)
+    return Response(resolved, mimetype="text/plain")
 
 
 # 不依赖服务器就能替换的变量（对应 core/commands.py 里的 LOCAL_VARS，
@@ -286,6 +293,162 @@ def _local_substitute(text: str, player: str, server_name: str = "",
     for key, value in pairs:
         if value:
             out = out.replace(key, str(value))
+    return out
+
+
+# ======================================================================
+# `%math_...%` 兜底解析（服务器没装 MathExpansion 时用）
+# ======================================================================
+#
+# EasyBot 模板里会写
+# `%math_2:2_{ez-statistic_PLAY_ONE_MINUTE}/20/60/60%小时`。服务器装了
+# MathExpansion 时 PAPI 会直接把它算掉；没装时原样退回，面板这边自己解析一遍，
+# 免得用户看到一整串原文。math 扩展是服务端 jar，面板进程装不了也不该装，
+# 所以只能在渲染前兜底，而不是启动时下载什么扩展包。
+#
+# 边界：只做白名单算术 + `{papi变量}`，任何一步失败都保留原文（模板宁可显示
+# 原文，也不要因为一条变量抛 500 让整张图白掉）；数量/长度/轮数都有上限。
+
+#: 单段文本最多处理多少个 math token；再多只处理前面这些，其余保留原文。
+_MATH_MAX_TOKENS = 32
+#: 单个表达式长度上限（含占位符名）。
+_MATH_MAX_EXPR_LEN = 200
+#: `{xxx}` 替换轮数上限（防 PAPI 返回值里又带 `{...}` 造成无限嵌套）。
+_MATH_MAX_ROUNDS = 3
+#: scale / round 的合法上限（小数位太多没意义，还会撑爆格式化结果）。
+_MATH_MAX_DIGITS = 8
+#: 幂运算指数绝对值上限（`9**99999999` 会把内存吃光，必须挡住）。
+_MATH_MAX_POW = 64
+
+#: `%math_<scale>:<round>_<expr>%` 或 `%math_<expr>%`（后者默认 scale=round=2）。
+#: 表达式体 `(?:[^{}%]|\{[^{}]*\})+` 既允许数字/运算符/空白，也允许 `{papi变量}`，
+#: 但**不含裸 `%`** —— `%` 既是取模也是 token 定界符，这里把它当定界符，
+#: 保证正则不会贪婪地跨过多个 `%` 吃到下一条变量。代价是取模 `%` 不能写进
+#: 表达式（它会被当成结束符）；AST 里仍保留 Mod 以支持今后换定界符的情况。
+_MATH_TOKEN_RE = re.compile(
+    r"%math_(?:(?P<scale>\d{1,3}):(?P<prec>\d{1,3})_)?"
+    r"(?P<expr>(?:[^{}%]|\{[^{}]*\})+)%"
+)
+#: 表达式里待替换的 `{xxx}`（名字非空且不含花括号）。
+_MATH_BRACE_RE = re.compile(r"\{([^{}]+)\}")
+#: PAPI 返回值必须是纯数字：前后空白由调用方 strip，这里允许正负号和小数。
+_MATH_NUMBER_RE = re.compile(r"[+-]?\d+(?:\.\d+)?")
+
+_MATH_BINOPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+}
+_MATH_UNARYOPS = {
+    ast.UAdd: operator.pos,
+    ast.USub: operator.neg,
+}
+
+
+class _MathFail(Exception):
+    """兜底解析里**预期**的失败（占位符离线、嵌套过深等）。
+
+    这类失败保持原文即可，不必每次渲染都刷一条 warning —— 用户模板本来就可能
+    引用服务器没装的统计项。真正意外的异常（语法、除零等）才走 `ctx.warn`。
+    """
+
+
+def _math_eval(expr: str):
+    """用 AST 白名单算一个已替换掉 `{xxx}` 的表达式；失败直接抛异常。"""
+    root = ast.parse(expr.strip(), mode="eval").body
+
+    def walk(node):
+        if isinstance(node, ast.Constant):
+            # bool 是 int 的子类，但 True/False 不该出现在算术里；复数同理拒绝。
+            if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
+                raise _MathFail("非法常量")
+            return node.value
+        if isinstance(node, ast.BinOp):
+            fn = _MATH_BINOPS.get(type(node.op))
+            if fn is None:
+                raise _MathFail("非法运算符")
+            left, right = walk(node.left), walk(node.right)
+            # 指数过大会把内存/CPU 吃光（如 9**99999999），提前拦住。
+            if type(node.op) is ast.Pow and abs(right) > _MATH_MAX_POW:
+                raise _MathFail("指数过大")
+            return fn(left, right)
+        if isinstance(node, ast.UnaryOp):
+            fn = _MATH_UNARYOPS.get(type(node.op))
+            if fn is None:
+                raise _MathFail("非法一元运算符")
+            return fn(walk(node.operand))
+        # Name / Attribute / Call / Subscript / Compare / 字符串 ... 一律拒绝。
+        raise _MathFail("非法表达式节点")
+
+    return walk(root)
+
+
+def _resolve_math_tokens(text: str, server_id: str, player: str = "") -> str:
+    """兜底解析文本里的 `%math_...%`，失败则对应 token 保持原文。
+
+    `{xxx}` 一律构造 `%xxx%` 走 `ctx.papi_text` 复用现有桥链路；解析结果必须
+    是纯数字，否则整条 token 保持原文（不做半解析）。全程不打印玩家名或完整
+    表达式，只按异常类型记日志。
+    """
+    out = str(text or "")
+    tokens = list(_MATH_TOKEN_RE.finditer(out))
+    if not tokens:
+        return out
+    if len(tokens) > _MATH_MAX_TOKENS:
+        ctx.warn(f"模板 math 变量过多（{len(tokens)} 个），只处理前 {_MATH_MAX_TOKENS} 个")
+        tokens = tokens[:_MATH_MAX_TOKENS]
+
+    # 倒序替换，避免前面的 token 被后面的替换影响定位。
+    for token in reversed(tokens):
+        whole = token.group(0)
+        expr = token.group("expr")
+        if len(expr) > _MATH_MAX_EXPR_LEN:
+            continue
+        scale_s, prec_s = token.group("scale"), token.group("prec")
+        try:
+            scale = int(scale_s) if scale_s is not None else 2
+            prec = int(prec_s) if prec_s is not None else 2
+            if not (0 <= scale <= _MATH_MAX_DIGITS and 0 <= prec <= _MATH_MAX_DIGITS):
+                raise _MathFail("精度越界")
+
+            # 逐轮把 `{xxx}` 换成 PAPI 返回的纯数字；新出现的 `{...}` 下一轮再处理。
+            for _ in range(_MATH_MAX_ROUNDS):
+                found = list(_MATH_BRACE_RE.finditer(expr))
+                if not found:
+                    break
+                for brace in reversed(found):
+                    name = brace.group(1)
+                    value = ctx.papi_text(server_id, "%" + name + "%", player)
+                    raw = "" if value is None else str(value).strip()
+                    if not _MATH_NUMBER_RE.fullmatch(raw):
+                        raise _MathFail("占位符未解析成数字")
+                    expr = expr[:brace.start()] + raw + expr[brace.end():]
+            else:
+                if _MATH_BRACE_RE.search(expr):
+                    raise _MathFail("嵌套替换超过上限")
+
+            result = _math_eval(expr)
+            # 防超大整数被格式化成几十万位的字符串。
+            if isinstance(result, int) and result.bit_length() > 1024:
+                raise _MathFail("数值过大")
+            if not math.isfinite(result):
+                raise _MathFail("结果非有限数")
+            # 先按 prec 四舍五入，再按 scale 固定小数位（如 2/2 → "2.00"）。
+            rounded = round(result, prec)
+            if rounded == 0:  # 抹掉 -0.00 这种难看的尾巴
+                rounded = 0.0
+            rendered = f"{rounded:.{scale}f}"
+        except _MathFail:
+            continue  # 预期失败：整条 token 保持原文
+        except Exception as e:
+            # 语法错误 / 除零 / 溢出 / 递归过深等；只记异常类型，不含表达式与玩家。
+            ctx.warn(f"模板 math 解析失败（{type(e).__name__}），已保留原文")
+            continue
+        out = out.replace(whole, rendered, 1)
     return out
 
 

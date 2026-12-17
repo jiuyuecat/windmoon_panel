@@ -116,26 +116,30 @@ _JS = r'''
   function syncShellCrumb() {
     if (!shellCrumb) return;
     /* 详情/配置视图才有 S.cur（list/back/删除分支会把它清空）；列表视图只到
-       「图片模板」。模板名和 id 统一从 S.cur 读，详情那条把 id 写进 data-pid。 */
+       「图片模板」。模板名和 id 统一从 S.cur 读，详情那条把 id 写进 data-pid。
+       href 带真实 hash 子路由（三种视图不同，便于复制/分享），点击仍走本页委托。 */
     var p = (S.view === 'detail' || S.view === 'settings') ? S.cur : null;
     var html = '<span>Windmoon Panel</span><span>/</span>' +
-      '<a href="#/mc_page_ext_template" data-wmaction="entry"' +
+      '<a href="' + K.esc(PAGE_HASH) + '" data-wmaction="entry"' +
         (S.view === 'list' ? ' aria-current="page"' : '') + '>图片模板</a>';
     if (p) {
+      var pid = encodeURIComponent(p.id);
       html += '<span>/</span>' +
-        '<a href="#/mc_page_ext_template" data-wmaction="detail" data-pid="' +
+        '<a href="' + K.esc(PAGE_HASH + '/' + pid + '/detail') + '" data-wmaction="detail" data-pid="' +
           K.esc(p.id) + '"' + (S.view === 'detail' ? ' aria-current="page"' : '') + '>' +
           K.esc(p.name) + '</a>';
       if (S.view === 'settings') {
-        html += '<span>/</span><a href="#/mc_page_ext_template" data-wmaction="settings" data-pid="' +
-          K.esc(p.id) + '" aria-current="page">配置</a>';
+        html += '<span>/</span><a href="' + K.esc(PAGE_HASH + '/' + pid + '/settings') +
+          '" data-wmaction="settings" data-pid="' + K.esc(p.id) +
+          '" aria-current="page">配置</a>';
       }
     }
     shellCrumb.innerHTML = html;
   }
 
-  /* 点面包屑：先把 action / pid 读出来再动 DOM。后几项和当前页共用同一个 hash，
-     改 href 不会触发 hashchange，所以走本页既有的视图切换，不刷新整页。
+  /* 点面包屑：先把 action / pid 读出来再动 DOM。href 现在是真正的 hash 子路由，
+     但这里仍 preventDefault 并走 setRoute —— 由 hashchange 在本页内切换视图，不整页
+     刷新（直接改 hash 既能前进后退，也能复制地址分享）。
      首级 Windmoon Panel 是普通 <span>，没有 data-wmaction，不进这个委托。 */
   function onShellCrumbClick(e) {
     var a = e.target.closest && e.target.closest('[data-wmaction]');
@@ -147,16 +151,14 @@ _JS = r'''
       S.kw = '';                          // 入口 = 清掉筛选，全新进入列表
       var input = document.getElementById('mc-tpl-search');
       if (input) input.value = '';
-      S.view = 'list';
-      S.cur = null;
-      paint();
+      setRoute('list');
     } else if (action === 'detail') {
-      openDetail(pid || (S.cur && S.cur.id));
+      setRoute('detail', pid || (S.cur && S.cur.id));
     } else if (action === 'settings') {
       var target = (S.cur && String(S.cur.id) === String(pid)) ? S.cur : find(pid);
       if (!target) return;
       var from = S.settingsFrom;          // 重进配置时保留来源，别把「返回详情」弄丢
-      openSettings(target.id, S.setPath);
+      setRoute('settings', target.id, S.setPath);
       S.settingsFrom = from;
     }
   }
@@ -167,6 +169,99 @@ _JS = r'''
       shellCrumb.innerHTML = shellCrumbHTML;
     }
   });
+
+  /* ---- hash 子路由 ----
+     hash 现在带上视图与模板 id，但切换仍在本页内完成（不整页刷新）：
+       #/mc_page_ext_template                    列表
+       #/mc_page_ext_template/<id>/detail        详情
+       #/mc_page_ext_template/<id>/settings      配置
+
+     外壳 windmoon.js 的全局 hashchange 会把「整段 hash」当页面名去 /page/ 加载，
+     子路由 hash 落到它手里就会 404 并把本页冲掉。所以这里在捕获阶段拦下**本页**
+     的子路由 hash（stopImmediatePropagation），别的 hash（侧边栏换页）照旧放行。 */
+  var PAGE_HASH = '#/mc_page_ext_template';
+  var PAGE_PATH = 'mc_page_ext_template';
+  var pendingSetPath = null;   // tsettings 带的子模板路径：hash 不含路径，只用于本次进入
+
+  function routeHash(view, pid) {
+    if (view === 'list' || !pid) return PAGE_HASH;
+    return PAGE_HASH + '/' + encodeURIComponent(pid) + '/' + view;
+  }
+
+  function decodeSeg(s) {
+    try { return decodeURIComponent(s); } catch (e) { return null; }
+  }
+
+  /* location.hash → {view, pid}。只认两种子路由，其它（含非法编码）一律回落 list。 */
+  function routeFromHash() {
+    var raw = window.location.hash || '';
+    var path = raw.charAt(0) === '#' ? raw.slice(1) : raw;
+    if (path.charAt(0) === '/') path = path.slice(1);
+    var segs = path.split('/');
+    if (segs[0] !== PAGE_PATH) return { view: 'list', pid: null };
+    if (segs.length === 1) return { view: 'list', pid: null };
+    if (segs.length !== 3) return { view: 'list', pid: null };
+    var view = segs[2];
+    if (view !== 'detail' && view !== 'settings') return { view: 'list', pid: null };
+    var pid = decodeSeg(segs[1]);
+    if (!pid) return { view: 'list', pid: null };
+    return { view: view, pid: pid };
+  }
+
+  /* 全页唯一的 location.hash 写入点：hash 变了交给 hashchange → applyRoute；
+     hash 没变（例如点当前页的面包屑）就直接 applyRoute，别漏掉重绘。 */
+  function setRoute(view, pid, path) {
+    var target = routeHash(view, pid);
+    if (target !== window.location.hash) {
+      if (view === 'settings') pendingSetPath = path || null;
+      window.location.hash = target;
+    } else {
+      applyRoute({ view: view, pid: pid, path: path });
+    }
+  }
+
+  function onHashChange(e) {
+    var h = window.location.hash || '';
+    var mine = (h === PAGE_HASH || h.indexOf(PAGE_HASH + '/') === 0);
+    var path = pendingSetPath;
+    pendingSetPath = null;
+    if (!mine) return;                  // 侧边栏换页等：交回外壳路由
+    if (e && e.stopImmediatePropagation) e.stopImmediatePropagation();
+    var route = routeFromHash();
+    if (path) route.path = path;
+    applyRoute(route);
+  }
+  window.addEventListener('hashchange', onHashChange, true);
+  WM.onPageCleanup(function () {
+    window.removeEventListener('hashchange', onHashChange, true);
+  });
+
+  /* 只改内部状态 + 重绘，绝不写 hash（写 hash 只在 setRoute 一处）。
+     当前视图/模板与路由一致时只 paint()，避免重复拉 keywords 或重建 iframe。 */
+  function applyRoute(route) {
+    route = route || routeFromHash();
+    var view = route.view;
+    var pid = route.pid;
+    if (view !== 'list') {
+      var p = find(pid);
+      if (!p) { view = 'list'; pid = null; }   // 找不到模板就回落列表
+    }
+    if (view === 'list') {
+      S.view = 'list';
+      S.cur = null;
+      paint();
+      return;
+    }
+    var same = (S.view === view && S.cur && String(S.cur.id) === String(pid));
+    if (view === 'detail') {
+      if (same) paint();                 // 同一模板已在详情：只重绘，不重复拉 keywords
+      else openDetail(pid);
+      return;
+    }
+    // settings
+    if (same) paint();
+    else openSettings(pid, route.path);
+  }
 
   var API = {
     list:     '/api/mc/admin/templates',
@@ -259,7 +354,9 @@ _JS = r'''
       S.renderer = d.renderer || {};
       S.root = d.root || '';
       paintRenderer();
-      paint();
+      /* 按当前 hash 还原视图（刷新 / 直接打开深链接 / 安装删除后重载都走这里），
+         别固定回列表。 */
+      applyRoute(routeFromHash());
     });
   }
 
@@ -371,7 +468,7 @@ _JS = r'''
     var hasSettings = !!settingsPathOf(p);
     return '<div class="card mctpl-card" data-pid="' + K.esc(p.id) + '">' +
       '<div class="card-body">' +
-        '<div class="row gap-3 items-start">' +
+        '<div class="row gap-3 items-start" style="align-items:flex-start">' +
           (p.icon ? iconUrl(p, 56) : iconPh(56)) +
           '<div class="grow" style="min-width:0">' +
             '<div class="mctpl-title"><b>' + K.esc(p.name) + '</b>' +
@@ -427,7 +524,6 @@ _JS = r'''
     S.cur = p;
     S.view = 'detail';
     S.dirty = false;
-    location.hash = '#/mc_page_ext_template';
     paint();   // 先同步切到详情视图，不用等关键词请求回来
     K.get(API.keywords, { id: pid }).then(function (res) {
       if (!res.ok) { WM.toast(res.message, 'danger'); return; }
@@ -758,7 +854,9 @@ _JS = r'''
         '<div><label class="text-sm">QQ 号（可选）</label>' +
           '<input class="input mt-1" id="mc-pv-uid" placeholder="用于 from_user_id"></div>' +
       '</div>' +
-      '<div id="mc-pv-out" style="margin-top:14px"></div>';
+      '<div id="mc-pv-out" style="margin-top:14px">' +
+        '<p class="hint" style="text-align:center;padding:24px 0">' +
+        '填好参数后，点右下角「渲染」开始出图</p></div>';
 
     var foot = WM.el('div', 'flex gap-2');
     var close = WM.el('button', 'btn', '关闭');
@@ -803,7 +901,6 @@ _JS = r'''
       });
     }
     go.addEventListener('click', run);
-    run();
   }
 
   /* ---------------- 渲染时机 ---------------- */
@@ -827,7 +924,7 @@ _JS = r'''
     /* 列表里点卡片正文 = 进详情（只有列表视图有卡片） */
     if (S.view === 'list') {
       var card = e.target.closest('.mctpl-card');
-      if (card && !e.target.closest('button')) { openDetail(card.dataset.pid); return; }
+      if (card && !e.target.closest('button')) { setRoute('detail', card.dataset.pid); return; }
     }
 
     var add = e.target.closest('[data-addkw]');
@@ -854,22 +951,19 @@ _JS = r'''
       var pid = btn.dataset.pid;
       var act = btn.dataset.act;
       if (act === 'download') { downloadTemplate(btn); return; }
-      if (act === 'detail') { openDetail(pid); return; }
-      if (act === 'keywords') { openDetail(pid); return; }
-      if (act === 'settings') { openSettings(pid); return; }
-      if (act === 'tsettings') { openSettings(pid, btn.dataset.path); return; }
+      if (act === 'detail') { setRoute('detail', pid); return; }
+      if (act === 'keywords') { setRoute('detail', pid); return; }
+      if (act === 'settings') { setRoute('settings', pid); return; }
+      if (act === 'tsettings') { setRoute('settings', pid, btn.dataset.path); return; }
       if (act === 'preview') { preview(pid, btn.dataset.key); return; }
       if (act === 'timing') { timing(pid, btn.dataset.key); return; }
       if (act === 'savekw') { saveKeywords(btn); return; }
       if (act === 'back') {
-        if (S.view === 'settings' && S.settingsFrom === 'detail') {
-          S.view = 'detail';
-          paint();
-          return;
+        if (S.view === 'settings' && S.settingsFrom === 'detail' && S.cur) {
+          setRoute('detail', S.cur.id);
+        } else {
+          setRoute('list');
         }
-        S.view = 'list';
-        S.cur = null;
-        paint();
         return;
       }
       if (act === 'del') {
@@ -884,7 +978,7 @@ _JS = r'''
           K.run(btn, function () {
             return K.post(API.del, { id: pid }).then(function (res) {
               WM.toast(res.message, res.ok ? 'ok' : 'danger');
-              if (res.ok) { S.view = 'list'; S.cur = null; load(); }
+              if (res.ok) { setRoute('list'); load(); }
             });
           });
         });
