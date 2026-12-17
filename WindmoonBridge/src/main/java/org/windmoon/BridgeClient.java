@@ -87,8 +87,6 @@ final class BridgeClient {
                 .buildAsync(uri, new Listener())
                 .whenComplete((socket, err) -> {
                     if (err != null) {
-                        plugin.getLogger().warning("连接面板 MC 桥失败（双向桥地址 " + uri + "）: " + err.getMessage()
-                                + " —— 注意 bridge.url 要填桥的完整 ws:// 地址，填成面板网页端口会一直连不上");
                         scheduleReconnect();
                     }
                 });
