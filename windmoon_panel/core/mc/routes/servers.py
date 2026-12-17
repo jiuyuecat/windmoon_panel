@@ -26,8 +26,7 @@ def routes():
         (service.api_ticket_delete, "/api/mc/admin/ticket/delete", ["POST"]),
         (service.api_ticket_forward, "/api/mc/admin/ticket/forward", ["POST"]),
         (service.api_tickets_clear, "/api/mc/admin/ticket/clear", ["POST"]),
-        (service.api_settings_get, "/api/mc/admin/settings", ["GET"]),
-        (service.api_settings_save, "/api/mc/admin/settings", ["POST"]),
+        (service.api_settings, "/api/mc/admin/settings", ["GET", "POST"]),
         (service.api_bridge_settings, "/api/mc/admin/bridge/settings", ["GET"]),
         (service.api_bridge_players, "/api/mc/admin/bridge/players", ["GET"]),
     ]

@@ -440,6 +440,18 @@ def api_tickets_clear():
     return jsonify({"success": True, "message": f"已清掉 {removed} 条工单"})
 
 
+def api_settings():
+    """/api/mc/admin/settings 的单一入口：GET 读、POST 保存，按 method 分派。
+
+    路由 endpoint 按 URL 生成，同一路径只能挂一个视图函数；拆成 GET/POST 两个
+    视图会因 endpoint 重名触发 Flask 的 "View function mapping is overwriting
+    an existing endpoint function" 断言。这里合并成一个入口再分派即可。
+    """
+    if request.method == "POST":
+        return api_settings_save()
+    return api_settings_get()
+
+
 def api_settings_get():
     """读桥设置（转发 / 通知 / 桥接参数）。给「玩家反馈」页转发设置卡加载用。
 
