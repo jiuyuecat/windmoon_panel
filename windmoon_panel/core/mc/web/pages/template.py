@@ -259,7 +259,12 @@ _JS = r'''
       return;
     }
     // settings
-    if (same) paint();
+    if (same) {
+      /* 同一模板已经在配置页：如果这次路由带了子模板路径（面包屑/深链接），
+         更新后重绘；否则保持 S.setPath，别让正在加载的 iframe 被重建。 */
+      if (route.path && route.path !== S.setPath) S.setPath = route.path;
+      paint();
+    }
     else openSettings(pid, route.path);
   }
 
@@ -333,6 +338,28 @@ _JS = r'''
       }
     }
     return '';
+  }
+
+  /* 设置页候选路径。真实路径可能挂在包级，也可能只挂在某个子模板上
+     （玩家信息模板就是包级 `/`、子模板 `/player_options`）；`/` 表示「没有
+     独立设置页」而不是路径，必须排除。按顺序去重，让 paintSettings 逐个探测，
+     挑第一个真正能打开的——这样即使 manifest 写错/写空也不会白屏。 */
+  function settingsCandidatePaths(p, preferred) {
+    var out = [], seen = {};
+    function add(x) {
+      x = String(x || '').trim();
+      if (!x || x === '/') return;
+      var key = x.replace(/^\/+/, '');
+      if (!key || seen[key]) return;
+      seen[key] = 1;
+      out.push(x);
+    }
+    add(preferred);
+    if (p) {
+      add(p.settings_path);
+      (p.templates || []).forEach(function (t) { add(t.settings_path); });
+    }
+    return out;
   }
 
   function visible() {
@@ -727,7 +754,9 @@ _JS = r'''
     S.cur = p;
     S.view = 'settings';
     S.setPath = path || settingsPathOf(p);
-    if (!S.setPath) { WM.toast('这个包没有设置页', 'danger'); return; }
+    /* 即使没有路径也照常 paint()：由 paintSettings 给出可见的中文错误提示。
+       以前这里 toast 完就 return，视图状态已经是 settings 却没重绘，
+       内容区就停在上一屏（或直接是一整块白底），看起来像「点配置没反应」。 */
     paint();
   }
 
@@ -735,14 +764,53 @@ _JS = r'''
     var body = document.getElementById('mc-tpl-body');
     var p = S.cur;
     if (!body || !p) return;
-    /* iframe 的 src 必须是 /template/proxy/<包id>/<路径>：模板自己的 JS 是从
-       URL 里正则提取包 id 的，换成面板自己的文件接口就找不到自己的
-       /template/api/<id>/options，读不到已保存的配置。 */
-    var path = String(S.setPath || settingsPathOf(p) || '').replace(/^\//, '');
-    var url = '/template/proxy/' + encodeURIComponent(p.id) + '/' + path;
+    /* 一次重绘一个 token：探测是异步的，期间用户可能切走/重进，旧结果必须丢弃。 */
+    var token = S.settingsToken = (S.settingsToken || 0) + 1;
+    var cands = settingsCandidatePaths(p, S.setPath);
 
-    /* 面包屑统一由 paint() → syncShellCrumb() 按视图渲染，这里只负责 iframe。 */
-    body.innerHTML = '<iframe class="mctpl-frame" src="' + K.esc(url) + '"></iframe>';
+    function showError(msg, tried) {
+      WM.errorInto(body, msg + (tried.length ? '（已尝试：' + tried.join('、') + '）' : ''));
+      var bar = document.createElement('div');
+      bar.className = 'mctpl-ops';
+      bar.innerHTML = '<button class="btn btn--sm" data-act="back" type="button">' +
+        K.icon('arrow-left') + '返回详情</button>';
+      body.appendChild(bar);
+    }
+
+    if (!cands.length) {
+      showError('这个模板没有配置设置页，无法打开配置。', []);
+      return;
+    }
+
+    WM.loadingInto(body, '正在加载设置页…');
+    var tried = [];
+    function tryNext(i) {
+      if (token !== S.settingsToken) return;   // 视图已经切走，丢弃旧请求
+      if (i >= cands.length) {
+        showError('设置页加载失败：模板文件不存在或网络错误。', tried);
+        return;
+      }
+      /* iframe 的 src 必须是 /template/proxy/<包id>/<路径>：模板自己的 JS 从
+         URL 里正则提取包 id，才能读到自己的 /template/api/<id>/options。
+         先用公开接口探测（无需登录），确认能取到非空内容再塞 iframe；否则
+         404 页在 iframe 里往往就是一整块白，用户看不到任何提示。 */
+      var rel = String(cands[i]).replace(/^\/+/, '');
+      var url = '/template/proxy/' + encodeURIComponent(p.id) + '/' + rel;
+      tried.push(rel);
+      fetch(url, { credentials: 'same-origin' }).then(function (res) {
+        if (!res.ok) { tryNext(i + 1); return; }
+        return res.text().then(function (txt) {
+          if (!txt || !txt.trim()) { tryNext(i + 1); return; }
+          if (token !== S.settingsToken || S.view !== 'settings' ||
+              !S.cur || String(S.cur.id) !== String(p.id)) return;
+          S.setPath = cands[i];   // 记住真正打开的路径，面包屑再进时直接复用
+          /* 面包屑仍由 paint() → syncShellCrumb() 统一渲染，这里只放 iframe。 */
+          body.innerHTML = '<iframe class="mctpl-frame" src="' + K.esc(url) +
+            '" title="模板设置"></iframe>';
+        });
+      }).catch(function () { tryNext(i + 1); });
+    }
+    tryNext(0);
   }
 
   /* ---------------- 上传 ---------------- */
