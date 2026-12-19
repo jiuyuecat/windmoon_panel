@@ -66,7 +66,8 @@ _JS = r'''
             (basic.code_life_time || 5) + '"></div>' +
         '<div><label class="text-sm">一个 QQ 最多绑定几个玩家（0为不限制）</label>' +
           '<input class="input mt-1" id="mc-bind-max" type="number" min="0" max="100" value="' +
-            (basic.max_bind_count || 0) + '"></div>' +
+            (basic.max_bind_count || 0) + '">' +
+          '<p class="hint mt-1">只限制玩家自助绑定（验证码 / QQ 指令）；面板手动绑定不受此限</p></div>' +
         '<div><label class="text-sm">绑定指令前缀</label>' +
           '<input class="input mt-1" id="mc-bind-prefix" value="' + K.esc(basic.general_prefix || '') + '" ' +
             'placeholder="留空则用「绑定」"></div>' +

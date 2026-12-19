@@ -334,7 +334,9 @@ def player_bind():
     if acc is None:
         acc = db.upsert_social_account(PLATFORM, qq, name=name or f"QQ{qq}",
                                        avatar_url=avatar_of(qq))
-    ok_bind, message = db.bind_player_social(pid, acc["id"], max_bind=_max_bind())
+    # 面板手动绑定是管理员的明确操作，不受「最大绑定数」限制；那道限制
+    # 留给玩家自助绑定（游戏内验证码 / QQ 命令），所以这里不传 max_bind（0 = 不限）
+    ok_bind, message = db.bind_player_social(pid, acc["id"])
     if not ok_bind:
         return fail(message)
     return ok(message=f"已把「{player['name']}」绑定到 {qq}",
@@ -565,13 +567,6 @@ def group_upload_welcome_image():
 def options():
     """公共选项（各页面的下拉框共用）。"""
     return ok(servers=server_options())
-
-
-def _max_bind() -> int:
-    try:
-        return int((settings.bind_basic() or {}).get("max_bind_count") or 0)
-    except (TypeError, ValueError):
-        return 0
 
 
 ROUTES = [

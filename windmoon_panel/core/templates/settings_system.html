@@ -42,6 +42,30 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
   .sys-row2 { grid-template-columns: 1fr; }
 }
 
+/* 图片渲染：统计小条。只在系统设置页用，不进全局 CSS。 */
+.render-stats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.render-stat {
+  flex: 1 1 110px; min-width: 0;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.render-stat .k { color: var(--muted); font-size: 11px; }
+.render-stat b { font-size: 15px; font-weight: 600; }
+.render-stat .sub { color: var(--muted); font-size: 10.5px; }
+
+/* 下载浏览器小窗：进度 + 下载日志 / 安装日志两栏 */
+.dl-log-grid { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; margin-top: 12px; }
+@media (max-width: 640px) { .dl-log-grid { grid-template-columns: 1fr; } }
+.dl-log-title { font-size: 12px; font-weight: 600; margin-bottom: 6px; }
+.dl-log {
+  margin: 0; padding: 8px 10px; height: 150px; overflow: auto;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 8px; font-size: 11.5px; line-height: 1.5;
+  white-space: pre-wrap; word-break: break-word; color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
 /* 面板更新：信息行复用 .info-list/.info-row（同一套边框与 k/v 对齐），
    这里只补更新说明链接和单选框的配色。 */
 #upd-card .info-row .v a { color: var(--primary); text-decoration: none; }
@@ -84,16 +108,15 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
       <div class="row between items-center" style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--border)">
         <b>编辑侧边栏</b>
         <button class="btn btn--sm" id="sys-layedit" type="button"
-                title="开启后左侧栏进入编辑状态：拖动或用箭头调顺序、开关控制显示/隐藏，改完点侧边栏里的「保存布局」">
+                title="开启后左侧栏进入编辑状态：拖动调顺序、开关控制显示/隐藏，改完点侧边栏里的「保存」">
           <svg class="ic ic-13"><use href="/static/icons.svg#i-th-large"></use></svg>编辑侧边栏
         </button>
       </div>
       <div style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--border)">
-        <div class="row between items-center wrap gap-3">
-          <b>从 EasyBot 导入数据</b>
-          <div id="mc-mig-status" class="shrink-0"></div>
+        <div class="row items-center wrap gap-3">
+          <b class="shrink-0">从 EasyBot 导入数据</b>
+          <div id="mc-mig-body" class="grow"></div>
         </div>
-        <div id="mc-mig-body" style="margin-top:10px"></div>
       </div>
     </div>
   </div>
@@ -151,33 +174,32 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
         </label>
       </div>
     </div>
-    <p class="hint" id="sys-render-browser-info" style="margin-top:12px">正在检测浏览器…</p>
 
     <div style="border-top:1px dashed var(--border);margin-top:14px;padding-top:14px">
       <div class="row wrap gap-3 items-center">
-        <b>下载浏览器核心</b>
-        <select class="select" id="sys-render-mirror" style="width:auto;min-width:150px"
-                aria-label="下载源"></select>
-        <input class="input" id="sys-render-version" type="text" style="width:150px"
-               placeholder="版本（留空用推荐）" aria-label="内核版本号">
-        <button class="btn btn--sm" id="sys-render-install" type="button">
-          <svg class="ic ic-13"><use href="/static/icons.svg#i-download"></use></svg>下载
-        </button>
-        <button class="btn btn--sm btn--danger-ghost" id="sys-render-install-cancel"
-                type="button" style="display:none">取消</button>
+        <label for="sys-render-pref"><b>浏览器选择</b></label>
+        <!-- 可展开的下拉：自动 + 检测到的浏览器（只显名称，悬停看路径）
+             + 自定义浏览器 + 尚无面板内核时的 <下载浏览器>。选项由本页 JS 动态填入 -->
+        <select class="select grow" id="sys-render-pref" style="min-width:170px"
+                aria-label="浏览器选择">
+          <option value="__auto__">自动</option>
+        </select>
       </div>
-      <p class="hint" id="sys-render-install-note" style="margin-top:8px;display:none"></p>
-      <div id="sys-render-install-box" style="display:none;margin-top:10px">
-        <div class="row gap-3 items-center" style="margin-bottom:6px">
-          <span class="hint grow" id="sys-render-install-msg"></span>
-          <span class="hint" id="sys-render-install-pct"></span>
-        </div>
-        <div style="height:6px;border-radius:999px;background:var(--border);overflow:hidden">
-          <div id="sys-render-install-bar"
-               style="height:100%;width:0;background:var(--primary);transition:width .2s"></div>
-        </div>
+      <!-- 选中「自定义浏览器」才展开路径输入框 -->
+      <div class="field" id="sys-render-custom-wrap" style="margin-top:10px;display:none">
+        <input class="input" id="sys-render-path" type="text"
+               placeholder="输入浏览器可执行文件全路径" aria-label="自定义浏览器路径">
       </div>
     </div>
+
+    <p class="hint" id="sys-render-browser-info" style="margin-top:12px">正在检测浏览器…</p>
+    <!-- 渲染统计：ok/fail/last_ms 来自 RenderService.status()，面板本次运行以来 -->
+    <div class="render-stats" id="sys-render-stats" hidden>
+      <div class="render-stat"><span class="k">成功率</span><b id="sys-render-rate">–</b></div>
+      <div class="render-stat"><span class="k">渲染次数</span><b id="sys-render-count">–</b><span class="sub" id="sys-render-count-sub"></span></div>
+      <div class="render-stat"><span class="k">上次耗时</span><b id="sys-render-lastms">–</b></div>
+    </div>
+
   </div>
 </div>
 
@@ -386,62 +408,110 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
 
   /* ---------- 图片渲染 ---------- */
 
+  // 偏好不在下拉里选了（下拉现在是「自动」+ 检测到的浏览器），但配置里的那档
+  // 仍要原样带回后端：老配置可能是 system/panel，用户选「自动」只清路径、不动偏好。
+  var renderPref = 'auto';
+  var currentPath = '';        // 配置里的 browser_path，下拉/自定义框都按它回填
+  var lastStatus = {};         // 最近一次渲染状态，用来把「<下载浏览器>」还原回原选择
+
+  // 用 status().browsers 重建「浏览器选择」下拉：自动 + 各浏览器（只列名称，
+  // title 放全路径）+ 自定义浏览器（选中才展开路径框）+ 条件显示的 <下载浏览器>。
+  function fillBrowserOptions(status) {
+    var sel = $('sys-render-pref');
+    if (!sel) return [];
+    var list = (status && status.browsers) || [];
+    var path = currentPath;
+    var matched = list.some(function (b) { return b.path && b.path === path; });
+    var chooseCustom = !!path && !matched;
+    var html = '<option value="__auto__">自动</option>';
+    list.forEach(function (b) {
+      var p = b.path || '';
+      html += '<option value="' + WM.esc(p) + '" title="' + WM.esc(p) + '">' +
+              WM.esc(b.name || '未知浏览器') + '</option>';
+    });
+    html += '<option value="__custom__">自定义浏览器</option>';
+    // 还没有面板下载内核时才给「下载浏览器」入口：已经识别到面板内核就不用再下了
+    var hasPanelKernel = list.some(function (b) { return b.source === 'panel'; });
+    if (!hasPanelKernel) {
+      html += '<option value="__download__">&lt;下载浏览器&gt;</option>';
+    }
+    sel.innerHTML = html;
+    sel.value = chooseCustom ? '__custom__' : (matched ? path : '__auto__');
+    var wrap = $('sys-render-custom-wrap');
+    var inp = $('sys-render-path');
+    if (wrap) wrap.style.display = chooseCustom ? '' : 'none';
+    if (inp) {
+      var want = chooseCustom ? path : '';
+      if (inp.value !== want) inp.value = want;
+    }
+    return list;
+  }
+
+  // 下拉当前该写进 browser_path 的值：自动/下载为空，自定义取输入框，其余取选项路径
+  function currentBrowserPath() {
+    var v = $('sys-render-pref').value;
+    if (v === '__custom__') return $('sys-render-path').value.trim();
+    if (v === '__auto__' || v === '__download__') return '';
+    return v;
+  }
+
+  // 渲染统计：ok/fail/last_ms 来自 RenderService.status()。计数是面板进程内的，
+  // 重启会归零，所以标题里说明白，免得用户以为是历史累计。
+  function paintRenderStats(status) {
+    var box = $('sys-render-stats');
+    if (!box) return;
+    var s = (status && status.stats) || {};
+    var ok = Number(s.ok) || 0, fail = Number(s.fail) || 0;
+    var total = ok + fail;
+    box.hidden = false;
+    box.title = '成功率 = 成功 ' + ok + ' / 失败 ' + fail +
+                '；统计为面板本次运行以来，重启归零';
+    $('sys-render-rate').textContent = total
+      ? Math.round(ok * 100 / total) + '%' : '–';
+    $('sys-render-count').textContent = total ? String(total) : '–';
+    $('sys-render-count-sub').textContent = total
+      ? ('成功 ' + ok + ' · 失败 ' + fail) : '';
+    var ms = Number(s.last_ms) || 0;
+    $('sys-render-lastms').textContent = ms > 0
+      ? (ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : Math.round(ms) + ' ms')
+      : '–';
+  }
+
   // 引擎只有一个（Playwright），所以页面上没有可选项，只有状态。
   function paintRender(status) {
     status = status || {};
+    lastStatus = status;
     var badge = $('sys-render-badge');
     if (!badge) return;
+    paintRenderStats(status);
+    fillBrowserOptions(status);
     var info = $('sys-render-browser-info');
-    var note = $('sys-render-install-note');
     var ok = !!status.engine_effective && !!status.browser_found;
     var source = status.browser_source || '';
-    var browser = status.browser || '';
     var systemBrowser = status.system_browser || '';
-    var panelBrowser = status.panel_browser || '';
-    var kind = status.browser_kind ? '（' + status.browser_kind + '）' : '';
-    var hasSystem = !!systemBrowser || source === 'system';
 
     if (ok) {
       var fromPanel = source === 'panel';
       badge.className = 'badge badge--ok';
       badge.textContent = '可用 · ' + (fromPanel ? '面板下载内核' : '本机浏览器');
-      if (info) {
-        var line = fromPanel
-          ? '正在使用面板下载内核：' + (browser || panelBrowser || '未知路径') + kind
-          : '已检测到本机浏览器，直接使用：' + (browser || systemBrowser) + kind;
-        if (fromPanel && systemBrowser && systemBrowser !== browser) {
-          line += '；本机也检测到浏览器：' + systemBrowser;
-        }
-        info.textContent = line;
-      }
-      if (note) {
-        note.style.display = '';
-        note.textContent = hasSystem
-          ? '已检测到本机浏览器，无需下载（仍可下载备用内核）。'
-          : '当前使用的是面板下载内核；本机未检测到 Chrome / Edge。';
-      }
+      // 正常可用时不显示路径/建议那些啰嗦提示，徽标和浏览器下拉已经够清楚
+      if (info) { info.style.display = 'none'; info.textContent = ''; }
     } else if (!status.playwright) {
       badge.className = 'badge badge--danger';
       badge.textContent = '不可用 · 缺少 playwright';
       if (info) {
+        info.style.display = '';
         info.textContent = '缺少 playwright 包：正常启动面板时应已自动安装；' +
-          '可点「下载浏览器核心」重试，或在面板用的 Python 里执行 pip install playwright。' +
+          '可在浏览器选择里选「<下载浏览器>」重试，或在面板用的 Python 里执行 pip install playwright。' +
           (systemBrowser ? ' 已检测到本机浏览器：' + systemBrowser : '');
-      }
-      if (note) {
-        note.style.display = '';
-        note.textContent = '缺少 playwright 包，需要先安装后才能渲染。';
       }
     } else {
       badge.className = 'badge badge--danger';
       badge.textContent = '不可用 · 未检测到本机浏览器';
       if (info) {
-        info.textContent = '未检测到本机浏览器（Chrome / Edge），请下载浏览器核心，' +
+        info.style.display = '';
+        info.textContent = '未检测到本机浏览器（Chrome / Edge），请在浏览器选择里选「<下载浏览器>」，' +
           '或安装 Chrome / Edge 后重试。';
-      }
-      if (note) {
-        note.style.display = '';
-        note.textContent = '未检测到本机浏览器，请下载浏览器核心（约 100+ MB）。';
       }
     }
   }
@@ -452,7 +522,9 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
     $('sys-render-timeout').value = r.timeout_ms || 20000;
     $('sys-render-scale').value = r.device_scale || 2;
     $('sys-render-headless').checked = r.headless !== false;
-    paintRender(status);
+    renderPref = r.browser_preference || 'auto';
+    currentPath = r.browser_path || '';
+    paintRender(status);      // 里面按 currentPath 建下拉并定选中项
   }
 
   function renderPatch() {
@@ -460,16 +532,42 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
       concurrency: parseInt($('sys-render-conc').value, 10) || 2,
       timeout_ms: parseInt($('sys-render-timeout').value, 10) || 20000,
       device_scale: parseInt($('sys-render-scale').value, 10) || 2,
-      headless: $('sys-render-headless').checked
+      headless: $('sys-render-headless').checked,
+      // 下拉只管「自动 / 指定某个浏览器」，偏好档不再由它提交，原样带回
+      browser_preference: renderPref,
+      browser_path: currentBrowserPath()
     };
   }
 
-  // 渲染表单的四个控件，动了哪个都只标脏 —— 真正提交在右上角「保存」里
+  // 渲染表单的控件，动了哪个都只标脏 —— 真正提交在右上角「保存」里
   ['sys-render-conc', 'sys-render-timeout', 'sys-render-scale']
     .forEach(function (id) {
       $(id).addEventListener('input', function () { markDirty('render', true); });
     });
+  $('sys-render-path').addEventListener('input', function () {
+    currentPath = this.value.trim();
+    markDirty('render', true);
+  });
   $('sys-render-headless').addEventListener('change', function () { markDirty('render', true); });
+  $('sys-render-pref').addEventListener('change', function () {
+    var v = this.value;
+    if (v === '__download__') {
+      // 动作项：不改任何配置，弹出下载小窗后把下拉还原到原选择
+      openDownloadDialog();
+      fillBrowserOptions(lastStatus);
+      return;
+    }
+    var custom = v === '__custom__';
+    var wrap = $('sys-render-custom-wrap');
+    var inp = $('sys-render-path');
+    if (wrap) wrap.style.display = custom ? '' : 'none';
+    if (inp) {
+      if (!custom) inp.value = '';
+      else inp.focus();
+    }
+    currentPath = currentBrowserPath();
+    markDirty('render', true);
+  });
 
   $('sys-render-probe').addEventListener('click', function () {
     var btn = this;
@@ -486,54 +584,65 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
       });
   });
 
-  /* ==================== 浏览器核心下载 ==================== */
+  /* ==================== 浏览器核心下载（小窗） ==================== */
+  // 主卡只用「<下载浏览器>」这一档做入口，下载源/版本/进度/日志全收进小窗。
+  // 下完自动关窗回到原来的设置页，进度区不再常驻主卡。
 
   var installTimer = null;
+  var dlModal = null;
+  var dlCloseTimer = null;
 
   var STEP_NAMES = { pip: '安装 Playwright', download: '下载内核',
                      unpack: '解压', verify: '验证' };
 
-  // 把任务状态画到进度条上。终态（成功/失败/取消）也留着显示 —— 用户要看到
-  // 「失败了，为什么失败」，下次开跑时再被覆盖。
+  function dlEl(id) {
+    return dlModal ? dlModal.el.querySelector('#' + id) : null;
+  }
+
+  // 把任务状态画到小窗的进度条与两栏日志上。终态也保留显示，下次开跑再覆盖。
   function paintInstall(st) {
     st = st || {};
     var running = st.state === 'running';
-    var btn = $('sys-render-install');
-    var cancel = $('sys-render-install-cancel');
-    if (!btn || !cancel) return;
-    btn.disabled = running;
-    cancel.style.display = running ? '' : 'none';
-
-    var box = $('sys-render-install-box');
-    if (st.state === 'idle' && !st.message) { box.style.display = 'none'; return; }
-    box.style.display = '';
+    var start = dlEl('dl-start');
+    var cancel = dlEl('dl-cancel');
+    if (start) start.disabled = running;
+    if (cancel) cancel.style.display = running ? '' : 'none';
 
     var step = STEP_NAMES[st.step] || '';
     var text = st.message || '';
     // 失败时把原因一起显示：只写「下载失败」等于让用户去猜（原因可能是
     // 404、连不上、没权限……处理办法完全不同）
     if (st.state === 'failed' && st.error) text = (text || '下载失败') + '：' + st.error;
-    $('sys-render-install-msg').textContent = (step ? '[' + step + '] ' : '') + text;
-    if (st.skipped) {
-      $('sys-render-install-pct').textContent = st.state === 'done' ? '已完成' : '';
-    } else if (st.total) {
-      $('sys-render-install-pct').textContent =
-        WM.fmtBytes(st.received) + ' / ' + WM.fmtBytes(st.total) +
-        (st.percent != null ? '（' + st.percent + '%）' : '');
-    } else {
-      $('sys-render-install-pct').textContent = WM.fmtBytes(st.received);
+    var msg = dlEl('dl-msg');
+    if (msg) msg.textContent = (step ? '[' + step + '] ' : '') + text;
+    var pct = dlEl('dl-pct');
+    if (pct) {
+      var prefix = st.step === 'unpack' ? '已解压 ' : '';
+      pct.textContent = prefix + (st.total
+        ? WM.fmtBytes(st.received) + ' / ' + WM.fmtBytes(st.total) +
+          (st.percent != null ? '（' + st.percent + '%）' : '')
+        : WM.fmtBytes(st.received));
     }
-    var bar = $('sys-render-install-bar');
+    var bar = dlEl('dl-bar');
     var width = st.percent != null ? st.percent
               : (st.state === 'done' ? 100 : (running ? 8 : 0));
-    bar.style.width = width + '%';
-    bar.style.background = st.state === 'failed' ? 'var(--danger)'
-                         : st.state === 'cancelled' ? 'var(--muted)'
-                         : 'var(--primary)';
+    if (bar) {
+      bar.style.width = width + '%';
+      bar.style.background = st.state === 'failed' ? 'var(--danger)'
+                           : st.state === 'cancelled' ? 'var(--muted)'
+                           : 'var(--primary)';
+    }
+    var dlLog = dlEl('dl-download-log');
+    var inLog = dlEl('dl-install-log');
+    if (dlLog) dlLog.textContent = (st.download_logs || st.logs || []).join('\n') ||
+                                   '（暂无下载日志）';
+    if (inLog) inLog.textContent = (st.install_logs || []).join('\n') ||
+                                   '（暂无安装日志）';
   }
 
   function stopInstallPoll() {
     if (installTimer) { clearInterval(installTimer); installTimer = null; }
+    if (dlCloseTimer) { clearTimeout(dlCloseTimer); dlCloseTimer = null; }
   }
 
   function startInstallPoll() {
@@ -543,7 +652,7 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
 
   function pollInstall() {
     WM.fetchJSON('/api/admin/render/browser/install').then(function (res) {
-      if (!$('sys-render-install-box')) { stopInstallPoll(); return; }
+      if (!dlModal) { stopInstallPoll(); return; }
       if (!res.ok) return;
       var st = (res.data || {}).install || {};
       paintInstall(st);
@@ -551,27 +660,26 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
       if (st.state === 'running') return;
       stopInstallPoll();
       if (st.state === 'done') {
-        if (st.skipped) {
-          WM.toast('已检测到本机浏览器，直接使用，无需下载内核');
-        } else {
-          WM.toast('浏览器核心已装好，点「自检」试试出图');
-        }
-        refreshBrowsers();            // 把「浏览器」那行刷成刚装好的内核
+        WM.toast('浏览器核心已装好，点「自检」试试出图');
+        refreshBrowsers();            // 把新装的内核加进浏览器下拉
+        // 留 1.2 秒看清 100% 与日志，再自动关窗回到下载前的页面
+        dlCloseTimer = setTimeout(function () {
+          if (dlModal) dlModal.close();
+        }, 1200);
       } else if (st.state === 'failed') {
         WM.toast('下载失败：' + (st.error || st.message || ''), 'danger');
       }
     });
   }
 
-  /* 下载源下拉 + 版本占位 + 任务状态一起刷新（点「重新探测」也走这条） */
+  /* 探测结果 / 下载源 / 任务状态一起刷新 */
   function refreshBrowsers() {
     return WM.fetchJSON('/api/admin/render/browsers').then(function (res) {
-      if (!$('sys-render-mirror')) return null;      // 请求期间用户切走了
       if (!res.ok) return null;
       var d = res.data || {};
       paintRender(d.status);
-      var sel = $('sys-render-mirror');
-      if (sel && sel.dataset.filled !== '1' && (d.mirrors || []).length) {
+      var sel = dlEl('dl-mirror');
+      if (sel && !sel.options.length && (d.mirrors || []).length) {
         sel.innerHTML = d.mirrors.map(function (m) {
           return '<option value="' + WM.esc(m.id) + '"' +
                  (m.id === d.default_mirror ? ' selected' : '') + '>' +
@@ -580,38 +688,76 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
         sel.title = d.mirrors.map(function (m) {
           return m.name + '：' + m.desc;
         }).join('\n');
-        sel.dataset.filled = '1';
-        var v = $('sys-render-version');
+        var v = dlEl('dl-version');
         if (v) v.placeholder = '版本（留空用 ' + (d.default_version || '推荐值') + '）';
       }
       paintInstall(d.install);
-      // 打开页面时任务还在跑（切走又切回来）→ 接着轮询
-      if ((d.install || {}).state === 'running') startInstallPoll();
+      if ((d.install || {}).state === 'running' && dlModal) startInstallPoll();
       return d;
     });
   }
 
-  $('sys-render-install').addEventListener('click', function () {
-    var btn = this;
-    var restore = WM.busy(btn, '提交中');
-    WM.fetchJSON('/api/admin/render/browser/install', {
-      method: 'POST',
-      body: { mirror: $('sys-render-mirror').value,
-              version: $('sys-render-version').value.trim() }
-    }).then(function (res) {
-      restore();
-      if (!res.ok) { WM.toast(res.message || '提交失败', 'danger'); return; }
-      paintInstall(res.data.install);
-      startInstallPoll();
-    });
-  });
+  function openDownloadDialog() {
+    if (dlModal) dlModal.close();
+    var body = document.createElement('div');
+    body.innerHTML =
+      '<div class="row wrap gap-3 items-center">' +
+        '<span class="hint">下载源</span>' +
+        '<select class="select" id="dl-mirror" style="width:auto;min-width:150px" aria-label="下载源"></select>' +
+        '<input class="input" id="dl-version" type="text" style="width:170px"' +
+        ' placeholder="版本（留空用推荐）" aria-label="内核版本号">' +
+      '</div>' +
+      '<div id="dl-progress-box" style="margin-top:12px">' +
+        '<div class="row gap-3 items-center" style="margin-bottom:6px">' +
+          '<span class="hint grow" id="dl-msg">准备中…</span>' +
+          '<span class="hint" id="dl-pct"></span>' +
+        '</div>' +
+        '<div style="height:6px;border-radius:999px;background:var(--border);overflow:hidden">' +
+          '<div id="dl-bar" style="height:100%;width:0;background:var(--primary);transition:width .2s"></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="dl-log-grid">' +
+        '<div><div class="dl-log-title">下载日志</div><pre class="dl-log" id="dl-download-log"></pre></div>' +
+        '<div><div class="dl-log-title">安装日志</div><pre class="dl-log" id="dl-install-log"></pre></div>' +
+      '</div>';
 
-  $('sys-render-install-cancel').addEventListener('click', function () {
-    var btn = this;
-    var restore = WM.busy(btn, '取消中');
-    WM.fetchJSON('/api/admin/render/browser/install/cancel', { method: 'POST', body: {} })
-      .then(function (res) { restore(); if (res.ok) pollInstall(); });
-  });
+    var foot = document.createElement('div');
+    foot.className = 'row gap-2';
+    var startBtn = WM.el('button', 'btn btn--primary', '开始下载');
+    startBtn.type = 'button'; startBtn.id = 'dl-start';
+    var cancelBtn = WM.el('button', 'btn btn--danger-ghost', '取消');
+    cancelBtn.type = 'button'; cancelBtn.id = 'dl-cancel';
+    cancelBtn.style.display = 'none';
+    var closeBtn = WM.el('button', 'btn', '关闭');
+    closeBtn.type = 'button';
+    foot.appendChild(startBtn); foot.appendChild(cancelBtn); foot.appendChild(closeBtn);
+
+    dlModal = WM.modal({
+      title: '下载浏览器核心', icon: 'download', size: 'lg',
+      body: body, footer: foot,
+      onClose: function () { dlModal = null; stopInstallPoll(); }
+    });
+    closeBtn.addEventListener('click', function () { if (dlModal) dlModal.close(); });
+    startBtn.addEventListener('click', function () {
+      var restore = WM.busy(startBtn, '提交中');
+      WM.fetchJSON('/api/admin/render/browser/install', {
+        method: 'POST',
+        body: { mirror: dlEl('dl-mirror').value,
+                version: dlEl('dl-version').value.trim() }
+      }).then(function (res) {
+        restore();
+        if (!res.ok) { WM.toast(res.message || '提交失败', 'danger'); return; }
+        paintInstall(res.data.install);
+        startInstallPoll();
+      });
+    });
+    cancelBtn.addEventListener('click', function () {
+      var restore = WM.busy(cancelBtn, '取消中');
+      WM.fetchJSON('/api/admin/render/browser/install/cancel', { method: 'POST', body: {} })
+        .then(function (res) { restore(); if (res.ok) pollInstall(); });
+    });
+    refreshBrowsers();
+  }
 
   /* ==================== 全局保存 ==================== */
   // 五组设置都走 /api/admin/panel 的白名单键，改过哪几组就一并提交哪几组；
@@ -673,7 +819,6 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
   // 独立 <script> IIFE，现在并进本页脚本 —— 用本页的 $ / WM 就行。
 
   var MIG_API = {
-    about:  '/api/mc/admin/about',
     upload: '/api/mc/admin/migrate/upload?dry_run=1',
     run:    '/api/mc/admin/migrate/import',
     discard: '/api/mc/admin/migrate/discard'
@@ -698,22 +843,11 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
       '<div class="bold" style="font-size:17px">' + (v == null ? '–' : WM.esc(String(v))) + '</div></div>';
   }
 
-  function paintMigStatus(st) {
-    var box = $('mc-mig-status');
-    if (!box) return;
-    if (st && st.migrated) {
-      box.innerHTML = '<span class="badge badge--ok">已导入过</span>' +
-        '<span class="hint" style="margin-left:8px">' + WM.esc(WM.fmtTime(st.migrated_at)) +
-        (st.source ? ' · ' + WM.esc(st.source) : '') + '</span>';
-    } else {
-      box.innerHTML = '<span class="badge">未导入过</span>';
-    }
-  }
-
   /** 导入失败：结果区常驻一张错误卡。临时文件已经删了，不能再原地重试。 */
   function paintMigError(message) {
     var box = $('mc-mig-result');
     if (!box) return;
+    box.style.marginTop = '14px';       // 空结果区不留上边距，有结果才撑开
     box.innerHTML =
       '<div class="card" style="box-shadow:none"><div class="card-body">' +
         '<div class="row gap-2 items-center" style="margin-bottom:8px">' +
@@ -727,6 +861,7 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
   function paintMigResult(rep, message) {
     var box = $('mc-mig-result');
     if (!box) return;
+    box.style.marginTop = '14px';
     var warn = (rep.warnings || []).length
       ? '<h4 class="text-sm" style="margin:14px 0 6px">需要留意</h4>' +
         rep.warnings.map(function (w) {
@@ -852,14 +987,6 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
         done = true;   // 导入成功时服务端已经删了，别再重复发放弃请求
         dialog.close();
         paintMigResult(res.data.report || {}, res.message);
-        if (hasDatabase) {
-          paintMigStatus({ migrated: true, migrated_at: Math.floor(Date.now() / 1000),
-                           source: plan.name || file.name });
-        } else {
-          WM.fetchJSON(MIG_API.about).then(function (statusRes) {
-            if (statusRes.ok) paintMigStatus((statusRes.data || {}).migration || {});
-          });
-        }
         WM.toast(res.message || '导入完成', 'ok');
       });
     });
@@ -886,9 +1013,9 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
           '<svg class="ic ic-13"><use href="/static/icons.svg#i-upload"></use></svg>上传 EasyBot.db / ZIP' +
         '</button>' +
         '<input id="mc-mig-file" type="file" accept=".db,.sqlite,.db3,.zip" hidden>' +
+        '<span class="hint grow">支持上传EasyBot.db、包含 EasyBot.db + dp文件夹的ZIP、仅含 dp配置文件夹的ZIP</span>' +
       '</div>' +
-      '<p class="hint" style="margin-top:8px">支持上传EasyBot.db、包含 EasyBot.db + dp文件夹的ZIP、仅含 dp配置文件夹的ZIP</p>' +
-      '<div id="mc-mig-result" role="status" aria-live="polite" style="margin-top:14px"></div>';
+      '<div id="mc-mig-result" role="status" aria-live="polite"></div>';
 
     var fileInput = $('mc-mig-file');
     $('mc-mig-pick').addEventListener('click', function () { fileInput.click(); });
@@ -896,13 +1023,6 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
       var file = this.files[0];
       this.value = '';
       if (file) migUpload(file);
-    });
-
-    WM.fetchJSON(MIG_API.about).then(function (res) {
-      var box = $('mc-mig-status');
-      if (!box) return;
-      if (!res.ok) { WM.errorInto(box, res.message); return; }
-      paintMigStatus((res.data || {}).migration || {});
     });
   }
 

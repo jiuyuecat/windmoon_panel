@@ -706,6 +706,13 @@
           content.scrollIntoView({ block: 'start' });
           window.scrollTo(0, 0);
           shownPage = page;     // 渲染成功，记下「现在 DOM 里是哪一页」
+          /* 页面入场动画：淡入 + 轻微上移（CSS 见 windmoon.css 的 .page-enter）。
+             只做视觉，不碰 hash / shownPage / 脚本执行 / onPageCleanup。
+             同一个 #content-container 会反复换页，先摘 class 再强制重排后挂回去，
+             动画才能每次都重新播；不强制重排的话 class 一直在，浏览器不会重播。 */
+          content.classList.remove('page-enter');
+          void content.offsetWidth;   // 读一次布局属性触发重排，让动画能重新起跑
+          content.classList.add('page-enter');
         })
         .catch(function (e) {
           if (sessionRedirecting) return;   // 正在跳登录页，别再画错误占位
@@ -839,7 +846,7 @@
 
     /* ==================== 布局编辑模式 ==================== */
     /* 系统设置页的开关走 WM.layoutEditor.setEnabled(on)。开启后 #sidebar-nav
-       整个被换成布局编辑器：拖动 / 箭头调顺序、开关控制显示 / 隐藏、保存 /
+       整个被换成布局编辑器：拖动调顺序、开关控制显示 / 隐藏、保存 /
        恢复默认；退出编辑才用 loadSidebar() 把正常菜单画回来。
        —— 编辑态下侧边栏**不是导航**：行是 div、不挂任何导航监听，点行不会
        跳页。渲染 / 拖动 / 保存逻辑搬自删掉的「布局管理」页。 */
@@ -886,7 +893,7 @@
     /** 一行条目（父项和子项共用）。depth=1 时缩进，表示它是上一层某一项的子项。
         hidden 的条目也要渲染（开关不勾、行加 off）—— 否则藏过的条目就再也
         找不到地方恢复显示了。 */
-    function layRow(it, containerKey, index, total, depth) {
+    function layRow(it, containerKey, depth) {
       var required = it.required
         ? '<span class="badge" title="这一项不能隐藏，否则就没有入口把它放回来了">必显</span>'
         : '<label class="switch switch--sm shrink-0" title="显示 / 隐藏">' +
@@ -898,32 +905,24 @@
         icon('bars', 'ic-14 grip') +
         icon(String(it.icon || 'fa-cube').replace(/^fa-/, ''), 'ic-14') +
         '<span class="grow truncate lay-name">' + esc(it.name) + '</span>' +
-        '<button class="btn btn--sm btn--ghost btn--icon lay-move" type="button"' +
-          ' data-move="-1"' + (index === 0 ? ' disabled' : '') + ' aria-label="上移">' +
-          icon('chevron-up', 'ic-13') + '</button>' +
-        '<button class="btn btn--sm btn--ghost btn--icon lay-move" type="button"' +
-          ' data-move="1"' + (index === total - 1 ? ' disabled' : '') + ' aria-label="下移">' +
-          icon('chevron-down', 'ic-13') + '</button>' +
         required +
       '</div>';
     }
 
     /** 把 #sidebar-nav 整个换成编辑器：顶部编辑栏 + 每组一个 lay-group。
         带子项的父页面和它的子项**平铺**在同一层（子项加 lay-item--child），
-        不是嵌套 —— 这样 closest('.lay-item') 永远只命中自己那一行，拖动和
-        上移下移都不用再判断层级（与旧「布局管理」页一致）。 */
+        不是嵌套 —— 这样 closest('.lay-item') 永远只命中自己那一行，拖动
+        不用再判断层级（与旧「布局管理」页一致）。 */
     function renderLayoutEditor() {
       var bar = el('div', 'lay-editbar');
-      bar.appendChild(el('span', 'lay-editbar-tip',
-        icon('info-circle', 'ic-13') + '<span>拖动或用箭头调顺序；开关控制显示 / 隐藏</span>'));
       var acts = el('div', 'lay-editbar-actions');
-      var save = el('button', 'btn btn--sm btn--primary', icon('save', 'ic-13') + '保存布局');
-      save.type = 'button'; save.id = 'lay-editor-save'; save.hidden = !layDirty;
+      var exit = el('button', 'btn btn--sm', icon('times', 'ic-13') + '退出');
+      exit.type = 'button'; exit.id = 'lay-editor-exit';
       var reset = el('button', 'btn btn--sm', icon('undo', 'ic-13') + '恢复默认');
       reset.type = 'button'; reset.id = 'lay-editor-reset';
-      var exit = el('button', 'btn btn--sm', icon('times', 'ic-13') + '退出编辑');
-      exit.type = 'button'; exit.id = 'lay-editor-exit';
-      acts.appendChild(save); acts.appendChild(reset); acts.appendChild(exit);
+      var save = el('button', 'btn btn--sm btn--primary', icon('save', 'ic-13') + '保存');
+      save.type = 'button'; save.id = 'lay-editor-save'; save.hidden = !layDirty;
+      acts.appendChild(exit); acts.appendChild(reset); acts.appendChild(save);
       bar.appendChild(acts);
 
       var body = el('div');
@@ -936,11 +935,11 @@
         var list = el('div', 'lay-list');
         var items = g.items || [];
         var rows = '';
-        items.forEach(function (it, idx) {
-          rows += layRow(it, g.key, idx, items.length, 0);
+        items.forEach(function (it) {
+          rows += layRow(it, g.key, 0);
           var kids = it.children || [];
-          kids.forEach(function (c, ci) {
-            rows += layRow(c, it.page, ci, kids.length, 1);
+          kids.forEach(function (c) {
+            rows += layRow(c, it.page, 1);
           });
         });
         list.innerHTML = rows;
@@ -981,7 +980,7 @@
     }
 
     /** 把 page 在它所在容器里挪到 targetPage 前面。targetPage 为空则挪到末尾。
-        上移 / 下移按钮和拖动 drop 都汇到这一份逻辑。 */
+        拖动 drop 走这一份逻辑。 */
     function layMove(containerKey, page, targetPage) {
       var list = laySiblings(containerKey);
       if (!list) return;
@@ -1044,22 +1043,6 @@
     /* ---- 编辑器的交互全挂在 nav 上委托：innerHTML 重渲染也不丢监听 ---- */
 
     nav.addEventListener('click', function (e) {
-      var btn = e.target.closest('[data-move]');
-      if (btn) {
-        if (btn.disabled) return;
-        var row = btn.closest('.lay-item');
-        var list = row ? laySiblings(row.dataset.group) : null;
-        var idx = list ? layIndexOf(list, row.dataset.page) : -1;
-        if (idx < 0) return;
-        var delta = parseInt(btn.dataset.move, 10);
-        var target = idx + delta;
-        if (target < 0 || target >= list.length) return;
-        // 往上挪 = 插到前一项的前面；往下挪 = 插到后一项的后面
-        var before = delta < 0 ? list[target].page
-                               : (target + 1 < list.length ? list[target + 1].page : '');
-        layMove(row.dataset.group, row.dataset.page, before);
-        return;
-      }
       if (e.target.closest('#lay-editor-save')) { saveLayout(); return; }
       if (e.target.closest('#lay-editor-reset')) { resetLayout(); return; }
       if (e.target.closest('#lay-editor-exit')) exitEditMode();

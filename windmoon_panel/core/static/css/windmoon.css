@@ -198,6 +198,10 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
   width: 16px; height: 16px; flex: none; display: inline-block; vertical-align: -3px;
   stroke: currentColor; fill: none; stroke-width: 1.9;
   stroke-linecap: round; stroke-linejoin: round;
+  /* 图标颜色继承 currentColor，过渡放在图标自身：父级（如 .nav-item:hover）换色时，
+     图标会跟着平滑过渡而不是瞬间跳变；transform 过渡供下面的 hover 微交互用。
+     .ic-spin 的 transform 由 animation 控制，动画优先于 transition，不受影响。 */
+  transition: transform .16s ease, color .16s ease;
 }
 .ic-13 { width: 13px; height: 13px; vertical-align: -2px; }
 .ic-14 { width: 14px; height: 14px; vertical-align: -2px; }
@@ -206,6 +210,13 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 .ic-30 { width: 30px; height: 30px; }
 .ic-spin { animation: wm-spin .9s linear infinite; }
 @keyframes wm-spin { to { transform: rotate(360deg); } }
+
+/* 图标 hover 微交互：只在可点击的容器里轻微放大，幅度克制（1.08），
+   不做位移/旋转，避免看着晃眼。颜色仍走 currentColor 继承 + 明暗主题变量，
+   这里不写死任何色值。排除 .nav-caret —— 它自身有 rotate(180deg) 开合动画，
+   两者共用 transform，放大规则会跟它打架。 */
+.nav-item:hover .ic:not(.nav-caret),
+.plug-card:hover .ic { transform: scale(1.08); }
 
 /* 滚动条（Webkit）—— 默认的太宽太抢眼 */
 * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
@@ -943,6 +954,25 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
    算满屏高度，写死 22px 的话窄屏换成 16px 就对不上了。 */
 .content { --content-pad: 22px; padding: var(--content-pad); width: 100%; }
 
+/* ---- 页面切换入场动画 ----
+   windmoon.js 的 loadContent() 在 innerHTML 替换、脚本执行、滚动归位之后，
+   给 #content-container 挂 .page-enter（先摘再挂以强制重播）。
+   复用 wm-toast-in 的思路：淡入 + translateY(8px) → 0，.22s ease-out，
+   幅度小、时长短，只做视觉，不碰 hash 路由 / shownPage / 页面脚本 / 清理队列。 */
+.page-enter { animation: wm-page-enter .22s ease-out both; }
+@keyframes wm-page-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+/* 系统开启「减少动态效果」时不播入场动画、图标也不放大。
+   上方已有全局的 reduced-motion 兜底（把 duration 压到 .01ms），
+   这里再显式关一次，保证这两处新增效果确实静止。 */
+@media (prefers-reduced-motion: reduce) {
+  .page-enter { animation: none !important; }
+  .nav-item:hover .ic:not(.nav-caret),
+  .plug-card:hover .ic { transform: none; }
+}
+
 /* ---- 侧边栏布局编辑（原「布局管理」页，编辑器现在长在侧边栏里） ---- */
 .lay-group + .lay-group { margin-top: 16px; }
 .lay-group-label {
@@ -968,22 +998,21 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; borde
 /* 被隐藏的条目压暗，一眼能看出哪些不会出现在侧边栏上 */
 .lay-item.off { opacity: .5; }
 .lay-item.off .lay-name { text-decoration: line-through; }
-.lay-move { width: 26px; height: 26px; padding: 0; }
 
 /* ---- 侧边栏的布局编辑模式 ----
    开启后 #sidebar-nav 顶部多一条编辑栏，底下还是同一套 .lay-item 行。
-   侧边栏是窄栏（约 220px 可用宽），说明一行、按钮一行放不下就换行；
    配色全部走变量，深浅两套主题都成立。 */
 .lay-editbar {
-  display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
   padding: 4px 2px 10px; margin-bottom: 8px;
   border-bottom: 1px dashed var(--border-strong);
 }
-.lay-editbar-tip {
-  display: flex; align-items: center; gap: 5px; flex: 1 1 100%;
-  font-size: 11.5px; line-height: 1.4; color: var(--muted);
+/* 三个按钮（退出编辑 / 恢复默认 / 保存）一律同一排，按需收紧内边距与字号 */
+.lay-editbar-actions { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+.lay-editbar-actions .btn {
+  height: 25px; padding: 0 7px; gap: 4px;
+  font-size: 11.5px; white-space: nowrap;
 }
-.lay-editbar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .lay-empty { font-size: 13px; color: var(--muted); padding: 10px 4px; }
 
 /* ---- 系统设置：仪表盘磁盘勾选 ----

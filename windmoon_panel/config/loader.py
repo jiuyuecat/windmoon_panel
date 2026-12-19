@@ -463,6 +463,12 @@ _PANEL_HEADER = """# ===========================================================
 #                                 device_scale  像素倍率，1~4。2 = 二倍图，
 #                                               在 QQ 里更清晰
 #                                 headless      是否无头运行（服务器上必须是）
+#                                 browser_preference  浏览器偏好：auto（默认，
+#                                               系统 → 面板内核 → PATH）/ system
+#                                               （系统优先）/ panel（面板内核优先）。
+#                                               某个启动失败会按排序自动试下一个。
+#                                 browser_path  手动指定可执行文件，优先级最高；
+#                                               留空自动探测
 # =====================================================================
 
 """
@@ -482,6 +488,8 @@ _PANEL_DEFAULTS = {
         "timeout_ms": 20000,
         "device_scale": 2,
         "headless": True,
+        "browser_preference": "auto",
+        "browser_path": "",
     },
 }
 
@@ -584,6 +592,7 @@ def _normalize_renderer(raw) -> dict:
     """
     raw = raw if isinstance(raw, dict) else {}
     default = _PANEL_DEFAULTS["renderer"]
+    pref = str(raw.get("browser_preference") or "").strip().lower()
 
     return {
         "concurrency": _norm_int(raw.get("concurrency"), default["concurrency"], 1, 8),
@@ -591,6 +600,11 @@ def _normalize_renderer(raw) -> dict:
                                 1000, 120000),
         "device_scale": _norm_int(raw.get("device_scale"), default["device_scale"], 1, 4),
         "headless": as_bool(raw.get("headless"), default["headless"]),
+        # 浏览器偏好：只认这三档，手改配置写错就收拢回 auto（和别的键一个口径）
+        "browser_preference": pref if pref in ("auto", "system", "panel") else "auto",
+        # 手动路径不校验是否存在（浏览器可能暂时没插上/U 盘没挂载），只做长度
+        # 收拢；指向不存在的文件时渲染层会按偏好顺序回退，不会因此报错。
+        "browser_path": str(raw.get("browser_path") or "").strip()[:512],
     }
 
 

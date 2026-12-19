@@ -847,9 +847,10 @@ def delete_player(pid: int) -> bool:
 def bind_player_social(pid: int, social_id: int, max_bind: int = 0) -> tuple:
     """把玩家绑到一个 QQ 号。返回 (ok, message)。
 
-    `max_bind` > 0 时限制「一个 QQ 号最多绑几个玩家」，超了拒绝 ——
-    这是「绑定设置 → 最大绑定数」的落地点，放在数据层做是为了让所有入口
-    （游戏内验证码、QQ 命令、面板手动绑）共用同一道限制。
+    `max_bind` > 0 时限制「一个 QQ 号最多绑几个玩家」，超了拒绝 —— 这是
+    「绑定设置 → 最大绑定数」的落地点。传不传由调用方决定：玩家自助绑定
+    （游戏内验证码、QQ 命令）传配置值；面板手动绑定传 0（不限），那是
+    管理员的明确操作。
     """
     def _run(conn):
         if max_bind and max_bind > 0:
