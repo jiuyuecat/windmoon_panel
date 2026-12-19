@@ -23,11 +23,13 @@ Chromium 版本号下 —— 引擎与内核配套，兼容性最好。用户嫌
 单例里（面板单进程，不做持久化；页面刷新后重新查一次就有了）。
 """
 
+import concurrent.futures
 import importlib
 import importlib.util
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -73,6 +75,15 @@ CHUNK = 256 * 1024
 
 #: 进度写入的最小间隔（秒）—— 别为每 256KB 抢一次锁
 _PROGRESS_EVERY = 0.25
+
+#: 并发分段下载（借鉴 chaoxing-auto：纯标准库 Range 分段 + 预分配单文件按偏移写）。
+#: 8 连接能把慢镜像的速度拉起来；源不支持 Range 或文件太小时自动退回单连接。
+_DOWNLOAD_CONNECTIONS = 8
+_MIN_SEGMENT_BYTES = 4 * 1024 * 1024
+
+#: 单次 socket 读超时（秒）：下载源这么久一个字节都不回就判卡死，
+#: 给明确中文错误让用户换源，而不是无限停在 0 B
+_READ_TIMEOUT = 30
 
 #: 状态里保留多少行输出（给「展开看详情」用）
 LOG_KEEP = 60
@@ -145,6 +156,7 @@ class BrowserInstaller:
         self._lock = threading.Lock()
         self._thread = None
         self._proc = None                  # 正在跑的 pip 子进程（取消时要 kill）
+        self._resps = set()                # 正在读的 HTTP 响应（并发时多个，取消要逐个 close）
         self._cancel = threading.Event()
         self._state = self._blank()
 
@@ -156,14 +168,19 @@ class BrowserInstaller:
         """给页面轮询的状态快照。
 
         只回前端真正读的字段（state/step/message/received/total/percent/
-        error/mirror/mirror_name/version/tag/started_at/skipped）。logs 只留给
-        内部去重（页面没有展开日志的 UI），url/browser/finished_at 同样没人读
-        —— 都不出门。skipped=True 表示检测到本机浏览器、跳过了内核下载。
+        error/mirror/mirror_name/version/tag/started_at/skipped），外加
+        download_logs / install_logs 给「下载浏览器核心」小窗的两栏日志用，
+        logs 保留两者的合并顺序作兼容。url/browser/finished_at 没人读，不出门。
+        skipped 字段仅留作老状态兼容，现在点「下载」总会实际下载内核。
         """
         with self._lock:
             state = dict(self._state)
-            for key in ("logs", "url", "browser", "finished_at"):
+            for key in ("url", "browser", "finished_at"):
                 state.pop(key, None)
+            # 复制一份再出门：_say() 还在后台线程往列表里追加，别让 jsonify
+            # 序列化时撞上原地修改
+            for key in ("logs", "download_logs", "install_logs"):
+                state[key] = list(state.get(key) or [])
             return state
 
     # ------------------------------------------------------------------
@@ -206,12 +223,20 @@ class BrowserInstaller:
                 return False
             self._cancel.set()
             proc = self._proc
+            resps = list(self._resps)
         if proc is not None:
             try:
                 proc.kill()
             except Exception:
                 pass
-        self._say("收到取消，正在停下…")
+        # 光设 Event 不够：下载线程可能正阻塞在 resp.read() 里，回不到
+        # _check_cancel()。主动关掉全部连接，让每个 read 立刻抛出、线程马上退出。
+        for resp in resps:
+            try:
+                resp.close()
+            except Exception:
+                pass
+        self._say("收到取消，正在停下…", "download")
         return True
 
     # ------------------------------------------------------------------
@@ -223,7 +248,8 @@ class BrowserInstaller:
             "state": "idle", "step": "", "message": "",
             "received": 0, "total": 0, "percent": None,
             "mirror": "", "mirror_name": "", "version": "", "tag": "",
-            "url": "", "browser": "", "error": "", "logs": [],
+            "url": "", "browser": "", "error": "",
+            "logs": [], "download_logs": [], "install_logs": [],
             "started_at": 0, "finished_at": 0,
             "skipped": False,
         }
@@ -232,17 +258,19 @@ class BrowserInstaller:
         with self._lock:
             self._state.update(fields)
 
-    def _say(self, line: str) -> None:
-        """往状态里记一行（页面能展开看），同时刷 message。"""
+    def _say(self, line: str, kind: str = "install", touch_message: bool = True) -> None:
+        """往状态里记一行（小窗两栏日志用），可选同时刷 message。"""
         if not line:
             return
         with self._lock:
-            logs = self._state["logs"]
-            if not logs or logs[-1] != line:
-                logs.append(line)
-                if len(logs) > LOG_KEEP:
-                    del logs[:-LOG_KEEP]
-            self._state["message"] = line
+            for key in ("logs", "download_logs" if kind == "download" else "install_logs"):
+                logs = self._state[key]
+                if not logs or logs[-1] != line:
+                    logs.append(line)
+                    if len(logs) > LOG_KEEP:
+                        del logs[:-LOG_KEEP]
+            if touch_message:
+                self._state["message"] = line
 
     def _finish(self, state: str, message: str, **extra) -> None:
         with self._lock:
@@ -264,30 +292,16 @@ class BrowserInstaller:
                 self._pip_install(mirror)
             self._check_cancel()
 
-            # 下载内核之前先看本机有没有现成的 Chrome / Edge：有就直接用，
-            # 不白下这一百多兆。只有系统里真的没有才走原来的下载流程。
-            try:
-                system_browser = _render.find_system_browser() or ""
-            except Exception as exc:
-                system_browser = ""
-                if self.log:
-                    self.log.warning(
-                        f"[浏览器核心] 探测本机浏览器失败，继续下载内核：{exc}")
-            if system_browser and os.path.isfile(system_browser):
-                self._check_cancel()
-                message = f"已检测到本机浏览器，直接使用，未下载内核：{system_browser}"
-                self._finish("done", message, browser=system_browser,
-                             percent=100, skipped=True, step="")
-                if self.log:
-                    self.log.info(f"[浏览器核心] {message}")
-                return
-
+            # 本机有没有浏览器都照常下载：用户可能想强制用面板下载的固定版本
+            # 内核（避免系统浏览器升级带来渲染差异），「点下载」就是明确的下载意图，
+            # 不该擅自跳过。渲染时优先用哪个仍由 renderer.browser_preference 决定。
             self._set(step="download", message="正在下载浏览器核心…",
                       received=0, total=0, percent=None)
             zip_path = self._download(url, version, tag)
             self._check_cancel()
 
-            self._set(step="unpack", message="正在解压…", percent=None)
+            self._set(step="unpack", message="正在解压…",
+                      received=0, total=0, percent=0)
             exe = self._unpack(zip_path, version, tag)
 
             self._set(step="verify", message="正在验证…")
@@ -383,24 +397,95 @@ class BrowserInstaller:
                 self._proc = None
         return code == 0, lines
 
-    # ---- 第 2 步：下载 ----
+    # ---- 第 2 步：下载（Range 并发 + 单连接兜底） ----
 
-    def _download(self, url: str, version: str, tag: str) -> str:
-        folder = os.path.join(self._dir, "_download")
-        os.makedirs(folder, exist_ok=True)
-        part = os.path.join(folder, f"{PACKAGE_PREFIX}-{tag}-{version}.zip.part")
-        final = part[:-5]
+    def _open(self, url: str, extra_headers: dict = None):
+        """发一个带 UA 的 GET，并登记响应，取消时好统一 close 唤醒 read()。"""
+        headers = {"User-Agent": "WindmoonPanel-BrowserInstaller/1.0"}
+        if extra_headers:
+            headers.update(extra_headers)
+        resp = urllib.request.urlopen(
+            urllib.request.Request(url, headers=headers), timeout=_READ_TIMEOUT)
+        with self._lock:
+            self._resps.add(resp)
+        return resp
 
-        request = urllib.request.Request(
-            url, headers={"User-Agent": "WindmoonPanel-BrowserInstaller/1.0"})
+    def _close_resp(self, resp) -> None:
+        with self._lock:
+            self._resps.discard(resp)
         try:
-            with urllib.request.urlopen(request, timeout=30) as resp, open(part, "wb") as fp:
-                total = int(resp.headers.get("Content-Length") or 0)
-                got = 0
-                last = 0.0
+            resp.close()
+        except Exception:
+            pass
+
+    def _wrap_error(self, exc: Exception, url: str) -> Exception:
+        """把底层异常翻成给用户的中文原因；取消标志优先。"""
+        if isinstance(exc, _Cancelled):
+            return exc
+        if self._cancel.is_set():
+            return _Cancelled()
+        if isinstance(exc, urllib.error.HTTPError):
+            if exc.code == 404:
+                return RuntimeError(
+                    f"这个版本在下载源上没有（HTTP 404）：{url}。"
+                    "换个版本号，或换成官方源再试")
+            return RuntimeError(f"下载失败：HTTP {exc.code}（{url}）")
+        if isinstance(exc, urllib.error.URLError):
+            if isinstance(exc.reason, (TimeoutError, socket.timeout)):
+                return RuntimeError(
+                    f"下载源超过 {_READ_TIMEOUT} 秒没有响应（{url}），"
+                    "可能网络不通或镜像限流，换个下载源再试")
+            return RuntimeError(
+                f"连不上下载源（{url}）：{exc.reason}。换个下载源再试")
+        if isinstance(exc, (TimeoutError, socket.timeout)):
+            return RuntimeError(
+                f"下载源超过 {_READ_TIMEOUT} 秒没有响应（{url}），"
+                "可能网络不通或镜像限流，换个下载源再试")
+        if isinstance(exc, OSError):
+            return RuntimeError(f"写文件失败：{exc}")
+        if isinstance(exc, ValueError):
+            return RuntimeError(f"下载流已关闭：{exc}")
+        return exc
+
+    def _probe_range(self, url: str):
+        """Range: bytes=0-0 探测源是否支持分段，返回 (总长度, 是否支持)。
+
+        不支持 / 解析不出总长时返回 (0, False) 走单连接；404 等真实故障直接抛出。
+        """
+        try:
+            resp = self._open(url, {"Range": "bytes=0-0"})
+        except Exception as exc:
+            raise self._wrap_error(exc, url) from exc
+        try:
+            status = getattr(resp, "status", None) or resp.getcode()
+            cr = resp.headers.get("Content-Range") or ""
+            if status != 206 or "bytes" not in cr or "/" not in cr:
+                return 0, False
+            try:
+                total = int(cr.rsplit("/", 1)[-1])
+            except ValueError:
+                return 0, False
+            return total, total > 0
+        except Exception as exc:
+            raise self._wrap_error(exc, url) from exc
+        finally:
+            self._close_resp(resp)
+
+    def _download_single(self, url: str, part: str) -> None:
+        """单连接下载：read1 有多少读多少，慢速流下进度也实时动。"""
+        try:
+            resp = self._open(url)
+        except Exception as exc:
+            raise self._wrap_error(exc, url) from exc
+        try:
+            total = int(resp.headers.get("Content-Length") or 0)
+            got = 0
+            last = 0.0
+            read_some = getattr(resp, "read1", resp.read)
+            with open(part, "wb") as fp:
                 while True:
                     self._check_cancel()
-                    chunk = resp.read(CHUNK)
+                    chunk = read_some(CHUNK)
                     if not chunk:
                         break
                     fp.write(chunk)
@@ -410,28 +495,122 @@ class BrowserInstaller:
                         last = now
                         self._set(received=got, total=total,
                                   percent=(int(got * 100 / total) if total else None))
-        except _Cancelled:
+        except Exception as exc:
+            raise self._wrap_error(exc, url) from exc
+        finally:
+            self._close_resp(resp)
+        if got <= 0:
+            raise RuntimeError(f"下载源返回了空文件（{url}）")
+
+    def _download_parallel(self, url: str, part: str, total: int) -> None:
+        """8 连接 Range 分段，预分配单文件、各线程按偏移并发写，不需合并。
+
+        任一段失败就整体回退单连接重下（宁慢勿错，不留半截文件），
+        与 chaoxing-auto 的策略一致；取消时 cancel() 会 close 掉所有连接。
+        """
+        conns = min(_DOWNLOAD_CONNECTIONS, max(1, total // _MIN_SEGMENT_BYTES))
+        seg_len = total // conns
+        ranges = []
+        for i in range(conns):
+            start = i * seg_len
+            end = total - 1 if i == conns - 1 else (i + 1) * seg_len - 1
+            ranges.append((i + 1, start, end))
+
+        with open(part, "wb") as fp:
+            fp.truncate(total)
+        progress = {"written": 0, "last": 0.0}
+        p_lock = threading.Lock()
+
+        def bump(n: int) -> None:
+            with p_lock:
+                progress["written"] += n
+                now = time.time()
+                if now - progress["last"] >= _PROGRESS_EVERY:
+                    progress["last"] = now
+                    got = progress["written"]
+                    self._set(received=got, total=total,
+                              percent=int(got * 100 / total))
+
+        def segment(idx: int, start: int, end: int) -> None:
+            expect = end - start + 1
+            got = 0
+            try:
+                resp = self._open(url, {"Range": f"bytes={start}-{end}"})
+            except Exception as exc:
+                raise self._wrap_error(exc, url) from exc
+            try:
+                status = getattr(resp, "status", None) or resp.getcode()
+                if status != 206:
+                    raise RuntimeError(
+                        f"第 {idx}/{conns} 段：下载源未返回 206，分段不可用")
+                read_some = getattr(resp, "read1", resp.read)
+                with open(part, "r+b") as fp:
+                    fp.seek(start)
+                    while True:
+                        self._check_cancel()
+                        chunk = read_some(CHUNK)
+                        if not chunk:
+                            break
+                        if got + len(chunk) > expect:
+                            raise RuntimeError(
+                                f"第 {idx}/{conns} 段：返回数据超出请求范围")
+                        fp.write(chunk)
+                        got += len(chunk)
+                        bump(len(chunk))
+            except Exception as exc:
+                raise self._wrap_error(exc, url) from exc
+            finally:
+                self._close_resp(resp)
+            if got != expect:
+                raise RuntimeError(f"第 {idx}/{conns} 段只下到 {got}/{expect} 字节")
+            self._say(f"分段 {idx}/{conns} 完成", "download", touch_message=False)
+
+        error = None
+        with concurrent.futures.ThreadPoolExecutor(max_workers=conns) as pool:
+            futures = [pool.submit(segment, idx, start, end)
+                       for idx, start, end in ranges]
+            for fut in concurrent.futures.as_completed(futures):
+                try:
+                    fut.result()
+                except Exception as exc:
+                    if error is None:
+                        error = exc
+        if error is not None:
+            if isinstance(error, _Cancelled) or self._cancel.is_set():
+                raise _Cancelled()
+            self._say(f"并发下载失败（{error}），回退单连接重下", "download")
+            self._set(received=0, total=total, percent=0)
+            self._download_single(url, part)
+        else:
+            self._set(received=total, total=total, percent=100)
+            self._say(f"并发下载完成：{_mb(total)}（{conns} 连接）",
+                      "download", touch_message=False)
+
+    def _download(self, url: str, version: str, tag: str) -> str:
+        folder = os.path.join(self._dir, "_download")
+        os.makedirs(folder, exist_ok=True)
+        part = os.path.join(folder, f"{PACKAGE_PREFIX}-{tag}-{version}.zip.part")
+        final = part[:-5]
+
+        try:
+            total, ranged = self._probe_range(url)
+            if ranged and total >= _MIN_SEGMENT_BYTES * _DOWNLOAD_CONNECTIONS:
+                self._say("下载源支持分段，开始并发下载", "download")
+                self._download_parallel(url, part, total)
+            else:
+                self._say("使用单连接下载", "download")
+                self._download_single(url, part)
+        except Exception:
             _quiet_remove(part)
             raise
-        except urllib.error.HTTPError as exc:
-            _quiet_remove(part)
-            if exc.code == 404:
-                raise RuntimeError(
-                    f"这个版本在下载源上没有（HTTP 404）：{version}。"
-                    f"换个版本号，或换成官方源再试") from exc
-            raise RuntimeError(f"下载失败：HTTP {exc.code}（{url}）") from exc
-        except urllib.error.URLError as exc:
-            _quiet_remove(part)
-            raise RuntimeError(
-                f"连不上下载源（{url}）：{exc.reason}。换个下载源再试") from exc
-        except OSError as exc:
-            _quiet_remove(part)
-            raise RuntimeError(f"写文件失败：{exc}") from exc
+        finally:
+            with self._lock:
+                self._resps.clear()
 
+        size = os.path.getsize(part)
         os.replace(part, final)
-        self._set(received=os.path.getsize(final), total=os.path.getsize(final),
-                  percent=100)
-        self._say(f"下载完成：{_mb(os.path.getsize(final))}")
+        self._set(received=size, total=size, percent=100)
+        self._say(f"下载完成：{_mb(size)}", "download")
         return final
 
     # ---- 第 3 步：解压 ----
@@ -445,11 +624,37 @@ class BrowserInstaller:
         try:
             with zipfile.ZipFile(zip_path) as zf:
                 root = os.path.abspath(staging)
-                for name in zf.namelist():
-                    dest = os.path.abspath(os.path.join(staging, name))
+                infos = zf.infolist()
+                for info in infos:
+                    dest = os.path.abspath(os.path.join(staging, info.filename))
                     if dest != root and not dest.startswith(root + os.sep):
-                        raise RuntimeError(f"压缩包里有不安全的路径：{name}")
-                zf.extractall(staging)
+                        raise RuntimeError(f"压缩包里有不安全的路径：{info.filename}")
+                total = sum(max(0, int(i.file_size)) for i in infos) or 1
+                done = 0
+                last = 0.0
+                # 逐条自己写而不是 extractall：大文件能分块报解压进度，
+                # 也能在解压中途响应「取消」
+                for info in infos:
+                    self._check_cancel()
+                    dest = os.path.abspath(os.path.join(staging, info.filename))
+                    if info.is_dir():
+                        os.makedirs(dest, exist_ok=True)
+                        continue
+                    os.makedirs(os.path.dirname(dest), exist_ok=True)
+                    with zf.open(info) as src, open(dest, "wb") as fp:
+                        while True:
+                            self._check_cancel()
+                            chunk = src.read(CHUNK)
+                            if not chunk:
+                                break
+                            fp.write(chunk)
+                            done += len(chunk)
+                            now = time.time()
+                            if now - last >= _PROGRESS_EVERY:
+                                last = now
+                                self._set(received=done, total=total,
+                                          percent=int(done * 100 / total))
+                self._set(received=total, total=total, percent=100)
 
             rel = _render.exe_in_package(tag)
             exe = os.path.join(staging, rel)

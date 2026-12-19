@@ -208,9 +208,19 @@ def _suggest_channel(kind: str, source: str) -> str:
     return ""
 
 
+_BROWSER_NAMES = {
+    "chrome": "Google Chrome",
+    "msedge": "Microsoft Edge",
+    "chromium": "Chromium",
+    "": "未知浏览器",
+}
+
+
 def _make_candidate(path: str, source: str) -> dict:
+    """构造一个候选。name 是给用户看的中文名，其余字段渲染和设置页都要用。"""
     kind = _browser_kind(path)
     return {
+        "name": "面板下载内核" if source == "panel" else _BROWSER_NAMES.get(kind, "未知浏览器"),
         "path": path,
         "kind": kind,
         "source": source,
@@ -309,11 +319,15 @@ def exe_in_package(tag: str) -> str:
     return os.path.join(f"chrome-{tag}", "chrome")
 
 
-def find_panel_browser() -> Optional[str]:
-    """面板自己下载的内核（装了多个就挑版本最新的那个）。找不到返回 None。"""
+def _panel_browser_installs() -> list:
+    """已装好的面板内核，按目录名倒序（新版本在前）返回 [(目录名, 可执行文件)]。
+
+    直接从 data/browsers/ 扫，不从可执行文件路径反推目录 —— macOS 的可执行文件
+    埋在 `.app/Contents/MacOS/` 里，dirname 两次根本回不到内核目录。
+    """
     root = panel_browser_dir()
     if not root or not os.path.isdir(root):
-        return None
+        return []
     rel = exe_in_package(platform_tag())
     found = []
     for name in os.listdir(root):
@@ -322,10 +336,30 @@ def find_panel_browser() -> Optional[str]:
         path = os.path.join(root, name, rel)
         if os.path.isfile(path):
             found.append((name, path))
-    if not found:
-        return None
     found.sort(reverse=True)          # chrome-<版本>-<平台>，按名字倒序 = 新版本在前
-    return found[0][1]
+    return found
+
+
+def find_panel_browser() -> Optional[str]:
+    """面板自己下载的内核（装了多个就挑版本最新的那个）。找不到返回 None。"""
+    installs = _panel_browser_installs()
+    return installs[0][1] if installs else None
+
+
+def panel_browser_version() -> str:
+    """已下载内核的版本号，从 data/browsers/ 的目录名读（不执行浏览器）。
+
+    目录名形如 `chrome-<版本>-<平台>`，例如 `chrome-130.0.6723.69-win64`。
+    平台标签里可能自带连字符（mac-arm64），所以按已知标签从尾部剥，而不是
+    简单 rsplit('-', 1)。没有面板内核或目录名不合格式时返回空串。
+    """
+    for name, _ in _panel_browser_installs():
+        rest = name[len("chrome-"):]
+        for tag in ("win32", "win64", "linux64", "mac-x64", "mac-arm64"):
+            suffix = "-" + tag
+            if rest.endswith(suffix):
+                return rest[:-len(suffix)]
+    return ""
 
 
 def _under_panel_dir(path: str) -> bool:
@@ -335,16 +369,41 @@ def _under_panel_dir(path: str) -> bool:
     return os.path.abspath(path).startswith(os.path.abspath(root) + os.sep)
 
 
-def browser_candidates() -> list:
-    """按优先级返回**本机实际存在**的浏览器候选。
+def _renderer_config() -> dict:
+    """读 renderer 配置（偏好与手动路径）。读不到就当空字典 = 全部默认值。"""
+    try:
+        from config.loader import get_renderer_config
+        cfg = get_renderer_config()
+        return cfg if isinstance(cfg, dict) else {}
+    except Exception:
+        return {}
 
-    每项是 dict：path、kind（chrome/msedge/chromium/空串）、source
-    （system / panel）、channel（建议优先尝试的 Playwright channel，
-    空串表示直接走 executable_path）。
 
-    顺序：系统标准路径（含 Windows 注册表 App Paths）→ 面板下载内核 → PATH
-    里的常见名字。`find_browser()` 返回第一个；渲染时按同样顺序逐个尝试启动。
+def browser_candidates(cfg: Optional[dict] = None) -> list:
+    """按用户偏好返回**本机实际存在**的浏览器候选。
+
+    每项是 dict：name（给用户看的中文名）、path、kind（chrome/msedge/chromium/
+    空串）、source（system / panel）、channel（建议优先尝试的 Playwright channel，
+    空串表示直接走 executable_path）。同一份列表也由 status() 暴露给设置页渲染
+    浏览器选择下拉，避免两处重复扫描。
+
+    排序由 renderer.browser_preference 决定（非法值已由配置层收拢成 auto）：
+
+      auto   （默认）系统标准路径（含注册表）→ 面板内核 → PATH，同老行为
+      system 系统来源（标准路径 + PATH）全部排在面板内核前面
+      panel  面板内核排第一，其后是系统来源
+
+    browser_path 非空且确实是个文件时，作为第一个候选，上面那套偏好照常排它
+    后面兜底。**启动失败自动回退不用这里管**：`_render_playwright()` 本来就按
+    这个列表逐个尝试，某个启动失败会试下一个。
     """
+    if cfg is None:
+        cfg = _renderer_config()
+    pref = str(cfg.get("browser_preference") or "auto").strip().lower()
+    if pref not in ("auto", "system", "panel"):
+        pref = "auto"
+    manual = str(cfg.get("browser_path") or "").strip()
+
     out = []
     seen = set()
 
@@ -362,13 +421,35 @@ def browser_candidates() -> list:
         seen.add(key)
         out.append(_make_candidate(path, source))
 
-    for path in _system_candidate_paths():
-        add(path, "system")
+    # 手动指定的路径优先级最高；它不存在/打不开时，后面的偏好候选照常兜底
+    if manual:
+        add(manual, "system")
+
     panel = find_panel_browser()
-    if panel:
-        add(panel, "panel")
-    for path in _which_candidate_paths():
-        add(path, "system")
+    standard = _system_candidate_paths()
+    path_names = _which_candidate_paths()
+
+    if pref == "panel":
+        if panel:
+            add(panel, "panel")
+        for path in standard:
+            add(path, "system")
+        for path in path_names:
+            add(path, "system")
+    elif pref == "system":
+        for path in standard:
+            add(path, "system")
+        for path in path_names:
+            add(path, "system")
+        if panel:
+            add(panel, "panel")
+    else:                                   # auto：保持原来的顺序
+        for path in standard:
+            add(path, "system")
+        if panel:
+            add(panel, "panel")
+        for path in path_names:
+            add(path, "system")
     return out
 
 
@@ -442,6 +523,8 @@ class RenderService:
             "timeout_ms": DEFAULT_TIMEOUT_MS,
             "device_scale": DEFAULT_SCALE,
             "headless": True,
+            "browser_preference": "auto",
+            "browser_path": "",
         }
         if self._loader is not None:
             try:
@@ -475,7 +558,7 @@ class RenderService:
     def status(self) -> dict:
         """给系统设置页看的当前状态。"""
         cfg = self.settings()
-        candidates = browser_candidates()
+        candidates = browser_candidates(cfg)
         browser = candidates[0]["path"] if candidates else ""
         browser_kind = candidates[0]["kind"] if candidates else ""
         system_browser = find_system_browser() or ""
@@ -503,11 +586,19 @@ class RenderService:
             # 面板自己下载的那个（不管这次实际用的是不是它）—— 页面要能显示
             # 「已经下过一个内核了」，用户才知道「重新探测」为什么没换浏览器
             "panel_browser": panel_browser,
+            # 已下载内核的版本号（从解压目录名读），给图片渲染卡显示用
+            "panel_browser_version": panel_browser_version(),
             "playwright": _has_module("playwright"),
             "concurrency": self._sem_size,
             "timeout_ms": cfg.get("timeout_ms"),
             "device_scale": cfg.get("device_scale"),
             "headless": bool(cfg.get("headless", True)),
+            # 当前偏好与手动路径，给信息行解释「这次为什么选了这个浏览器」
+            "browser_preference": str(cfg.get("browser_preference") or "auto"),
+            "browser_path": str(cfg.get("browser_path") or ""),
+            # 完整候选（含名称/路径/source/kind/channel），给浏览器选择下拉用。
+            # 与上面 browser/browser_kind 来自同一次扫描，不会两处探测不一致。
+            "browsers": [dict(c) for c in candidates],
             "last_error": self._last_error,
             "stats": dict(self._stats),
         }
@@ -563,7 +654,7 @@ class RenderService:
         # settings() 和两遍 find_browser()（后者是实打实的文件系统探测）。
         # 改动设置不用重启的语义没变 —— 每次渲染仍然现读，只是同一次渲染内复用。
         cfg = self.settings()
-        candidates = browser_candidates()
+        candidates = browser_candidates(cfg)
         browser_path = candidates[0]["path"] if candidates else ""
         engine = self._pick_engine(browser_path)
         if not engine:
