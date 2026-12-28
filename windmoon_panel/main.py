@@ -3,6 +3,26 @@ Windmoon Panel 主程序
 内置登录、账户管理与邀请码系统
 2025/9/20
 '''
+import sys
+
+# ---- Python 版本检查：必须排在自举和 import flask 之前 ----
+# update.py 和部分插件用了 `X | None` 这种 3.10 才有的类型写法，3.9 及以下会在
+# 定义函数的那一行直接 TypeError。而自举（下面的 ensure_runtime）会先用当前这个
+# 解释器建 .venv、把依赖全装一遍才退出 —— 报错时用户已经等了几分钟，还留下一个
+# 用旧解释器建的 .venv 得手动删。所以放在自举**之前**：直接运行 main.py 时不合格
+# 就当场停下并说清怎么办，不建 .venv。
+# 只拦「直接运行」：被 import 时（测试、别的脚本）不拦，由调用方自己负责环境。
+if __name__ == "__main__" and sys.version_info < (3, 10):
+    print("")
+    print("=" * 66)
+    print("[启动中止] Python 版本过低：当前 %d.%d.%d，面板需要 3.10 或更新版本。"
+          % sys.version_info[:3])
+    print("  原因：update.py 和部分插件用了 3.10 才支持的类型写法（X | None）。")
+    print("  请安装 Python 3.10 及以上（推荐 3.12）后重新启动；")
+    print("  若之前用旧版本启动过，先删掉 windmoon_panel/.venv 再启动。")
+    print("=" * 66)
+    sys.exit(1)
+
 # ---- 运行时自举：保证跑在项目 .venv 里、依赖齐全 ----
 # 必须在下面导入 flask/gevent 之前执行。只有直接运行 main.py 时触发，
 # 被别的模块 import 时（比如测试）不碰虚拟环境。
@@ -13,11 +33,13 @@ if __name__ == "__main__":
 import os
 import platform
 import re
-import sys
 import json
 import secrets
 import time
 import gzip
+import hashlib
+import math
+import signal
 import socket
 import threading
 import urllib.error
@@ -42,7 +64,7 @@ import psutil
 
 # ---------- 导入插件系统 ----------
 from core import lplugins
-from core.jsonstore import write_json
+from core.jsonstore import write_json, atomic_write_text
 
 # ---------- 导入 API 层 ----------
 from api import CoreAPI, MainAppAPI
@@ -50,7 +72,7 @@ from api.state import AppState
 from api.qq_admin import register_qq_admin_routes
 
 # ---------- 导入认证核心 ----------
-from core.auth import AuthManager
+from core.auth import AuthManager, validate_username
 from core.invite import InviteManager
 
 # ---------- 导入系统级异步运行时与 QQ 连接 ----------
@@ -128,6 +150,9 @@ AUTH_CONFIG = _cfg.get("auth", {})
 ENABLE_REGISTRATION = AUTH_CONFIG.get("enable_registration", True)
 DEFAULT_ROLE = AUTH_CONFIG.get("default_role", "user")
 REQUIRE_INVITE = AUTH_CONFIG.get("require_invite", True)  # 注册是否需要邀请码
+# 登录 cookie 是否只走 HTTPS（auth.cookie_secure）。缺省 false：面板走 http 时
+# 打开它，浏览器不会保存/回传带 Secure 的 cookie，登录后会立刻被弹回登录页。
+COOKIE_SECURE = as_bool(AUTH_CONFIG.get("cookie_secure"), False)
 
 # 登录态空闲超时（小时）。默认的 Flask session 是**浏览器会话 cookie**：只要不关
 # 浏览器就一直有效，关掉后 Chrome 之类的「继续上次的标签页」还会把它恢复，等于
@@ -161,18 +186,74 @@ LOG_ROTATE_BY_DATE = _log_cfg.get("logging", {}).get("rotate_by_date", True)
 # ==应用状态==
 app_state = AppState()
 
+# =====================================================================
+# 登录 cookie 的签名密钥
+# =====================================================================
+# Flask 的 session 是「签了名、整个存在浏览器里」的 cookie，签名用的就是 secret_key。
+# 以前写的是 os.urandom(64) —— 每次启动都是一把新钥匙，于是面板一重启（更新、
+# 崩溃恢复、机器重启）所有人的登录态全部作废，全员被踢回登录页。
+# 改成落盘到 data/secret_key：首次生成，之后每次启动读同一把。
+#
+# 它是签发登录态的唯一凭据，泄露 = 任何人都能伪造管理员 session，所以：
+#   · 文件权限尽量收成「仅当前系统用户可读」（chmod 0o600；Windows 上这只会
+#     影响只读位，真正的访问控制靠 NTFS ACL，设不上也不管）；
+#   · .gitignore 已排除 data/secret_key，update.py 也不碰 data/。
+_SECRET_KEY_FILE = os.path.join("data", "secret_key")   # 相对 PANEL_ROOT
+_SECRET_KEY_BYTES = 64        # 512 位随机，远超签名所需
+_SECRET_KEY_MIN_LEN = 32      # 文件里短于这个长度视为损坏（截断 / 手改），重新生成
+
+
+def _load_or_create_secret_key() -> str:
+    """读 data/secret_key；不存在 / 为空 / 太短 / 读不动就重新生成并写盘。
+
+    写盘失败也不能让面板起不来 —— 退回「本次进程内有效」的临时密钥（行为等同于
+    改造前：重启后掉线），并记一条 WARNING。返回十六进制文本，Flask 对 str /
+    bytes 形式的 secret_key 一视同仁。这里还不能用下面那个 log（它到日志初始化
+    那一段才挂上 handler），所以临时用同名 logger，WARNING 至少会打到 stderr。
+    """
+    path = os.path.join(PANEL_ROOT, _SECRET_KEY_FILE)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            key = f.read().strip()
+        if len(key) >= _SECRET_KEY_MIN_LEN:
+            return key
+    except Exception:
+        pass
+    key = secrets.token_hex(_SECRET_KEY_BYTES)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        atomic_write_text(path, key)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    except Exception as e:
+        logging.getLogger(__name__).warning(
+            f"登录密钥写入 {path} 失败（本次启动用临时密钥，重启后需重新登录）: "
+            f"{type(e).__name__}: {e}")
+    return key
+
+
 # 前端资源与页面模板放在 core/ 下（跟这层代码一个包），URL 前缀仍是 /static ——
 # 页面与插件里写死的是 URL，不是文件路径，所以搬目录不需要动任何 HTML/JS。
 app = flask.Flask(__name__, static_folder="core/static", static_url_path="/static",
                   template_folder="core/templates")
-app.secret_key = os.urandom(64)
+app.secret_key = _load_or_create_secret_key()
 # 配合 _do_login 里的 session.permanent：cookie 在最后一次请求后 N 小时过期。
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=SESSION_TIMEOUT_HOURS)
+# 登录 cookie 的属性（写明是为了防止以后改配置时被无意关掉；前两项也是 Flask 默认值）：
+#   HttpOnly —— 页面脚本读不到它，插件页面里万一有 XSS 也拿不走登录态；
+#   SameSite=Lax —— 别的站点发起的跨站请求不带这个 cookie，挡住 CSRF。面板的
+#     接口都是同源 fetch / JSON POST，正常使用不受影响。
+#   Secure —— 只在面板走 HTTPS 时打开（config.yaml → auth.cookie_secure）。
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = COOKIE_SECURE
 
 
 # ---- gzip 压缩（响应体） ----
-# 面板是 AJAX 单页应用：切一次页要拉 70~110KB 的页面片段（每页内联一份 SC 图表
-# 库 + STATS_CSS），性能页的数据接口还有 109KB 的曲线 JSON。这些内容 gzip 后
+# 面板是 AJAX 单页应用：外壳加载一次 stats-kit.js / stats-kit.css，页面片段不再内联，
+# 性能页的数据接口还有 109KB 的曲线 JSON。这些内容 gzip 后
 # 只剩 10~30KB。本机走 loopback 看不出差别，**远程访问差别很大**（面板常挂在
 # 公网/内网另一端）。
 #
@@ -263,6 +344,8 @@ def _inject_static_ver() -> dict:
     return {"css_ver": _static_ver("css/windmoon.css"),
             "js_ver": _static_ver("js/windmoon.js"),
             "auth_js_ver": _static_ver("js/auth-theme.js"),
+            "stats_css_ver": _static_ver("css/stats-kit.css"),
+            "stats_js_ver": _static_ver("js/stats-kit.js"),
             "logo_ver": _static_ver("logo-wm.svg")}
 
 log = logging.getLogger(__name__)
@@ -652,11 +735,27 @@ elif not app_user_auth.is_setup_completed():
     # 非首启保持原逻辑（此时一定有用户，ensure_default_admin 是空操作）
     app_user_auth.ensure_default_admin()
 
-invite_mgr = InviteManager()
+invite_mgr = InviteManager(log=log)
 
 # =====================================================================
 # 认证装饰器
 # =====================================================================
+
+def _session_revoked(username) -> bool:
+    """这个 session 是不是已经被服务端吊销（改过密码 / 改过角色 / 账号已删）。
+
+    登录时 _do_login 把用户的「会话版本号」写进 session['sv']；AuthManager 在改
+    密码、改角色时给那个用户的版本号加 1，账号删了则查无此人（版本号 -1）。
+    两边对不上 = 这个 session 是在那次改动之前签发的，不再认。
+    老 session 没有 sv（按 0）、老账号没有 session_version（按 0），所以升级后
+    已登录的人不会被集体踢下线。
+    """
+    try:
+        return session.get('sv', 0) != app_user_auth.get_session_version(username)
+    except Exception:
+        # 比对本身出错按「没吊销」处理，交给后面的权限检查（它们会再查一遍用户）
+        return False
+
 
 def require_auth(f):
     """要求已登录的装饰器。
@@ -666,9 +765,16 @@ def require_auth(f):
     """
     @wraps(f)
     def decorated(*args, **kwargs):
-        if 'username' not in session:
+        username = session.get('username')
+        if not username:
             if request.is_json or request.path.startswith('/api/'):
                 return jsonify({'success': False, 'message': '未登录'}), 401
+            return redirect('/login')
+        if _session_revoked(username):
+            # 当场清掉，别让浏览器带着一个已作废的身份继续打转
+            session.clear()
+            if request.is_json or request.path.startswith('/api/'):
+                return jsonify({'success': False, 'message': '登录已失效，请重新登录'}), 401
             return redirect('/login')
         return f(*args, **kwargs)
     return decorated
@@ -704,8 +810,19 @@ def _setup_pending() -> bool:
 # 谁就能调（/qqbot_api/*、/qq_lottery/api/admin/* 当时是全部敞开的，连登录都不查）。
 # 这里统一收口，按三种身份放行：
 #
-#   1. 免登录：登录/注册/静态资源，以及 mc_console 的模板/上报接口
-#      （PUBLIC_PREFIXES 那几个前缀，安全边界由它自己的密钥与 token 兜住）
+#   1. 免登录：登录/注册/静态资源；以及 mc_console 的 /template/* 宿主接口
+#      （PUBLIC_PREFIXES 那几个前缀）—— 但它**不是无条件放行**，只认两类人：
+#        (a) 本机回环（127.0.0.1 / ::1，含 IPv4 映射地址）且**没带**反向代理头
+#            （X-Forwarded-For / X-Real-IP / X-Forwarded-Host / Forwarded）的请求：
+#            无头浏览器里渲染的模板从 127.0.0.1 直连面板取自己的 js/css、读写
+#            配置，没有面板 cookie（见 core/mc/ctx.py 的 panel_base_url）。带了
+#            代理头说明是外部请求经本机反代转进来的，不能当成本机渲染；
+#        (b) 已登录（且没被服务端吊销），并且是管理员或拥有系统页面
+#            mc_page_ext_template 的权限：模板设置页里的 iframe，同源、带 cookie，
+#            没有渲染 token（见 core/mc/web/pages/template.py）。
+#      两类都不是就 403。以前这三个前缀无条件放行，匿名者能改任意模板配置、
+#      伪造上下文让面板去问 MC 服务器解析 PAPI（template_host 自己的「上下文
+#      token」只是形状检查，手写一份就能过）。其余安全边界仍由路径穿越检查兜住。
 #   2. 管理员：全通，不受插件白名单 / 系统页面名单约束
 #   3. 普通用户：
 #      · 插件页面与接口 —— 查「插件权限」白名单（ajax_page_owners / web_endpoint_owners）
@@ -752,8 +869,17 @@ SSE_TOPIC_PAGES = {
 }
 
 # mc_console 的模板渲染接口：使用者是无头浏览器里的模板，没有面板登录 cookie。
-# 安全边界由路径穿越检查 + 渲染上下文 token 兜住（见 core/mc/routes/template_host.py）。
+# 安全边界由路径穿越检查 + 渲染上下文 token 兜住（见 core/mc/routes/template_host.py），
+# 再加上下面 _template_route_allowed() 这一道来源检查。
 PUBLIC_PREFIXES = MC_PUBLIC_PREFIXES
+
+#: /template/* 的新守卫只认这个路径前缀（PUBLIC_PREFIXES 三个前缀都在它下面）
+TEMPLATE_PREFIX = '/template/'
+#: 经反向代理转进来的请求几乎都会带其中一个头（nginx 默认写 X-Real-IP /
+#: X-Forwarded-For）；直连面板的无头浏览器不会带。带了就**不认作本机渲染**。
+_PROXY_HEADERS = ('X-Forwarded-For', 'X-Real-IP', 'X-Forwarded-Host', 'Forwarded')
+#: 模板设置页 iframe 需要的系统页面权限（管理员通过 can_use_page 自动放行）
+TEMPLATE_PAGE_PERMISSION = 'mc_page_ext_template'
 
 # 未登录时该跳登录页的规则 —— 只有这几个是给人看的 HTML 页面。
 # 其余一律 401 JSON：插件接口全是 AJAX 调的，回一个 302 会让 fetch 跟着跳到
@@ -765,6 +891,29 @@ def _forbidden(message: str):
     """403。统一返回 JSON —— 页面也是经 AJAX 注入 #content-container 的，
     前端会把 message 显示出来，比丢一个裸 HTML 错误页好看。"""
     return jsonify({'success': False, 'message': message}), 403
+
+
+def _template_route_allowed() -> bool:
+    """/template/* 这次请求放不放。两类合法使用者见 _guard_request 上方大注释。
+
+    (a) request.remote_addr 是回环地址（127.0.0.1 / ::1，含 IPv4 映射形式）并且
+        没带代理头 —— 无头浏览器里正在渲染的模板（它没有面板 cookie）；
+    (b) 已登录（且没被服务端吊销），并且是管理员或拥有 mc_page_ext_template
+        系统页面权限 —— 已登录用户浏览器模板设置页里的 iframe（没有渲染 token）。
+
+    **request.remote_addr 在反向代理场景下不可靠**（前面挂了 nginx 而它没传
+    X-Forwarded-For 时，这里看到的是 nginx 的回环地址），所以 (a) 必须同时检查
+    代理头；绝不能用客户端可伪造的 X-Forwarded-For 来「证明」请求来自本机。
+    """
+    addr = request.remote_addr or ''
+    if addr in ('127.0.0.1', '::1', '::ffff:127.0.0.1'):
+        if not any(h in request.headers for h in _PROXY_HEADERS):
+            return True
+    username = session.get('username')
+    if username and not _session_revoked(username):
+        # can_use_page 对管理员直接短路返回 True，正好覆盖「管理员」这一支
+        return app_user_auth.can_use_page(username, TEMPLATE_PAGE_PERMISSION)
+    return False
 
 
 @app.before_request
@@ -783,6 +932,12 @@ def _guard_request():
 
     if path in PUBLIC_RULES:
         return None
+
+    # /template/* 的来源校验必须查在 PUBLIC_PREFIXES 放行**之前**：
+    # 既不是本机回环渲染、也没有模板页面权限的匿名请求一律 403。
+    if path.startswith(TEMPLATE_PREFIX) and not _template_route_allowed():
+        return _forbidden('模板接口只对本机渲染进程或已授权用户开放')
+
     if path.startswith(PUBLIC_PREFIXES):
         return None
 
@@ -791,6 +946,16 @@ def _guard_request():
         if path in HTML_RULES:
             return redirect('/login')
         return jsonify({'success': False, 'message': '未登录'}), 401
+
+    # 会话是否已被服务端吊销（改密码 / 改角色 / 账号被删）。
+    # 必须放在「取到 username 之后、判断管理员之前」：session['role'] 是登录时的
+    # 快照，被降级的管理员带着旧 cookie 还会带着 role=admin；这里对一遍版本号
+    # 就能当场清掉 session，不让他继续走后面的管理员全通分支。
+    if _session_revoked(username):
+        session.clear()
+        if path in HTML_RULES:
+            return redirect('/login')
+        return jsonify({'success': False, 'message': '登录已失效，请重新登录'}), 401
 
     if app_user_auth.get_role(username) == 'admin':
         return None
@@ -846,26 +1011,129 @@ def _guard_request():
 
 # ---- 登录相关（公开） ----
 
+# =====================================================================
+# 登录失败限速
+# =====================================================================
+# /api/login 免登录，以前能无限次试密码。现在按「用户名 + 客户端 IP」记连续失败：
+# 满 5 次进锁定，之后每多失败一次锁定时长翻倍（30s → 60s → 120s …，上限 15 分钟）；
+# 登录成功清零。锁定期间不校验密码，直接 HTTP 429 + 剩余秒数。
+#
+# 粒度选「用户名 + IP」而不是只按其中一项：只按 IP，一个公司/NAT 出口有人输错，
+# 全员登不了；只按用户名，知道管理员名字就能把他永久锁在门外（拒绝服务）。
+# 两个维度都占才锁，攻击者得同时换 IP 和换用户名。
+#
+# **IP 取 request.remote_addr，在反向代理场景下这个值不可靠**：面板前面挂了 nginx
+# 而 nginx 没传 X-Forwarded-For（或面板没采信它）时，这里看到的是 nginx 的地址，
+# 所有外部访客共用一个桶；反过来直接暴露时 X-Forwarded-For 是客户端想写什么就
+# 写什么的，所以这里**绝不读 X-Forwarded-For** —— 宁可限速做「粗」，也不给伪造
+# 请求头的人留绕过的口子。
+#
+# 进程内字典 + 一把锁，重启清零（可接受：重启后最多再试 5 次）。参考
+# core/mc/sync.py 的 _send_window：表长到阈值才扫一遍过期项，登录路径平时不扫。
+
+_LOGIN_MAX_FAILS = 5                        # 连续失败这么多次开始锁
+_LOGIN_LOCK_BASE = 30.0                     # 第 5 次失败锁 30 秒
+_LOGIN_LOCK_MAX = 15 * 60.0                 # 封顶 15 分钟
+_LOGIN_FAIL_TTL = 30 * 60.0                 # 锁过期后这么久没再失败，清掉整条记录
+_LOGIN_FAIL_SWEEP_AT = 500                  # 表长到这个数就顺手扫一遍过期项
+
+#: (用户名, IP) -> {"count": 连续失败次数, "last": 最近失败时刻(monotonic),
+#:                  "locked_until": 锁到什么时候(monotonic)，0 = 没锁}
+_login_fails: dict = {}
+_login_fails_lock = threading.Lock()
+
+
+def _login_lock_remaining(key, now: float) -> float:
+    """这个（用户名, IP）还剩几秒不能登录；没锁返回 0。调用方需持锁。"""
+    item = _login_fails.get(key)
+    if not item:
+        return 0.0
+    return max(0.0, item["locked_until"] - now)
+
+
+def _login_sweep_locked(now: float) -> None:
+    """清掉过期项；顺带给表长设个硬上限，防止随机用户名刷爆内存。调用方需持锁。"""
+    if len(_login_fails) < _LOGIN_FAIL_SWEEP_AT:
+        return
+    for k in [k for k, it in _login_fails.items()
+              if now - max(it["last"], it["locked_until"]) > _LOGIN_FAIL_TTL]:
+        _login_fails.pop(k, None)
+    if len(_login_fails) > _LOGIN_FAIL_SWEEP_AT * 2:
+        # 高频撞库下 TTL 清理追不上新增，保留最近的一批，别让内存一直涨
+        oldest = sorted(_login_fails, key=lambda k: _login_fails[k]["last"])
+        for k in oldest[:len(_login_fails) - _LOGIN_FAIL_SWEEP_AT]:
+            _login_fails.pop(k, None)
+
+
+def _login_record_failure(key) -> float:
+    """记一次失败，返回这次失败之后要锁的秒数（0 = 还没到锁定门槛）。"""
+    now = time.monotonic()
+    with _login_fails_lock:
+        item = _login_fails.get(key)
+        if item is None:
+            item = {"count": 0, "last": now, "locked_until": 0.0}
+            _login_fails[key] = item
+        item["count"] += 1
+        item["last"] = now
+        lock = 0.0
+        if item["count"] >= _LOGIN_MAX_FAILS:
+            # 30s × 2^(超出的次数)，封顶 15 分钟。
+            # 指数钳到 5（30×32=960s > 900s 上限），免得撞库几万次后
+            # 2**大数 转 float 溢出把 /api/login 打成 500（限速反而失效）
+            exponent = min(item["count"] - _LOGIN_MAX_FAILS, 5)
+            lock = min(_LOGIN_LOCK_BASE * (2 ** exponent), _LOGIN_LOCK_MAX)
+            item["locked_until"] = now + lock
+        _login_sweep_locked(now)
+        return lock
+
+
+def _login_clear(key) -> None:
+    with _login_fails_lock:
+        _login_fails.pop(key, None)
+
+
 def _do_login(username: str, password: str):
     """校验用户名密码，成功则写入登录 session。
 
     HTML 路由与 AJAX 路由共用，路由层只负责把结果摆成各自的响应格式。
     返回 (ok, 结果, 状态码)：ok=True 时结果是用户名、状态码 None；
-    失败时结果是给用户看的错误信息、状态码是配套的 HTTP 码。
+    失败时结果是给用户看的错误信息、状态码是配套的 HTTP 码（含锁定时 429）。
     """
     username = (username or '').strip()
     password = password or ''
     if not username or not password:
         return False, '用户名和密码不能为空', 400
+
+    # 失败限速：锁定期内不校验密码，直接 429（见上方大注释）
+    ip = request.remote_addr or ''
+    key = (username, ip)
+    now = time.monotonic()
+    with _login_fails_lock:
+        remaining = _login_lock_remaining(key, now)
+    if remaining > 0:
+        return False, f'登录尝试过于频繁，请 {math.ceil(remaining)} 秒后再试', 429
+
     if app_user_auth.verify_password(username, password):
+        # 会话版本号：服务端改密码 / 改角色后拿它作废这个 session。
+        # -1 表示用户不存在（极端竞态：密码刚验完账号就被删了），不能给它签发会话。
+        sv = app_user_auth.get_session_version(username)
+        if sv < 0:
+            return False, '用户不存在', 401
         # 标成 permanent，让 PERMANENT_SESSION_LIFETIME（auth.session_timeout_hours）
         # 生效；不标的话 Flask 只发会话 cookie，关浏览器之前永远不过期。
         session.permanent = True
         session['username'] = username
         session['role'] = app_user_auth.get_role(username)
+        session['sv'] = sv
+        _login_clear(key)
         log.info(f"用户 {username} 登录成功")
         return True, username, None
-    log.warning(f"用户 {username} 登录失败")
+    log.warning(f"用户 {username} 登录失败（IP {ip}）")
+    lock = _login_record_failure(key)
+    if lock:
+        # 锁定开始的那一刻记一条 WARNING，方便排查撞库 / 误锁
+        log.warning(f"用户 {username}（IP {ip}）连续登录失败达到上限，"
+                    f"锁定 {int(lock)} 秒")
     return False, '用户名或密码错误', 401
 
 
@@ -879,8 +1147,13 @@ def _do_register(username: str, password: str, invite_code: str):
     username = (username or '').strip()
     password = password or ''
     invite_code = (invite_code or '').strip() if REQUIRE_INVITE else ''
-    if not username or not password:
-        return False, '用户名和密码不能为空', 400
+    ok, reason = validate_username(username)
+    if not ok:
+        return False, reason, 400
+    if not password:
+        return False, '密码不能为空', 400
+    if len(password) < 4:
+        return False, '密码至少 4 位', 400
     if REQUIRE_INVITE and not invite_code:
         return False, '需要邀请码', 400
     if REQUIRE_INVITE:
@@ -892,7 +1165,12 @@ def _do_register(username: str, password: str, invite_code: str):
     if not app_user_auth.create_user(username, password, role=DEFAULT_ROLE):
         return False, '注册失败', 500
     if REQUIRE_INVITE and invite_code:
-        invite_mgr.use(invite_code, used_by=username)
+        # use() 会在锁内重新校验 + 计数 + 落盘；没核销成（并发注册把一次性码
+        # 抢先用掉了）就撤回刚建的用户 —— 否则等于凭失效的码白得一个账号
+        used, reason = invite_mgr.use(invite_code, used_by=username)
+        if not used:
+            app_user_auth.delete_user(username)
+            return False, f'邀请码无效: {reason}', 400
     log.info(f"新用户注册: {username} (角色: {DEFAULT_ROLE})")
     return True, username, None
 
@@ -934,10 +1212,9 @@ def api_setup():
     username = str(data.get('username') or '').strip()
     password = str(data.get('password') or '')
     confirm = str(data.get('confirm') or '')
-    if not username:
-        return jsonify({'success': False, 'message': '用户名不能为空'}), 400
-    if len(username) > 32:
-        return jsonify({'success': False, 'message': '用户名太长（最多 32 个字符）'}), 400
+    ok, reason = validate_username(username)
+    if not ok:
+        return jsonify({'success': False, 'message': reason}), 400
     if len(password) < 4:
         return jsonify({'success': False, 'message': '密码至少 4 位'}), 400
     if password != confirm:
@@ -962,7 +1239,9 @@ def register_page():
     return render_template('register.html', require_invite=REQUIRE_INVITE)
 
 
-@app.route('/logout')
+# 只收 POST：GET 登出会被第三方页面 <img src=".../logout"> 之类跨域请求触发 CSRF 登出。
+# 前端登出按钮实际调的是 /api/logout（POST），这个页面路由只保留给表单/显式 POST。
+@app.route('/logout', methods=['POST'])
 def logout():
     """登出"""
     username = session.pop('username', None)
@@ -986,6 +1265,52 @@ def main_page():
     return render_template('base.html')
 
 
+#: 页面片段的缓存策略：存下来，但每次都必须拿 ETag 回来验证（命中就 304 空响应）
+_PAGE_CACHE_CONTROL = 'no-cache'
+
+
+def _etag_matches(header_value, etag: str) -> bool:
+    """请求的 If-None-Match 里有没有匹配这个 ETag。支持逗号列表、`*` 和 W/ 弱比较前缀。"""
+    if not header_value:
+        return False
+    for raw in header_value.split(','):
+        tag = raw.strip()
+        if tag == '*':
+            return True
+        if tag.startswith('W/'):
+            tag = tag[2:].strip()
+        if tag == etag:
+            return True
+    return False
+
+
+def _page_fragment_response(html: str):
+    """给页面片段算 ETag，命中 If-None-Match 就回 304 空响应。
+
+    ETag 基于**压缩前**的 utf-8 字节做 sha1：下面的 `_gzip_response` after_request
+    只处理 200（304 直接跳过，绝不会把正文塞回去），而且压缩不改变 ETag —— 请求
+    头带 If-None-Match 时比对的就是同一个值，gzip 与 304 两者兼容。
+
+    页面片段在一次运行内内容是稳定的：mc_console 的页面是进程内缓存字符串，面板
+    自带的 5 个 Jinja 页也是静态模板（只有静态资源版本号，mtime 不变就不变）。
+    所以切回看过的页面必命中 304，省掉每页 70~110KB（gzip 后 10~30KB）正文。
+    插件重载重新注册页面后内容变了，sha1 跟着变，浏览器自动拿新内容。
+    """
+    resp = Response(html, mimetype='text/html')
+    etag = '"' + hashlib.sha1(html.encode('utf-8')).hexdigest() + '"'
+    resp.headers['ETag'] = etag
+    resp.headers['Cache-Control'] = _PAGE_CACHE_CONTROL
+    if _etag_matches(request.headers.get('If-None-Match'), etag):
+        # Werkzeug 对 304 会自动去掉 Content-Length / Content-Type 等实体头，
+        # 且 get_app_iter() 返回空迭代器 —— 响应体一定是空的
+        not_modified = Response(status=304)
+        not_modified.headers['ETag'] = etag
+        not_modified.headers['Cache-Control'] = _PAGE_CACHE_CONTROL
+        not_modified.headers['Vary'] = 'Accept-Encoding'
+        return not_modified
+    return resp
+
+
 @app.route('/page/<page_name>')
 @require_auth
 def load_page(page_name):
@@ -998,15 +1323,16 @@ def load_page(page_name):
         'plugins': 'plugins.html',
     }
     if page_name in templates_map:
-        return render_template(templates_map[page_name])
+        return _page_fragment_response(render_template(templates_map[page_name]))
 
     # mc_console（核心模块）的页面：显式走它的取 HTML 接口，不经过插件注册表。
     html = mc_console.page_html(page_name)
     if html is not None:
-        return html
+        return _page_fragment_response(html) if isinstance(html, str) else html
 
     if page_name in app_state.ajax_webpages:
-        return app_state.ajax_webpages[page_name]
+        body = app_state.ajax_webpages[page_name]
+        return _page_fragment_response(body) if isinstance(body, str) else body
     return render_template('404.html')
 
 
@@ -1469,7 +1795,9 @@ def api_stream():
     """
     raw = (request.args.get('topics') or '').strip()
     username = session.get('username')
-    is_admin = session.get('role') == 'admin'
+    # 实时查服务端角色，不信 session['role'] 这个登录时的快照 —— 被降级的管理员
+    # 不该因为 SSE 连接还开着就继续订阅管理员专属主题（log 等）
+    is_admin = app_user_auth.get_role(username) == 'admin'
     topics = _allowed_sse_topics(raw, username, is_admin)
     if not topics:
         return jsonify({'success': False,
@@ -1602,7 +1930,9 @@ def _system_body() -> dict:
 @app.route('/api/login', methods=['POST'])
 def api_login():
     """AJAX 登录接口"""
-    data = request.get_json() or {}
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        data = {}
     ok, result, status = _do_login(data.get('username', ''), data.get('password', ''))
     if ok:
         return jsonify({'success': True, 'message': '登录成功', 'redirect': '/'})
@@ -1622,7 +1952,9 @@ def api_logout():
 @app.route('/api/register', methods=['POST'])
 def api_register():
     """AJAX 注册接口"""
-    data = request.get_json() or {}
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        data = {}
     ok, result, status = _do_register(
         data.get('username', ''), data.get('password', ''),
         data.get('invite_code', ''))
@@ -1670,10 +2002,9 @@ def admin_create_user():
     password = str(data.get('password') or '')
     role = str(data.get('role') or 'user')
 
-    if not username:
-        return jsonify({'success': False, 'message': '用户名不能为空'}), 400
-    if len(username) > 32:
-        return jsonify({'success': False, 'message': '用户名太长（最多 32 个字符）'}), 400
+    ok, reason = validate_username(username)
+    if not ok:
+        return jsonify({'success': False, 'message': reason}), 400
     if len(password) < 4:
         return jsonify({'success': False, 'message': '密码至少 4 位'}), 400
     if role not in ('admin', 'user'):
@@ -1784,10 +2115,9 @@ def admin_rename_user(username):
 
     if not app_user_auth.user_exists(username):
         return jsonify({'success': False, 'message': '用户不存在'}), 404
-    if not new_name:
-        return jsonify({'success': False, 'message': '新用户名不能为空'}), 400
-    if len(new_name) > 32:
-        return jsonify({'success': False, 'message': '用户名太长（最多 32 个字符）'}), 400
+    ok, reason = validate_username(new_name)
+    if not ok:
+        return jsonify({'success': False, 'message': reason}), 400
     if new_name == username:
         return jsonify({'success': True, 'message': '用户名没有变化'})
     if app_user_auth.user_exists(new_name):
@@ -1813,8 +2143,8 @@ def admin_set_password(username):
 
     if not app_user_auth.user_exists(username):
         return jsonify({'success': False, 'message': '用户不存在'}), 404
-    if not password:
-        return jsonify({'success': False, 'message': '密码不能为空'}), 400
+    if len(password) < 4:
+        return jsonify({'success': False, 'message': '密码至少 4 位'}), 400
 
     if not app_user_auth.change_password(username, password):
         return jsonify({'success': False, 'message': '重置失败'}), 500
@@ -2212,6 +2542,14 @@ def assignable_plugins() -> list:
 # WSGI 启动辅助
 # =====================================================================
 
+# 需要「优雅收尾」的信号。某些平台（Windows 上的部分信号）可能没有对应常量，
+# 所以只收集实际存在的那几个；注册失败也不影响启动。
+_STOP_SIGNALS = tuple(
+    (getattr(signal, name), name)
+    for name in ("SIGTERM", "SIGINT") if hasattr(signal, name))
+_STOP_SIGNAL_NAMES = {num: name for num, name in _STOP_SIGNALS}
+
+
 class _NoDelayHandler(pywsgi.WSGIHandler):
     """关掉 Nagle 算法（TCP_NODELAY）。
 
@@ -2295,6 +2633,30 @@ def wsgi_run(host="0.0.0.0", port=56789, app=None, after_listen=None):
         log.info(f"[INFO] 首次启动请使用此口令创建管理员账户：{_setup_token}")
         setup_url = f"http://{lan_ip}:{port}/setup" if lan_ip else f"http://{host}:{port}/setup"
         log.info(f"[INFO] 请在浏览器打开 {setup_url} 完成管理员初始化")
+
+    # ---- 停止信号：让 SIGTERM / SIGINT 都走到 run() 的 finally 收尾 ----
+    # 以前只有 KeyboardInterrupt 能让 serve_forever() 退出；systemctl stop /
+    # docker stop / 任务管理器杀进程发的是 SIGTERM，默认动作是直接终止，
+    # 「关双向桥、摘事件监听、停异步运行时」一个都跑不到，MC 那边得等心跳超时
+    # 才发现面板没了。这里用 gevent.signal_handler 注册（回调跑在 hub 的 greenlet
+    # 里，不会像 signal.signal 那样打断正在执行的字节码），处理函数只调 server.stop()：
+    # serve_forever() 正常返回，run() 的 finally 照常执行。
+    def _on_stop_signal(signum=None):
+        log.info(f"[INFO] 收到停止信号 "
+                 f"{_STOP_SIGNAL_NAMES.get(signum, signum)}，正在停止 Web 服务…")
+        try:
+            server.stop()
+        except Exception as e:
+            log.warning(f"停止 Web 服务出错（忽略）: {type(e).__name__}: {e}")
+
+    for signum, signame in _STOP_SIGNALS:
+        try:
+            gevent.signal_handler(signum, _on_stop_signal, signum)
+        except Exception as e:
+            # Windows 对 SIGTERM 支持有限，注册失败只记日志、绝不影响启动；
+            # Ctrl+C 仍可能以 KeyboardInterrupt 走到 run() 的 except，收尾不受影响。
+            log.warning(f"注册 {signame} 处理失败（不影响启动，收尾可能不完整）: "
+                        f"{type(e).__name__}: {e}")
 
     server.serve_forever()
 
@@ -2975,6 +3337,9 @@ class MainApplication:
                     mirror=str(body.get('mirror') or ''),
                     version=str(body.get('version') or ''),
                     base_url=str(body.get('base_url') or ''))
+            except ValueError as exc:
+                # base_url / version 没过白名单或格式校验：明确的 400 参数错误
+                return flask.jsonify({'success': False, 'message': str(exc)}), 400
             except RuntimeError as exc:
                 # 已经有一个在跑：不是错误用法，只是「现在不行」，用 409 让前端能分开处理
                 return flask.jsonify({'success': False, 'message': str(exc)}), 409

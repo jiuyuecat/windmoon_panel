@@ -6,6 +6,7 @@
 # Author Leon<chenxin619315@gmail.com>
 
 import io
+import threading
 from typing import Optional, Union
 
 from . import util
@@ -27,6 +28,10 @@ class Searcher(object):
         self.version = version
         self.__db_path = db_path
         self.__io_count = 0
+        # 文件句柄模式的 read() 靠 seek+read 定位，一个 Searcher 被多线程共享时
+        # 两次 read 之间可能插入别的线程的 seek，读到的就不是自己那段数据。
+        # 整次 search() 持锁，保证「定位→读索引→读地区」原子完成。
+        self.__lock = threading.RLock()
         if c_buffer is not None:
             self.__handle = None
             self.vector_index: Optional[bytes] = None
@@ -45,76 +50,77 @@ class Searcher(object):
         return self.__io_count
 
     def search(self, ip: Union[bytes, str]) -> str:
-        # check and parse the string ip
-        ip_bytes = None
-        if isinstance(ip, str):
-            ip_bytes = util.parse_ip(ip)
-        elif isinstance(ip, bytes):
-            ip_bytes = ip
-        else:
-            raise ValueError("invalid ip address `{}`".format(ip))
-
-        # ip version check
-        if len(ip_bytes) != self.version.byte_num:
-            raise ValueError(
-                "invalid ip address `{}` ({} expected)".format(
-                    util.ip_to_string(ip_bytes), self.version.name
-                )
-            )
-
-        # reset the global io_count
-        self.__io_count = 0
-
-        # located the segment index block based on the vector index
-        s_ptr, e_ptr, i0, i1 = 0, 0, ip_bytes[0], ip_bytes[1]
-        idx = (
-            i0 * util.VectorIndexCols * util.VectorIndexSize + i1 * util.VectorIndexSize
-        )
-        if self.vector_index is not None:
-            s_ptr = util.le_get_uint32(self.vector_index, idx)
-            e_ptr = util.le_get_uint32(self.vector_index, idx + 4)
-        elif self.c_buffer is not None:
-            offset = util.HeaderInfoLength + idx
-            s_ptr = util.le_get_uint32(self.c_buffer, offset)
-            e_ptr = util.le_get_uint32(self.c_buffer, offset + 4)
-        else:
-            buff = self.read(util.HeaderInfoLength + idx, util.VectorIndexSize)
-            s_ptr = util.le_get_uint32(buff, 0)
-            e_ptr = util.le_get_uint32(buff, 4)
-
-        # print("s_ptr: {}, e_ptr: {}".format(s_ptr, e_ptr))
-        # @Note: ptr validate, zero ptr means source data missing
-        # so we could just stop here and return an empty string.
-        if s_ptr == 0 or e_ptr == 0:
-            return ""
-
-        # binary search the segment index block to get the region info
-        _bytes, _d_bytes = len(ip_bytes), len(ip_bytes) << 1
-        index_size = self.version.index_size
-        d_len, d_ptr, low, high = 0, 0, int(0), int((e_ptr - s_ptr) / index_size)
-        while low <= high:
-            mid = (low + high) >> 1
-            ptr = int(s_ptr + mid * index_size)
-
-            # read the segment index
-            buff = self.read(ptr, index_size)
-            if self.version.ip_sub_compare(ip_bytes, buff, 0) < 0:
-                high = mid - 1
-            elif self.version.ip_sub_compare(ip_bytes, buff, _bytes) > 0:
-                low = mid + 1
+        with self.__lock:
+            # check and parse the string ip
+            ip_bytes = None
+            if isinstance(ip, str):
+                ip_bytes = util.parse_ip(ip)
+            elif isinstance(ip, bytes):
+                ip_bytes = ip
             else:
-                d_len = util.le_get_uint16(buff, _d_bytes)
-                d_ptr = util.le_get_uint32(buff, _d_bytes + 2)
-                break
+                raise ValueError("invalid ip address `{}`".format(ip))
 
-        # print("d_len: {}, d_ptr: {}".format(d_len, d_ptr))
-        # empty match interception.
-        # and this could be a case.
-        if d_len == 0:
-            return ""
+            # ip version check
+            if len(ip_bytes) != self.version.byte_num:
+                raise ValueError(
+                    "invalid ip address `{}` ({} expected)".format(
+                        util.ip_to_string(ip_bytes), self.version.name
+                    )
+                )
 
-        # read and return the region info
-        return self.read(d_ptr, d_len).decode("utf-8")
+            # reset the global io_count
+            self.__io_count = 0
+
+            # located the segment index block based on the vector index
+            s_ptr, e_ptr, i0, i1 = 0, 0, ip_bytes[0], ip_bytes[1]
+            idx = (
+                i0 * util.VectorIndexCols * util.VectorIndexSize + i1 * util.VectorIndexSize
+            )
+            if self.vector_index is not None:
+                s_ptr = util.le_get_uint32(self.vector_index, idx)
+                e_ptr = util.le_get_uint32(self.vector_index, idx + 4)
+            elif self.c_buffer is not None:
+                offset = util.HeaderInfoLength + idx
+                s_ptr = util.le_get_uint32(self.c_buffer, offset)
+                e_ptr = util.le_get_uint32(self.c_buffer, offset + 4)
+            else:
+                buff = self.read(util.HeaderInfoLength + idx, util.VectorIndexSize)
+                s_ptr = util.le_get_uint32(buff, 0)
+                e_ptr = util.le_get_uint32(buff, 4)
+
+            # print("s_ptr: {}, e_ptr: {}".format(s_ptr, e_ptr))
+            # @Note: ptr validate, zero ptr means source data missing
+            # so we could just stop here and return an empty string.
+            if s_ptr == 0 or e_ptr == 0:
+                return ""
+
+            # binary search the segment index block to get the region info
+            _bytes, _d_bytes = len(ip_bytes), len(ip_bytes) << 1
+            index_size = self.version.index_size
+            d_len, d_ptr, low, high = 0, 0, int(0), int((e_ptr - s_ptr) / index_size)
+            while low <= high:
+                mid = (low + high) >> 1
+                ptr = int(s_ptr + mid * index_size)
+
+                # read the segment index
+                buff = self.read(ptr, index_size)
+                if self.version.ip_sub_compare(ip_bytes, buff, 0) < 0:
+                    high = mid - 1
+                elif self.version.ip_sub_compare(ip_bytes, buff, _bytes) > 0:
+                    low = mid + 1
+                else:
+                    d_len = util.le_get_uint16(buff, _d_bytes)
+                    d_ptr = util.le_get_uint32(buff, _d_bytes + 2)
+                    break
+
+            # print("d_len: {}, d_ptr: {}".format(d_len, d_ptr))
+            # empty match interception.
+            # and this could be a case.
+            if d_len == 0:
+                return ""
+
+            # read and return the region info
+            return self.read(d_ptr, d_len).decode("utf-8")
 
     def read(self, offset: int, length: int) -> bytes:
         # check the content buffer first

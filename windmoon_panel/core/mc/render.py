@@ -101,7 +101,9 @@ async def _render(html: str, *, width: int = 0, **kwargs) -> str:
     service = ctx.render_service()
     if service is None:
         return ""
-    png = await ctx.ablocking(service.render, html, width=width, **kwargs)
+    # 图片渲染（无头浏览器）走独立 render 线程池，不占数据库/QQ 用的 io 池。
+    png = await ctx.ablocking(service.render, html, width=width,
+                              pool="render", **kwargs)
     return save_png(png)
 
 

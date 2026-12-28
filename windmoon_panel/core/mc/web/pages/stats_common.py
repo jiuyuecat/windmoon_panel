@@ -42,8 +42,9 @@ GROUP_COLORS = ["var(--muted)", "var(--info)", "var(--warn)", "var(--ok)", "var(
 
 #: 各页面共用的 JS 片段（拼在页面自己的 JS 前面）。
 #: 注意：里面不要出现 `var root = ...`、不要包 IIFE —— 由各页面自己收口。
-#: 占位符用 `{{名字}}` 而不是 `%s` —— JS_KIT 里有 `border-radius:50%`，
-#: 用 `%` 格式化会在那儿炸掉。
+#: 占位符用 `{{名字}}` 而不是 `%s`（见 common_js()）：这段会跟页面 JS 拼在同一个
+#: `<script>` 里，而页面 JS 里到处是 `%`（CSS 里的 `border-radius:50%`、取余），
+#: 用 `%` 格式化迟早炸掉一处。
 COMMON_JS = JS_KIT + r"""
   var API = '{{api}}';
   var META_API = '{{meta}}';

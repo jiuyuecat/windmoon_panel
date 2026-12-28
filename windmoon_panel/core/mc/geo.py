@@ -98,12 +98,17 @@ def _get() -> "searcher.Searcher | None":
     with _lock:
         if _searcher is None:
             try:
-                _searcher = searcher.new_with_file_only(util.IPv4, _path)
+                # 用内存缓冲模式：xdb 约 11 MB，一次性读进不可变 bytes 后
+                # Searcher.read() 只是切片，不像文件句柄那样共享 seek/read 游标，
+                # 渲染/IO 线程池里并发 lookup 不会互相串位，也免去全局大锁。
+                with open(_path, "rb") as f:
+                    _searcher = searcher.new_with_buffer(util.IPv4, f.read())
             except Exception as exc:
                 if _log:
-                    _log.warning(f"地理库加载失败: {type(exc).__name__}: {exc}")
+                    _log.warning(f"地理库加载失败: {type(e).__name__}: {exc}")
                 return None
     return _searcher
+
 
 
 def _clean(part: str) -> str:

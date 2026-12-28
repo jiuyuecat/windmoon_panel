@@ -10,7 +10,7 @@
 
 数据、字体、页面都跟着本插件走：
 
-    assets/zt.TTF              11.7MB 字体，_find_font() 第一优先
+    字体不再随仓库分发，由 _find_font() 回退到系统字体
     data/{日期}.json           词频 + 消息条数（丢不得，当天统计靠它）
     data/wordcloud_picture/    渲染出来的 png（可以随便删，重新生成就有）
     data/group_names.json      群名缓存（图上标题要用）
@@ -60,7 +60,7 @@ async def _send_today_wordcloud(gid):
     """
     today = datetime.now().strftime('%Y-%m-%d')
     # PIL 渲染是秒级同步重活，丢线程池 —— 直接在事件循环里跑会把所有插件一起卡住
-    img_path = await _core.run_blocking(wcg.generate_wordcloud, today, gid)
+    img_path = await _core.run_blocking(wcg.generate_wordcloud, today, gid, pool="render")
     if not (img_path and os.path.exists(img_path)):
         await _core.qq.send_group_msg(gid, "今日暂无词云数据")
         return False
@@ -125,30 +125,36 @@ def _save_schedule(hour: int, minute: int) -> dict:
     return {"ok": True}
 
 
+_daily_future = None  # 当前每日生成任务的 Future；重排时间时先 cancel 掉旧的
+
+
 def _schedule_daily_task(hour: int, minute: int) -> bool:
     """按新时间重排每日任务。
 
-    ⚠️ `schedule_daily()` 是「睡到下一个触发点」的常驻协程，
-    `async_runtime` **没有取消接口**，所以改时间只能靠一个「代次」把老循环作废：
-    每排一次代次 +1，老循环醒来一看自己不是最新的就自动退出。
+    重排前先取消上一条每日任务的 Future（它正睡在 asyncio.sleep 里，
+    cancel 会让它立刻醒来退出），不再靠「代次计数器」等它自己睡醒。
+    插件卸载/重载时由 loader 调 `runtime.cancel_owner(插件名)` 统一取消
+    本插件名下所有定时任务（含下面那条落盘循环），owner 由 CoreAPI
+    从加载上下文自动打上，不会留幽灵定时器。
 
-    这不是洁癖 —— 不这么做的话，页面上改两次时间，到点会**连发两份**词云。
-    顺带这也修掉了一个既有隐患：插件重载时不会有任何东西取消旧循环，
-    重载一次就多一个「幽灵定时器」。
+    注意这里只 cancel `_daily_future`，不能调 `cancel_my_tasks()` ——
+    那会把词频落盘的 `schedule_every` 一起干掉，而调本函数的页面操作
+    并不会重新创建落盘循环。
     """
-    _ui["gen"] = _ui.get("gen", 0) + 1
-    gen = _ui["gen"]
+    global _daily_future
+    if _daily_future is not None:
+        _daily_future.cancel()
+        _daily_future = None
 
     async def _daily_job():
         if not _ui.get("enabled", True):
             return
-        if gen != _ui.get("gen"):
-            return          # 排在我之后又重排过，我这轮作废
         await wcg.generate_daily()
         _record_run()
 
     try:
-        _core.schedule_daily(hour, _daily_job, minute=minute, name="词云每日生成")
+        _daily_future = _core.schedule_daily(
+            hour, _daily_job, minute=minute, name="词云每日生成")
     except Exception as e:
         _warn(f"重排每日词云任务失败: {type(e).__name__}: {e}")
         return False
@@ -186,7 +192,7 @@ def _register_page(api_obj):
     import base64
     from flask import request, jsonify
 
-    def wordcloud_api():
+    async def wordcloud_api():
         action = request.args.get("action", "groups")
 
         if action == "groups":
@@ -247,7 +253,10 @@ def _register_page(api_obj):
                 return jsonify({"success": False, "msg": "该群未启用词云"})
             date_str = datetime.now().strftime('%Y-%m-%d')
             try:
-                img_path = wcg.generate_wordcloud(date_str, gid)
+                # PIL 渲染是秒级同步重活，用独立渲染池，别占着 Flask 线程 /
+                # 默认 IO 池（渲染忙时进服判定等短任务还要用 IO 池）
+                img_path = await _core.run_blocking(
+                    wcg.generate_wordcloud, date_str, gid, pool="render")
                 if img_path and os.path.exists(img_path):
                     with open(img_path, 'rb') as f:
                         img_b64 = base64.b64encode(f.read()).decode('utf-8')
@@ -298,7 +307,9 @@ def _register_page(api_obj):
             # 测试词云：内置样例词频 + 临时文件，不读不写 data/ 里的日文件和 png
             from . import wordcloud_test as wct
             try:
-                img_path = wct.generate_test_wordcloud()
+                # 同样是 PIL 渲染，走独立渲染池，避免堵住请求线程和默认 IO 池
+                img_path = await _core.run_blocking(
+                    wct.generate_test_wordcloud, pool="render")
                 if img_path and os.path.exists(img_path):
                     with open(img_path, 'rb') as f:
                         img_b64 = base64.b64encode(f.read()).decode('utf-8')
@@ -398,7 +409,8 @@ def init(api_obj, core_api_obj):
                 ev.gid, f"[CQ:at,qq={ev.uid}] 生成词云失败: {e}")
 
     # ---- 定时任务 ----
-    # 每轮 init 都重置界面状态，并让上一轮留下的定时循环作废（见 _schedule_daily_task）
+    # 每轮 init 重置界面状态；卸载时 loader 会按 owner（插件名）取消这两条
+    # 定时任务，重排每日生成时由 _schedule_daily_task 取消旧 Future
     _ui.clear()
     _ui["enabled"] = bool(cfg.get("enabled", True))
     if _ui["enabled"]:

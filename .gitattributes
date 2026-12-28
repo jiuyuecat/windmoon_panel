@@ -1,0 +1,10 @@
+# 让 Git 自动识别文本文件并在索引中统一存 LF；检出时的换行转换由 core.autocrlf 决定，
+# 所以 Windows 工作区看到 CRLF 是正常检出结果，不代表索引里混了 CRLF。
+* text=auto
+
+# Gradle 包装脚本由 Unix shell 执行，必须保持 LF，CRLF 会让 /bin/sh 报 $'\r': command not found。
+WindmoonBridge/gradlew text eol=lf
+
+# Windows 批处理要求 CRLF；.sh 交给 sh 执行，要求 LF。
+*.bat text eol=crlf
+*.sh text eol=lf

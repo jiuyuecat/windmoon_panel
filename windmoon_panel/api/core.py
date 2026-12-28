@@ -286,16 +286,34 @@ class CoreAPI:
         return await runtime.run_blocking(fn, *args, **kwargs)
 
     def schedule_daily(self, hour: int, fn: Callable, minute: int = 0,
-                       name: str = "插件每日任务"):
-        """每天 hour:minute 跑一次 fn。fn 可以是普通函数或协程函数。"""
+                       name: str = "插件每日任务", owner: str = ""):
+        """每天 hour:minute 跑一次 fn。fn 可以是普通函数或协程函数。
+
+        `owner` 默认取当前正在加载的插件名（与 `on()` 的归属一致），插件
+        卸载/重载时由 `PluginController._unload_plugin` 按名字一次取消。
+        """
+        who = owner or current_plugin()
         return self._need_runtime("schedule_daily").schedule_daily(
-            hour, fn, minute=minute, name=name)
+            hour, fn, minute=minute, name=name, owner=who)
 
     def schedule_every(self, seconds: float, fn: Callable,
-                       name: str = "插件周期任务", run_immediately: bool = False):
-        """每 seconds 秒跑一次 fn。用于落盘、刷新缓存这类常驻循环。"""
+                       name: str = "插件周期任务", run_immediately: bool = False,
+                       owner: str = ""):
+        """每 seconds 秒跑一次 fn。用于落盘、刷新缓存这类常驻循环。
+
+        `owner` 默认取当前正在加载的插件名，卸载/重载时自动取消，避免旧
+        循环拿着已卸载模块的函数对象继续跑（每重载一次多一个幽灵定时器）。
+        """
+        who = owner or current_plugin()
         return self._need_runtime("schedule_every").schedule_every(
-            seconds, fn, name=name, run_immediately=run_immediately)
+            seconds, fn, name=name, run_immediately=run_immediately, owner=who)
+
+    def cancel_my_tasks(self) -> int:
+        """取消当前插件名下全部定时任务；在插件卸载钩子里调用可提前停任务。"""
+        who = current_plugin()
+        if not who:
+            return 0
+        return self._need_runtime("cancel_my_tasks").cancel_owner(who)
 
     # ==================================================================
     # 全局配置

@@ -144,8 +144,9 @@ _JS = r'''
           '「删除账号」会连账号一起删掉。' +
         '</p>';
 
+      // bodyHtml：HTML；昵称 / QQ 号 / 玩家名 / 服务器名上面都已 K.esc
       var m = WM.modal({
-        title: '社交账号详情', icon: 'user-circle', body: body,
+        title: '社交账号详情', icon: 'user-circle', bodyHtml: body,
         footer: '<div class="flex gap-2 wrap">' +
                   '<button class="btn btn--sm" data-x="refresh" type="button">从 QQ 刷新资料</button>' +
                   '<button class="btn btn--sm btn--danger-ghost" data-x="del" type="button">删除账号</button>' +
@@ -170,7 +171,7 @@ _JS = r'''
       m.el.querySelector('[data-x="del"]').addEventListener('click', function () {
         K.confirm({
           title: '删除社交账号',
-          body: '删除 QQ ' + K.esc(a.uuid) + ' 的记录，它绑定的 ' + players.length +
+          body: '删除 QQ ' + a.uuid + ' 的记录，它绑定的 ' + players.length +
                 ' 个玩家会被解绑（玩家本身保留）。',
           okText: '删除账号'
         }).then(function (yes) {

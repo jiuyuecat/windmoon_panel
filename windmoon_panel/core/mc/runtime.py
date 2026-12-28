@@ -57,7 +57,7 @@ async def on_server_online(ev) -> None:
     group = service._forward_group()
     if not group:
         return
-    name = str(ev.server_name or "未知服务器")
+    name = ctx.cq_escape(str(ev.server_name or "未知服务器"))
     await ctx.asend_group(group, f"✅ 服务器「{name}」已上线")
 
 
@@ -75,7 +75,7 @@ async def on_disconnected(ev) -> None:
     group = service._forward_group()
     if not group:
         return
-    name = str(ev.server_name or "未知服务器")
+    name = ctx.cq_escape(str(ev.server_name or "未知服务器"))
     await ctx.asend_group(group, f"⚠️ 服务器「{name}」已离线（与面板断开连接）")
 
 

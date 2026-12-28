@@ -141,6 +141,9 @@ def connect():
         raise RuntimeError("mc_stats 数据层未初始化：先调用 stats.bind()")
     conn = sqlite3.connect(_DB_PATH, timeout=15.0)
     conn.row_factory = sqlite3.Row
+    # synchronous 是连接级属性，只在 init_schema() 那次连接上设过的话，
+    # 其余短连接仍是默认 FULL（每次提交 fsync）；WAL 是库级属性，设一次即可。
+    conn.execute("PRAGMA synchronous=NORMAL")
     try:
         yield conn
     finally:

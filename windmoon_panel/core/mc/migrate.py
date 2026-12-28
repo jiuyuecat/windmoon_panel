@@ -1193,6 +1193,200 @@ def _summary(report: Dict[str, Any]) -> str:
 
 
 # ======================================================================
+# 后台导入任务（页面用）
+# ======================================================================
+# 「确认导入」以前在 Flask 请求里同步跑 run()：83 万条记录要跑几十秒，这期间整个
+# 面板的 HTTP 都停摆 —— 面板是 gevent（没打 monkey patch），一个原生阻塞调用就把
+# 所有请求 / SSE 的 greenlet 一起卡住。现在请求只做「占住 token + 起线程」就返回，
+# 导入在一条普通 OS 线程里跑，页面轮询 task_status() / latest_task() 看进度和结果。
+#
+# 这里只管**任务状态**；导入本身（事务、备份、幂等、claim_upload 的互斥）一行没动。
+# 线程里跑的是阻塞的 SQLite 操作，正好该在 OS 线程里，不该在 greenlet 里。
+#
+# 状态是进程内的一张表：面板重启就没了。前端拿到 unknown 要明确告诉用户「没法确认
+# 这次导入的结果」，而不是一直转圈（导入本身要么整体提交、要么一点没改，所以
+# 核对一下数据或重导一次即可 —— 重导会跳过已导入的历史）。
+
+_task_lock = threading.Lock()
+_tasks: Dict[str, Dict[str, Any]] = {}   # token → 任务状态
+_TASK_KEEP = 20                          # 已结束的任务最多留这么多条（切回页面还能看结果）
+
+TASK_RUNNING = "running"
+TASK_DONE = "done"
+TASK_ERROR = "error"
+
+
+def _task_view(task: Optional[Dict[str, Any]], empty_state: str) -> Dict[str, Any]:
+    """给接口用的快照：浅拷贝一份、补上已用秒数，别把内部字典交出去。"""
+    if not task:
+        return {"token": "", "state": empty_state, "message": "", "elapsed": 0}
+    out = dict(task)
+    now = time.time()
+    end = float(out.get("finished_at") or 0) or now
+    started = float(out.get("started_at") or 0) or end
+    out["elapsed"] = round(max(0.0, end - started), 1)
+    return out
+
+
+def _task_update(token: str, **fields) -> None:
+    with _task_lock:
+        task = _tasks.get(token)
+        if task is not None:
+            task.update(fields)
+
+
+def _task_finish(token: str, state: str, only_if_running: bool = False, **fields) -> None:
+    """记终态，并把太旧的已结束任务清掉（只留最近 _TASK_KEEP 条，运行中的不动）。
+
+    only_if_running=True：只在任务还停在 running 时才改。_import_worker 最外层的
+    finally 用它兜底 —— 线程不管因为什么退出（包括 Exception 之外的 BaseException），
+    任务都不能永远停在 running，否则页面会一直转圈。"""
+    with _task_lock:
+        task = _tasks.get(token)
+        if task is not None:
+            if only_if_running and task.get("state") != TASK_RUNNING:
+                return
+            task.update(fields)
+            task["state"] = state
+            task["finished_at"] = time.time()
+        finished = sorted(
+            (t for t in _tasks.values() if t.get("state") != TASK_RUNNING),
+            key=lambda t: float(t.get("finished_at") or 0))
+        for stale in finished[:max(0, len(finished) - _TASK_KEEP)]:
+            _tasks.pop(stale.get("token"), None)
+
+
+def task_status(token: str) -> Dict[str, Any]:
+    """某个 token 的任务状态。查不到（面板重启过 / 标识不对）给 state='unknown'。"""
+    if not _valid_token(str(token or "")):
+        return _task_view(None, "unknown")
+    with _task_lock:
+        task = _tasks.get(token)
+        return _task_view(dict(task) if task else None, "unknown")
+
+
+def latest_task() -> Dict[str, Any]:
+    """最近一次任务（不管成功失败、不管哪个 token）。页面切回来先按它画。"""
+    with _task_lock:
+        tasks = sorted(_tasks.values(),
+                       key=lambda t: float(t.get("started_at") or 0), reverse=True)
+        return _task_view(dict(tasks[0]) if tasks else None, "none")
+
+
+def import_busy() -> bool:
+    """此刻是不是已有一个导入在跑。只探一下 _import_lock，不占着。"""
+    if _import_lock.acquire(blocking=False):
+        _import_lock.release()
+        return False
+    return True
+
+
+class _TaskLogger:
+    """把 run(logger=…) 打出来的进度行记进任务的 phase 字段，页面能看出走到哪一步
+    （「玩家: 1390」「历史记录: …」）。导入逻辑本来就会打这些日志，这里只是接住。"""
+
+    def __init__(self, token: str):
+        self._token = token
+
+    def info(self, msg) -> None:
+        _task_update(self._token, phase=str(msg))
+
+    def warning(self, msg) -> None:      # 警告都进了 report["warnings"]，不用重复记
+        return
+
+    def debug(self, msg) -> None:
+        return
+
+
+def _log_error(msg: str) -> None:
+    """线程里没有 Flask 请求上下文，日志走 ctx（migrate 挂在 service 的 import 链上，
+    所以仍然延迟导入）。"""
+    try:
+        from . import ctx
+        ctx.error(msg)
+    except Exception:
+        pass
+
+
+def _import_worker(claim, token: str, source: str) -> None:
+    """后台线程的主体。和原来请求里的那段一一对应：跑导入 → 成功失败都删上传文件
+    → 释放 claim → 记终态。"""
+    try:
+        try:
+            mode = upload_mode(token)
+            report = run(source=source, mode=mode, logger=_TaskLogger(token))
+        finally:
+            # 导入跑过就删（成功失败都一样）：库只有几十 MB，重传比留残留干净。
+            # 放在 claim 内部删，避免和并发清理抢同一个目录。
+            drop_upload(token)
+        if report.get("error"):
+            _task_finish(token, TASK_ERROR, error=str(report["error"]),
+                         message=str(report["error"]))
+            return
+        _task_finish(token, TASK_DONE, report=report,
+                     message=report.get("summary") or "导入完成")
+    except MigrationBusy as exc:
+        # start_import() 里已经探过一次 _import_lock，但探完到线程真正跑起来之间有
+        # 窗口：另一个导入（比如 CLI、或另一张页面）刚好插进来了
+        _task_finish(token, TASK_ERROR, error=str(exc), message=str(exc), busy=True)
+    except ValueError as exc:
+        _task_finish(token, TASK_ERROR, error=str(exc), message=str(exc))
+    except Exception as exc:
+        _log_error(f"EasyBot 导入失败: {type(exc).__name__}: {exc}")
+        message = f"导入失败，未提交任何更改：{type(exc).__name__}: {exc}"
+        _task_finish(token, TASK_ERROR, error=message, message=message)
+    finally:
+        try:
+            claim.__exit__(None, None, None)
+        finally:
+            # 兜底：走到这儿状态还是 running，说明线程是被 Exception 之外的东西
+            # （SystemExit 之类）打断的 —— 不能让它永远转圈
+            _task_finish(
+                token, TASK_ERROR, only_if_running=True,
+                error="导入线程意外结束，未提交任何更改（事务未提交，库没有变化）",
+                message="导入线程意外结束，未提交任何更改")
+
+
+def start_import(token: str) -> Dict[str, Any]:
+    """页面「确认导入」：占住 token、登记任务、起后台线程，立刻返回任务状态。
+
+    同步部分（还在请求线程里）故意把会直接变成 4xx 的两件事先做掉：
+      · 另一个导入正在跑 → MigrationBusy（接口回 409）；
+      · claim_upload(token)：同一个 token 同时只能有一个确认请求 → MigrationBusy
+        （409）；上传过期 / 不存在 → ValueError（400）。
+    claim_upload 是个 @contextmanager，而这里要「请求里占住、线程里释放」跨线程
+    持有，所以手动调 __enter__ / __exit__ —— 语义和 with 语句完全一样。占住之后
+    线程才起来：这期间 discard_upload / purge_uploads 都删不掉正在用的源库。
+    """
+    if import_busy():
+        raise MigrationBusy("已有 EasyBot 导入正在进行，请稍后重试")
+    claim = claim_upload(token)
+    source = claim.__enter__()
+    task = {
+        "token": token, "state": TASK_RUNNING,
+        "started_at": time.time(), "finished_at": 0.0,
+        "phase": "准备中：检查源库并备份", "message": "导入进行中",
+    }
+    with _task_lock:
+        _tasks[token] = task
+    try:
+        threading.Thread(target=_import_worker, args=(claim, token, source),
+                         name="easybot-import-" + token[:8], daemon=True).start()
+    except Exception as exc:
+        # 线程都没起来：按「确认过就清掉上传文件」的规矩把源删掉、释放 claim，
+        # 再把 500 抛给请求
+        try:
+            drop_upload(token)
+        finally:
+            claim.__exit__(None, None, None)
+        _task_finish(token, TASK_ERROR,
+                     error=f"导入没能启动：{type(exc).__name__}: {exc}",
+                     message="导入没能启动")
+        raise
+    return _task_view(task, TASK_RUNNING)
+
+
+# ======================================================================
 # 命令行入口
 # ======================================================================
 

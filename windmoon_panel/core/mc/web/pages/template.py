@@ -6,7 +6,7 @@
 自带 `index.html` 和一堆 `assets/`），不是一段 HTML 片段，所以面板这边按
 「**托管 + 无头浏览器访问**」的方式跑：
 
-    /template/proxy/<包id>/<文件>      公开路由，把包里的文件原样吐给浏览器
+    /template/proxy/<包id>/<文件>      公开前缀（过来源校验），把包里的文件原样吐给浏览器
     /template/api/<包id>/options       模板读自己的配置
     /template/api/<包id>/placeholder   模板问 PAPI 变量
     /api/mc/admin/templates/...        这一页用的管理接口
@@ -792,7 +792,7 @@ _JS = r'''
       }
       /* iframe 的 src 必须是 /template/proxy/<包id>/<路径>：模板自己的 JS 从
          URL 里正则提取包 id，才能读到自己的 /template/api/<id>/options。
-         先用公开接口探测（无需登录），确认能取到非空内容再塞 iframe；否则
+         用同源请求带 cookie 探测（已登录且有模板页权限、或本机回环也可），确认能取到非空内容再塞 iframe；否则
          404 页在 iframe 里往往就是一整块白，用户看不到任何提示。 */
       var rel = String(cands[i]).replace(/^\/+/, '');
       var url = '/template/proxy/' + encodeURIComponent(p.id) + '/' + rel;
@@ -836,8 +836,9 @@ _JS = r'''
         '<span class="switch shrink-0"><input type="checkbox" id="mc-tpl-ow"><i></i></span>' +
       '</div>';
 
+    // bodyHtml：静态模板，没有动态数据
     var m = WM.modal({
-      title: '上传模板包', icon: 'upload', size: '', body: body, footer: foot
+      title: '上传模板包', icon: 'upload', size: '', bodyHtml: body, footer: foot
     });
     cancel.addEventListener('click', m.close);
 
@@ -933,9 +934,10 @@ _JS = r'''
     go.type = 'button';
     foot.appendChild(close); foot.appendChild(go);
 
+    // bodyHtml：HTML；模板 key / 名称、服务器 id / 名称上面都已 K.esc，标题由 WM.modal 转义
     var m = WM.modal({
       title: '渲染预览 · ' + (p.name || pid), icon: 'eye', size: 'lg',
-      body: body, footer: foot
+      bodyHtml: body, footer: foot
     });
     close.addEventListener('click', m.close);
 
@@ -976,9 +978,10 @@ _JS = r'''
   function timing(pid, key) {
     var p = find(pid);
     if (!p) return;
+    // bodyHtml：静态说明文字，没有动态数据（标题里的包名由 WM.modal 转义）
     WM.modal({
       title: '渲染时机 · ' + (p.name || pid), icon: 'clock', size: '',
-      body: '<p class="text-sm muted">模板的出图时机由「关键词」决定：玩家在群里' +
+      bodyHtml: '<p class="text-sm muted">模板的出图时机由「关键词」决定：玩家在群里' +
         '发出命中关键词的消息时，模板立刻渲染并把图发回群里。</p>' +
         '<p class="text-sm muted" style="margin-top:10px">渲染在面板的无头浏览器里进行，' +
         '通常 1~3 秒出图；模板自带的变量（如 %player_name%）会在出图时向对应服务器' +

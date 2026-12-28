@@ -28,6 +28,7 @@ import importlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -35,6 +36,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 
@@ -62,6 +64,20 @@ MIRRORS = [
 ]
 
 DEFAULT_MIRROR = "npmmirror"
+
+#: 自定义下载地址（页面上的 base_url）允许的主机名白名单。
+#:
+#: base_url 来自请求体，以前不校验就直接拼进下载 URL —— 等于让管理员接口变成
+#: 「让面板去任意 https 地址下载一个 zip 回来解压」：内网地址能被拿来探测，
+#: 不可信的主机会被拿来喂压缩包。现在只认 https + 白名单主机。白名单直接从
+#: MIRRORS 的 browser_base 推出来（新增下载源自动放行）；想用自己的镜像得先在
+#: 代码里加进 MIRRORS，页面上手填的地址不再能指向别处。
+ALLOWED_HOSTS = frozenset(
+    urllib.parse.urlparse(m["browser_base"]).hostname for m in MIRRORS)
+
+#: 版本号形状：130.0.6723.69 这种点分数字。它会直接拼进下载路径，不校验的话
+#: "../../x" 之类就能改变路径层级。
+_VERSION_RE = re.compile(r"^\d+(?:\.\d+)*$")
 
 #: 兜底版本：拿不到 Playwright 自带元数据时用它（EasyBot 当年用的那个，
 #: 在线上服务器验证过能跑）。正常情况下用 Playwright 自带的版本。
@@ -102,6 +118,40 @@ def _find_mirror(mid: str) -> dict:
         if m["id"] == (mid or "").strip():
             return m
     return {}
+
+
+def validate_base_url(base_url: str) -> str:
+    """校验页面传来的自定义下载地址，合格就返回去掉尾部斜杠的地址。
+
+    不合格抛 ValueError，消息是给用户看的（main.py 接到后回 400）。
+    规则：必须 https、主机名在白名单内（ALLOWED_HOSTS）、不带用户名密码 /
+    查询串 / #片段 —— 下载路径只有「<base>/<版本>/<平台>/<包名>.zip」这一种形状。
+    """
+    base = (base_url or "").strip().rstrip("/")
+    try:
+        parsed = urllib.parse.urlsplit(base)
+        host = parsed.hostname
+    except ValueError:
+        raise ValueError("下载地址格式不正确") from None
+    if parsed.scheme.lower() != "https":
+        raise ValueError("下载地址必须是 https://")
+    if not host:
+        raise ValueError("下载地址缺少主机名")
+    if host not in ALLOWED_HOSTS:
+        raise ValueError("下载地址的主机名不在白名单内（可用："
+                         + "、".join(sorted(ALLOWED_HOSTS)) + "）")
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError("下载地址不能带用户名、密码、查询串或 # 片段")
+    return base
+
+
+def validate_version(version: str) -> str:
+    """校验页面传来的版本号（数字(.数字)*），合格就返回去空白后的值；否则抛 ValueError。"""
+    version = (version or "").strip()
+    if not _VERSION_RE.match(version):
+        raise ValueError("版本号格式不对，应形如 "
+                         f"{FALLBACK_VERSION}（只用数字和点）")
+    return version
 
 
 # ======================================================================
@@ -188,15 +238,22 @@ class BrowserInstaller:
     # ------------------------------------------------------------------
 
     def start(self, *, mirror: str = "", version: str = "", base_url: str = "") -> dict:
-        """开始下载。已经有一个在跑就抛 RuntimeError（页面回一句人话）。"""
+        """开始下载。已经有一个在跑就抛 RuntimeError（页面回一句人话）。
+
+        base_url / version 来自请求体，在这里校验（见 validate_base_url /
+        validate_version）：不合格抛 ValueError，main.py 接到后回 400。
+        version 留空 = 跟着 Playwright 自带的版本走（那一支是可信来源，不用校验）。
+        """
         with self._lock:
             if self._state["state"] == "running":
                 raise RuntimeError("已经有一个下载任务在跑，等它结束或先取消")
             picked = _find_mirror(mirror) or _find_mirror(DEFAULT_MIRROR)
             tag = _render.platform_tag()
-            version = (str(version or "").strip()
-                       or playwright_chrome_version() or FALLBACK_VERSION)
-            base = (str(base_url or "").strip() or picked["browser_base"]).rstrip("/")
+            given_version = str(version or "").strip()
+            version = (validate_version(given_version) if given_version
+                       else playwright_chrome_version() or FALLBACK_VERSION)
+            given_base = str(base_url or "").strip()
+            base = validate_base_url(given_base) if given_base else picked["browser_base"]
             url = f"{base}/{version}/{tag}/{PACKAGE_PREFIX}-{tag}.zip"
 
             self._cancel.clear()

@@ -25,7 +25,6 @@
 """
 
 from ..kit import card
-from ..stats_kit import STATS_CSS, STATS_JS
 from .skeleton import skel_block, skel_rows, skel_table, skel_tiles
 from .stats_common import SERVER_SELECT_HTML, common_js, page_head
 
@@ -524,5 +523,7 @@ def get_html() -> str:
         + '</div>'
     )
 
-    return '<div id="mc-root"><style>%s%s</style>%s<script>%s%s</script></div>' % (
-        STATS_CSS, _CSS, body, STATS_JS, _JS)
+    # 图表库 SC 与它的样式（stats-kit.js / stats-kit.css）由外壳 base.html 加载一次，
+    # 片段里只带页面自己的样式和脚本 —— 全局 SC 在页面脚本执行前就已经在了。
+    return '<div id="mc-root"><style>%s</style>%s<script>%s</script></div>' % (
+        _CSS, body, _JS)

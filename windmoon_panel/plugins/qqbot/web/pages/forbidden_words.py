@@ -205,9 +205,18 @@ def _get_forbidden_words_html():
   $('fw-search').addEventListener('input', render);
 
   $('fw-refresh').addEventListener('click', function () {
-    if (dirty && !confirm('有未保存的改动，刷新会丢掉它们。继续？')) return;
-    loadWords(); loadSettings();
-    WM.toast('已刷新');
+    function doRefresh() {
+      loadWords(); loadSettings();
+      WM.toast('已刷新');
+    }
+    if (!dirty) { doRefresh(); return; }
+    // 用面板自带的 WM.confirm（body 纯文本自动转义，风格也与后台一致），
+    // 不用浏览器原生 confirm
+    WM.confirm({
+      title: '放弃未保存的改动？',
+      body: '有未保存的改动，刷新会丢掉它们。继续？',
+      danger: true, okText: '继续刷新'
+    }).then(function (yes) { if (yes) doRefresh(); });
   });
 
   $('fw-save').addEventListener('click', function () {

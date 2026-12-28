@@ -9,6 +9,10 @@
    "Identifier already declared"。因此：
      - 全局只挂一个 WM 对象，不声明任何顶层 let/const 之外的变量；
      - 需要长期存在的监听器（document 级）用一次性标记位保护。
+
+   「MC 服务器」各页的页面公共件 K（原来在 core/mc/web/kit.py 的 JS_KIT 字符串里，
+   被十几个页面各自内联一份）也收在这里：WM.kit() 每次给页面一个新的实例，
+   页面脚本开头一句 `var K = WM.kit();` 就行。外壳只加载本文件一次，K 就只传一次。
    ========================================================================== */
 (function () {
   'use strict';
@@ -141,20 +145,55 @@
      所以开时登记、关时注销，换页前统一关掉（见 runPageCleanups）。 */
   var openModals = [];
 
+  /* 换页时 closeOpenModals() 会一口气关掉所有框：页面本身马上要被替换，把焦点
+     还给一个马上就消失的元素没有意义（最后还是掉回 body），用这个标记跳过还焦。 */
+  var skipFocusRestore = false;
+
   function closeOpenModals() {
-    openModals.splice(0, openModals.length).forEach(function (close) {
-      try { close(); } catch (e) { console.warn('关闭模态框失败', e); }
+    skipFocusRestore = true;
+    try {
+      openModals.splice(0, openModals.length).forEach(function (close) {
+        try { close(); } catch (e) { console.warn('关闭模态框失败', e); }
+      });
+    } finally {
+      skipFocusRestore = false;
+    }
+  }
+
+  /* 焦点陷阱 / 还焦用来筛「现在真能聚焦」的元素：disabled 的、tabindex=-1 的、
+     没布局（hidden / display:none）的都不算。 */
+  var FOCUSABLE_SEL = 'a[href], button, input, select, textarea, [tabindex]';
+
+  function focusablesIn(box) {
+    return Array.prototype.filter.call(box.querySelectorAll(FOCUSABLE_SEL), function (n) {
+      return !n.disabled && n.tabIndex >= 0 && n.getAttribute('tabindex') !== '-1' &&
+             n.getClientRects().length > 0;
     });
   }
 
-  /** modal({title, body, footer, size, onClose}) -> {el, close}
-   *  body / footer 可以是 HTML 字符串或 DOM 节点。 */
+  /** modal({title, body | bodyHtml | text, footer, size, tight, onClose, icon})
+   *  -> {el, close}
+   *
+   *  正文三选一（几个都给了就按这个顺序取第一个非空的）：
+   *    body      DOM 节点，或 HTML 字符串。**字符串按 HTML 原样写进 innerHTML** ——
+   *              这是历史兼容路径（插件文档里一直是「HTML 字符串或 DOM 节点」，
+   *              第三方插件可能还在用，不能改默认值），所以拼进去的动态数据
+   *              （用户名 / 服务器名 / 群名 / 玩家名…）必须先 esc()；
+   *    bodyHtml  明确的 HTML 字符串。新代码要传 HTML 请用它 —— 名字就把
+   *              「这是 HTML、数据要自己转义」写在脸上；
+   *    text      纯文本，modal 自己转义，包一层 .text-sm。动态数据直接拼就行。
+   *  footer 同 body：DOM 节点或 HTML 字符串（按钮排）。
+   *
+   *  焦点：开着时 Tab / Shift+Tab 只在最上面那层框里循环；关掉后把焦点还给打开
+   *  它的元素 —— 以前关掉后焦点掉到 body，键盘用户得从页面顶部重新 Tab 一遍。 */
   function modal(opt) {
     opt = opt || {};
+    var opener = document.activeElement;
     var ov = el('div', 'overlay');
     var box = el('div', 'modal' + (opt.size ? ' modal--' + opt.size : ''));
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-modal', 'true');
+    box.setAttribute('tabindex', '-1');   // 框里没有可聚焦元素时焦点至少能落在框上
 
     var head = el('div', 'modal-head',
       (opt.icon ? icon(opt.icon, 'ic-18') : '') +
@@ -165,10 +204,19 @@
     head.appendChild(x);
     box.appendChild(head);
 
-    if (opt.body !== undefined && opt.body !== null && opt.body !== '') {
-      var body = el('div', 'modal-body' + (opt.tight ? ' tight' : ''));
-      if (typeof opt.body === 'string') body.innerHTML = opt.body; else body.appendChild(opt.body);
-      box.appendChild(body);
+    var hasText = opt.text !== undefined && opt.text !== null && opt.text !== '';
+    var body = (opt.body !== undefined && opt.body !== null && opt.body !== '')
+      ? opt.body : opt.bodyHtml;
+    if (hasText) {
+      var tbody = el('div', 'modal-body' + (opt.tight ? ' tight' : ''));
+      var tpara = el('div', 'text-sm');
+      tpara.textContent = String(opt.text);
+      tbody.appendChild(tpara);
+      box.appendChild(tbody);
+    } else if (body !== undefined && body !== null && body !== '') {
+      var bodyBox = el('div', 'modal-body' + (opt.tight ? ' tight' : ''));
+      if (typeof body === 'string') bodyBox.innerHTML = body; else bodyBox.appendChild(body);
+      box.appendChild(bodyBox);
     }
     if (opt.footer) {
       var foot = el('div', 'modal-foot');
@@ -179,6 +227,14 @@
     document.body.appendChild(ov);
 
     var closed = false;
+    /* 还焦：打开者还在页面里才还；用户已经把焦点挪到框外别的元素上就不抢回来。 */
+    function restoreFocus() {
+      if (skipFocusRestore) return;
+      if (!opener || opener === document.body || !document.body.contains(opener)) return;
+      var cur = document.activeElement;
+      if (cur && cur !== document.body && cur !== opener) return;
+      try { opener.focus(); } catch (e) { /* 不可聚焦的元素就算了 */ }
+    }
     function close() {
       if (closed) return;
       closed = true;
@@ -186,10 +242,27 @@
       ov.remove();
       var i = openModals.indexOf(close);
       if (i >= 0) openModals.splice(i, 1);
+      // 还焦要放在 onClose **之前**：onClose 里常常接着开下一个框（详情 → 编辑），
+      // 那个框记下的「打开者」才是正确的元素；晚一步记下的就是 body 了
+      restoreFocus();
       if (opt.onClose) opt.onClose();
     }
     openModals.push(close);
-    function onKey(e) { if (e.key === 'Escape') close(); }
+    function onKey(e) {
+      if (e.key === 'Escape') { close(); return; }    // 行为不变：开着的框一起关
+      if (e.key !== 'Tab') return;
+      // 焦点循环只归最上面那层框管。下层框的处理器要是也插手，会把焦点从上层框里
+      // 抢走（确认框叠在详情框上时按 Tab 就会跳到被盖住的那层去）
+      if (openModals[openModals.length - 1] !== close) return;
+      var list = focusablesIn(box);
+      if (!list.length) { e.preventDefault(); box.focus(); return; }
+      var first = list[0], last = list[list.length - 1], cur = document.activeElement;
+      if (e.shiftKey) {
+        if (cur === first || !box.contains(cur)) { e.preventDefault(); last.focus(); }
+      } else if (cur === last || !box.contains(cur)) {
+        e.preventDefault(); first.focus();
+      }
+    }
     ov.addEventListener('click', function (e) {
       if (e.target === ov) close();                    // 点遮罩关，点内容不关
     });
@@ -197,11 +270,14 @@
     document.addEventListener('keydown', onKey);
     // 自动聚焦第一个输入框，键盘用户不用 Tab 找
     var first = box.querySelector('input, textarea, select');
-    if (first) setTimeout(function () { first.focus(); }, 30);
+    if (first) setTimeout(function () { if (!closed) first.focus(); }, 30);
     return { el: box, close: close };
   }
 
-  /** 确认框，返回 Promise<boolean>。替代原生 confirm()。 */
+  /** 确认框，返回 Promise<boolean>。替代原生 confirm()。
+   *   body      **纯文本**，这里统一转义 —— 用户名、服务器名这类动态数据直接拼进来
+   *             就行，不要先 esc()（会二次转义，显示成 &lt;…）；
+   *   bodyHtml  HTML（动态数据自己 esc()）；`html` 是它的旧名，继续认。 */
   function confirm(opt) {
     if (typeof opt === 'string') opt = { body: opt };
     opt = opt || {};
@@ -222,11 +298,12 @@
       ok.type = 'button';
       foot.appendChild(cancel); foot.appendChild(ok);
 
+      var html = opt.bodyHtml || opt.html || '';
       var m = modal({
         title: opt.title || '确认操作',
         icon: opt.icon || (opt.danger ? 'exclamation-triangle' : 'info-circle'),
         size: 'sm',
-        body: '<div class="text-sm muted">' + (opt.html || esc(opt.body || '')) + '</div>',
+        bodyHtml: '<div class="text-sm muted">' + (html || esc(opt.body || '')) + '</div>',
         footer: foot,
         onClose: function () { finish(false); },
       });
@@ -444,7 +521,7 @@
       '<div data-gc-notice class="hidden mb-3"></div>' +
       '<div data-gc-list class="gc-list"></div>' +
       '<div class="mt-3 pt-3 flex gap-2" style="border-top:1px solid var(--border)">' +
-        '<input class="input" data-gc-manual inputmode="numeric" placeholder="手动添加群号，例如 619473451">' +
+        '<input class="input" data-gc-manual inputmode="numeric" placeholder="手动添加群号，例如 123456789">' +
         '<button class="btn" data-gc-add type="button">添加</button>' +
       '</div>' +
       '<p class="hint mt-2">未勾选任何群 = <b>本功能在所有群都不生效</b>。' +
@@ -565,6 +642,350 @@
      把 input 铺满整个开关（见 windmoon.css 的 .switch input），**不靠** label
      转发点击。全站绝大多数开关写的是 span，而 span 不会转发。 */
 
+  /* ==================== 页面公共件 K ====================
+     「MC 服务器」十几个页面共用的前端小工具集（请求 / 格式化 / 列表控制器 /
+     表单弹窗 / 自动刷新定时器）。原来是一段 14.7KB 的 JS_KIT 字符串
+     （core/mc/web/kit.py），每个页面各内联一份 —— 每切一页就重下一遍。
+     现在外壳只加载本文件一次，页面脚本开头一句 `var K = WM.kit();` 就能用。
+
+     为什么是「每页一个实例」而不是全局挂一个 K：K.page() 要回答「调用我的那一页
+     还在不在」。所有 MC 页面的根节点都叫 id="mc-root"，只看这个 id 存不存在的话，
+     从一页切到另一页时恒真，旧页面的回调会继续去动新页面的 DOM。所以每个页面在
+     脚本开头（刚注入、DOM 还是自己的那一刻）调 WM.kit()，把当时的 root 存下来，
+     之后比对元素引用 —— 同一个 #content-container 会反复换页，换页后根节点必是
+     另一个元素。 */
+  function createKit() {
+    var root = document.getElementById('mc-root');
+    var K = {};
+    K.esc = WM.esc;
+
+    /* 页面可能在请求返回前就被换掉（侧边栏点了别的页），回调里先探一下 */
+    K.page = function () { return !!root && document.getElementById('mc-root') === root; };
+
+    /* ---------- 请求 ---------- */
+    K.get = function (url, params) {
+      var q = [];
+      for (var k in (params || {})) {
+        var v = params[k];
+        if (v === '' || v == null) continue;
+        q.push(encodeURIComponent(k) + '=' + encodeURIComponent(v));
+      }
+      return WM.fetchJSON(url + (q.length ? (url.indexOf('?') < 0 ? '?' : '&') + q.join('&') : ''));
+    };
+    K.post = function (url, data) { return WM.fetchJSON(url, { method: 'POST', body: data || {} }); };
+
+    /* 按钮防重复点击：K.run(btn, () => promise) */
+    K.run = function (btn, fn) {
+      if (btn && btn.disabled) return;
+      var restore = btn ? WM.busy(btn) : function () {};
+      Promise.resolve().then(fn).catch(function (err) {
+        WM.toast((err && err.message) || '操作失败', 'danger');
+      }).then(function () { restore(); });
+    };
+
+    /* ---------- 格式化 ---------- */
+    K.ts = function (v, withTime) { return v ? WM.fmtTime(v, withTime !== false) : '–'; };
+    K.ago = function (v) {
+      if (!v) return '–';
+      var d = typeof v === 'number' ? v : Math.floor(new Date(v.replace(' ', 'T')).getTime() / 1000);
+      var s = Math.floor(Date.now() / 1000) - d;
+      if (isNaN(s)) return '–';
+      if (s < 5) return '刚刚';
+      if (s < 0) return WM.fmtTime(v, false);
+      return WM.fmtDur(s) + '前';
+    };
+    K.badge = function (text, kind, title) {
+      return '<span class="badge' + (kind ? ' badge--' + kind : '') + '"' +
+             (title ? ' title="' + K.esc(title) + '"' : '') + '>' + K.esc(text) + '</span>';
+    };
+    K.dot = function (on, onText, offText) {
+      return on ? '<span class="badge badge--ok"><i class="dot dot-live"></i>' + K.esc(onText) + '</span>'
+                : '<span class="badge"><i class="dot"></i>' + K.esc(offText) + '</span>';
+    };
+    K.icon = function (name, cls) {
+      return '<svg class="ic ' + (cls || 'ic-13') + '"><use href="/static/icons.svg#i-' + name + '"></use></svg>';
+    };
+
+    /* 头像：底下永远垫一个首字母，图片加载成功后再盖上去。
+       QQ 头像有防盗链，onerror 时直接移除图片，不会留个破图。 */
+    K.avatar = function (name, url, size) {
+      var s = size || 32;
+      var txt = K.esc(String(name || '?').trim().slice(0, 1).toUpperCase() || '?');
+      var st = 'width:' + s + 'px;height:' + s + 'px;border-radius:50%;flex-shrink:0';
+      var base = '<span style="' + st + ';background:var(--surface-2);display:inline-flex;' +
+                 'align-items:center;justify-content:center;font-weight:600;color:var(--text-2);' +
+                 'font-size:' + Math.round(s * 0.42) + 'px">' + txt + '</span>';
+      if (!url) return base;
+      return '<span style="position:relative;display:inline-flex;' + st + '">' + base +
+             '<img src="' + K.esc(url) + '" alt="" loading="lazy" style="position:absolute;inset:0;' +
+             st + ';object-fit:cover" onerror="this.remove()"></span>';
+    };
+
+    /* ---------- 空态 / 分隔 ---------- */
+    K.empty = function (box, opt) {
+      opt = opt || {};
+      WM.emptyInto(box, opt.title || '还没有数据', opt.body || '', opt.icon || 'inbox');
+    };
+    K.field = function (label, value) {
+      return '<div><div class="text-xs muted">' + K.esc(label) + '</div>' +
+             '<div style="word-break:break-all">' + (value == null || value === '' ? '–' : K.esc(String(value))) + '</div></div>';
+    };
+
+    /* ---------- 列表页控制器 ----------
+       cfg: { el, foot, url, perPage, row(row), empty:{}, loadingText, onData(data, state) } */
+    K.list = function (cfg) {
+      var S = { rows: [], page: 1, total: 0, kw: '', extra: {}, loaded: false };
+      var per = cfg.perPage || 30;
+
+      function box() { return document.getElementById(cfg.el); }
+      function foot() { return cfg.foot ? document.getElementById(cfg.foot) : null; }
+
+      function paint() {
+        var b = box();
+        if (!b) return;
+        if (!S.rows.length) {
+          var filtered = S.kw || Object.keys(S.extra).length;
+          K.empty(b, filtered
+            ? { icon: 'search', title: '没有匹配的记录', body: '换个关键词或筛选条件试试' }
+            : (cfg.empty || {}));
+        } else {
+          b.innerHTML = S.rows.map(cfg.row).join('');
+        }
+        var f = foot();
+        if (!f) return;
+        if (!S.rows.length || S.total <= per) { f.hidden = true; f.innerHTML = ''; return; }
+        f.hidden = false;
+        f.innerHTML = '';
+        f.appendChild(WM.el('span', 'text-sm muted', '共 ' + S.total + ' 条'));
+        var pager = WM.pagination({
+          page: S.page, total: S.total, perPage: per,
+          onChange: function (p) { S.page = p; load(false); }
+        });
+        pager.style.marginLeft = 'auto';
+        f.appendChild(pager);
+      }
+
+      /* 列表加载期先摆几行骨架占位 —— 数据回来整块替换。比一行「加载中…」
+         文字好读：占位行高跟真数据行接近，到位时页面不怎么跳。 */
+      function skelRows(n) {
+        var rows = '';
+        for (var i = 0; i < (n || 6); i++) {
+          rows += '<div class="sk-row" style="padding:11px 0">'
+                + '<div class="sk" style="width:120px;flex:none"></div>'
+                + '<div class="sk" style="flex:1"></div>'
+                + '<div class="sk" style="width:64px;flex:none"></div>'
+                + '</div>';
+        }
+        return '<div class="sk-table">' + rows + '</div>';
+      }
+
+      function load(showLoading) {
+        var b = box();
+        if (!b) return Promise.resolve();
+        if (showLoading) {
+          b.innerHTML = skelRows(cfg.skelRows);
+        }
+        var params = { page: S.page, limit: per };
+        if (S.kw) params.q = S.kw;
+        for (var k in S.extra) params[k] = S.extra[k];
+        return K.get(cfg.url, params).then(function (res) {
+          if (!box()) return;                       // 页面切走了，别再动 DOM
+          if (!res.ok) { WM.errorInto(box(), res.message); return; }
+          var d = res.data || {};
+          S.rows = d.items || [];
+          S.total = d.total == null ? S.rows.length : d.total;
+          if (d.page) S.page = d.page;
+          S.loaded = true;
+          /* onData 在 paint() **之前**跑：回调常常是「把接口返回的字典存起来，
+             让 row() 用得上」（比如活跃分组的名字）。晚一步的话首页那一帧
+             就渲染不出来。 */
+          if (cfg.onData) cfg.onData(d, S);
+          paint();
+        });
+      }
+
+      return {
+        state: S,
+        load: load,
+        refresh: function () { return load(false); },
+        reload: function () { S.page = 1; return load(false); },
+        keyword: function (kw) { S.kw = (kw || '').trim(); S.page = 1; return load(false); },
+        filter: function (k, v) {
+          if (v === '' || v == null) delete S.extra[k]; else S.extra[k] = v;
+          S.page = 1;
+          return load(false);
+        }
+      };
+    };
+
+    /* 搜索框接线：输入防抖 + 回车立即触发 */
+    K.search = function (inputId, run, delay) {
+      var el = document.getElementById(inputId);
+      if (!el) return;
+      var t = null;
+      el.addEventListener('input', function () {
+        clearTimeout(t);
+        t = setTimeout(function () { run(el.value); }, delay == null ? 320 : delay);
+      });
+      el.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { clearTimeout(t); run(el.value); }
+      });
+      return el;
+    };
+
+    /* 分段按钮接线：点击切换 .on 并回调 value */
+    K.segs = function (root, run) {
+      var host = typeof root === 'string' ? document.getElementById(root) : root;
+      if (!host) return;
+      host.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-seg]');
+        if (!btn) return;
+        var all = host.querySelectorAll('[data-seg]');
+        for (var i = 0; i < all.length; i++) all[i].classList.remove('on');
+        btn.classList.add('on');
+        run(btn.dataset.seg);
+      });
+    };
+
+    /* ---------- 表单弹窗 ----------
+       fields: {k, label, type, value, hint, placeholder, options, rows, min, max, inputmode}
+       type: text/number/textarea/select/switch/static/password
+       intro 与 type=static 的 value 是**HTML**（要放 <code>、文件选择按钮这类东西），
+       调用方拼动态数据进去要自己 K.esc；其余字段的 value / label / hint / placeholder
+       都由这里统一转义。
+       onSubmit(values, ctx) 返回：false=不关窗；Promise 解析 false=不关窗；其他=关闭 */
+    K.formModal = function (cfg) {
+      var fields = cfg.fields || [];
+      function ctrl(f) {
+        var v = f.value == null ? '' : f.value;
+        var attrs = ' data-f="' + f.k + '"';
+        if (f.type === 'switch') {
+          return '<span class="switch shrink-0"><input type="checkbox"' + attrs + (v ? ' checked' : '') + '><i></i></span>';
+        }
+        if (f.type === 'select') {
+          return '<select class="input"' + attrs + '>' + (f.options || []).map(function (o) {
+            return '<option value="' + K.esc(o.value) + '"' +
+                   (String(o.value) === String(v) ? ' selected' : '') + '>' + K.esc(o.label) + '</option>';
+          }).join('') + '</select>';
+        }
+        if (f.type === 'textarea') {
+          return '<textarea class="input"' + attrs + ' rows="' + (f.rows || 4) + '"' +
+                 (f.placeholder ? ' placeholder="' + K.esc(f.placeholder) + '"' : '') + '>' +
+                 K.esc(v) + '</textarea>';
+        }
+        if (f.type === 'static') return '<div class="text-sm">' + v + '</div>';
+        return '<input class="input"' + attrs + ' type="' + (f.type || 'text') + '" value="' + K.esc(v) + '"' +
+               (f.placeholder ? ' placeholder="' + K.esc(f.placeholder) + '"' : '') +
+               (f.min != null ? ' min="' + f.min + '"' : '') +
+               (f.max != null ? ' max="' + f.max + '"' : '') +
+               (f.inputmode ? ' inputmode="' + f.inputmode + '"' : '') + '>';
+      }
+      var html = (cfg.intro ? '<p class="text-sm muted" style="margin-bottom:14px">' + cfg.intro + '</p>' : '') +
+        fields.map(function (f) {
+          if (f.type === 'switch') {
+            return '<div class="row between items-center" style="margin-bottom:14px">' +
+                   '<div style="min-width:0"><div class="text-sm">' + K.esc(f.label) + '</div>' +
+                   (f.hint ? '<div class="hint">' + K.esc(f.hint) + '</div>' : '') + '</div>' +
+                   ctrl(f) + '</div>';
+          }
+          return '<div style="margin-bottom:14px"><label class="text-sm">' + K.esc(f.label) + '</label>' +
+                 '<div class="mt-1">' + ctrl(f) + '</div>' +
+                 (f.hint ? '<p class="hint mt-1">' + K.esc(f.hint) + '</p>' : '') + '</div>';
+        }).join('');
+      var m = WM.modal({
+        title: cfg.title, icon: cfg.icon || 'edit', size: cfg.size || '',
+        bodyHtml: html,
+        footer: '<div class="flex gap-2">' +
+                '<button class="btn" data-x="cancel" type="button">取消</button>' +
+                '<button class="btn btn--primary" data-x="ok" type="button">' + K.esc(cfg.okText || '保存') + '</button>' +
+                '</div>'
+      });
+      function values() {
+        var out = {};
+        fields.forEach(function (f) {
+          var el = m.el.querySelector('[data-f="' + f.k + '"]');
+          if (!el || f.type === 'static') return;
+          if (f.type === 'switch') out[f.k] = !!el.checked;
+          else if (f.type === 'number') out[f.k] = el.value === '' ? null : Number(el.value);
+          else out[f.k] = el.value;
+        });
+        return out;
+      }
+      var ok = m.el.querySelector('[data-x="ok"]');
+      var cancel = m.el.querySelector('[data-x="cancel"]');
+      if (cancel) cancel.addEventListener('click', m.close);
+      ok.addEventListener('click', function () {
+        var r;
+        try {
+          r = cfg.onSubmit(values(), { modal: m, close: m.close, el: m.el, btn: ok, values: values });
+        } catch (err) { WM.toast((err && err.message) || '出错了', 'danger'); return; }
+        if (r === false) return;
+        if (r && typeof r.then === 'function') {
+          var restore = WM.busy(ok, cfg.busyText || '保存中…');
+          r.then(function (keepOpen) {
+            restore();
+            if (keepOpen !== false) m.close();
+          }, function (err) {
+            restore();
+            WM.toast((err && err.message) || '保存失败', 'danger');
+          });
+          return;
+        }
+        m.close();
+      });
+      // 单行输入框里按回车 = 确定
+      if (fields.length === 1 && !fields[0].type) {
+        var only = m.el.querySelector('[data-f="' + fields[0].k + '"]');
+        if (only) only.addEventListener('keydown', function (e) { if (e.key === 'Enter') ok.click(); });
+      }
+      return { el: m.el, close: m.close, values: values };
+    };
+
+    /* 危险操作确认。opt.body 是纯文本（WM.confirm 统一转义），动态数据直接拼 */
+    K.confirm = function (opt) {
+      return WM.confirm({
+        title: opt.title, body: opt.body, danger: opt.danger !== false,
+        okText: opt.okText || '删除'
+      });
+    };
+
+    /* ---------- 自动刷新定时器 ----------
+       K.autoTimer(ms, tick, enabled)：每 ms 毫秒跑一次 tick()。
+       - 页面隐藏（document.hidden）或开着弹窗（.overlay）时跳过 tick；
+       - visibilitychange：隐藏时停表，回到页面时先立刻 tick 一次再重启；
+       - enabled() 为假时 start() 不启动（一般是读「自动刷新」开关的勾选态）；
+       - 定时器与 visibilitychange 监听都登记进 WM.onPageCleanup，换页时统一清，
+         调用方不用再自己挂 window.__mcXxxCleanup 全局键。
+       返回 { start, stop }。 */
+    K.autoTimer = function (ms, tick, enabled) {
+      var timer = null;
+      function stop() {
+        if (timer) { clearInterval(timer); timer = null; }
+      }
+      function start() {
+        stop();
+        if (enabled && !enabled()) return;
+        timer = setInterval(function () {
+          if (document.hidden) return;
+          if (document.querySelector('.overlay')) return;   // 正在编辑/开着确认框，别刷
+          tick();
+        }, ms);
+      }
+      function onVisibility() {
+        if (document.hidden) stop();
+        else { tick(); start(); }
+      }
+      document.addEventListener('visibilitychange', onVisibility);
+      WM.onPageCleanup(function () {
+        stop();
+        document.removeEventListener('visibilitychange', onVisibility);
+      });
+      return { start: start, stop: stop };
+    };
+
+    return K;
+  }
+
   /* ==================== 页面收尾 ==================== */
   /* 页面片段里的 setInterval / document 级监听器**不会**随 innerHTML 被替换而消失。
      不主动清，切几次页面就会有多个定时器在后台跑，然后对着已经不在 DOM 里的元素
@@ -675,14 +1096,30 @@
       });
     }
 
+    /* 请求序号 + 取消：快速连点 A → B 时，A 的响应可能比 B 的后到。不防的话 A 会
+       把 B 的内容盖掉，而 B 登记的页面清理函数一条都没跑过（runPageCleanups 在
+       B 开始加载时已经跑过一轮了），后面换页就会去清一个早就不存在的页面。
+       规矩：只有「最新一次导航」的响应才允许渲染；旧请求能用 AbortController 掐掉
+       就掐掉（省流量），没有 AbortController 的老浏览器退化为只比序号。 */
+    var loadSeq = 0;
+    var loadAbort = null;
+
     function loadContent(page) {
       runPageCleanups();      // 先让上一页收尾（清定时器 / 摘监听器）
       shownPage = null;
+      var seq = ++loadSeq;
+      if (loadAbort) { try { loadAbort.abort(); } catch (e) { /* 已经结束的请求掐不动，无所谓 */ } }
+      loadAbort = null;
+      var controller = null;
+      try {
+        if (typeof AbortController !== 'undefined') controller = new AbortController();
+      } catch (e) { controller = null; }
+      loadAbort = controller;
       content.setAttribute('aria-busy', 'true');
       // 旧页面留在屏幕上，等 /page/ 到了直接整块换掉 —— 中间不闪转圈、不闪
       // 通用占位。新页面 HTML 自带骨架（数据位置的灰块），切换后数据到位填充。
       // /page/ 本机十几毫秒，用户只感觉「唰」地换页。
-      fetch('/page/' + encodeURIComponent(page))
+      fetch('/page/' + encodeURIComponent(page), controller ? { signal: controller.signal } : {})
         .then(function (r) {
           // 会话过期：/page/* 被 302 到 /login，fetch 自动跟随，拿回来的是登录页
           // HTML。整页跳转，绝不能把它当片段注入内容区。
@@ -700,6 +1137,8 @@
           });
         })
         .then(function (html) {
+          if (seq !== loadSeq) return;         // 已经被更新的导航取代，这份作废
+          if (loadAbort === controller) loadAbort = null;
           content.innerHTML = html;
           content.removeAttribute('aria-busy');
           executeScripts(content);
@@ -715,6 +1154,8 @@
           content.classList.add('page-enter');
         })
         .catch(function (e) {
+          if (seq !== loadSeq) return;         // 被取代的那次请求：出错也不画，别盖掉新页面
+          if (loadAbort === controller) loadAbort = null;
           if (sessionRedirecting) return;   // 正在跳登录页，别再画错误占位
           content.removeAttribute('aria-busy');
           // 标题已经是「加载失败」，这里只放原因 —— 再写一遍「页面加载失败：」
@@ -1269,7 +1710,7 @@
 
   /* 只导出外部页面真正调用的键；icon / theme / runPageCleanups / ICON_URL
      纯内部使用（windmoon.js 自己的 toast/modal/换页收尾和图标渲染走局部引用），
-     不再挂到 WM 上。 */
+     不再挂到 WM 上。kit 是「MC 服务器」各页的页面公共件 K 的工厂（见 createKit）。 */
   window.WM = {
     esc: esc, el: el,
     toast: toast, modal: modal, confirm: confirm,
@@ -1281,6 +1722,7 @@
     groupControl: groupControl,
     onPageCleanup: onPageCleanup,
     stream: stream,
+    kit: createKit,
     initShell: initShell,
     layoutEditor: { isEnabled: editEnabled, setEnabled: setEditEnabled },
   };

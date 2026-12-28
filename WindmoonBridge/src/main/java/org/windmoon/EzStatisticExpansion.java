@@ -14,6 +14,10 @@ import org.bukkit.entity.EntityType;
  * <p>解析算法照抄 EasyBot 的 OfflineStatisticExpansion，但本插件不依赖 EasyBot：
  * 没装 EasyBot 的服务器由我们提供这些变量；若服务器上已有同名扩展（例如真装了
  * EasyBot），由 {@link WindmoonBridge#onEnable()} 跳过注册，避免覆盖或冲突。
+ *
+ * <p><b>线程说明</b>：PAPI 的 {@link #onRequest(OfflinePlayer, String)} 是同步接口，离线玩家的
+ * {@code getStatistic} 可能从磁盘读 NBT，不能由区域线程直接调 —— 桥收到带离线玩家上下文的
+ * 变量查询时，由 {@link BridgeActions} 先挪到异步线程再调进来。
  */
 public final class EzStatisticExpansion extends PlaceholderExpansion {
 

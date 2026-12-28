@@ -53,6 +53,20 @@ def plain_text(raw: str) -> str:
     return _CQ_RE.sub("", str(raw or "")).strip()
 
 
+def cq_escape(text) -> str:
+    """按 OneBot v11 规则转义动态文本里的 CQ 码起始字符，防止玩家伪造 CQ 段。
+
+    **只用于「来自 MC 或用户输入的动态文本」**（聊天正文、玩家名、工单内容、
+    群名片回显等），在拼进 OneBot 消息之前对动态部分单独调用。绝不能对管理员
+    配好的模板整段调用 —— 模板里可能有 `[CQ:image,...]`、`#at` 展开出的
+    `[CQ:at,qq=...]` 这类**有意**的 CQ 段，整段转义会把功能转坏。
+    """
+    return (str(text or "")
+            .replace("&", "&amp;")
+            .replace("[", "&#91;")
+            .replace("]", "&#93;"))
+
+
 def bind(runtime, bus, qq, qq_sync, render, log) -> None:
     """由 `service.init()` 调用，注入面板的底层服务。
 
@@ -246,11 +260,15 @@ def call(coro, timeout: float = 10.0, what: str = "异步调用"):
     return _runtime.call(coro, timeout=timeout, what=what)
 
 
-async def ablocking(fn, *args, **kwargs):
-    """异步上下文里跑一个同步阻塞函数（读库、渲染、写文件）。"""
+async def ablocking(fn, *args, pool: str = "io", **kwargs):
+    """异步上下文里跑一个同步阻塞函数（读库、渲染、写文件）。
+
+    `pool="render"` 走独立的渲染线程池：无头浏览器渲染会独占线程数秒，
+    和数据库读写共用 `io` 池会把 QQ 消息/心跳的短 IO 请求一起堵住。
+    """
     if _runtime is None:
         raise RuntimeError("mc_console 尚未初始化")
-    return await _runtime.run_blocking(fn, *args, **kwargs)
+    return await _runtime.run_blocking(fn, *args, pool=pool, **kwargs)
 
 
 async def acfg(key: str):

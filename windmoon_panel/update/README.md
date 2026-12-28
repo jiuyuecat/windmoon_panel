@@ -41,12 +41,25 @@ python update.py /path/to/windmoon_panel --repair
 `update/migrations/<版本>.py`，文件名就是目标版本号，例如 `3.9.0.py`。
 `3.9.0` 是第一个迁移脚本（mc_bridge 插件数据 → 核心 mc_console 的 `data/mc/`）。
 
+现有 6 个迁移脚本索引（脚本自身备份列只列脚本内额外备份；每个脚本执行前
+`update.py` 框架层还会统一用 SQLite Backup API 对 `data/mc/mc_core.db` /
+`mc_stats.db` 做含 WAL 的快照到 `data/mc/_backup-<版本>-<时间戳>/`）：
+
+| 版本 | 做什么 | 幂等手段 | 脚本自身备份 |
+|---|---|---|---|
+| `3.9.0.py` | 把 `plugins/mc_bridge/data/mc_core.db` 与两套图片模板包搬进 `data/mc/` | 目标已有数据就跳过；目标已存在则跳过 | 空库时把空 `mc_core.db` 备份为 `mc_core.db.empty-<时间戳>` 再替换；旧库保留不删 |
+| `3.9.4.py` | 废除自定义角色权限档，`commands` / `console_options` / `rename_options` 权限码归位为 0/1/2/3，删 `roles` 行 | 旧 3 靠非空 `CustomRoleId` 识别、归位后删键，重复跑为空操作 | 无（依赖框架层统一备份） |
+| `3.11.4.py` | 删除 `config` 表里的 `console_options` 整行 | 删不存在的行是空操作 | 无（依赖框架层统一备份） |
+| `3.11.5.py` | 删除 `bridge` 配置里的 `ws_enabled`（双向桥常开） | 键不存在是空操作 | 无（依赖框架层统一备份） |
+| `3.11.10.py` | 删除 `commands` 每条命令的旧字段 `CustomBindRequired` / `MultipleAccountTips` | 没有字段是空操作 | 无（依赖框架层统一备份） |
+| `3.12.6.py` | 把 `player_session` / `player_geo` 从 `mc_stats.db` 搬进 `mc_core.db`，并按会话明细重算 `player` 的累计时长/次数/活跃/最后上线 | 按会话 id 去重，目标已有数据不重复插入 | 搬前 `mc_stats.db` 备份为 `mc_stats.db.pre-3.12.6-<时间戳>`（旧实现只拷主文件漏 WAL，现已有框架层完整快照） |
+
 ## 何时执行
 
 `update.py` 每次更新时：
 
 1. 同步**前**读工作区 `config/config.yaml` 的 `panel.version` 作为旧版本；
-2. 从 Gitea 同步整仓文件；
+2. 从 Gitee（默认）或 GitHub 同步整仓文件（归档优先、`git clone` 兜底）；
 3. 同步**后**再读一次作为新版本；
 4. 按语义版本排序，执行满足 `旧版本 < 脚本版本 <= 新版本` 且未记录在 `data/migrations.json` 的脚本。
 5. 版本没变时也检查一遍：只要还有「版本不高于当前、却没记录」的脚本就补跑。这样「旧版 update.py 只同步文件、没跑迁移」的升级，再跑一次普通 update 就能补上。
@@ -62,6 +75,7 @@ python update.py /path/to/windmoon_panel --repair
 `workspace` 参数可以省略，默认是 `update.py` 所在目录（在面板根目录直接运行即可）。
 
 迁移失败时：打印 ERROR、不把该版本写入 `data/migrations.json`、停止后续迁移；文件同步已经完成，退出码为 2。
+执行每个脚本前的数据库快照若失败，同样立即中止、不写迁移记录，按迁移失败处理（退出码 2）。
 
 `data/mc/*` 和 `data/migrations.json` 是运行时数据，更新器永不覆盖或删除。
 

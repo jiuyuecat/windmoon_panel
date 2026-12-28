@@ -19,7 +19,6 @@
 """
 
 from ..kit import JS_KIT, card, head, search_box, seg
-from ..stats_kit import STATS_CSS, STATS_JS
 from .skeleton import skel_chart, skel_table
 
 _JS = r'''
@@ -239,5 +238,6 @@ def get_html() -> str:
     body += card("插件列表", "", icon="list", actions=tools, body_id="mc-pl-table",
                  title_id="mc-pl-list-title", body=skel_table(8, 4))
 
-    return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
-        STATS_CSS, body, STATS_JS, _JS)
+    # 图表库 SC 与它的样式（stats-kit.js / stats-kit.css）由外壳 base.html 加载一次，
+    # 片段里只带页面自己的东西 —— 全局 SC 在页面脚本执行前就已经在了。
+    return '<div id="mc-root">%s<script>%s</script></div>' % (body, _JS)

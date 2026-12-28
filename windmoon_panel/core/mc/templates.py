@@ -981,7 +981,9 @@ async def arender_template(pid: str, key: str, context: dict, *,
     Flask 线程（路由）那边反过来 —— 它不在循环里，要用 `ctx.call(arender_template(...))`
     把协程交回循环执行，详见 `routes/templates_api.py` 的试渲染。
     """
-    return await ctx.ablocking(render_template, pid, key, context, timeout_ms=timeout_ms)
+    # 无头浏览器渲染独占线程数秒，走独立的 render 池，别把读库/QQ 的 io 池堵住。
+    return await ctx.ablocking(render_template, pid, key, context,
+                               pool="render", timeout_ms=timeout_ms)
 
 
 class TemplateError(RuntimeError):

@@ -26,14 +26,18 @@ final class BridgeListener implements Listener {
         this.plugin = plugin;
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
+    /**
+     * 进服拦截。这里会调 {@code event.disallow(...)} 改登录结果，所以不能用 MONITOR ——
+     * Bukkit 的约定是 MONITOR 只能观察、不能改动事件结果，改结果的监听器用 HIGHEST。
+     */
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onPreLogin(AsyncPlayerPreLoginEvent event) {
         if (event.getLoginResult() == Result.ALLOWED) {
             Map<String, Object> info = new LinkedHashMap<>();
             info.put("player_name", event.getName());
             info.put("player_uuid", event.getUniqueId().toString());
             info.put("ip", address(event));
-            Map<String, Object> frame = this.packet("PLAYER_JOIN", true);
+            Map<String, Object> frame = this.packet(BridgeProtocol.EXEC_PLAYER_JOIN, true);
             frame.put("player", info);
             plugin.bridgeHandlePreLogin(frame, event);
         }
@@ -43,28 +47,29 @@ final class BridgeListener implements Listener {
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         Map<String, Object> info = this.sessionInfo(player);
+        String name = player.getName();
         boolean ungated = plugin.consumeUngated(player.getUniqueId());
         plugin.activity().begin(player.getUniqueId());
         Schedulers.async(plugin, () -> {
             BridgeClient client = plugin.bridge();
             if (client != null) {
-                Map<String, Object> enter = this.packet("SYNC_ENTER_EXIT_MESSAGE", false);
+                Map<String, Object> enter = this.packet(BridgeProtocol.EXEC_SYNC_ENTER_EXIT_MESSAGE, false);
                 enter.put("player", info);
                 enter.put("is_enter", true);
                 enter.put("time", nowSeconds());
                 client.send(enter);
 
-                Map<String, Object> rec = this.packet("DATA_RECORD", false);
-                rec.put("name", player.getName());
+                Map<String, Object> rec = this.packet(BridgeProtocol.EXEC_DATA_RECORD, false);
+                rec.put("name", name);
                 rec.put("data", "进入服务器");
-                rec.put("type", 0);
+                rec.put("type", BridgeProtocol.RECORD_JOIN);
                 rec.put("token", plugin.bridgeKey());
                 client.send(rec);
 
                 if (ungated) {
-                    Map<String, Object> frame = this.packet("PLAYER_JOIN", true);
+                    Map<String, Object> frame = this.packet(BridgeProtocol.EXEC_PLAYER_JOIN, true);
                     frame.put("player", info);
-                    plugin.bridgeHandleJoin(frame, player.getName());
+                    plugin.bridgeHandleJoin(frame, name);
                 }
             }
         });
@@ -74,22 +79,24 @@ final class BridgeListener implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
         Map<String, Object> info = this.sessionInfo(player);
+        // 玩家对象只在本事件线程（主线程 / 区域线程）上调度的任务里有效：名字、UUID 都先取好，异步任务只拿值
+        String name = player.getName();
         UUID uuid = player.getUniqueId();
         plugin.activity().sampleNow(player);
         Schedulers.async(plugin, () -> {
             BridgeClient client = plugin.bridge();
             if (client != null) {
-                Map<String, Object> frame = this.packet("SYNC_ENTER_EXIT_MESSAGE", false);
+                Map<String, Object> frame = this.packet(BridgeProtocol.EXEC_SYNC_ENTER_EXIT_MESSAGE, false);
                 frame.put("player", info);
                 frame.put("is_enter", false);
                 frame.put("time", nowSeconds());
                 frame.putAll(plugin.activity().finish(uuid));
                 client.send(frame);
 
-                Map<String, Object> rec = this.packet("DATA_RECORD", false);
-                rec.put("name", player.getName());
+                Map<String, Object> rec = this.packet(BridgeProtocol.EXEC_DATA_RECORD, false);
+                rec.put("name", name);
                 rec.put("data", "退出服务器");
-                rec.put("type", 1);
+                rec.put("type", BridgeProtocol.RECORD_OTHER);
                 rec.put("token", plugin.bridgeKey());
                 client.send(rec);
             }
@@ -101,20 +108,21 @@ final class BridgeListener implements Listener {
         Player player = event.getEntity();
         String raw = plain(event.deathMessage());
         String killer = player.getKiller() != null ? player.getKiller().getName() : "";
+        String name = player.getName();
         Map<String, Object> info = this.playerInfo(player, true);
         Schedulers.async(plugin, () -> {
-            Map<String, Object> frame = this.packet("SYNC_DEATH_MESSAGE", false);
+            Map<String, Object> frame = this.packet(BridgeProtocol.EXEC_SYNC_DEATH_MESSAGE, false);
             frame.put("player", info);
             frame.put("raw", raw);
             frame.put("killer", killer);
-            plugin.bridge().send(frame);
+            send(frame);
 
-            Map<String, Object> rec = this.packet("DATA_RECORD", false);
-            rec.put("name", player.getName());
+            Map<String, Object> rec = this.packet(BridgeProtocol.EXEC_DATA_RECORD, false);
+            rec.put("name", name);
             rec.put("data", raw);
-            rec.put("type", 4);
+            rec.put("type", BridgeProtocol.RECORD_DEATH);
             rec.put("token", plugin.bridgeKey());
-            plugin.bridge().send(rec);
+            send(rec);
         });
     }
 
@@ -125,18 +133,29 @@ final class BridgeListener implements Listener {
         if (!message.isBlank()) {
             Map<String, Object> info = this.playerInfo(player, true);
             Schedulers.async(plugin, () -> {
-                Map<String, Object> frame = this.packet("SYNC_MESSAGE", false);
+                Map<String, Object> frame = this.packet(BridgeProtocol.EXEC_SYNC_MESSAGE, false);
                 frame.put("player", info);
                 frame.put("message", message);
                 frame.put("use_command", false);
-                plugin.bridge().send(frame);
+                send(frame);
             });
+        }
+    }
+
+    /**
+     * 发一帧上行通知。桥没配置（bridge.enabled=false 或 url / key 为空）时 {@code plugin.bridge()} 是 null，
+     * 这里统一判空 —— 聊天、死亡这些事件在没有面板的服务器上也照样会触发，不能让它们抛 NPE。
+     */
+    private void send(Map<String, Object> frame) {
+        BridgeClient client = plugin.bridge();
+        if (client != null) {
+            client.send(frame);
         }
     }
 
     private Map<String, Object> packet(String execOp, boolean withCallback) {
         Map<String, Object> frame = new LinkedHashMap<>();
-        frame.put("op", 4);
+        frame.put("op", BridgeProtocol.OP_PACKET);
         frame.put("exec_op", execOp);
         if (!withCallback) {
             frame.put("callback_id", "");

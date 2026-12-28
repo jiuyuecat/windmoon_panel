@@ -277,7 +277,8 @@ def get_html():
   function addServer() {
     var m = WM.modal({
       title: '添加服务器', icon: 'server', size: 'sm',
-      body: '<label class="text-sm" for="mc-new-name">服务器名</label>' +
+      // bodyHtml：整段是 HTML（表单）。里面没有来自后端的数据，纯静态模板
+      bodyHtml: '<label class="text-sm" for="mc-new-name">服务器名</label>' +
             '<input class="input mt-1" id="mc-new-name" placeholder="例如 原版服" maxlength="32">' +
             '<p class="hint mt-1">这个名字会显示在面板和 QQ 通知里，之后也能改。</p>',
       footer: '<div class="flex gap-2">' +
@@ -323,7 +324,8 @@ def get_html():
         'MC 服不在面板这台机器上时，把 <code class="mono">ws://</code> 后面的主机名' +
         '换成面板的局域网 / 公网 IP。填错端口的表现是桥根本连不上，' +
         '状态上报、远程命令、绑定、群服互通会一起不好使。之后也能在服务器卡片上复制。</p>';
-    var m = WM.modal({ title: isNew ? '服务器已添加' : '新的密钥', icon: 'key', body: body });
+    // bodyHtml：HTML 模板；里面的动态数据（密钥、桥地址）都已经 WM.esc 过
+    var m = WM.modal({ title: isNew ? '服务器已添加' : '新的密钥', icon: 'key', bodyHtml: body });
     var copyBtn = m.el.querySelector('#mc-key-copy');
     if (copyBtn) copyBtn.addEventListener('click', function () {
       WM.copy(server.key).then(function (ok) {
@@ -340,7 +342,8 @@ def get_html():
     if (act === 'rename') {
       var m = WM.modal({
         title: '重命名服务器', icon: 'pencil', size: 'sm',
-        body: '<input class="input" id="mc-rn" maxlength="32" value="' + WM.esc(s.name) + '">',
+        // 服务器名来自后端（管理员可改名），进 value 属性前必须转义
+        bodyHtml: '<input class="input" id="mc-rn" maxlength="32" value="' + WM.esc(s.name) + '">',
         footer: '<div class="flex gap-2">' +
                   '<button class="btn" data-x="cancel" type="button">取消</button>' +
                   '<button class="btn btn--primary" data-x="ok" type="button">保存</button>' +
@@ -366,6 +369,8 @@ def get_html():
     }
 
     if (act === 'regenerate') {
+      // WM.confirm 的 body 是**纯文本**（confirm 内部统一 esc），服务器名直接拼进来就是安全的；
+      // 这里别再 WM.esc 一次 —— 那会二次转义，名字里带 & 就显示成 &amp;
       WM.confirm({
         title: '重新生成密钥', danger: true, okText: '重新生成',
         body: '「' + s.name + '」的旧密钥会立刻失效，服务器会一直上报失败，直到你更新 config.yml 并重启插件。'
@@ -382,6 +387,7 @@ def get_html():
     }
 
     if (act === 'delete') {
+      // 同上：body 是纯文本，confirm 内部转义
       WM.confirm({
         title: '删除服务器', danger: true, okText: '删除',
         body: '将删除「' + s.name + '」及其密钥。已经收到的反馈会保留。'

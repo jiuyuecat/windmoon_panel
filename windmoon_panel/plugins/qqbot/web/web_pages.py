@@ -1,8 +1,4 @@
-import sys
-import os
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-# 各后台页面已拆分到 pages/ 子包，web_api.py 直接从 pages.* 引用；
+# 各后台页面已拆分到 pages/ 子包，web_api.py 直接从 .pages.* 引用；
 # 本文件只负责 QQBot 管理主页的壳（_get_management_html）。
 
 # 折叠面板的各节。icon 用 Font Awesome 的老名字，前端会映射到本地 SVG 精灵。

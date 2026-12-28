@@ -6,6 +6,10 @@
 <meta name="color-scheme" content="light dark">
 <title>Windmoon Panel</title>
 {% include '_head_common.html' %}
+<!-- 「MC 服务器」统计页共用的图表库样式（.sc-*）。原来五个统计页各内联一份，
+     现在只在外壳加载一次。版本号优先取 main.py 注入的 stats_css_ver（stats-kit.css
+     的 mtime）；没注入时退回 css_ver —— 注意那只跟 windmoon.css 的改动联动。 -->
+<link rel="stylesheet" href="/static/css/stats-kit.css?v={{ stats_css_ver|default(css_ver) }}">
 </head>
 <body>
 
@@ -92,6 +96,10 @@
 </div>
 
 <script src="/static/js/windmoon.js?v={{ js_ver }}"></script>
+<!-- 统计页共用的图表库 SC（全局）。必须在 windmoon.js 之后（用到 WM.onPageCleanup
+     做换页清理）、在页面片段之前（片段里的脚本直接用 SC）。页面公共件 K 不单独
+     加载：它并在 windmoon.js 里（WM.kit()）。版本号同 stats-kit.css 的说明。 -->
+<script src="/static/js/stats-kit.js?v={{ stats_js_ver|default(js_ver) }}"></script>
 <script>WM.initShell();</script>
 </body>
 </html>

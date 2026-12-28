@@ -27,7 +27,6 @@
 """
 
 from ..kit import card, seg
-from ..stats_kit import STATS_CSS, STATS_JS
 from .skeleton import skel_block, skel_chart, skel_table
 from .stats_common import SERVER_SELECT_HTML, common_js, page_head
 
@@ -184,8 +183,9 @@ _JS = r"""
   function openProvince(province) {
     var body = '<div class="text-sm muted" style="margin-bottom:10px">正在读「' +
       K.esc(province) + '」的玩家…</div>';
+    // bodyHtml：HTML；省份名（后端给的，理论上可控）上面已 K.esc，标题由 WM.modal 转义
     var m = WM.modal({
-      title: province + ' · 玩家明细', icon: 'globe', body: body, size: 'xl',
+      title: province + ' · 玩家明细', icon: 'globe', bodyHtml: body, size: 'xl',
       footer: '<div class="flex gap-2"><button class="btn btn--primary btn--sm" data-x="close" type="button">关闭</button></div>'
     });
     m.el.querySelector('[data-x="close"]').addEventListener('click', m.close);
@@ -320,5 +320,6 @@ def get_html() -> str:
         + '</div>'
     )
 
-    return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
-        STATS_CSS, body, STATS_JS, _JS)
+    # 图表库 SC 与它的样式（stats-kit.js / stats-kit.css）由外壳 base.html 加载一次，
+    # 片段里只带页面自己的东西 —— 全局 SC 在页面脚本执行前就已经在了。
+    return '<div id="mc-root">%s<script>%s</script></div>' % (body, _JS)

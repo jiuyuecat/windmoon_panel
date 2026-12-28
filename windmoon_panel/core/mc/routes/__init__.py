@@ -13,9 +13,10 @@ mc_console 是面板核心功能，不再经过插件框架的 `register_webpage
 `servers` 用的是 `routes()` 函数写法：它的视图函数在 `service` 里，模块顶层去
 import 会循环导入。其余模块都是静态 ROUTES。
 
-`/template/*` 那几条是**公开路由**：使用者是无头浏览器里的模板，没有面板登录
-cookie。`main.py` 的全局守卫按 `PUBLIC_PREFIXES` 放行，安全边界由路径穿越检查
-+ 渲染上下文 token 兜住，详见 `template_host.py`。
+`/template/*` 那几条挂在**公开前缀**（`PUBLIC_PREFIXES`）下：使用者是无头浏览器里
+的模板，没有面板登录 cookie，但 `main.py:_template_route_allowed()` 会先做来源校验
+（本机回环且无代理头，或已登录且有模板页权限）；安全边界还有路径穿越检查 + 渲染
+上下文 token 兜住，详见 `template_host.py`。
 """
 
 from flask import Blueprint
@@ -62,6 +63,11 @@ API_PAGE_RULES = [
 
     # ---- 服务器列表 ----
     ("/api/mc/admin/live", {"mc_home"}),
+    # 「重新生成服务器桥密钥」和 rename/toggle 共用 POST /api/mc/admin/server/update，
+    # 靠请求体里的 action=regenerate 区分。这是破坏性操作（旧密钥立刻失效），不能
+    # 跟着宽泛的 "/api/mc/admin/server/" 放给拿到 mc_home 的普通用户，所以单独
+    # 收紧为管理员专属（allowed=None）。更具体的规则必须排在宽泛前缀之前。
+    ("/api/mc/admin/server/update", None, "regenerate"),
     ("/api/mc/admin/server/", {"mc_home"}),
 
     # ---- 服务器状况 ----
@@ -93,13 +99,29 @@ API_PAGE_RULES = [
 ]
 
 
+def _rule_matches(rule: tuple, path: str) -> bool:
+    """一条规则是否命中。三元组形式 `(prefix, allowed, action)` 还要求 POST
+    请求体里的 `action` 等于指定值 —— 用于同一路径下把高风险动作单独收紧。"""
+    if not path.startswith(rule[0]):
+        return False
+    if len(rule) > 2:
+        try:
+            from flask import request as _request
+            body = _request.get_json(silent=True) if _request else None
+        except RuntimeError:
+            body = None                 # 没有请求上下文（离线单测等）
+        if not isinstance(body, dict) or str(body.get("action") or "") != rule[2]:
+            return False
+    return True
+
+
 def pages_for_api(path: str, args=None):
     """这条管理接口需要哪些页面权限。
 
     返回：
       · 页面 key 的集合 —— 用户有其中任意一个即可；
       · API_ANY_PAGE —— 任意一个 MC 页面权限即可；
-      · None —— 只给管理员（未登记接口，fail closed）。
+      · None —— 只给管理员（未登记接口或管理员专属动作，fail closed）。
 
     `args` 传 request.args：stats/players 被「玩家会话」和「地理位置」两页共用，
     按 tab 区分（geo / joinaddr 归地理位置，其余归玩家会话）。
@@ -109,9 +131,9 @@ def pages_for_api(path: str, args=None):
         if tab in ("geo", "joinaddr"):
             return {"mc_page_stats_geo"}
         return {"mc_page_stats_sessions"}
-    for prefix, allowed in API_PAGE_RULES:
-        if path.startswith(prefix):
-            return allowed
+    for rule in API_PAGE_RULES:
+        if _rule_matches(rule, path):
+            return rule[1]
     return None
 
 

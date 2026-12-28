@@ -12,12 +12,13 @@ XHR 才有 —— 中间那一帧看着像「页面坏在半路」，而不是�
 
 用法：
 
-    from .skeleton import SKELETON_CSS, skel_brief, skel_tiles, skel_rows, \\
+    from .skeleton import skel_brief, skel_tiles, skel_rows, \\
         skel_chart, skel_table, skel_block
 
     body = card("在线玩家峰值", "", body='<div id="mc-ov-players">' +
                 skel_chart(190) + '</div>')
-    return '<div id="mc-root"><style>%s%s</style>...' % (SKELETON_CSS, STATS_CSS, ...)
+    # 公共样式由 core/static/css/windmoon.css 与 stats-kit.css 在外壳加载一次
+    return '<div id="mc-root"><style>%s</style>...' % (_CSS, ...)
 """
 
 # --------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 # Windmoon Panel 配置
 panel:
   name: "windmoon panel"
-  version: "3.13.23-DEV1"
+  version: "3.13.23-DEV2"
   author: "jiuyuecat"
 
 # 调试模式（开发环境开，生产关）
@@ -18,6 +18,9 @@ auth:
   # 登录态空闲超时（小时）。最后一次请求之后超过这个时间就要重新登录；
   # 每次请求都会自动续期，天天在用的人不会掉线。
   session_timeout_hours: 24
+  # 登录 cookie 是否只走 HTTPS。面板走 HTTPS（自带证书或反代开了 TLS）时才打开，
+  # 否则浏览器不会把带 Secure 的 cookie 发回给 http:// 的面板，表现为登录后立即掉回登录页。
+  cookie_secure: false
 
 # 插件目录
 plugin_dir: "plugins"

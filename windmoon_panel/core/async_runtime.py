@@ -20,6 +20,12 @@
     * 从**其他线程**同步拿结果用 `call()`
     * 在**循环线程内部**（插件回调里）必须用 `await`，用 `call()` 会死锁，
       所以 `call()` 检测到这种情况会直接抛错而不是挂住。
+    * 同步重活用 `run_blocking()` 丢进线程池，有两个池：
+        pool="io"     （默认）wm-blocking 线程 —— 文件 IO、SQLite、jieba 这类
+        pool="render"          wm-render 线程   —— Playwright 图片渲染这类一跑
+                                                  就是几秒到几十秒的慢活
+      分开的理由：渲染和「进服绑定判定」共用 4 个线程时，渲染一忙判定就排不上，
+      超过插件 5 秒超时被当成放行 —— 两个池互不挤占。
 """
 
 import asyncio
@@ -68,16 +74,40 @@ def _wait_cooperatively(future: concurrent.futures.Future, timeout: float, what:
         gevent.sleep(0.02)
 
 
+class _Scheduled:
+    """schedule_daily / schedule_every 登记的一条定时任务（运行时内部用）。
+
+    * stop   —— 置位表示「别再跑了」。循环每轮检查它；cancel_owner() 会置位。
+    * future —— run_task() 返回的那个 Future，cancel_owner() 顺手 cancel 它，
+                让正睡在 asyncio.sleep 里的任务（每日任务一睡就是几小时）立刻醒。
+    * owner  —— 归属（插件名之类）。空串 = 没归属，不进登记表、不会被批量取消。
+    """
+    __slots__ = ("name", "owner", "stop", "future")
+
+    def __init__(self, name: str, owner: str):
+        self.name = name
+        self.owner = owner
+        self.stop = threading.Event()
+        self.future: Optional[concurrent.futures.Future] = None
+
+
 class AsyncRuntime:
     def __init__(self, log: Optional[logging.Logger] = None,
-                 max_blocking_workers: int = 4):
+                 max_blocking_workers: int = 4, max_render_workers: int = 3):
         self.log = log
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._thread: Optional[threading.Thread] = None
         self._ready = threading.Event()
         self._executor: Optional[concurrent.futures.ThreadPoolExecutor] = None
+        self._render_executor: Optional[concurrent.futures.ThreadPoolExecutor] = None
         self._max_blocking_workers = max_blocking_workers
+        self._max_render_workers = max_render_workers
         self._closed = False
+        # 按 owner 登记的定时任务 {owner: [_Scheduled, ...]}，cancel_owner() 按它批量取消。
+        # schedule_* 可能从任何线程调（插件 init 在 Flask greenlet、桥在线程池），
+        # 登记表自己带一把锁，和事件循环无关。
+        self._owned: dict = {}
+        self._sched_lock = threading.Lock()
 
     # ------------------------------------------------------------------
     # 生命周期
@@ -103,6 +133,11 @@ class AsyncRuntime:
         self._loop = loop
         self._executor = concurrent.futures.ThreadPoolExecutor(
             max_workers=self._max_blocking_workers, thread_name_prefix="wm-blocking")
+        # 渲染池单独一个：Playwright 一次渲染几秒到几十秒，和 SQLite 读写挤在同一个
+        # 池里时，渲染把 4 个线程占满，「进服绑定判定」这类有时限的查询就得排队，
+        # 超过插件 5 秒超时 → 被当成放行。run_blocking(pool="render") 走这个池。
+        self._render_executor = concurrent.futures.ThreadPoolExecutor(
+            max_workers=self._max_render_workers, thread_name_prefix="wm-render")
         # 让 run_in_executor(None, ...) 走我们自己的池，避免默认池线程数不可控
         loop.set_default_executor(self._executor)
         # 先让 loop 真的转起来再放行 start()，避免调用方拿到一个还不能投递任务的 loop
@@ -123,8 +158,10 @@ class AsyncRuntime:
             except Exception:
                 pass
             loop.close()
-            if self._executor:
-                self._executor.shutdown(wait=False)
+            # 两个池都要关：漏关的话非 daemon 的工作线程会让解释器退出时挂住
+            for executor in (self._executor, self._render_executor):
+                if executor:
+                    executor.shutdown(wait=False)
 
     def shutdown(self) -> None:
         self._closed = True
@@ -217,7 +254,7 @@ class AsyncRuntime:
             future.cancel()
             raise TimeoutError(f"{what} 超时（{timeout}s）") from None
 
-    async def run_blocking(self, fn: Callable, *args, **kwargs) -> Any:
+    async def run_blocking(self, fn: Callable, *args, pool: str = "io", **kwargs) -> Any:
         """
         把**同步阻塞**函数丢到线程池执行，别卡住整个事件循环。
 
@@ -227,6 +264,15 @@ class AsyncRuntime:
         qqbot 内部存在的这个问题会扩散到每个插件。
 
         用法：`words = await core_api.run_blocking(jieba.lcut, text)`
+              `png = await core_api.run_blocking(render_html_sync, html, pool="render")`
+
+        `pool` 选线程池（关键字参数，运行时自己消费，不会传给 fn）：
+          * "io"（默认）—— wm-blocking 池，文件 IO / SQLite / CPU 小活；
+          * "render"     —— wm-render 池，Playwright 渲染这类慢活。渲染一跑就是
+            几秒到几十秒，和 IO 挤同一个池会把「进服绑定判定」这类有时限的查询
+            挤到超时。两池互不挤占。
+          注意：`pool` 是保留字，fn 自己若有名为 pool 的参数，请用
+          `run_blocking(functools.partial(fn, pool=...))` 传，不要直接写关键字。
 
         **停机兜底**：`shutdown()` 之后线程池已经关掉，再往里投任务会抛
         `RuntimeError: cannot schedule new futures after shutdown`。但退出流程
@@ -235,28 +281,45 @@ class AsyncRuntime:
         这些丢了不是小事：离线标记没写进去，下次启动前这几台服一直是旧状态。
         所以 `self._closed` 时直接在**当前线程**同步执行 —— 此时事件循环马上
         就要停了，没有任何并发任务，同步跑既不会卡别人、也不会丢收尾。
+        两个池一视同仁（渲染任务同样兜底）。
         """
+        if pool not in ("io", "render"):
+            raise ValueError(f"run_blocking 的 pool 只能是 'io' 或 'render'，收到 {pool!r}")
         if self._closed:
             return fn(*args, **kwargs)
         loop = asyncio.get_running_loop()
+        # None = 事件循环的默认 executor，即 wm-blocking 池（_run 里 set_default_executor）
+        executor = self._render_executor if pool == "render" else None
         if kwargs:
-            return await loop.run_in_executor(None, functools.partial(fn, *args, **kwargs))
-        return await loop.run_in_executor(None, fn, *args)
+            return await loop.run_in_executor(
+                executor, functools.partial(fn, *args, **kwargs))
+        return await loop.run_in_executor(executor, fn, *args)
 
     # ------------------------------------------------------------------
     # 定时任务
     # ------------------------------------------------------------------
+    #
+    # `owner`（归属）是可选的关键字参数：传了的任务会登记在这个 owner 名下，之后
+    # `cancel_owner(owner)` 一次把它们全取消 —— 给插件卸载 / 重载用，免得旧插件的
+    # 定时任务在它已经被卸载之后还拿着旧模块的函数对象继续跑。
+    # 不传 owner 的调用（面板自己的系统资源采样、统计聚合等）行为与以前完全一致：
+    # 不进登记表，活到运行时关闭。
 
     def schedule_daily(self, hour: int, fn: Callable, minute: int = 0,
-                       name: str = "每日任务") -> concurrent.futures.Future:
+                       name: str = "每日任务", owner: str = ""
+                       ) -> concurrent.futures.Future:
         """
         每天 `hour:minute` 跑一次 `fn`。`fn` 返回协程会被 await。
 
         用「睡到下个触发点」而不是固定 sleep(86400)，这样夏令时/系统时间被改过
         也不会越漂越远。
+
+        `owner`：任务归属，传了可用 cancel_owner(owner) 整批取消（见上方说明）。
         """
+        task = self._register(name, owner)
+
         async def _daily_loop():
-            while not self._closed:
+            while not self._stopped(task):
                 now = datetime.now()
                 nxt = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
                 if nxt <= now:
@@ -264,6 +327,9 @@ class AsyncRuntime:
                 delay = (nxt - now).total_seconds()
                 self._log("info", f"{name} 将在 {nxt:%Y-%m-%d %H:%M} 执行（{delay:.0f}s 后）")
                 await asyncio.sleep(delay)
+                if self._stopped(task):
+                    # 睡着的这一觉可能长达几小时，醒来时已经被取消 / 已经停机了
+                    break
                 try:
                     result = fn()
                     if inspect.isawaitable(result):
@@ -271,23 +337,27 @@ class AsyncRuntime:
                 except Exception as exc:
                     self._log("error", f"{name} 执行出错: {type(exc).__name__}: {exc}")
 
-        return self.run_task(_daily_loop(), what=name)
+        return self._launch(_daily_loop(), name, task)
 
     def schedule_every(self, seconds: float, fn: Callable,
-                       name: str = "周期任务", run_immediately: bool = False
-                       ) -> concurrent.futures.Future:
-        """每 `seconds` 秒跑一次 `fn`。用于落盘、刷新缓存这类常驻循环。"""
+                       name: str = "周期任务", run_immediately: bool = False,
+                       owner: str = "") -> concurrent.futures.Future:
+        """每 `seconds` 秒跑一次 `fn`。用于落盘、刷新缓存这类常驻循环。
+
+        `owner`：任务归属，传了可用 cancel_owner(owner) 整批取消（见上方说明）。
+        """
         seconds = float(seconds)
         if seconds <= 0:
             raise ValueError(f"schedule_every 的间隔必须为正数，收到 {seconds!r}")
         if seconds < 0.05:
             # 不拦截，只提醒：静默改写调用方的间隔会让「为什么没按我说的跑」变得极难查
             self._log("warning", f"{name} 的间隔 {seconds}s 过小，可能拖慢整个事件循环")
+        task = self._register(name, owner)
 
         async def _loop():
             if not run_immediately:
                 await asyncio.sleep(seconds)
-            while not self._closed:
+            while not self._stopped(task):
                 try:
                     result = fn()
                     if inspect.isawaitable(result):
@@ -296,7 +366,74 @@ class AsyncRuntime:
                     self._log("error", f"{name} 执行出错: {type(exc).__name__}: {exc}")
                 await asyncio.sleep(seconds)
 
-        return self.run_task(_loop(), what=name)
+        return self._launch(_loop(), name, task)
+
+    def cancel_owner(self, owner) -> int:
+        """
+        取消某个 owner 登记的全部定时任务（schedule_daily / schedule_every），返回取消个数。
+
+        做两件事，缺一不可：
+          1. 置位任务的 stop 事件 —— 循环每轮都看它，正在跑 fn 的那次跑完就退出；
+          2. cancel 任务的 Future —— 它背后的 asyncio Task 会被取消，正睡在
+             asyncio.sleep 里的任务（每日任务一睡就是几小时）立刻醒来结束，
+             不用等到下一个触发点。
+
+        没登记过 / 已经取消过的 owner 返回 0；owner 为空串永远返回 0（面板级任务
+        不归任何 owner，只能靠 shutdown() 结束，和以前一样）。
+        可以从任何线程调用（插件卸载发生在 Flask greenlet 里）。
+        """
+        owner = str(owner or "")
+        if not owner:
+            return 0
+        with self._sched_lock:
+            tasks = self._owned.pop(owner, None) or []
+        # cancel 放在锁外：Future.cancel() 会同步触发它的 done 回调
+        # （run_task 挂的 _on_task_done），回调里不该撞上我们正持有的锁
+        for task in tasks:
+            task.stop.set()
+            future = task.future
+            if future is not None:
+                try:
+                    future.cancel()
+                except Exception:
+                    pass
+        if tasks:
+            names = "、".join(t.name for t in tasks)
+            self._log("info", f"已取消 {owner} 的 {len(tasks)} 个定时任务：{names}")
+        return len(tasks)
+
+    # ---- 定时任务的内部小件 ----
+
+    def _register(self, name: str, owner) -> _Scheduled:
+        """给一个即将启动的定时任务建记录；有 owner 的同时登记到登记表。"""
+        task = _Scheduled(name, str(owner or ""))
+        if task.owner:
+            with self._sched_lock:
+                self._owned.setdefault(task.owner, []).append(task)
+        return task
+
+    def _launch(self, coro, name: str, task: _Scheduled) -> concurrent.futures.Future:
+        """把任务的协程投进循环，并把返回的 Future 记到任务上（cancel_owner 要用）。"""
+        try:
+            future = self.run_task(coro, what=name)
+        except Exception:
+            # 投递失败（运行时没起来 / 循环正在关）：别把一条永远没有 Future 的记录
+            # 留在登记表里，否则之后 cancel_owner 会多报一个「取消」
+            coro.close()
+            if task.owner:
+                with self._sched_lock:
+                    items = self._owned.get(task.owner)
+                    if items and task in items:
+                        items.remove(task)
+                        if not items:
+                            self._owned.pop(task.owner, None)
+            raise
+        task.future = future
+        return future
+
+    def _stopped(self, task: _Scheduled) -> bool:
+        """任务该不该停：运行时已关闭，或者被 cancel_owner() 点了名。"""
+        return self._closed or task.stop.is_set()
 
     # ------------------------------------------------------------------
 

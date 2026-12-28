@@ -1,31 +1,28 @@
-import sys
 import os
-# 插件根目录 + 各功能子目录都加入 sys.path，让扁平 import（import handlers 等）在分文件夹后依旧可用。
-# main 由宿主最先加载，故此处在任何插件 import 之前完成 bootstrap。
-_BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-for _sub in ("", "core", "features", "web"):
-    _p = os.path.join(_BASE_DIR, _sub) if _sub else _BASE_DIR
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
+import sys
 import json
 import threading
 import time
 
-import configq as cfg
+# 全部内部模块走包内相对导入，不往 sys.path 塞插件子目录：
+# 扁平顶层名（handlers、utils、storage…）会留在 sys.modules 里，卸载时
+# lplugins 只清 plugins.qqbot.* 前缀，导致热重载后子模块仍是旧对象，
+# 还会污染其它插件的同名模块。相对导入让所有子模块都以 plugins.qqbot.*
+# 身份进 sys.modules，随卸载一起清干净。
+from .core import configq as cfg
+from .core import feature_guard as fg
+from .core.bot_status import BotStatus
 
 # handle_* 不在这里 import：指令注册表（handlers.COMMAND_REGISTRY）直接持有函数
 # 引用，main 只按 cmd_entry["fn"] 调用 —— 之前那九个名字 import 进来从没被用过。
-from handlers import (
+from .features.handlers import (
     _get_nickname,
     COMMAND_REGISTRY, cmd_help_text,
 )
-import feature_guard as fg
-from utils import extract_at_qq, strip_cq
-from storage import load_data, save_data
-from bot_status import BotStatus
-from penalty import record_penalty_violation
-import help_image
+from .core.utils import extract_at_qq, strip_cq
+from .core.storage import _ABORT, load_data, save_data, update_bottles
+from .features.penalty import record_penalty_violation
+from .features import help_image
 
 api = set()
 core_api = set()
@@ -161,7 +158,7 @@ def _insert_quote(uid, gid, raw):
     """线程池里跑：SQLite 写。同样加锁 —— 语录库同 uid 有每日上限，
     校验和插入之间被别的线程插一脚就会超限。"""
     with _quotes_lock:
-        import quotes as qmod
+        from .features import quotes as qmod
         return qmod.insert_quote(uid, gid, raw)
 
 
@@ -183,7 +180,7 @@ async def _call_feature(feature_name, coro, client=None, gid=None, uid=None):
 
 async def _report_error(context, exc):
     """统一错误处理：记录到状态追踪器 + 面板日志。"""
-    import traceback as _tb, sys
+    import traceback as _tb
     _, _, tb = sys.exc_info()
     tb_str = "".join(_tb.format_exception(type(exc), exc, tb)) if tb else f"{type(exc).__name__}: {exc}"
     _bot_status.record_error(context, exc, tb_str)
@@ -354,13 +351,13 @@ def init(api_obj, core_api_obj):
     )
 
     # QQBot 管理主页 —— 5 个子页面折叠进一个页面
-    from web_pages import _get_management_html
+    from .web.web_pages import _get_management_html
     api_obj.register_AJAX_webpage(_get_management_html(), "qqbot_management")
     api_obj.register_sidebar("QQBot管理", "fa-robot", "qqbot_management")
 
     # 在 init 时迁移旧池并确保字段
     try:
-        from storage import migrate_if_needed
+        from .core.storage import migrate_if_needed
         qqbot_cfg = cfg.config.get('qqbot', {})
         bottle_cfg = qqbot_cfg.get('bottle', {})
         migrate_if_needed(os.path.join(cfg.PD, 'data', 'bottles.json'), bottle_cfg)
@@ -369,15 +366,15 @@ def init(api_obj, core_api_obj):
 
     # 语录建表（一次）+ 过期清理
     try:
-        import quotes as qmod
+        from .features import quotes as qmod
         qmod.init_db()
         qmod.cleanup_old()
     except Exception:
         pass
 
     # 后台 Web API 已抽到 web/web_api.py（插件内部分层）；传入本模块以复用检测状态/助手
-    # 注意：命名为 web_api 而非 api，避免与框架核心的 api 包在 sys.modules 里撞名
-    import web_api as _web_api
+    # 相对导入后它以 plugins.qqbot.web.web_api 进 sys.modules，不再与框架 api 包撞名
+    from .web import web_api as _web_api
     _web_api.register_all(api_obj, sys.modules[__name__])
 
     # 渲染帮助图片（启动时一次性生成，缓存到内存）。渲染走**面板系统级的渲染服务**
@@ -587,7 +584,6 @@ async def _on_group_message(ev):
         elif text == ".帮助":
             logger.info(f"收到帮助消息，用户ID: {uid}")
             try:
-                import help_image
                 b64 = help_image.get_help_image_b64()
                 if b64:
                     await client.send_group_msg(gid, f"[CQ:image,file=base64://{b64}]")
@@ -604,14 +600,24 @@ async def _on_group_message(ev):
                     bottles_path = os.path.join(cfg.PD, "data", "bottles.json")
                     _now = int(time.time())
                     _cd = int(qqbot_config.get("bottle", {}).get("quotes_cooldown", 30))
-                    # 读 JSON 是同步文件 IO，丢线程池（与下面查语录同一个口径）
-                    _bdata = await core_api.run_blocking(load_data, bottles_path)
-                    _last = int(_bdata.get("last_action", {}).get("quotes", {}).get(str(uid), 0))
-                    if _now - _last < _cd:
-                        _wait = _cd - (_now - _last)
-                        await client.send_group_msg(gid, f"[CQ:at,qq={uid}] 你还需要等待 {_wait} 秒后才能查看语录")
+                    # 冷却检查与写入在同一把 bottles_lock 内原子完成：原来
+                    # 先 load、经过 SQLite/网络 await 后再 save 整个 _bdata，
+                    # 并发请求会同时通过冷却，还会把期间别人写入的漂流瓶覆盖掉。
+                    _wait_box = []
+
+                    def _reserve_quote(data):
+                        _last = int(data.get("last_action", {}).get("quotes", {}).get(str(uid), 0))
+                        if _now - _last < _cd:
+                            _wait_box.append(_cd - (_now - _last))
+                            return _ABORT
+                        data.setdefault("last_action", {}).setdefault("quotes", {})[str(uid)] = _now
+
+                    await core_api.run_blocking(update_bottles, bottles_path, _reserve_quote)
+                    if _wait_box:
+                        await client.send_group_msg(
+                            gid, f"[CQ:at,qq={uid}] 你还需要等待 {_wait_box[0]} 秒后才能查看语录")
                     else:
-                        import quotes as qmod
+                        from .features import quotes as qmod
                         target = extract_at_qq(raw)
                         # 查库是同步 SQLite 读，丢线程池（_get_nickname 本身就是
                         # 一次要等响应的网络往返，await 在这儿是安全的）
@@ -631,11 +637,6 @@ async def _on_group_message(ev):
                             await client.send_group_msg(gid, f"{who}：\n「{quote}」")
                         else:
                             await client.send_group_msg(gid, f"[CQ:at,qq={uid}] 暂无语录")
-                        _bdata.setdefault("last_action", {}).setdefault("quotes", {})[str(uid)] = _now
-                        try:
-                            await core_api.run_blocking(save_data, bottles_path, _bdata)
-                        except Exception:
-                            pass
                 except Exception as e:
                     logger.warning(f"语录查询失败: {type(e).__name__}: {e}")
                     raise

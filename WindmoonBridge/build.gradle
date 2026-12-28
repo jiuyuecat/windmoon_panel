@@ -26,6 +26,9 @@ dependencies {
     compileOnly 'io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT'
     // provided/soft 依赖：不打包进 jar，没装 PlaceholderAPI 的服务器也能正常加载桥插件
     compileOnly 'me.clip:placeholderapi:2.11.6'
+    // 只给纯 Java 工具类的少量单测用，不进产物；版本取离线缓存里已有的
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
 }
 
 java {
@@ -39,6 +42,9 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 processResources {
+    // gradle.properties 的版本号不声明成输入时，单改版本号 Gradle 会认为资源没变，
+    // 构建出来的 plugin.yml 里会留着上一个版本的 version
+    inputs.property('version', project.version)
     filteringCharset = 'UTF-8'
     filesMatching('plugin.yml') {
         expand(version: project.version)
@@ -47,4 +53,8 @@ processResources {
 
 jar {
     archiveFileName = "WindmoonBridge-${project.version}.jar"
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }

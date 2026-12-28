@@ -59,29 +59,38 @@ def migrate_upload():
 
 
 def migrate_import():
-    """token 同时只能有一个确认请求；确认过就清掉上传文件，成功失败都不留。"""
+    """token 同时只能有一个确认请求；确认过就清掉上传文件，成功失败都不留。
+
+    导入本身在后台线程里跑（migrate.start_import），请求只负责启动就返回 —— 以前在
+    请求里同步跑，83 万条记录要让整个面板的 HTTP 停摆几十秒。409 / 400 的语义和
+    同步版一致：另一个导入在跑、同一个 token 重复提交 → 409；上传过期 → 400。
+    同一个 token 重复提交时把正在跑的那次任务一起带回去，前端直接去追它的进度。"""
     payload = body()
     token = str(payload.get("token") or "").strip()
     try:
-        with migrate.claim_upload(token) as source:
-            try:
-                mode = migrate.upload_mode(token)
-                report = migrate.run(source=source, mode=mode)
-                if report.get("error"):
-                    return fail(report["error"], 400)
-            finally:
-                # 导入跑过就删（成功失败都一样）：库只有几十 MB，重传比留残留干净。
-                # 放在 claim 内部删，避免和并发清理抢同一个目录。
-                migrate.drop_upload(token)
+        task = migrate.start_import(token)
     except migrate.MigrationBusy as exc:
-        # 同一个 token 的另一次请求还在导入 —— 文件正在用，绝不能删
+        # 同一个 token 的另一次请求还在导入 —— 文件正在用，绝不能删。
+        # 是不是「同一个 token」看任务表就能分清，前端不用去猜 message。
+        running = migrate.task_status(token)
+        if running.get("state") == migrate.TASK_RUNNING:
+            return fail(str(exc), 409, task=running)
         return fail(str(exc), 409)
     except ValueError as exc:
         return fail(str(exc), 400)
     except Exception as exc:
-        error(f"EasyBot 导入失败: {type(exc).__name__}: {exc}")
-        return fail(f"导入失败，未提交任何更改：{type(exc).__name__}: {exc}", 500)
-    return ok(message=report.get("summary") or "导入完成", report=report)
+        error(f"EasyBot 导入启动失败: {type(exc).__name__}: {exc}")
+        return fail(f"导入未能启动：{type(exc).__name__}: {exc}", 500)
+    return ok(message="导入已在后台开始", task=task)
+
+
+def migrate_status():
+    """导入任务状态（页面轮询）。带 ?token= 查那一次；不带就给最近一次 ——
+    页面切走再回来时先按最近一次的结果画，正在跑的话接着轮询。
+
+    未登记到 API_PAGE_RULES，所以和其它 /api/mc/admin/migrate/* 一样只给管理员。"""
+    token = (request.args.get("token") or "").strip()
+    return ok(task=migrate.task_status(token) if token else migrate.latest_task())
 
 
 def migrate_discard():
@@ -94,5 +103,6 @@ ROUTES = [
     (about, "/api/mc/admin/about", ["GET"]),
     (migrate_upload, "/api/mc/admin/migrate/upload", ["POST"]),
     (migrate_import, "/api/mc/admin/migrate/import", ["POST"]),
+    (migrate_status, "/api/mc/admin/migrate/status", ["GET"]),
     (migrate_discard, "/api/mc/admin/migrate/discard", ["POST"]),
 ]

@@ -30,15 +30,16 @@
 的顺序也改成按时间从短到长：实时 / 1 小时 / 12 小时 / 24 小时 / 7 天 / 30 天。
 """
 
-from ..kit import JS_KIT, card, head, seg
-from ..stats_kit import STATS_CSS, STATS_JS
+from ..kit import card, head, seg
 from .skeleton import skel_brief, skel_lines
 from .stats_common import common_js
 
+# common_js() 开头已经带了 JS_KIT（K 的绑定），这里不要再拼一次 —— 以前拼了两遍，
+# 同一个 IIFE 里 `var K` 声明两次、建两个实例，白多一份。
 _JS = r'''
 (function () {
   'use strict';
-''' + JS_KIT + common_js() + r'''
+''' + common_js() + r'''
   var root = document.getElementById('mc-root');
   if (!root) return;
 
@@ -346,5 +347,6 @@ def get_html() -> str:
 
     # 3) 三档区间汇总表
 
-    return '<div id="mc-root"><style>%s</style>%s<script>%s%s</script></div>' % (
-        STATS_CSS, body, STATS_JS, _JS)
+    # 图表库 SC 与它的样式（stats-kit.js / stats-kit.css）由外壳 base.html 加载一次，
+    # 片段里只带页面自己的东西 —— 全局 SC 在页面脚本执行前就已经在了。
+    return '<div id="mc-root">%s<script>%s</script></div>' % (body, _JS)

@@ -72,6 +72,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -822,8 +823,58 @@ def save_migration_state(workspace: Path, applied: list[str]) -> None:
     os.replace(tmp, path)
 
 
+def _sqlite_backup(src: Path, dst: Path) -> None:
+    """用 SQLite Backup API 把 src（含已提交 WAL）完整快照到 dst；失败直接抛异常。"""
+    # 只读 URI 打开源库：Backup API 会读取 WAL 中已提交的内容，避免裸拷贝主库漏掉
+    # 尚未 checkpoint 的事务；也不在备份过程中改动源库或创建多余的 -wal/-shm。
+    source_uri = src.resolve().as_uri() + "?mode=ro"
+    source = sqlite3.connect(source_uri, uri=True, timeout=15)
+    try:
+        target = sqlite3.connect(str(dst))
+        try:
+            source.backup(target)
+            if target.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                raise RuntimeError(f"备份库完整性检查失败: {dst.name}")
+        finally:
+            target.close()
+    finally:
+        source.close()
+
+
+def backup_migration_databases(workspace: Path, version: str) -> Path | None:
+    """执行单个迁移脚本前，对 MC 的两个数据库做完整快照。
+
+    为什么在框架层统一备份：多数迁移脚本改库前不备份，3.12.6.py 的备份只拷贝主库
+    文件、漏掉 WAL（WAL 模式下未 checkpoint 的提交都在 -wal 里）。统一用 Backup API
+    生成可独立打开的完整快照，放在 data/mc/_backup-<版本>-<时间戳>/（受
+    RUNTIME_PATTERNS 的 data/mc/* 保护，更新器永不清理）。
+
+    两个库存在才处理；备份失败立即抛异常，由 run_migrations 按原有错误处理停后续迁移、
+    不写 applied 记录、返回 False（CLI 退出码 2），绝不只打 WARN 后继续。
+    """
+    mc_dir = Path(workspace) / "data" / "mc"
+    dbs = [p for name in ("mc_core.db", "mc_stats.db")
+           if (p := mc_dir / name).is_file()]
+    if not dbs:
+        return None
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup_dir = mc_dir / f"_backup-{version}-{stamp}"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    for src in dbs:
+        dst = backup_dir / src.name
+        try:
+            _sqlite_backup(src, dst)
+        except Exception as exc:
+            raise RuntimeError(
+                f"迁移 {version} 执行前数据库备份失败（{src.name}）: {exc}") from exc
+    log("INFO", f"迁移 {version} 执行前已备份 {len(dbs)} 个数据库到 {backup_dir.name}/")
+    return backup_dir
+
+
 def _run_one_migration(version: str, script: Path, ctx) -> None:
-    """用 importlib 加载脚本并调用 run(ctx)。"""
+    """执行单个迁移脚本：先做完整数据库快照，再用 importlib 加载并调用 run(ctx)。"""
+    workspace = getattr(ctx, "workspace", None) or Path(".")
+    backup_migration_databases(workspace, version)
     module_name = f"windmoon_migration_{version.replace('.', '_')}"
     spec = importlib.util.spec_from_file_location(module_name, str(script))
     if spec is None or spec.loader is None:

@@ -13,6 +13,7 @@ Windmoon Panel 插件控制器（下一代）
 
 import os
 import importlib
+import inspect
 import json
 import sys
 import time
@@ -304,13 +305,28 @@ class PluginController:
         才能按插件名一次性摘干净），系统组件用它找到该插件自己的 config.json。
         """
         with loading_plugin(plugin.name, plugin.plugin_dir):
+            # 用 inspect.signature().bind() 判断签名，绝不用 except TypeError
+            # 的错误文本去猜：插件内部自己抛的 TypeError 也可能含
+            # "positional argument" / "takes"，那样会把内部异常误判成签名
+            # 不匹配，导致 init/main 被重跑一次（重复注册、重复副作用）。
             try:
+                sig = inspect.signature(func)
+            except (TypeError, ValueError):
+                # 少数内建/C 扩展拿不到签名：按新接口直接调，不做二次尝试
                 func(self.main_api, self.core_api)
-            except TypeError as te:
-                if "positional argument" in str(te) or "takes" in str(te):
-                    func(self.main_api)
-                else:
-                    raise
+                return
+            try:
+                sig.bind(self.main_api, self.core_api)
+            except TypeError as two_arg_err:
+                try:
+                    sig.bind(self.main_api)
+                except TypeError:
+                    # 两种签名都接不住，抛出第一次 bind 的原始 TypeError；
+                    # 自始至终没有真正调用过插件函数
+                    raise two_arg_err from None
+                func(self.main_api)
+            else:
+                func(self.main_api, self.core_api)
 
     def _execute_init(self, plugin: Plugin) -> bool:
         """执行插件初始化函数"""
@@ -357,46 +373,62 @@ class PluginController:
             plugin.error_info = f"主函数执行失败: {e}"
             return False
 
+    def _check_loadable(self, name: str, quiet: bool = False):
+        """在 `_lock` 内校验插件是否可加载，返回 (config, plugin_dir)，否则 None。"""
+        if name in self.plugin_map:
+            if not quiet:
+                self.log.warning(f"插件 {name} 已加载，跳过")
+            return None
+
+        if not self._scanned_configs:
+            self.scan_plugins()
+
+        config = self._scanned_configs.get(name)
+        if not config:
+            self.log.error(f"插件 {name} 未在扫描结果中找到，请先执行 scan_plugins()")
+            return None
+
+        if not config.enabled:
+            self.log.info(f"插件 {name} 已禁用，跳过加载")
+            return None
+
+        # 依赖检查
+        for dep in config.dependencies:
+            dep_plugin = self.plugin_map.get(dep)
+            if not dep_plugin or not dep_plugin.loaded:
+                self.log.error(f"插件 {name} 的依赖 {dep} 未加载，无法加载 {name}")
+                return None
+
+        return config, os.path.join(self.plugin_dir, config.plugin_dir_name)
+
     def load_plugin(self, name: str) -> bool:
         """
         加载单个插件（全量：模块导入 + init + main）。
         若插件标记为 lazy，则只注册信息，不执行 init/main。
         """
         with self._lock:
-            if name in self.plugin_map:
-                self.log.warning(f"插件 {name} 已加载，跳过")
-                return False
+            prepared = self._check_loadable(name)
+        if prepared is None:
+            return False
+        config, plugin_dir = prepared
 
-            if not self._scanned_configs:
-                self.scan_plugins()
-
-            config = self._scanned_configs.get(name)
-            if not config:
-                self.log.error(f"插件 {name} 未在扫描结果中找到，请先执行 scan_plugins()")
-                return False
-
-            if not config.enabled:
-                self.log.info(f"插件 {name} 已禁用，跳过加载")
-                return False
-
-            # 依赖检查
-            for dep in config.dependencies:
-                dep_plugin = self.plugin_map.get(dep)
-                if not dep_plugin or not dep_plugin.loaded:
-                    self.log.error(f"插件 {name} 的依赖 {dep} 未加载，无法加载 {name}")
-                    return False
-
-            plugin_dir = os.path.join(self.plugin_dir, config.plugin_dir_name)
-
-            # pip 依赖检查：插件目录下的 requirements.txt。缺包会在这一步装好；
-            # 冲突/装失败只记录并跳过本插件，绝不影响面板和其它插件。
-            if self.dep_manager is not None:
-                result = self.dep_manager.ensure_sync(config.plugin_dir_name)
-                if not result.ok:
-                    msg = f"pip 依赖未就绪: {result.message}"
-                    self.log.error(f"插件 {name} {msg}")
+        # pip 依赖检查：插件目录下的 requirements.txt。缺包会在这一步装好；
+        # 冲突/装失败只记录并跳过本插件，绝不影响面板和其它插件。
+        # 刻意放在 `_lock` 外：ensure_sync 自带 `_install_lock` 做安装串行，
+        # 而 pip 动辄几十秒，占着 `_lock` 会把其余插件的卸载/重载/状态查询全冻住。
+        if self.dep_manager is not None:
+            result = self.dep_manager.ensure_sync(config.plugin_dir_name)
+            if not result.ok:
+                msg = f"pip 依赖未就绪: {result.message}"
+                self.log.error(f"插件 {name} {msg}")
+                with self._lock:
                     self._load_errors[name] = msg
-                    return False
+                return False
+
+        with self._lock:
+            # 装依赖期间状态可能变了（别的线程抢先加载 / 依赖被卸载），重新校验
+            if self._check_loadable(name, quiet=True) is None:
+                return False
 
             # 构建 Plugin 实例
             plugin = Plugin(plugin_dir, config)
@@ -469,6 +501,21 @@ class PluginController:
                         f"无法卸载插件 {name}，以下插件依赖它: {dependents}"
                     )
                     return False
+
+            # 取消该插件名下全部定时任务。owner 与 event_bus 的 owner 一致，
+            # 都是插件名（CoreAPI.schedule_* 默认从加载上下文取它）。
+            # 必须在卸载钩子之前做：每日任务可能正睡几个小时、周期落盘可能
+            # 和 unload() 里的收尾落盘撞车，cancel_owner 会置 stop 并 cancel
+            # Future，让睡着的协程立刻醒来退出，而不必等到下个触发点。
+            runtime = getattr(self.core_api, "runtime", None)
+            cancel = getattr(runtime, "cancel_owner", None)
+            if callable(cancel):
+                try:
+                    removed = cancel(name)
+                    if removed:
+                        self.log.info(f"已取消插件 {name} 的 {removed} 个定时任务")
+                except Exception as e:
+                    self.log.warning(f"取消插件 {name} 的定时任务出错: {e}")
 
             # 调用插件卸载钩子（如果有）
             if plugin.module and hasattr(plugin.module, "unload"):
@@ -587,6 +634,51 @@ class PluginController:
             except Exception as e:
                 self.log.warning(f"清理插件 {name} 的群聊控制注册出错: {e}")
 
+    def _snapshot_for_rollback(self, name: str):
+        """把插件当前的模块对象和 Plugin 实例留底，供重载失败时挂回。"""
+        p = self.plugin_map.get(name)
+        if p is None:
+            return None
+        prefix = f"plugins.{p.config.plugin_dir_name}"
+        mods = {m: sys.modules[m] for m in sys.modules
+                if m == prefix or m.startswith(prefix + ".")}
+        return p, mods
+
+    def _rollback_reload(self, snapshots, original_order, restore_order) -> None:
+        """重载失败时把旧版本挂回去，尽量恢复到卸载前的可用状态。
+
+        分两步：先把旧模块对象填回 `sys.modules`（清掉新版本导入留下的同名
+        模块），再按上游优先顺序重跑旧版 init/main，重新挂上事件监听器、
+        页面、侧边栏和定时任务。若重跑旧版本身也失败，就把该插件从
+        plugin_map 摘掉、记下错误，不留一个「显示已加载实则没监听」的壳。
+        """
+        restored = {}
+        for p, old_mods in snapshots:
+            prefix = f"plugins.{p.config.plugin_dir_name}"
+            for m in [m for m in sys.modules
+                      if m == prefix or m.startswith(prefix + ".")]:
+                del sys.modules[m]
+            sys.modules.update(old_mods)
+            restored[p.name] = p
+
+        # 先全部挂回 plugin_map，保证依赖链上的插件互相可见
+        self.plugin_list = [p for p in original_order if p.name in restored]
+        self.plugin_map.update(restored)
+
+        for pname in restore_order:
+            p = restored.get(pname)
+            if p is None:
+                continue
+            ok_init = self._execute_init(p) if p.config.init_def else True
+            ok_main = self._execute_main(p) if p.config.main_def else True
+            if ok_init and ok_main:
+                self._load_errors.pop(pname, None)
+            else:
+                # 旧代码都跑不起来了，如实标记为卸载，等用户修好再来加载
+                self.plugin_list = [x for x in self.plugin_list if x.name != pname]
+                self.plugin_map.pop(pname, None)
+                self._load_errors[pname] = "热重载失败且旧版本恢复失败"
+
     # =====================================================================
     # 4. 热重载
     # =====================================================================
@@ -631,6 +723,21 @@ class PluginController:
                 + (f"（级联 {len(load_order)} 个: {load_order}）" if load_order else "")
             )
 
+            # 卸载前留底：新版本导入/init 失败时把旧模块对象和插件记录挂回去，
+            # 而不是让面板停在一个「插件已卸载、路由全是 503」的半成品状态。
+            original_order = list(self.plugin_list)
+            restore_order = [name] + list(reversed(unload_order))
+            unload_all = list(unload_order) + [name]
+            snapshots = [s for n in unload_all
+                         if (s := self._snapshot_for_rollback(n)) is not None]
+
+            def _do_rollback(reason: str) -> None:
+                self.log.error(f"{reason}，正在回滚到旧版本")
+                try:
+                    self._rollback_reload(snapshots, original_order, restore_order)
+                except Exception as rb_err:
+                    self.log.error(f"回滚插件 {name} 失败: {rb_err}")
+
             # 卸载：先下游后上游，否则会被「有插件依赖它」挡住
             for dep_name in unload_order:
                 self._unload_plugin(dep_name, force=True)
@@ -644,11 +751,12 @@ class PluginController:
             # 加载：先上游后下游，否则会被「依赖未加载」挡住。
             # load_plugin 对非 lazy 插件本来就会跑完整生命周期（init + main）。
             if not self.load_plugin(name):
-                self.log.error(f"插件 {name} 重新加载失败")
+                _do_rollback(f"插件 {name} 重新加载失败")
                 return False
             for dep_name in load_order:
                 if not self.load_plugin(dep_name):
-                    self.log.error(f"级联重载时插件 {dep_name} 加载失败")
+                    _do_rollback(f"级联重载时插件 {dep_name} 加载失败")
+                    return False
 
             self.log.info(f"插件 {name} 热重载完成")
             return True

@@ -162,13 +162,16 @@ async def on_group_message(ev) -> None:
                  f"触发了命令[{{blue}}{cmd.get('CommandName') or '?'}{{/}}]")
         ok = permitted(cmd, is_admin, role, uid, has_bound=bool(players))
         if not ok:
-            await ctx.asend_group(gid, f"你没有权限使用「{cmd.get('CommandName') or '该命令'}」")
+            await ctx.asend_group(gid, "你没有权限使用「"
+                                  + ctx.cq_escape(cmd.get("CommandName") or "该命令") + "」")
             continue
         try:
             await _run_command(cmd, found, ev, gid, uid, nick, players=players)
         except Exception as e:
             ctx.error(f"[命令] 执行「{cmd.get('CommandName')}」出错: {type(e).__name__}: {e}")
-            await ctx.asend_group(gid, f"执行「{cmd.get('CommandName')}」时出错：{e}")
+            await ctx.asend_group(gid, "执行「"
+                                  + ctx.cq_escape(cmd.get("CommandName"))
+                                  + f"」时出错：{ctx.cq_escape(e)}")
 
 
 # ======================================================================
@@ -289,7 +292,8 @@ async def on_remote_message(ev) -> None:
     lines.extend(problems)
     body = "\n".join(line for line in lines if line)
     if body:
-        await ctx.asend_group(gid, body)
+        # body 含服务器命令回显 / 异常文本，属于 MC 可控内容，发群前转义。
+        await ctx.asend_group(gid, ctx.cq_escape(body))
 
 
 def permitted(cmd: dict, is_admin: bool, role: str, uid: str,
@@ -360,12 +364,14 @@ async def _run_command(cmd: dict, found: dict, ev, gid: str, uid: str, nick: str
         return
 
     if not servers:
-        await ctx.asend_group(gid, f"「{cmd.get('CommandName')}」还没有指定服务器")
+        await ctx.asend_group(gid, "「"
+                              + ctx.cq_escape(cmd.get("CommandName"))
+                              + "」还没有指定服务器")
         return
 
     chosen, index, arg, err = _pick_accounts(cmd, players, arg)
     if err:
-        await ctx.asend_group(gid, err)
+        await ctx.asend_group(gid, ctx.cq_escape(err))
         return
 
     online, offline = [], []
@@ -446,11 +452,16 @@ async def _send_result(cmd: dict, body: str, gid: str, base: dict,
     """
     prefix = f"{mention}\n" if mention else ""
     if cmd.get("ImageMode"):
+        # 图片模式把 body 画进卡片 HTML（render.py 里已做 HTML 转义），
+        # 最终只发有意拼好的 @ 与 [CQ:image] 两段，不转义整条消息。
         image = await _render_image(cmd, body, base)
         if image:
             await ctx.asend_group(gid, f"{prefix}[CQ:image,file={image}]")
             return
-    await ctx.asend_group(gid, f"{prefix}{body}")
+    # 文本模式的 body 含 _fill 替换进去的 %nick%（群名片）、{arg} 以及服务器
+    # 命令回显，都是用户/MC 可控文本；只在发群前转义正文，不动 prefix 里的
+    # [CQ:at,qq=...]。管理员模板本身的有意 CQ 段也保留。
+    await ctx.asend_group(gid, f"{prefix}{ctx.cq_escape(body)}")
 
 
 async def _render_image(cmd: dict, body: str, base: dict) -> str:
@@ -505,6 +516,10 @@ def _fill(template: str, vars_: dict, arg: str = "") -> str:
 
     `%xxx%` 里认不出来的**原样留着** —— 那是要给服务器上的 PlaceholderAPI 解析的
     （`%server_online%` 这类面板根本不知道的东西）。
+
+    这里**不做** CQ 转义：`_fill` 的结果也会当作控制台命令下发到 MC 服务器，
+    转义会把 `&` 变成 `&amp;`。发群文本（含 `%nick%`、`{arg}`、服务器回显）
+    统一在 `_send_result` 的最后一个发送点用 `ctx.cq_escape()` 转义正文。
     """
     out = str(template or "").replace("{arg}", arg or "")
     for key in LOCAL_VARS:

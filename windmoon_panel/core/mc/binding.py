@@ -9,7 +9,7 @@
                                 │
                                 └─ emit("mc.player_join") ──> 本模块 on_player_join
                                      ├─ 已绑定 / 这台服不要求绑 → 放行（不设 kick）
-                                     └─ 要绑 → 生成验证码、发群、拦人（kick=True）
+                                     └─ 要绑 → 生成验证码、写库、拦人（kick=True）
 
     QQ 群 ──「绑定 1234」──> emit("qq.group_message") ──> on_group_message
                                 └─ 校验验证码 → 写绑定关系 → 通知各服务器放行
@@ -38,12 +38,13 @@ social_account 关联起来。
 ## 为什么必须当场决定踢不踢
 
 `_ev_player_join` 是个**请求**（带 callback_id），插件那边等着回帧才决定放不放行。
-先放进来再踢的话玩家区块都加载完了，等于没拦。代价是这一帧要在插件超时（15 秒）
-内回完，所以这里只做快操作：写一条码记录（毫秒级），不回帧之前等任何网络往返。
+先放进来再踢的话玩家区块都加载完了，等于没拦。代价是这一帧要在插件默认超时
+（5 秒，见 MC 插件 `bridge.timeout_seconds`）内回完，所以这里只做快操作：
+写一条码记录（毫秒级），不回帧之前等任何网络往返。
 """
 
-import random
 import re
+import secrets
 import time
 from typing import Optional
 
@@ -53,9 +54,15 @@ from . import ctx, db, protocol as P, settings
 _DIGITS = "0123456789"
 _LOWER = "abcdefghijkmnpqrstuvwxyz"
 
-#: 同一个玩家在这段时间内不会拿到第二张码 —— 掉线重进不该让群里刷屏，
-#: 也不该让他手里那张刚发出去的码当场作废。
+#: 同一个玩家在这段时间内不会拿到第二张码 —— 掉线重进不该反复作废他手里
+#: 那张还没用的码（码只在踢出提示里给本人看，并不发群）。
 RESEND_COOLDOWN = 60   # 秒
+
+#: 绑定失败限速：同一「群 + QQ」在 60 秒内连续失败 5 次就暂时不再处理，
+#: 防止有人拿群机器人穷举四位验证码（每次失败都要回一条提示）。
+_FAIL_LIMIT = 5
+_FAIL_WINDOW = 60      # 秒
+_FAIL_STATE: dict = {}
 
 #: `#name` 占位符。用正则而不是 `str.replace` 是因为退群消息里有个 `#names`
 #: （他名下**所有**游戏名）—— 直接 replace 会把 `#names` 换成 `<玩家名>s`，
@@ -76,7 +83,9 @@ def make_code(code_length: int, code_mode: int) -> str:
     length = max(3, min(8, int(code_length or 4)))
     mode = int(code_mode or 0)
     pool = {0: _DIGITS, 2: _LOWER}.get(mode, _DIGITS + _LOWER)
-    return "".join(random.choice(pool) for _ in range(length))
+    # 验证码是「进过服」的凭据，必须不可预测；random 的 Mersenne Twister 状态
+    # 一旦被推测出来就能枚举出下几张码，改用 secrets（系统 CSPRNG）。
+    return "".join(secrets.choice(pool) for _ in range(length))
 
 
 def _live(row) -> Optional[dict]:
@@ -177,10 +186,27 @@ async def on_player_join(ev) -> None:
         if recent is not None:
             code = str(recent.get("code") or "")      # 冷却期内复用刚发的码
         else:
-            code = make_code(basic.get("code_length", 4), basic.get("code_mode", 1))
             ttl = max(1, int(basic.get("code_life_time", 5))) * 60
-            await ctx.ablocking(db.create_bind_code, code, name, uuid, server_id, ttl)
+            # 先清掉过期/已用的码腾出码空间，再生成：INSERT OR IGNORE 遇到仍占位
+            # 的旧码会插入失败，不能静默覆盖别人那张活跃码。
             await ctx.ablocking(db.purge_bind_codes)
+            code = ""
+            for _ in range(10):
+                candidate = make_code(basic.get("code_length", 4),
+                                      basic.get("code_mode", 1))
+                # 优先查一下活跃码，绝大多数情况一次就撞不上；真正防并发靠下面
+                # create_bind_code(..., overwrite=False) 的原子「冲突不覆盖」。
+                if await ctx.ablocking(find_by_code, candidate) is not None:
+                    continue
+                inserted = await ctx.ablocking(db.create_bind_code, candidate,
+                                               name, uuid, server_id, ttl,
+                                               overwrite=False)
+                if inserted:
+                    code = candidate
+                    break
+            if not code:
+                ctx.warn(f"生成绑定验证码连续 10 次冲突，请检查码长/码类型配置")
+                return
 
     _set_kick(ev, render_message(messages.get("unbound_social_account", ""),
                                  name=name, code=code,
@@ -218,6 +244,47 @@ def _tail_after(text: str, word: str) -> Optional[str]:
     return t[len(word):].strip()
 
 
+def _prune_fails(now: float) -> None:
+    """顺手清掉过期/陈旧的失败记录（全在事件循环线程里读写，不需要锁）。"""
+    if len(_FAIL_STATE) > 500:
+        for key, (_cnt, ts) in list(_FAIL_STATE.items()):
+            if now - ts > _FAIL_WINDOW:
+                _FAIL_STATE.pop(key, None)
+        if len(_FAIL_STATE) > 500:
+            _FAIL_STATE.clear()
+
+
+def _fail_blocked(gid: str, uid: str) -> bool:
+    """同一「群 + QQ」在窗口内是否已连续失败到上限。"""
+    now = time.monotonic()
+    item = _FAIL_STATE.get((gid, uid))
+    if not item:
+        return False
+    cnt, ts = item
+    if now - ts > _FAIL_WINDOW:
+        _FAIL_STATE.pop((gid, uid), None)
+        return False
+    return cnt >= _FAIL_LIMIT
+
+
+def _record_fail(gid: str, uid: str) -> bool:
+    """记一次绑定失败。返回 True 表示这次刚好撞到限速阈值 —— 提示语换成限速提示。"""
+    now = time.monotonic()
+    _prune_fails(now)
+    key = (gid, uid)
+    cnt, ts = _FAIL_STATE.get(key, (0, now))
+    if now - ts > _FAIL_WINDOW:
+        cnt, ts = 0, now
+    cnt += 1
+    _FAIL_STATE[key] = (cnt, ts)
+    return cnt >= _FAIL_LIMIT
+
+
+def _clear_fails(gid: str, uid: str) -> None:
+    """绑定成功时清零失败计数。"""
+    _FAIL_STATE.pop((gid, uid), None)
+
+
 async def on_group_message(ev) -> None:
     """群里发「绑定 xxx」。
 
@@ -242,6 +309,11 @@ async def on_group_message(ev) -> None:
     messages = await ctx.ablocking(settings.bind_messages, "", gid)
     ev.stop()      # 这是条命令，别再派发给别的插件（复读机之类）
 
+    # 限速要在 ev.stop() 之后、任何查库之前拦住：穷举四位码时别让它继续打库。
+    if _fail_blocked(gid, uid):
+        await ctx.asend_group(gid, "尝试太频繁，请稍后再试")
+        return
+
     mode = int(basic.get("mode") or 0)
     if not arg:
         hint = "绑定 1234" if mode == 0 else "绑定 Steve"
@@ -259,12 +331,19 @@ async def on_group_message(ev) -> None:
     if row is None and mode == 0:
         # 验证码模式：名字在这里没有意义，直接告诉他码不对/过期。
         # （不说「没有找到这个游戏名」—— 那会把人引到完全错误的方向）
-        await ctx.asend_group(gid, render_message(
-            messages.get("bind_failed", ""), user=arg,
-            why="验证码不对或已过期，请重新进入服务器获取"))
+        # arg 来自群消息，可能带 [CQ:...]，只转义动态值、不动管理员配的模板。
+        limited = _record_fail(gid, uid)
+        if limited:
+            await ctx.asend_group(gid, "尝试太频繁，请稍后再试")
+        else:
+            await ctx.asend_group(gid, render_message(
+                messages.get("bind_failed", ""), user=ctx.cq_escape(arg),
+                why="验证码不对或已过期，请重新进入服务器获取"))
         return
 
-    await _complete(gid, uid, basic, messages, row=row, name="" if row else arg)
+    ok = await _complete(gid, uid, basic, messages, row=row, name="" if row else arg)
+    if not ok:
+        _record_fail(gid, uid)
 
 
 async def _social_of(uid: str) -> Optional[dict]:
@@ -322,39 +401,48 @@ async def _find_player(row: Optional[dict], name: str) -> Optional[dict]:
 
 
 async def _complete(gid: str, uid: str, basic: dict, messages: dict, *,
-                    row: Optional[dict] = None, name: str = "") -> None:
-    """把玩家和社交账号关联起来。验证码绑定和按名字绑定共用这一段。"""
+                    row: Optional[dict] = None, name: str = "") -> bool:
+    """把玩家和社交账号关联起来。验证码绑定和按名字绑定共用这一段。
+
+    返回是否绑定成功 —— 调用方据此累计/清零「绑定失败」限速计数。
+    """
     social = await _social_of(uid)
     if social is None:
         await ctx.asend_group(gid, "没能确认你的 QQ 身份，请稍后再试")
-        return
+        return False
 
     player = await _find_player(row, name)
     label = name or str((row or {}).get("player_name") or "")
     if player is None:
         why = ("验证码不对或已过期，请重新进服获取"
                if row is not None else "没有找到这个游戏名，请确认拼写（注意大小写）")
+        # label 可能是群消息里玩家手打的名字，也可能是库里的玩家名，都要 CQ 转义。
         await ctx.asend_group(gid, render_message(
-            messages.get("bind_failed", ""), user=label, why=why))
-        return
+            messages.get("bind_failed", ""), user=ctx.cq_escape(label),
+            why=ctx.cq_escape(why)))
+        return False
 
     target_name = str(player.get("name") or "")
     max_bind = int(basic.get("max_bind_count") or 0)
     ok, why, owner = await _try_bind(player, social, max_bind)
     if not ok:
+        # why 里可能拼了对方社交账号的昵称（用户可控），同样要转义。
+        reason = f"这个游戏账号{why}" if owner else why
         await ctx.asend_group(gid, render_message(
-            messages.get("bind_failed", ""), user=target_name,
-            why=f"这个游戏账号{why}" if owner else why))
-        return
+            messages.get("bind_failed", ""), user=ctx.cq_escape(target_name),
+            why=ctx.cq_escape(reason)))
+        return False
 
     if row is not None and row.get("code"):
         await ctx.ablocking(db.consume_bind_code, str(row["code"]))
 
     await ctx.asend_group(gid, render_message(
-        messages.get("bind_success", ""), user=target_name,
-        social=str(social.get("uuid") or "")))
+        messages.get("bind_success", ""), user=ctx.cq_escape(target_name),
+        social=ctx.cq_escape(str(social.get("uuid") or ""))))
+    _clear_fails(gid, uid)
     await ctx.aemit("mc.bound", player=player, social=social, group_id=gid, uid=uid)
     await _notify_release(player, social)
+    return True
 
 
 async def _try_bind(player: dict, social: dict, max_bind: int) -> tuple:
@@ -418,19 +506,21 @@ async def on_unbind_message(ev) -> None:
     social = await ctx.ablocking(db.find_social_account, "qq", uid)
     if social is None:
         await ctx.asend_group(gid, render_message(
-            messages.get("ub_bind_failed", ""), user=arg, why="你还没有绑定任何游戏账号"))
+            messages.get("ub_bind_failed", ""), user=ctx.cq_escape(arg),
+            why="你还没有绑定任何游戏账号"))
         return
 
     mine = await ctx.ablocking(db.find_players_of_social, "qq", str(social["uuid"])) or []
     target = next((p for p in mine if str(p.get("name") or "") == arg), None)
     if target is None:
         await ctx.asend_group(gid, render_message(
-            messages.get("ub_bind_failed", ""), user=arg,
-            why=f"你名下没有叫「{arg}」的游戏账号"))
+            messages.get("ub_bind_failed", ""), user=ctx.cq_escape(arg),
+            why=ctx.cq_escape(f"你名下没有叫「{arg}」的游戏账号")))
         return
 
     await ctx.ablocking(db.unbind_player, target["id"])
-    await ctx.asend_group(gid, render_message(messages.get("unbind_success", ""), user=arg))
+    await ctx.asend_group(gid, render_message(
+        messages.get("unbind_success", ""), user=ctx.cq_escape(arg)))
     await ctx.aemit("mc.unbound", player=target, social=social, group_id=gid, uid=uid)
     await notify_unbind(str(target.get("name") or ""), str(social.get("uuid") or ""))
 
@@ -468,10 +558,11 @@ def notify_unbind_sync(player_name: str, social_uuid: str = "") -> None:
 # ======================================================================
 
 async def confirm_in_game(name: str, uuid: str, code: str, server_id: str) -> dict:
-    """玩家在游戏里输的验证码，返回给插件的回帧内容。
+    """插件上报 CONFIRM_BIND（游戏内输码）时的兼容回帧。
 
-    给「QQ 主动绑定」模式用：玩家在群里发「绑定 名字」拿到码（码上记着他是谁），
-    再进服输码。码的 `social_uuid` 就是判定依据 —— 没有它就没法知道该绑给谁。
+    现行 mode 0 绑定流程不放行游戏内输码（码只在踢出提示里给本人，去群里发
+    「绑定 <码>」完成），所以这张码没有 `social_uuid` 时走的是错误提示，
+    不再引导玩家进服输码。这里返回的消息发给 MC 插件（游戏文本），不做 CQ 转义。
     """
     code = str(code or "").strip().lower()
     if not code:
@@ -492,7 +583,7 @@ async def confirm_in_game(name: str, uuid: str, code: str, server_id: str) -> di
     social = await _social_of(social_uuid) if social_uuid else None
     if social is None:
         return {"success": False,
-                "message": "这张验证码不是从群里申请的，请到群里发「绑定 " + name + "」"}
+                "message": "请到群里发送「绑定 <验证码>」完成绑定"}
 
     player = None
     if uuid:
@@ -566,7 +657,7 @@ async def on_query_message(ev) -> None:
 
     target = text[len(q_other):].strip()
     if not target:
-        await ctx.asend_group(gid, f"用法：{q_other} <游戏名或QQ号>")
+        await ctx.asend_group(gid, f"用法：{ctx.cq_escape(q_other)} <游戏名或QQ号>")
         return
 
     if target.isdigit():
@@ -580,22 +671,23 @@ async def on_query_message(ev) -> None:
 
     players = await ctx.ablocking(db.find_players_by_name, target) or []
     if not players:
-        await ctx.asend_group(gid, f"没有找到玩家「{target}」")
+        await ctx.asend_group(gid, f"没有找到玩家「{ctx.cq_escape(target)}」")
         return
-    lines = [f"游戏名「{target}」的绑定情况："]
+    lines = [f"游戏名「{ctx.cq_escape(target)}」的绑定情况："]
     for p in players:
         if p.get("social_account_id"):
             acc = await ctx.ablocking(db.get_social_account, p["social_account_id"])
             who = (acc or {}).get("name") or (acc or {}).get("uuid") or "?"
-            lines.append(f"  {p['name']} → {who}")
+            lines.append(f"  {ctx.cq_escape(p['name'])} → {ctx.cq_escape(who)}")
         else:
-            lines.append(f"  {p['name']} → 未绑定")
+            lines.append(f"  {ctx.cq_escape(p['name'])} → 未绑定")
     await ctx.asend_group(gid, "\n".join(lines))
 
 
 def _render_bind_list(social: dict, players: list) -> str:
-    who = social.get("name") or social.get("uuid") or "?"
+    # 社交账号名来自 QQ 昵称、玩家名来自 MC，都属于用户可控文本，发群前转义。
+    who = ctx.cq_escape(social.get("name") or social.get("uuid") or "?")
     if not players:
         return f"账号 {who} 还没有绑定任何游戏账号"
-    names = "、".join(str(p.get("name") or "") for p in players)
+    names = "、".join(ctx.cq_escape(str(p.get("name") or "")) for p in players)
     return f"账号 {who} 绑定了 {len(players)} 个游戏账号：\n{names}"

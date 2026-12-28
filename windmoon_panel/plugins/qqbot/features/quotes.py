@@ -2,7 +2,7 @@ import os
 import sqlite3
 import time
 
-from utils import strip_cq
+from ..core.utils import strip_cq
 
 PD = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 插件根目录（本文件位于 features/ 子目录，上溯一级）
 DB_PATH = os.path.join(PD, "data", "quotes.db")

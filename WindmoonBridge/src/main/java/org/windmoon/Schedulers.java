@@ -31,8 +31,14 @@ final class Schedulers {
         Bukkit.getGlobalRegionScheduler().execute(plugin, body);
     }
 
-    static void forPlayer(Plugin plugin, Player player, Runnable body) {
-        player.getScheduler().run(plugin, task -> body.run(), NOOP);
+    /**
+     * 把任务投到玩家自己所属的线程上（Paper 是主线程，Folia 是该玩家所在区域的线程）。
+     *
+     * @return 是否投递成功。玩家已经退服 / 实体已被回收时 {@link io.papermc.paper.threadedregions.scheduler.EntityScheduler#run}
+     *         返回 null 且不会执行任务 —— 调用方必须据此回「不在线」之类的失败，不能当成已经做了。
+     */
+    static boolean forPlayer(Plugin plugin, Player player, Runnable body) {
+        return player.getScheduler().run(plugin, task -> body.run(), NOOP) != null;
     }
 
     static void cancel(ScheduledTask task) {

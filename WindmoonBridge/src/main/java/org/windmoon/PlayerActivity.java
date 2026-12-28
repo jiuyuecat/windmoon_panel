@@ -64,11 +64,15 @@ final class PlayerActivity {
     }
 
     private void sampleAll() {
-        long now = now();
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            Entry e = entries.computeIfAbsent(p.getUniqueId(), k -> new Entry());
-            Schedulers.forPlayer(plugin, p, () -> sample(p, e, now));
-        }
+        // 异步线程直接遍历 getOnlinePlayers() 会撞上并发的进退服（CME），一旦抛出整个周期任务就停了。
+        // 先在全局区域线程上取快照，再逐个投到玩家自己的线程采样。
+        Schedulers.global(plugin, () -> {
+            long now = now();
+            for (Player p : StatusPayload.onlinePlayers()) {
+                Entry e = entries.computeIfAbsent(p.getUniqueId(), k -> new Entry());
+                Schedulers.forPlayer(plugin, p, () -> sample(p, e, now));
+            }
+        });
     }
 
     private void sample(Player p, Entry e, long now) {

@@ -351,8 +351,9 @@ class BridgeServer:
 
     async def _authorize(self, token: str, ws, frame: dict) -> Optional[Session]:
         """校验密钥，登记会话。失败返回 None。"""
-        # store 是同步 IO（读 json 文件），但只是读一个小文件；放 blocked 线程
-        # 反而绕得更远。这里直接调，耗时在微秒级。
+        # store 是同步 IO（读 json 文件），虽然只读一个小文件，但这里已经在
+        # asyncio 事件循环里，不能「直接调」阻塞读盘 —— 统一经 run_blocking
+        # 丢进 io 线程池，避免所有连接排队等这一次文件读。
         from . import store
         server = await self.runtime.run_blocking(store.find_by_key, token)
         if server is None:

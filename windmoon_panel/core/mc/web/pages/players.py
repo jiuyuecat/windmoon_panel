@@ -275,8 +275,10 @@ _JS = r'''
             'style="padding:8px 2px;gap:8px;flex-wrap:wrap" aria-live="polite"></div></div>' +
         '</div>';
 
+      // bodyHtml：HTML；玩家名 / UUID / IP 走 K.field（内部转义），其余动态位都已 K.esc。
+      // 标题里的玩家名由 WM.modal 自己转义
       var m = WM.modal({
-        title: p.name, icon: 'user', body: body,
+        title: p.name, icon: 'user', bodyHtml: body,
         onClose: function () { recState.closed = true; ++recState.seq; },
         footer: '<div class="flex gap-2 wrap">' +
           '<button class="btn btn--sm" data-x="edit" type="button">编辑</button>' +
@@ -368,7 +370,7 @@ _JS = r'''
       m.el.querySelector('[data-x="del"]').addEventListener('click', function () {
         K.confirm({
           title: '删除玩家',
-          body: '删除「' + K.esc(p.name) + '」的档案与归属关系。历史记录会保留' +
+          body: '删除「' + p.name + '」的档案与归属关系。历史记录会保留' +
                 '（它按游戏名索引，删掉会连带影响以后同名的玩家）。',
           okText: '删除'
         }).then(function (yes) {

@@ -84,8 +84,8 @@ public class FeedbackCommand implements CommandExecutor {
         }
 
         Map<String, Object> frame = new LinkedHashMap<>();
-        frame.put("op", 4);
-        frame.put("exec_op", "CONFIRM_BIND");
+        frame.put("op", BridgeProtocol.OP_PACKET);
+        frame.put("exec_op", BridgeProtocol.EXEC_CONFIRM_BIND);
         frame.put("player_name", player.getName());
         frame.put("player_uuid", player.getUniqueId().toString());
         frame.put("code", args[1].trim());
@@ -106,8 +106,8 @@ public class FeedbackCommand implements CommandExecutor {
         }
 
         Map<String, Object> frame = new LinkedHashMap<>();
-        frame.put("op", 4);
-        frame.put("exec_op", "SUBMIT_TICKET");
+        frame.put("op", BridgeProtocol.OP_PACKET);
+        frame.put("exec_op", BridgeProtocol.EXEC_SUBMIT_TICKET);
         frame.put("player", playerId);
         frame.put("server", server);
         frame.put("issue", issue);
@@ -129,32 +129,33 @@ public class FeedbackCommand implements CommandExecutor {
         }
 
         BridgeClient client = plugin.bridge();
-        if (client != null && client.isReady()) {
-            sender.sendMessage("§a双向桥已连接 ✓ §7面板识别本服为「" + client.connectedServerName() + "」");
-        } else if (client != null && client.wasRejected()) {
-            sender.sendMessage("§c双向桥被面板拒绝 —— 密钥不对。请到面板「MC 服务器」页核对密钥后 /wm reload");
-        } else {
-            if (client == null) {
-                sender.sendMessage("§7双向桥已在 config.yml 里关闭");
-                return true;
-            }
-            sender.sendMessage("§e双向桥未连接（正在重连）。检查 config.yml 的 bridge.url 能不能从本机访问");
+        if (client == null) {
+            sender.sendMessage("§7双向桥未启动（config.yml 里关闭了 bridge.enabled，或 bridge.url / bridge.key 还没填）");
+            return true;
         }
-
-        if (!client.isReady()) {
+        if (client.isReady()) {
+            sender.sendMessage("§a双向桥已连接 §7面板识别本服为「" + client.connectedServerName() + "」");
+        } else if (client.wasRejected()) {
+            // 密钥不对后桥已停止重连；这里清掉拒绝状态重新连一次，好让管理员改完 config.yml 不必重启服务端
+            client.reconnect();
+            sender.sendMessage("§c双向桥被面板拒绝 —— 密钥不对。已清除拒绝状态重试一次；请到面板「MC 服务器」页"
+                    + "重新生成密钥并更新 config.yml 的 bridge.key，再执行 /wm reload");
+            return true;
+        } else {
+            sender.sendMessage("§e双向桥未连接（正在重连）。检查 config.yml 的 bridge.url 能不能从本机访问");
             return true;
         }
 
         Map<String, Object> frame = new LinkedHashMap<>();
-        frame.put("op", 4);
-        frame.put("exec_op", "IS_AUTHENTICATED");
+        frame.put("op", BridgeProtocol.OP_PACKET);
+        frame.put("exec_op", BridgeProtocol.EXEC_IS_AUTHENTICATED);
         frame.put("player_name", sender instanceof Player p ? p.getName() : "");
         sender.sendMessage("§7正在向面板发一次往返测试…");
         Schedulers.async(plugin, () -> {
             long start = System.currentTimeMillis();
             BridgeClient.Reply reply = client.call(frame, Math.max(5, plugin.timeoutSeconds()));
             long ms = System.currentTimeMillis() - start;
-            String text = reply.ok ? "§a面板响应正常 ✓ §7（往返 " + ms + " ms）"
+            String text = reply.ok ? "§a面板响应正常 §7（往返 " + ms + " ms）"
                     : "§c面板没有响应：" + reply.str("message", "未知原因");
             replyTo(sender, text);
         });
@@ -169,6 +170,8 @@ public class FeedbackCommand implements CommandExecutor {
         plugin.reloadConfig();
         plugin.startReporter();
         plugin.startPluginListReporter();
+        // restartBridge 会先完整 disconnect 旧客户端（取消它的重连任务 / 心跳 / HttpClient），再建新的，
+        // 因此新客户端天然清掉了 rejected 状态，可以重新连
         plugin.restartBridge();
         sender.sendMessage("§a配置已重载，上报任务已重启，正在重连双向桥…");
         return true;
@@ -179,6 +182,7 @@ public class FeedbackCommand implements CommandExecutor {
         if (sender instanceof Player player) {
             Schedulers.forPlayer(plugin, player, body);
         } else {
+            // 控制台用全局区域线程回消息（Schedulers.forPlayer 要求 Player，不能拿 sender 当玩家）
             Schedulers.global(plugin, body);
         }
     }

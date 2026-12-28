@@ -1,0 +1,7 @@
+WindmoonBridge 3.0.2（2026-12-17）
+1. 版本号：gradle.properties 的 version 从 3.0.1 升到 3.0.2；协议无变化，配置键与默认值无变化。
+2. 新增：独立注册 PlaceholderAPI 扩展 ez-statistic（EzStatisticExpansion），提供 %ez-statistic_* 统计占位符，不依赖 EasyBot。
+3. 冲突保护：注册前检查 PAPI 是否已有 identifier 为 ez-statistic 的扩展（例如服务器真装了 EasyBot），有则跳过、绝不覆盖；全过程 try/catch，不影响桥核心功能。
+4. 构建依赖：build.gradle 新增 compileOnly me.clip:placeholderapi:2.11.6，仅编译期引用，不打包进 jar；plugin.yml 增加 softdepend: [PlaceholderAPI]。
+5. 核心桥接代码（连接、握手、心跳、上报、命令、绑定拦截）相对 3.0.1 未动。
+6. 同版本构建调整：删除连接面板失败时每次重连都刷一条的 WARN，以减少面板停机期间的日志噪音。

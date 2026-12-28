@@ -160,9 +160,11 @@ _JS = r'''
       }
       body += '</div>';
 
+      // bodyHtml：HTML；功能名 / 插件名 / feature 标识上面都已 K.esc。标题里的群名
+      // 由 WM.modal 自己转义（title 永远按文本处理）
       var m = WM.modal({
         title: '插件管理 · ' + (g.name || g.group_id),
-        icon: 'puzzle-piece', body: body, size: 'lg',
+        icon: 'puzzle-piece', bodyHtml: body, size: 'lg',
         footer: '<div class="flex gap-2">' +
                   '<button class="btn" data-x="cancel" type="button">取消</button>' +
                   '<button class="btn btn--primary" data-x="ok" type="button">保存</button>' +

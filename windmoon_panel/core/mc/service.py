@@ -132,13 +132,18 @@ def _fmt_ts(ts):
 
 
 def _render_ticket(t):
+    """把工单填进管理员配好的模板。
+
+    `{issue}` 来自玩家在游戏里 `/wm feedback` 的输入，是 CQ 注入源；`{player}` 是
+    玩家名/ID，同样不可信。只转义这些动态值，模板本身保持原样（管理员可配 CQ 段）。
+    """
     template = str(_setting("ticket_template") or DEFAULT_TEMPLATE)
     return (template
             .replace("{time}", _fmt_ts(t.get("time")))
-            .replace("{player}", str(t.get("player") or "-"))
-            .replace("{server}", str(t.get("server") or "-"))
-            .replace("{issue}", str(t.get("issue") or ""))
-            .replace("{reported_by}", str(t.get("reported_by") or "-")))
+            .replace("{player}", core_ctx.cq_escape(str(t.get("player") or "-")))
+            .replace("{server}", core_ctx.cq_escape(str(t.get("server") or "-")))
+            .replace("{issue}", core_ctx.cq_escape(str(t.get("issue") or "")))
+            .replace("{reported_by}", core_ctx.cq_escape(str(t.get("reported_by") or "-"))))
 
 
 def _forward_ticket(t):
@@ -213,6 +218,10 @@ def api_state():
         servers.append({
             "id": sid,
             "name": s.get("name"),
+            # 服务器密钥原样返回：MC 服务器列表页（web/page.py）直接展示并复制
+            # 这个字段，打码会破坏页面功能。因此拿到 mc_home 页面权限的普通用户
+            # 也能读到密钥；密钥的「重新生成」动作已在 routes/__init__.py 里收紧
+            # 为管理员专属。
             "key": s.get("key"),
             "enabled": bool(s.get("enabled", True)),
             "created_at": s.get("created_at"),
@@ -626,10 +635,27 @@ def sidebar_items():
     return pages.sidebar_items()
 
 
+# db.stats() 里有 `SELECT COUNT(*) FROM player_record`（历史记录可达几十万行，
+# 每次全表计数），而 /api/system 会被仪表盘高频轮询。这里的统计快照缓存 60 秒；
+# 在线人数（online_summary）仍每次现查，保证「在线/离线」不滞后。
+_dashboard_cache: dict = {}
+_DASHBOARD_CACHE_TTL = 60.0
+
+
+def _cached_db_stats() -> dict:
+    now = time.time()
+    hit = _dashboard_cache.get("stats")
+    if hit and now - hit[0] <= _DASHBOARD_CACHE_TTL:
+        return hit[1]
+    s = db.stats()
+    _dashboard_cache["stats"] = (now, s)
+    return s
+
+
 def dashboard_stats() -> dict:
     """仪表盘「数据简报」用的几个数。面板每次刷 /api/system 都会取，保持轻量。"""
     try:
-        s = db.stats()
+        s = _cached_db_stats()
     except Exception:
         return {}
     try:

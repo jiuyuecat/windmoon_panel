@@ -19,9 +19,26 @@
 """
 
 import asyncio
+import threading
 
 _core = None
 _log = None
+
+# 在途点赞任务的 Future 集合：卸载/重载时主动 cancel，避免旧模块的任务
+# 还在十来轮点赞循环中继续跑、结束后往群里发一条旧版本的回报。
+_active_futures = set()
+_active_lock = threading.Lock()
+
+
+def _track_future(fut):
+    with _active_lock:
+        _active_futures.add(fut)
+    fut.add_done_callback(_untrack_future)
+
+
+def _untrack_future(fut):
+    with _active_lock:
+        _active_futures.discard(fut)
 
 FEATURE = "like"
 COMMAND = ".赞我"
@@ -167,7 +184,8 @@ def init(api_obj, core_api_obj):
         if not core_api_obj.group_control.is_enabled(FEATURE, ev.gid):
             return
         # 结果由后台任务回报；这里立刻返回，别占住事件派发
-        core_api_obj.run_task(_like_and_report(ev.uid, ev.gid), what="点赞")
+        fut = core_api_obj.run_task(_like_and_report(ev.uid, ev.gid), what="点赞")
+        _track_future(fut)
 
 
 def main(api, core_api):
@@ -175,7 +193,12 @@ def main(api, core_api):
 
 
 def unload():
-    pass
+    # 取消尚未跑完的点赞任务。CancelledError 不是 Exception，不会被
+    # _like_and_report 的兜底 except 吞掉，也不会再发结果消息。
+    with _active_lock:
+        pending = list(_active_futures)
+    for fut in pending:
+        fut.cancel()
 
 
 def _info(msg):

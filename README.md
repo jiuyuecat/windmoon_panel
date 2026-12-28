@@ -48,7 +48,8 @@ MC 服务器上装一个轻量 Java 插件（WindmoonBridge）就能双向通信
 
 ### 环境要求
 
-- **Python 3.9+**（开发环境用 3.12）
+- **Python 3.10+**（开发环境用 3.12；`update.py`、qqbot 与 qq_wordcloud 的部分文件用了
+  `X | None` 这类 3.10 才支持的类型写法，`main.py` 入口也会在启动前检查版本）
 - Windows / Linux 均可
 - 想用图片渲染功能的话，需要能跑 Playwright 的浏览器（面板可以自己下载内核）
 
@@ -65,8 +66,11 @@ python main.py
 2. 并发测速国内 PyPI 镜像，挑最快的装依赖；
 3. 建库、生成默认配置、初始化账号系统。
 
-启动后访问 `http://<本机IP>:56789`。首次启动会自动建一个默认管理员
-**`admin` / `admin`**，登录后请立刻改密码（日志里也会提示）。
+启动后访问 `http://<本机IP>:56789`。首次启动（一个用户都没有、且引导从未完成）
+会进入 `/setup` 引导页：按控制台输出的一次性口令创建第一个管理员账号，
+不再自动建 `admin` / `admin`。一次性口令只存在内存里、只打印一次，
+提交成功或面板重启即失效，也不会写进日志文件；若错过口令，删掉
+`data/auth.yaml` 后重启即可重新进入引导。
 
 > 如果自动装依赖失败（多半是网络），可以手动：
 > `.venv/Scripts/python -X utf8 -m pip install -r requirements.txt`
@@ -113,7 +117,7 @@ bridge:
 ```
 windmoon_panel/
 ├── main.py              # 主程序（Flask 路由、启动流程、SSE、日志）
-├── update.py            # 整仓更新脚本（从 Gitea 拉取并同步，跑版本迁移）
+├── update.py            # 整仓更新脚本（从 Gitee / GitHub 拉取并同步，跑版本迁移）
 ├── requirements.txt     # 面板核心依赖（插件依赖各自声明）
 │
 ├── api/                 # 插件开发接口（CoreAPI 门面）
@@ -121,6 +125,7 @@ windmoon_panel/
 │   ├── standard.py      # 插件可调用的标准接口
 │   ├── state.py         # 全局状态（侧边栏、插件注册物）
 │   ├── qq_api.py        # QQ 接口封装
+│   ├── qq_admin.py      # QQ 连接管理路由
 │   └── group_control.py # 群聊控制（逐功能勾群）
 │
 ├── config/
@@ -129,13 +134,18 @@ windmoon_panel/
 │
 ├── core/                # 面板核心
 │   ├── bootstrap.py     # 自举（建 venv、装依赖、选镜像）
+│   ├── bootstrap_download.py # 自举阶段的依赖下载与安装
+│   ├── pip_mirrors.py   # PyPI 镜像测速与选源
 │   ├── auth.py          # 账号与权限
 │   ├── invite.py        # 邀请码
+│   ├── jsonstore.py     # 原子 JSON 读写
 │   ├── lplugins.py      # 插件加载器
+│   ├── plugin_context.py # 当前加载插件的线程局部上下文
 │   ├── plugin_update.py # 插件上传 / 升降级 / 回滚
 │   ├── plugin_deps.py   # 插件 pip 依赖自动安装
 │   ├── qq_connection.py # OneBot WebSocket 客户端
 │   ├── render.py        # 图片渲染（Playwright）
+│   ├── browser_install.py # 浏览器内核下载与安装
 │   ├── sse_hub.py       # SSE 推送中心
 │   ├── event_bus.py     # 事件总线
 │   ├── async_runtime.py # asyncio 运行时（与 gevent 共存）
@@ -231,21 +241,51 @@ Flask 跑在 gevent 上处理网页请求，MC 桥和 QQ 连接跑在独立的 a
 
 ## 更新
 
+`update.py` 面向用户只支持 **Gitee** 与 **GitHub** 两个公开 HTTPS 源（默认 `gitee`，
+不接受自建地址或令牌；开发时仓库 `origin` 可以是自建 Gitea，但用户更新不走它）。
+两源都是「HTTP 归档优先 + `git clone --depth 1` 兜底」、单源贯穿：
+
 ```bash
 cd windmoon_panel
-python update.py .                      # 从 Gitea 拉取并同步
-python update.py . --no-migrate         # 只同步文件，不跑迁移
-python update.py . --migrate-only       # 只跑迁移
+python update.py .                                  # 默认从 Gitee 拉取并同步
+python update.py . --source github                  # 改从 GitHub 拉取并同步
+python update.py . --source gitee --owner jiuyuecat --repo windmoon_panel --branch main
+python update.py . --no-migrate                     # 只同步文件，不跑迁移
+python update.py . --migrate-only                   # 不下载不覆盖，只跑当前版本下未记录的迁移
+python update.py . --repair                         # 只修复旧版更新造成的错位布局（不联网）
 ```
 
-更新会按 `update/migrations/<版本>.py` 自动执行版本迁移（幂等，失败可重跑），
-覆盖前把旧文件备份到 `_backup/<时间戳>/`。
+`--source` 只接受 `gitee` / `github`；`--owner` 默认 `jiuyuecat`、`--repo` 默认
+`windmoon_panel`、`--branch` 默认 `main`；`--no-migrate` / `--migrate-only` / `--repair`
+三者互斥。更新会按 `update/migrations/<版本>.py` 自动执行版本迁移（幂等，失败可重跑），
+每个迁移脚本执行前会对 `data/mc/mc_core.db` 与 `data/mc/mc_stats.db` 做含 WAL 的
+SQLite Backup API 快照到 `data/mc/_backup-<版本>-<时间戳>/`；覆盖前把旧文件备份到
+`_backup/<时间戳>/`。
+
+---
+
+## 安全部署提醒
+
+面板默认监听 `0.0.0.0:56789`，**不要直接暴露到公网**：管理员权限等同于任意代码执行
+（可在「插件管理 → 上传」安装任意 Python 插件），且首启引导口令会打印在控制台。
+需要外网访问时，应放在反向代理 + HTTPS 之后，并注意：
+
+- 反向代理至少带一个 `X-Forwarded-For` / `X-Real-IP` / `X-Forwarded-Host` 头：
+  `/template/*` 的来源守卫靠它区分「经代理转进来的外部请求」与本机无头浏览器渲染；
+  登录限速则按 `request.remote_addr`（用户名 + IP）计数、不采信客户端可伪造的
+  `X-Forwarded-For`，所以代理不传头会让所有访客共用一个限速桶。
+- 只有面板确实走 HTTPS 时，才在 `config/config.yaml` 打开 `auth.cookie_secure`；
+  HTTP 下打开它会导致浏览器不回传 cookie、登录后立刻被弹回登录页。
+- 桥端口 `24770` 同样只应在受控网络内可达，不要无认证地暴露公网。
 
 ---
 
 ## 许可与致谢
 
-- 桥协议沿用 **EasyBot** 的 `easybot-bridge`（Apache-2.0）
+仓库根 `LICENSE` 为 MIT，它只覆盖本项目自身代码，**不覆盖**随仓库分发的第三方资源；
+第三方组件与许可状态（含待核实条目）见 `THIRD-PARTY_NOTICES.md`。
+
+- 桥协议沿用 **EasyBot** 的 `easybot-bridge`（README 写 Apache-2.0，上游 LICENSE 待核实）
 - 地理查询用 [ip2region](https://github.com/lionsoul2014/ip2region)（Apache-2.0）
 - 内置图片模板来自 EasyBot 社区模板
 

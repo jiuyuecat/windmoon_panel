@@ -821,8 +821,102 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
   var MIG_API = {
     upload: '/api/mc/admin/migrate/upload?dry_run=1',
     run:    '/api/mc/admin/migrate/import',
+    status: '/api/mc/admin/migrate/status',
     discard: '/api/mc/admin/migrate/discard'
   };
+
+  /* 导入在后台线程里跑（请求只负责启动），这里按 status 接口轮询。
+     轮询是**页面级**的，不绑在确认框上：用户中途关掉框，导入照样跑，只要还在本页
+     就继续追到终态并把结果画出来；切走再回来，initMigrateCard 会按「最近一次任务」
+     接着画。 */
+  var migTimer = null;          // 下一次轮询的 setTimeout
+  var migToken = null;          // 正在追的导入 token（null = 没在追）
+  var migFailures = 0;          // 连续取不到状态的次数
+  var MIG_POLL_MS = 1500;
+  var MIG_MAX_FAILURES = 10;    // 连续失败这么多次就停（面板多半已经不在了）
+  var MIG_RECENT_SEC = 600;     // 切回页面时，只显示这段时间内结束的任务结果
+
+  function migStopPoll() {
+    if (migTimer) { clearTimeout(migTimer); migTimer = null; }
+    migToken = null;
+  }
+
+  function migWatch(token, delay) {
+    migStopPoll();
+    migToken = token;
+    migFailures = 0;
+    migTimer = setTimeout(migPoll, delay == null ? MIG_POLL_MS : delay);
+  }
+
+  function migPoll() {
+    migTimer = null;
+    var token = migToken;
+    if (!token) return;
+    WM.fetchJSON(MIG_API.status + '?token=' + encodeURIComponent(token)).then(function (res) {
+      if (migToken !== token) return;              // 期间换了要追的任务 / 已经停了
+      if (!res.ok) {
+        // 取不到状态多半是瞬时的（面板忙 / 断网）；面板重启那阵也会连续失败。
+        // 连续太多次才放弃，给一张明确的卡，别让人对着转圈猜。
+        if (++migFailures >= MIG_MAX_FAILURES) {
+          migStopPoll();
+          paintMigError('连续 ' + MIG_MAX_FAILURES + ' 次取不到导入状态（' +
+            (res.message || '网络错误') + '）。导入可能仍在后台进行，稍后回到本页会显示结果。');
+          WM.toast('取不到导入状态', 'danger');
+          migCloseDialog(token);
+        } else {
+          migTimer = setTimeout(migPoll, MIG_POLL_MS);
+        }
+        return;
+      }
+      migFailures = 0;
+      migApply((res.data || {}).task || {}, false);
+    });
+  }
+
+  /** 把一次状态快照画出来。quiet=true 表示是切回页面时的补画（已完成的老结果不再弹 toast）。 */
+  function migApply(st, quiet) {
+    st = st || {};
+    if (st.state === 'running') {
+      paintMigRunning(st);
+      migWatch(st.token);
+      return;
+    }
+    migStopPoll();
+    if (st.state === 'done') {
+      paintMigResult(st.report || {}, st.message);
+      if (!quiet) WM.toast(st.message || '导入完成', 'ok');
+      migCloseDialog(st.token);
+      return;
+    }
+    if (st.state === 'error') {
+      var msg = st.message || st.error || '导入失败';
+      paintMigError(msg);
+      if (!quiet) WM.toast(msg, 'danger');
+      migCloseDialog(st.token);
+      return;
+    }
+    /* unknown：面板在这期间重启过，内存里的任务状态没了。导入是「一个事务 + 导入前
+       备份」，只可能整体提交或一点没改，所以让用户核对数据或重导一次即可。 */
+    paintMigError('无法确认这次导入的结果：面板在这期间重启过，导入任务的状态已经丢失。\n' +
+      '导入只会「整体提交」或「一点没改」—— 请到「服务器列表」「玩家管理」核对数据，' +
+      '或重新上传再导一次（已导入过的历史会自动跳过）。');
+    if (!quiet) WM.toast('导入状态丢失，请核对数据', 'warn');
+    migCloseDialog();
+  }
+
+  /* 确认框的「导入已经交给服务端」标记：置上之后关框不再发放弃请求 —— 上传文件
+       这时归后台任务管（它跑完自己删），而正在用的 token 服务端本来也不会删。
+       migDialogToken 记着当前确认框对应的上传：导入 A 在后台跑的时候用户又传了 B，
+       A 完成时只许关 A 自己的框，不能把 B 的框关掉 —— 关框会触发「放弃上传」，
+       B 的文件就被白白删了。 */
+  var migDialogDone = false;
+  var migDialogToken = null;
+
+  function migCloseDialog(token) {
+    if (!migDialog || !migDialog.open) return;
+    if (token && migDialogToken !== token) return;
+    migDialog.close();
+  }
 
   /** 关掉确认框就放弃这次上传 —— 没点导入，临时目录留着也没用。
    *  用 sendBeacon：页面正在卸载（关标签页/刷新）时 fetch 会被掐断，beacon 不会。 */
@@ -856,6 +950,33 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
         '<p class="text-sm" style="white-space:pre-wrap">' + WM.esc(message || '') + '</p>' +
         '<p class="hint">上传的临时文件已清理，处理后重新上传即可。</p>' +
       '</div></div>';
+  }
+
+  /** 导入进行中：结果区一张「进行中」卡（走到哪一步 + 已用秒数），每次轮询整块重画。 */
+  function paintMigRunning(st) {
+    st = st || {};
+    var box = $('mc-mig-result');
+    if (box) {
+      box.style.marginTop = '14px';
+      var secs = Math.max(0, Math.floor(Number(st.elapsed) || 0));
+      box.innerHTML =
+        '<div class="card" style="box-shadow:none"><div class="card-body">' +
+          '<div class="row gap-2 items-center" style="margin-bottom:8px">' +
+            '<span class="badge badge--info">' +
+              '<svg class="ic ic-13 ic-spin" aria-hidden="true"><use href="/static/icons.svg#i-spinner"></use></svg>' +
+              '导入进行中</span>' +
+            '<span class="text-sm muted">已用 ' + secs + ' 秒</span></div>' +
+          '<p class="text-sm">' + WM.esc(st.phase || '正在备份并导入') + '</p>' +
+          '<p class="hint">导入在后台进行，可以先去别的页面，回到本页会接着显示；' +
+            '完成前不要重复提交同一份文件。</p>' +
+        '</div></div>';
+    }
+    // 确认框还开着、且就是这次导入自己的框的话，框里那行提示同步更新
+    var fb = (migDialogToken === st.token) ? document.getElementById('mc-mig-feedback') : null;
+    if (fb) {
+      fb.textContent = '正在备份并导入（已用 ' + secs + ' 秒）：' + (st.phase || '') +
+        '。可以先关掉这个窗口，导入会继续。';
+    }
   }
 
   function paintMigResult(rep, message) {
@@ -950,11 +1071,13 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
     if (migDialog) { migDialog.close(); migDialog.remove(); }
     document.body.appendChild(dialog); migDialog = dialog;
     // 没点「确认导入」就关掉（取消、ESC、换页）→ 临时文件已经没用了，删掉。
-    // 导入失败也一样删：库只有几十 MB，重传比留一堆残留干净。
-    var done = false;
+    // 导入**没能启动**也一样删：库只有几十 MB，重传比留一堆残留干净。
+    // 一旦导入交给了后台（migDialogDone），关框就不再发放弃请求 —— 文件归任务管。
+    migDialogDone = false;
+    migDialogToken = plan.token;
     function finish() {
-      if (done) return;
-      done = true;
+      if (migDialogDone) return;
+      migDialogDone = true;
       migDiscard(plan.token);
     }
     // 直接关标签页/刷新时 dialog 的 close 不会触发，用 pagehide 兜住
@@ -962,7 +1085,7 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
     dialog.addEventListener('close', function () {
       window.removeEventListener('pagehide', finish);
       dialog.remove();
-      if (migDialog === dialog) migDialog = null;
+      if (migDialog === dialog) { migDialog = null; migDialogToken = null; }
       finish();
       var pick = $('mc-mig-pick'); if (pick) pick.focus();
     });
@@ -970,24 +1093,65 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
     dialog.showModal();
     okBtn.addEventListener('click', function () {
       var feedback = bodyEl.querySelector('#mc-mig-feedback');
-      feedback.textContent = '正在备份并导入，请勿重复提交。';
+      feedback.textContent = '正在提交，请稍候…';
       bodyEl.setAttribute('aria-busy', 'true');
-      var restore = WM.busy(okBtn, '导入中…');
+      var restore = WM.busy(okBtn, '提交中…');
       WM.fetchJSON(MIG_API.run, { method: 'POST', body: { token: plan.token } }).then(function (res) {
         restore(); bodyEl.removeAttribute('aria-busy');
-        if (!res.ok) {
-          feedback.textContent = res.message || '导入失败，未提交任何更改。';
-          WM.toast(feedback.textContent, 'danger');
-          paintMigError(res.message || '导入失败，未提交任何更改。');
-          // 不置 done：关框时再发一次放弃请求。服务端可能已经删了（幂等，无害），
-          // 也可能因为网络中断根本没收到导入请求 —— 那种情况下这次丢弃正好兜住。
-          dialog.close();
+        var task = (res.data || {}).task || {};
+        if (res.ok) {
+          /* 请求只负责启动：导入已经在后台线程里跑了。标记「交给服务端」，关框不再
+             发放弃请求；确认框先留着给用户看进度，终态由 migApply 负责关框 + 画结果。 */
+          migDialogDone = true;
+          WM.busy(okBtn, '导入中…');
+          cancel.textContent = '转到后台';
+          paintMigRunning(task);
+          migWatch(task.token || plan.token, 600);
           return;
         }
-        done = true;   // 导入成功时服务端已经删了，别再重复发放弃请求
+        if (res.status === 409 && task.state === 'running') {
+          // 同一份文件的另一次确认已经在跑（双击 / 两个标签页）：直接去追它的进度
+          migDialogDone = true;
+          WM.busy(okBtn, '导入中…');
+          cancel.textContent = '转到后台';
+          paintMigRunning(task);
+          migWatch(task.token || plan.token, 600);
+          return;
+        }
+        if (res.status === 409) {
+          // 另一个导入正在跑：这次的文件还在，不用重传；关框会放弃它（不置 done）
+          feedback.textContent = res.message || '已有导入正在进行，请稍后重试';
+          WM.toast(feedback.textContent, 'warn');
+          return;
+        }
+        if (res.status === 0) {
+          // 网络错误：请求到底有没有到服务端说不准。先问一次状态，别把「其实在跑」
+          // 的导入当成失败画出来。
+          WM.fetchJSON(MIG_API.status + '?token=' + encodeURIComponent(plan.token)).then(function (probe) {
+            var st = (probe.data || {}).task || {};
+            if (probe.ok && st.state === 'running') {
+              migDialogDone = true;
+              WM.busy(okBtn, '导入中…');
+              cancel.textContent = '转到后台';
+              paintMigRunning(st);
+              migWatch(plan.token, 600);
+              return;
+            }
+            feedback.textContent = res.message || '导入请求没有送达';
+            WM.toast(feedback.textContent, 'danger');
+            paintMigError((res.message || '导入请求没有送达') + '。如果刚才面板短暂断连，请先核对数据再决定是否重传。');
+            // 不置 done：关框时再发一次放弃请求。服务端可能已经删了（幂等，无害），
+            // 也可能因为网络中断根本没收到导入请求 —— 那种情况下这次丢弃正好兜住。
+            dialog.close();
+          });
+          return;
+        }
+        // 400（文件过期 / 识别失败）、500（没能启动）：跟以前一样直接画错误卡
+        feedback.textContent = res.message || '导入失败，未提交任何更改。';
+        WM.toast(feedback.textContent, 'danger');
+        paintMigError(res.message || '导入失败，未提交任何更改。');
+        // 不置 done：关框时再发一次放弃请求（幂等，无害）
         dialog.close();
-        paintMigResult(res.data.report || {}, res.message);
-        WM.toast(res.message || '导入完成', 'ok');
       });
     });
   }
@@ -1023,6 +1187,17 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
       var file = this.files[0];
       this.value = '';
       if (file) migUpload(file);
+    });
+
+    /* 切回本页：有导入正在后台跑就接着追、把进度画出来；刚结束不久（MIG_RECENT_SEC
+       内）的结果也补画出来，让人知道上一次点「确认导入」的结果。老结果不再翻出来。 */
+    WM.fetchJSON(MIG_API.status).then(function (res) {
+      if (!res.ok || !root.isConnected) return;      // 请求期间用户已经切走了
+      var st = (res.data || {}).task || {};
+      if (!st.state || st.state === 'none' || st.state === 'unknown') return;
+      if (st.state === 'running') { migApply(st, true); return; }
+      var age = Math.floor(Date.now() / 1000) - Number(st.finished_at || 0);
+      if (age <= MIG_RECENT_SEC) migApply(st, true);
     });
   }
 
@@ -1354,6 +1529,8 @@ html:has(.mig-dialog:modal) { overscroll-behavior: none; }
   WM.onPageCleanup(function () {
     stopInstallPoll();
     stopUpdatePoll();
+    // EasyBot 导入本身在服务端后台跑，不受切页影响；这里只停掉本页的轮询
+    migStopPoll();
     if (migDialog) { migDialog.close(); migDialog.remove(); migDialog = null; }
     document.removeEventListener('wm:layedit', onLayEditEvt);
   });

@@ -1,0 +1,116 @@
+/* ==========================================================================
+   Windmoon Panel · 服务器数据共享图表库 SC 的样式
+   --------------------------------------------------------------------------
+   原来是 core/mc/web/stats_kit.py 里的 STATS_CSS 字符串，五个统计页各内联一份。
+   现在由外壳 base.html 在 windmoon.css 之后加载一次。
+   全部挂在 .sc- 前缀下，不碰面板既有的类名。颜色一律走 CSS 变量。
+   ========================================================================== */
+/* ==================== 服务器数据：共享图表库 SC ====================
+   全部挂在 .sc- 前缀下，不碰面板既有的类名。颜色一律走 CSS 变量。 */
+.sc-wrap { --sc-text2: var(--text-2, var(--muted)); position: relative; width: 100%;
+           font-size: 12px; color: var(--text); }
+.sc-wrap * { box-sizing: border-box; }
+.sc-plot { position: relative; width: 100%; }
+/* 撑满模式：plot 不写死高度，跟着父容器（flex:1）走。
+   用于「卡片高度由同一行另一列决定」的场合 —— 图写死高度就会在卡片下方
+   留一大片空白（在线趋势那张卡就是这样）。
+
+   min-height 是兜底：窄屏（620px 断点）两列变一列时，卡片高度改由内容决定，
+   `height:100%` 就没有参照了，不给下限图会塌成 0 高度（整张图看不见）。 */
+.sc-plot--fill { height: 100%; min-height: 150px; }
+/* 外壳（.chart-box--fill）撑满时，wrap 也要跟着撑满，否则 plot 的 100% 没有参照。
+   min-height 兜底：窄屏两列变一列时卡片高度改由内容决定，100% 没有参照，
+   图会塌成 0 高度（整张图看不见）—— 给个下限保证它还在。
+
+   wrap 用纵向 flex：图例占了 wrap 的顶部，plot 只能占剩下的那截。
+   plot 的 flex-basis 给 0：否则它那个 height:100% 会跟图例抢高度，把图例挤出去。 */
+.chart-box--fill { display: flex; flex-direction: column; }
+.chart-box--fill > div:last-child { flex: 1; min-height: 0; }
+.chart-box--fill .sc-wrap { height: 100%; min-height: 150px;
+                             display: flex; flex-direction: column; }
+.chart-box--fill .sc-wrap > .sc-plot { flex: 1 1 0; min-height: 150px; }
+/* SVG 本体：坐标轴图让它填满 plot（外面的 HTML 文字层负责挡拉伸）；
+   地图 / 网格用 meet，几何不许变形 */
+.sc-svg { display: block; }
+/* 中国地图：省界给一条极细的边（non-scaling，缩放后粗细不变）。
+   没有它，两个都没数据的省之间只剩抗锯齿的白缝，看着像一张纸被切开了。 */
+.sc-svg.sc-china path { stroke: var(--border-strong); stroke-width: .7px;
+                        stroke-opacity: .55; vector-effect: non-scaling-stroke;
+                        stroke-linejoin: round; }
+/* 地图上的省被鼠标指着时染淡绿。
+   CSS 规则的优先级高于 SVG 的 presentation attribute（fill/fill-opacity），
+   所以加这个 class 就盖住原来的色阶颜色，去掉 class 就自动还原 ——
+   不用在 JS 里记着每个省原来的颜色。 */
+.sc-svg.sc-china path.is-hover { fill: var(--ok); fill-opacity: .55; }
+
+/* 绝对定位的 HTML 文字层：字号是 px，不会被 preserveAspectRatio 拉伸 */
+.sc-layer { position: absolute; inset: 0; pointer-events: none; }
+.sc-xlab, .sc-ylab { position: absolute; font-size: 11px; line-height: 1;
+                     color: var(--sc-text2); white-space: nowrap; pointer-events: none; }
+.sc-ylab { text-align: right; transform: translateY(50%); }
+/* x 轴标签比 y 轴再淡一档：它是「参考」，不该跟数据抢视线 */
+.sc-xlab { transform: translateX(-50%); color: var(--sc-text2); opacity: .82; }
+
+/* 图例 */
+.sc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px;
+             margin-bottom: 8px; font-size: 12px; color: var(--sc-text2); }
+.sc-legend > span { display: inline-flex; align-items: center; white-space: nowrap; }
+.sc-legend i { width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; flex: none; }
+.sc-legend--col { flex-direction: column; align-items: flex-start; gap: 7px;
+                  margin: 0; min-width: 0; }
+.sc-legend--col > span { white-space: normal; }
+.sc-legend .sc-legend-val { color: var(--text); margin-left: 6px; }
+
+/* 空态 */
+.sc-empty { display: flex; align-items: center; justify-content: center; width: 100%;
+            color: var(--muted); font-size: 12.5px; }
+/* 撑满模式（跟图一样，父容器多高就多高） */
+.sc-empty--fill { height: 100%; }
+/* 叠在图上的小胶囊（地图没数据时用） */
+.sc-ovl { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+          padding: 4px 12px; border-radius: var(--r-sm, 8px); background: var(--surface-solid);
+          border: 1px solid var(--border-strong); color: var(--muted); font-size: 12.5px;
+          pointer-events: none; }
+
+/* tooltip：position:fixed 的单例 div */
+.sc-tip { position: fixed; left: 0; top: 0; z-index: 99999; display: none;
+          padding: 5px 9px; border-radius: var(--r-sm, 8px); background: var(--surface-solid);
+          border: 1px solid var(--border-strong); color: var(--text); font-size: 12px;
+          line-height: 1.55; white-space: nowrap; box-shadow: var(--sh);
+          pointer-events: none; }
+.sc-tip .sc-tip-h { font-weight: 600; }
+.sc-tip .sc-tip-r { display: flex; align-items: center; gap: 6px; }
+.sc-tip .sc-tip-r i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.sc-tip .sc-tip-r b { font-weight: 600; margin-left: auto; padding-left: 12px; }
+
+/* 折线 / 柱状 / 堆叠：网格线、坐标轴、悬浮热区
+   网格线是「几乎看不见的实线」（不要虚线，虚线在深色主题下会抢视线）；
+   0.35 的透明度够定位刻度又不会把图切成几块。折线图不画最底下那根 0 线
+   （面积渐变正好淡出到那里，压一根线显脏），基线只留给柱状 / 堆叠。 */
+.sc-svg .sc-gl { stroke: var(--border-strong); stroke-width: 1; stroke-opacity: .35;
+                 pointer-events: none; }
+.sc-svg .sc-axis { stroke: var(--border-strong); stroke-width: 1; pointer-events: none; }
+.sc-svg .sc-hit { fill: transparent; }
+.sc-svg .sc-bar { transition: fill-opacity .12s ease; }
+.sc-svg .sc-bar:hover { fill-opacity: .78; }
+/* 单点系列的圆点：它在 HTML 文字层里（不在 svg 内），所以不能写成
+   `.sc-svg .sc-dot` —— 那样选择器根本不匹配，left/bottom 也不会生效。 */
+.sc-dot { position: absolute; width: 7px; height: 7px; border-radius: 50%;
+          transform: translate(-50%, 50%); }
+
+/* 月历（会话页）：7 列格子，格子里写日期，可点 */
+.sc-mcal { width: 100%; border-collapse: separate; border-spacing: 3px; table-layout: fixed; }
+.sc-mcal th { font-size: 11px; font-weight: 500; color: var(--sc-text2);
+              padding: 2px 0 5px; text-align: center; }
+.sc-mcal th.sc-mcal-sun { color: var(--ok); }
+.sc-mcal td { padding: 0; vertical-align: top; }
+.sc-mcal-cell { display: flex; align-items: center; justify-content: center;
+                min-height: 38px; border-radius: 6px; cursor: pointer;
+                font-size: 11.5px; color: var(--text);
+                border: 1px solid var(--border-strong); background: transparent;
+                transition: border-color .12s ease, background .12s ease; }
+.sc-mcal-cell:hover { border-color: var(--primary); }
+.sc-mcal-cell.is-out { color: var(--muted); opacity: .45; }
+.sc-mcal-cell.is-today { border-color: var(--primary); border-width: 1.5px; }
+.sc-mcal-cell.is-on { border-color: var(--primary); border-width: 2px;
+                      box-shadow: 0 0 0 2px var(--primary) inset; }

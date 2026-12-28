@@ -54,12 +54,14 @@ async def on_group_decrease(ev) -> None:
 
     if opt.get("send_quit_message"):
         group = await ctx.ablocking(db.get_group, gid)
+        # 模板由管理员配置（可能含 #at / CQ 段），只转义填进去的玩家名与群名。
+        group_name = str((group or {}).get("name") or gid)
         text = binding.render_message(
-            str(opt.get("message") or ""), user=names, social=uid,
-            server=str((group or {}).get("name") or ""))
+            str(opt.get("message") or ""), user=ctx.cq_escape(names), social=uid,
+            server=ctx.cq_escape(group_name))
         text = (text.replace("#member_id", uid)
-                    .replace("#names", names or "（没有绑定游戏账号）")
-                    .replace("#group_name", str((group or {}).get("name") or gid)))
+                    .replace("#names", ctx.cq_escape(names or "（没有绑定游戏账号）"))
+                    .replace("#group_name", ctx.cq_escape(group_name)))
         if text.strip():
             await ctx.asend_group(gid, text)
 
@@ -92,6 +94,8 @@ async def on_group_increase(ev) -> None:
     if not welcome:
         return
 
+    # 欢迎语由管理员在「群组管理」里配置，#at / #image(...) 展开出的 CQ 段是
+    # 有意为之，不能对整段做 CQ 转义；uid 是 OneBot 给的纯数字 QQ 号。
     text = welcome.replace("#at", f"[CQ:at,qq={uid}]")
     if "#image(" in text:
         text = _expand_images(text)

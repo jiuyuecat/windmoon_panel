@@ -25,9 +25,20 @@ EasyBot 那边 `Permissions` 是个整数枚举，我们沿用整数但把含义
 `check_permission(level, ctx)` 是唯一的判定入口，别在业务代码里散着写 if。
 """
 
+import copy
+import threading
+import time
 from typing import Any, Dict, List
 
 from . import db
+
+#: 配置读取的进程内 TTL 缓存。每条群消息会触发 10+N 次 get()，而每次 get 都
+#: 要开一次 SQLite 连接并 deepcopy + 深合并默认值。缓存 1 秒足以挡住突发读取；
+#: **不能无限缓存** —— 更新/迁移等别的进程可能直接改库，1 秒后自然读到新值，
+#: 而本进程通过 save() 写入时立即失效对应 key。
+_CACHE_TTL = 1.0
+_CACHE: Dict[str, tuple] = {}
+_CACHE_LOCK = threading.Lock()
 
 # ======================================================================
 # 权限
@@ -116,7 +127,7 @@ DEFAULTS: Dict[str, Any] = {
             "bind_success": "§a绑定成功！欢迎你，#name",
             "ub_bind_failed": "§c解绑失败：#why",
             "unbind_success": "§a已解除绑定",
-            "unbound_social_account": "§e你还没有绑定账号，请加群获取验证码",
+            "unbound_social_account": "§e你还没有绑定账号，请到群里发送「绑定 #code」完成绑定",
             "unbound_social_account_social_mode": "§e你还没有绑定账号",
             "unbind_kick": "§e你的账号已被解绑，请重新绑定",
         },
@@ -201,19 +212,40 @@ def rename_match_mode(value: Any) -> str:
 def defaults(key: str) -> Any:
     """拿到一份默认值的**副本** —— 直接返回 DEFAULTS[key] 的话，调用方改了它就
     把默认值也改了，之后所有读取都会带着那份脏数据。"""
-    import copy
     return copy.deepcopy(DEFAULTS.get(key))
 
 
+def _invalidate(key: str) -> None:
+    """本进程写完配置后立刻失效缓存，避免页面保存后 1 秒内读到旧值。"""
+    with _CACHE_LOCK:
+        _CACHE.pop(key, None)
+
+
 def get(key: str) -> Any:
-    """读配置：库里有就深合并到默认值上，保证老配置缺的新键也能取到默认值。"""
+    """读配置：库里有就深合并到默认值上，保证老配置缺的新键也能取到默认值。
+
+    合并结果按 key 缓存 1 秒（锁保护），**每次都返回深拷贝** —— 调用方经常直接
+    改返回值里的字典（比如 `cfg["messages"].update(...)`），返回同一份引用会
+    把缓存污染成「配置自己变了」。
+    """
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        hit = _CACHE.get(key)
+        if hit is not None and now - hit[0] <= _CACHE_TTL:
+            return copy.deepcopy(hit[1])
+
     value = db.get_config(key)
     if value is None:
-        return defaults(key)
-    base = defaults(key)
-    if isinstance(base, dict) and isinstance(value, dict):
-        return _deep_merge(base, value)
-    return value
+        merged = defaults(key)
+    else:
+        base = defaults(key)
+        if isinstance(base, dict) and isinstance(value, dict):
+            merged = _deep_merge(base, value)
+        else:
+            merged = value
+    with _CACHE_LOCK:
+        _CACHE[key] = (now, copy.deepcopy(merged))
+    return copy.deepcopy(merged)
 
 
 def save(key: str, patch: Any) -> Any:
@@ -232,6 +264,7 @@ def save(key: str, patch: Any) -> Any:
     else:
         current = patch
     db.set_config(key, current)
+    _invalidate(key)
     return current
 
 

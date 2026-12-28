@@ -25,7 +25,7 @@
 WindmoonBridge/
 ├── build.gradle
 ├── settings.gradle
-├── gradle.properties          # 版本号唯一来源：version=3.0.1
+├── gradle.properties          # 版本号唯一来源：version=3.0.3
 ├── gradlew / gradlew.bat
 ├── gradle/wrapper/            # Gradle 9.7.1
 └── src/main/
@@ -45,7 +45,7 @@ WindmoonBridge/
 cd WindmoonBridge
 ./gradlew clean build -x test --offline
 # 产物：build/libs/WindmoonBridge-<版本>.jar
-unzip -p build/libs/WindmoonBridge-3.0.1.jar plugin.yml | grep version
+unzip -p build/libs/WindmoonBridge-3.0.3.jar plugin.yml | grep version
 ```
 
 - `plugin.yml` 关键项：`main: org.windmoon.WindmoonBridge`、`api-version: '1.21'`、
@@ -78,10 +78,10 @@ unzip -p build/libs/WindmoonBridge-3.0.1.jar plugin.yml | grep version
 |---|---|
 | `WindmoonBridge` | 插件主类：`onEnable` / `onDisable`，装配 client、listener、命令与上报任务；进服拦截、绑定成功/解绑/进服后的业务入口；`restartBridge` / `/wm reload` 的重连入口 |
 | `BridgeClient` | WebSocket 客户端：连接、握手（Hello → Identify → IdentifySuccess）、心跳、退避重连、请求/回调表、发送帧 |
-| `BridgeListener` | 事件监听：`AsyncPlayerPreLoginEvent` 进服拦截、聊天/死亡/进退同步、`/wm` 命令与 tab 补全的注册 |
-| `BridgeActions` | 下行 `exec_op` 的处理：`RUN_COMMAND`、`GET_SERVER_INFO`、`PLAYER_LIST`、`PLACEHOLDER_API_QUERY`、`SEND_TO_CHAT`、`SEND_TO_PLAYER`、`KICK_PLAYER`、绑定相关通知 |
+| `BridgeListener` | 事件监听：`AsyncPlayerPreLoginEvent`（HIGHEST）进服拦截、聊天/死亡/进退同步（MONITOR）。`/wm` 命令与 tab 补全在 `WindmoonBridge.onEnable()` 里注册 |
+| `BridgeActions` | 下行 `exec_op` 的处理：`RUN_COMMAND`、`GET_SERVER_INFO`、`PLAYER_LIST`、`PLACEHOLDER_API_QUERY`、`SEND_TO_CHAT`、`SEND_TO_PLAYER`、`KICK_PLAYER`、绑定相关通知；Bukkit 查询/派发均投到全局区域线程 |
 | `StatusPayload` | 状态帧构造：在线人数、TPS、MSPT、CPU、内存、磁盘、启动时长、ping、硬件档案、CPU 温度（Linux sysfs / Windows PowerShell 两路回退） |
-| `BridgeProtocol` | opcode（`OP_HELLO` 等 0~5）与全部 `exec_op` 常量、`DATA_RECORD` type 常量 |
+| `BridgeProtocol` | opcode（`OP_HELLO` 等 0~5）与代码实际使用的 `exec_op` 常量、`DATA_RECORD` type 常量、面板错误码 `BAD_TOKEN` |
 | `BridgeEndpoint` | `bridge.url` 解析：补 `ws://`、http/https 映射、缺路径补 `/mc/bridge`、端口与 authority 归一 |
 | `Json` | 自写 JSON 编解码（`encode` / `decodeObject`），不依赖 Gson 等外部库；int 范围返回 `Integer`，超出返回 `Long` |
 | `LegacyText` | 唯一的颜色解析入口：`&0-&f` / `&k-&r` → `§`，再反序列化为组件 |
@@ -132,7 +132,7 @@ unzip -p build/libs/WindmoonBridge-3.0.1.jar plugin.yml | grep version
 | 0 | `Hello` | 面板 → 插件 | 连接建立后**服务端先发**。带 `version` / `system` / `session_id` / `interval`（建议心跳间隔，秒） |
 | 1 | `Identify` | 插件 → 面板 | 带服务器密钥 `token`，还有 `plugin_version` / `capabilities`（`server_description` 已不再发：名字以面板里添加的那台为准；面板仍接受这个字段，老插件发来不报错） |
 | 2 | `HeartBeat` | 双向 | 保活，无字段 |
-| 3 | `IdentifySuccess` | 面板 → 插件 | 密钥校验通过，带 `server_name` |
+| 3 | `IdentifySuccess` | 面板 → 插件 | 密钥校验通过，带 `server_name` 与 `servers`（`[{id, name}, …]`，供 `/wm feedback` 的 tab 补全） |
 | 4 | `Packet` | 双向 | **真正干活的一帧**，用 `exec_op` 字符串区分子类型 |
 | 5 | `CallBack` | 双向 | 对某个带 `callback_id` 的 `Packet` 的回应 |
 
@@ -159,8 +159,7 @@ unzip -p build/libs/WindmoonBridge-3.0.1.jar plugin.yml | grep version
 
 | 错误码 | 含义 |
 |---|---|
-| `BAD_TOKEN` | 密钥无效、已停用或未登记 |
-| `NOT_READY` | 面板还没准备好 |
+| `BAD_TOKEN` | 密钥无效、已停用或未登记；插件收到后调用 `markRejected()` 停止重连 |
 | `UNKNOWN_OP` | 面板不认识这个 `exec_op` |
 
 ### 4.4 面板 → 插件（下行 `exec_op`）
@@ -180,8 +179,8 @@ unzip -p build/libs/WindmoonBridge-3.0.1.jar plugin.yml | grep version
 | `UN_BIND_NOTIFY` | `player_name`、`kick_message`（非空则踢下线） | 单向 | ✅ |
 | `CROSS_BIND_NOTIFY` | `player_name`、`code`、`target_platform`、`origin_platform` | 单向。提示玩家输验证码 | ✅ |
 | `KICK_PLAYER` | `player_name`、`reason` | `{success}` | ✅ |
-| `SYNC_SETTINGS_UPDATED` | — | 配置变了，让插件重读 | ⬜ 常量在、没接 |
-| `GET_PLAYER_SKIN` | `player_name` | `{success, ...}` | ⬜ 常量在、没接 |
+| `SYNC_SETTINGS_UPDATED` | — | 配置变了，让插件重读 | ⬜ 没接，收到回 `UNSUPPORTED` |
+| `GET_PLAYER_SKIN` | `player_name` | `{success, ...}` | ⬜ 没接，收到回 `UNSUPPORTED` |
 
 > `GET /api/mc/admin/live` 是浏览器到面板的实时只读入口：MC 服务器页可见且开启自动刷新时每秒调用，面板并发经 WS 查询各在线服。多个页面共享同一会话的在途请求与 1 秒缓存；实时读数不写库、不改变状态上报时间，查询失败显示未知而不使用旧快照。默认 30 秒的 `SERVER_STATE_CHANGED` 仍负责持久化与历史统计。
 
@@ -194,7 +193,7 @@ unzip -p build/libs/WindmoonBridge-3.0.1.jar plugin.yml | grep version
 | `exec_op` | 字段 | 面板回什么 | 插件在发 |
 |---|---|---|---|
 | `PLAYER_JOIN` | `player:{player_name, player_uuid, ip}`（也认顶层的同名字段） | **`{kick, kick_message}`** —— 要不要拦下这个人 | ✅ **登录阶段**（`AsyncPlayerPreLoginEvent`，拦人只能在这儿拦）；面板没答上时进服再补问一次 |
-| `SERVER_STATE_CHANGED` | `online`、`max`、`tps`、`motd`、`version`、`players`（数组或逗号串） | 单向 | ✅ 定时 |
+| `SERVER_STATE_CHANGED` | 固定：`players`（逗号串）、`online`、`max`、`motd`、`core`、`version`、`token`、`profile`；可选（取不到不写）：`tps`、`mspt_avg`、`mspt_95`、`mspt_jitter`、`cpu`、`cpu_temp`、`ram_used`、`ram_max`、`disk_free`、`uptime`、`ping_min`、`ping_avg`、`ping_max`；`profile` 内含 `os_name`、`jvm`、`java_version`、`user_name`、`plugin_version`、`max_memory`、`memory_used`、`memory_free`、`memory_total`、`cpu_name`（读不到不写）、`cpu_count`、`cpu_use` | 单向 | ✅ 定时 + 握手就绪后立即补发一次 |
 | `SUBMIT_TICKET` | `player`、`server`、`issue`、`reporter`、`time` | **`{success, message}`** —— `message` 是给玩家看的一句话（带 `callback_id`） | ✅ 玩家 `/wm feedback` 时 |
 | `DATA_RECORD` | `name`、`type`（整数）、`data` | 单向 | ✅ 进退/死亡 |
 | `SYNC_MESSAGE` | `player:{player_name, player_uuid}`、`message` | 单向 | ✅ 聊天时 |
@@ -205,7 +204,8 @@ unzip -p build/libs/WindmoonBridge-3.0.1.jar plugin.yml | grep version
 | `QUERY_BIND_STATUS` | `player_name` / `player_uuid` | `{...}` 绑定状态 | ⬜ 同上 |
 | `START_BIND` | `player_name` / `player_uuid` | 发起绑定（面板回验证码，插件提示玩家输码） | ⬜ 同上 |
 | `GET_BIND_INFO` | `player_name` / `player_uuid` | 绑定详情 | ⬜ 同上 |
-| `IS_AUTHENTICATED` | `player_name` / `player_uuid` | `{authenticated}` | ✅ 玩家提交反馈时（`FeedbackCommand`） |
+| `IS_AUTHENTICATED` | `player_name` / `player_uuid` | `{authenticated}` | ✅ 仅 `/wm test` 做往返测试时（`FeedbackCommand`） |
+| `PLUGIN_LIST` | `plugins`（`[{name, version, enabled}]`）、`online`、`token` | 单向（面板整份替换该服的插件快照） | ✅ 握手就绪后立即补发，之后按 `report.plugin_list_seconds` 定时 |
 
 > `REPORT_PLAYER` / `QUERY_BIND_STATUS` / `START_BIND` / `GET_BIND_INFO`
 > 这四条是**为「玩家在游戏里主动查绑定 / 发起绑定」留的口子**：面板侧的处理器都写好了
@@ -232,7 +232,9 @@ unzip -p build/libs/WindmoonBridge-3.0.1.jar plugin.yml | grep version
   `core/mc/bridge.py` 的 `_mark_offline` 把该服务器置为离线并广播 `mc.disconnected`；离线 QQ 群
   通知就挂在这个事件上（`core/mc/runtime.py` 的 `on_disconnected`），上线通知挂在 `mc.server_online`
   上。2.2.0 起不再有「超过 N 秒没上报就标离线」的定时兜底（那条定时任务已删除）。
-- 插件侧退避重连；面板侧同一台服务器重复连（比如它自己重连、或两台机器填了同一个密钥）
+- 插件侧按 3×2ⁿ 秒退避重连（封顶 60 秒），并做接收侧掉线检测：心跳周期同时发 op=2 与 WebSocket
+  协议层 ping（面板对 op=2 不回帧，但 websockets 收到 ping 必回 pong）；连续 2 倍心跳间隔没有收到任何帧
+  （含 pong）就判定假死、主动断开重连。面板侧同一台服务器重复连（比如它自己重连、或两台机器填了同一个密钥）
   会**顶掉旧连接**，免得旧连接一直占着导致「明明在线却发不出命令」。
 
 ### 4.7 鉴权
@@ -256,8 +258,10 @@ bridge:
   弹出的配置片段直接给这段，照抄即可。
 - 端口是**桥端口**（桥设置的 `ws_port`，默认 **24770**），**不是**你访问面板网页的
   那个端口（`config/config.yaml` 的 `server.port`，默认 56789）。
-- 网页那个端口是 Flask，**不认 WebSocket** —— 把桥地址写成网页端口，表现是握手根本连不上，
-  日志里一直「连接面板 MC 桥失败」。这种「连不上、命令发不出」的现象先看这里。
+- 网页那个端口是 Flask，**不认 WebSocket** —— 把桥地址写成网页端口，表现是握手根本连不上。
+  连接失败的日志严格限速：一轮连续失败的第 1 次记 WARN（含 `err` 消息和「注意 bridge.url 要填桥的完整 ws:// 地址，
+  填成面板网页端口会一直连不上」的提示），之后只有错误消息与上一次不同时才再记 WARN，每连续失败 20 次记一条 INFO 汇总；
+  连接鉴权成功后计数清零。所以停机期间日志不会一直刷，但原因不会完全看不出来。
 - 面板侧改端口：「MC 服务器」页 →「桥接参数」卡 →「监听端口」，点「保存并重启桥」即可
   （桥会自己按新地址重启）；插件侧改完 `/wm reload` 即可（地址是每次现读的）。
 - 这些值存在 `data/mc/mc_core.db`（在 update.py 的保护清单 `data/mc/*` 里，更新脚本不碰），改一次就一直在。
@@ -306,16 +310,18 @@ bridge:
 
 ## 七、已知行为差异
 
-以下是恢复后的 3.0.1 源码里**原样保留**的问题，改代码时留意：
+3.0.1 恢复基线里原样保留的问题，前三条已在 **3.0.3 修复**（详见
+`docs/3_mc插件更新日志/2026.12.28-3.0.3.txt`），这里保留条目供对照：
 
-1. **`BAD_TOKEN` 不会停止重连**：`BridgeClient.markRejected()` 存在但全代码无调用点。
-   面板因密钥错误回 `CallBack(error=BAD_TOKEN)` 再断线时，`onClose` 看到的 `rejected`
-   仍为 false，会按退避无限重连。协议文档要求区分「明确拒绝」和「网络断了」。
-2. **断线时在途请求被判成功**：`failAllPending()` 用 `Map.of("_failed", reason)` 完成
-   future，而 `call()` 的判定是「没有 `success=false` 且没有 `error` 即成功」，`_failed`
-   帧两条都不满足，会被判 `ok=true`。影响：断线瞬间的在途登录校验可能被当成「放行」，
-   `bind.fail_closed=true` 时也不拦。
-3. **跨平台绑定提示仍是旧文案**：`CROSS_BIND_NOTIFY` 提示 `/easybot confirm <code>`，
-   与当前 `/wm bind <验证码>` 流程不一致。
+1. **`BAD_TOKEN` 不会停止重连（3.0.3 已修）**：3.0.1 的 `BridgeClient.markRejected()` 无调用点，
+   面板因密钥错误回 `CallBack(error=BAD_TOKEN)` 再断线时会无限重连。3.0.3 已在
+   `OP_CALLBACK(error=BAD_TOKEN)` 与 `onClose(4001)` 调用 `markRejected()`，停重连并记 WARN；
+   `/wm reload` 与 `/wm test` 可清掉拒绝状态重连。
+2. **断线时在途请求被判成功（3.0.3 已修）**：3.0.1 的 `failAllPending()` 用 `Map.of("_failed", reason)`
+   完成 future，会被 `call()` 判成 `ok=true`，断线瞬间的在途登录校验可能被当成放行。
+   3.0.3 改为完成 `success=false` / `error=DISCONNECTED` / `message=reason` 的回包，
+   登录闸门据此走「面板没答上」的分支（按 `bind.fail_closed` 踢或放行并补问）。
+3. **跨平台绑定提示仍是旧文案（3.0.3 已修）**：`CROSS_BIND_NOTIFY` 已由 `/easybot confirm <code>`
+   改成 `/wm bind <code>`。
 4. **`GET_SERVER_INFO` 已补字段**（2026-12-03，版本号未升）：原 3.0.1 只回 7 个字段，
    已补 `tps` / `memory_used` / `max_memory`，面板实时指标可正常解析。

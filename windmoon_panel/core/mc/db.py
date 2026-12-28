@@ -85,6 +85,10 @@ def connect():
         return
     conn = sqlite3.connect(_DB_PATH, timeout=15.0)
     conn.row_factory = sqlite3.Row
+    # WAL 是库级持久属性，init_schema() 设一次就够了；但 synchronous 是**连接级**
+    # 属性，新连接默认是 FULL（每次提交都 fsync）。短连接每次都开新连接，不设
+    # NORMAL 的话「WAL 提速」对写操作几乎白搭。
+    conn.execute("PRAGMA synchronous=NORMAL")
     try:
         yield conn
     finally:
@@ -819,7 +823,11 @@ def upsert_player(name: str, uuid: str = "", ip: str = "", ip_string: str = "",
 
 
 def update_player(pid: int, **fields) -> bool:
-    """改玩家。改名时要连带改历史记录与归属表里的旧名字/旧 id 引用。"""
+    """只改 `player` 表这一行，不改历史记录与归属表里的旧名字/旧 id 引用。
+
+    历史记录（`player_record`）按游戏名索引、归属表（`player_server`）按 player_id
+    关联，所以改名后旧记录照旧属于这个玩家；这里不做联动改写。
+    """
     allowed = ("name", "uuid", "ip", "ip_string", "social_account_id")
     patch = {k: v for k, v in fields.items() if k in allowed}
     if not patch:
@@ -853,11 +861,17 @@ def bind_player_social(pid: int, social_id: int, max_bind: int = 0) -> tuple:
     管理员的明确操作。
     """
     def _run(conn):
+        # 「已绑在别人名下」必须在写锁 + 本事务内查：调用方的预检和这里的 UPDATE
+        # 之间隔了一个连接/一次锁切换，两个并发绑定请求都预检通过的话，后写的
+        # 那个会把别人的绑定关系静默顶掉。
+        already = conn.execute("SELECT social_account_id FROM player WHERE id=?",
+                               (pid,)).fetchone()
+        if already is not None and already["social_account_id"] is not None \
+                and int(already["social_account_id"]) != int(social_id):
+            return False, "该玩家已经绑定了其他账号"
         if max_bind and max_bind > 0:
             cnt = conn.execute("SELECT COUNT(*) AS c FROM player WHERE social_account_id=?",
                                (social_id,)).fetchone()["c"]
-            already = conn.execute("SELECT social_account_id FROM player WHERE id=?",
-                                   (pid,)).fetchone()
             if already and already["social_account_id"] == social_id:
                 return True, "已经绑定了"
             if cnt >= max_bind:
@@ -1118,8 +1132,9 @@ def online_summary(fresh_seconds: int = 180) -> dict:
     """当前在线的服务器数与玩家总数，给仪表盘「数据简报」用。
 
     「在线」跟桥的心跳超时同一条线：server_profile 的心跳档案在 fresh_seconds
-    内更新过（桥默认 30 秒一跳、6 倍超时 = 180 秒，见 bridge.DEFAULT_INTERVAL）。
-    玩家数取每台在线服务器最近一条 server_state 快照求和。
+    内更新过。插件心跳周期由 Hello 协商，是 `heartbeat_timeout - 10`
+    （默认 180 - 10 = 170 秒一跳）；30 秒是 `report.interval_seconds` 的状态上报
+    频率，不是心跳周期。玩家数取每台在线服务器最近一条 server_state 快照求和。
     """
     cutoff = now() - int(fresh_seconds)
     with connect() as conn:
@@ -1240,21 +1255,27 @@ def clear_console(server_id: str = "") -> int:
 # ======================================================================
 
 def create_bind_code(code: str, player_name: str, player_uuid: str, server_id: str,
-                     ttl_seconds: int, social_uuid: str = "") -> None:
-    """建一张验证码。
+                     ttl_seconds: int, social_uuid: str = "",
+                     overwrite: bool = True) -> bool:
+    """建一张验证码，返回是否真的插入了新行。
 
     `social_uuid` 是「谁申请的这张码」（QQ 号），只在 QQ 主动绑定模式下填 ——
     那种模式码由群里发起、游戏内提交，提交时得知道绑给谁。游戏内验证码模式留空。
+
+    `overwrite=False` 用 `INSERT OR IGNORE`：码已存在时**不覆盖**别人那张活跃码，
+    返回 False 让调用方换一个码重试（默认 True 保持旧调用方式的行为不变）。
     """
     ts = now()
 
     def _run(conn):
-        conn.execute(
-            "INSERT OR REPLACE INTO bind_code(code, player_name, player_uuid, server_id, "
+        verb = "INSERT OR REPLACE" if overwrite else "INSERT OR IGNORE"
+        cur = conn.execute(
+            f"{verb} INTO bind_code(code, player_name, player_uuid, server_id, "
             "social_uuid, created_at, expire_at, used_at) VALUES(?,?,?,?,?,?,?,0)",
             (code, player_name, player_uuid or "", server_id or "",
              str(social_uuid or ""), ts, ts + max(30, int(ttl_seconds))))
-    _exec_write(_run)
+        return cur.rowcount > 0
+    return bool(_exec_write(_run))
 
 
 def get_bind_code(code: str) -> Optional[dict]:

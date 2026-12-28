@@ -1012,17 +1012,23 @@ _JS = r'''
     WM.toast('排序已调整，点「保存数据」生效', 'info');
   });
 
-  /* 输入框的改动记录：pointerdown / focusin 先存改动前的快照 */
-  document.addEventListener('pointerdown', function (e) {
+  /* 输入框的改动记录：pointerdown / focusin 先存改动前的快照。
+     这两个挂在 document 上，不跟 #content-container 的 innerHTML 一起消失。以前
+     没人摘：切去别的 MC 页面后它们还活着，而所有 MC 页面的根节点都叫 mc-root，
+     `closest('#mc-root')` 照样命中 —— 每进一次本页就多挂一对，在别的页面上点输入框
+     还会白跑一遍 snapshotItems()。用具名函数 + WM.onPageCleanup 在换页时摘掉。 */
+  function onEditPointerDown(e) {
     if (!e.target.closest('#mc-root')) return;
     if (e.target.matches('input,textarea,select')) S.editSnapshot = snapshotItems();
-  }, true);
-  document.addEventListener('focusin', function (e) {
+  }
+  function onEditFocusIn(e) {
     if (!e.target.closest('#mc-root')) return;
     if (!S.editSnapshot && e.target.matches('input,textarea,select')) {
       S.editSnapshot = snapshotItems();
     }
-  });
+  }
+  document.addEventListener('pointerdown', onEditPointerDown, true);
+  document.addEventListener('focusin', onEditFocusIn);
 
   /* ---------------- 保存 / 复制 / 删除 / 新建 ---------------- */
 
@@ -1145,7 +1151,7 @@ _JS = r'''
     var name = item.CommandName || '未命名';
     WM.confirm({
       title: '删除命令',
-      body: '「' + K.esc(name) + '」会被删掉，群里发它的关键词不再有反应。',
+      body: '「' + name + '」会被删掉，群里发它的关键词不再有反应。',
       okText: '删除', danger: true
     }).then(function (yes) {
       if (!yes) return;
@@ -1221,7 +1227,8 @@ _JS = r'''
     }
     var m = WM.modal({
       title: '撤销改动', icon: 'undo',
-      body: '<div class="mccmd-undo-list">' + rows.join('') + '</div>'
+      // bodyHtml：HTML 列表；每行的 h.label（含命令名，来自后端）上面已经 K.esc 过
+      bodyHtml: '<div class="mccmd-undo-list">' + rows.join('') + '</div>'
     });
     m.el.addEventListener('click', function (e) {
       var b = e.target.closest('[data-undo]');
@@ -1273,7 +1280,8 @@ _JS = r'''
         K.icon('upload') + '上传自定义字体 (.ttf)</button><span class="grow"></span>' +
         '<button class="btn btn--sm mccmd-font-del" type="button" id="mc-font-del">' +
         K.icon('trash-o') + '删除当前字体</button>';
-      var m = WM.modal({ title: '命令图片模式字体管理', icon: 'font', body: body, footer: footer });
+      // bodyHtml：静态模板；字体名 / 大小走下面的 meta.textContent，不进 innerHTML
+      var m = WM.modal({ title: '命令图片模式字体管理', icon: 'font', bodyHtml: body, footer: footer });
       var style = m.el.querySelector('#mc-font-face');
       var meta = m.el.querySelector('#mc-font-meta');
       var del = m.el.querySelector('#mc-font-del');
@@ -1340,11 +1348,24 @@ _JS = r'''
     if (b) { setView(b.dataset.view); }
   });
 
+  /* 尺寸变化 → 重排。ResizeObserver 盯的是 grid 这个**本页的**元素：不 disconnect
+     的话它跟 observer 对象一起活到进程结束（页面切走后 grid 已经不在 DOM 里，
+     回调不会再触发，但引用链一直挂着整页的 S.items）；退路 window.resize 则是
+     真的会在别的页面上继续触发 reflow。两种都登记到换页清理里。 */
+  var gridObserver = null;
   if (window.ResizeObserver) {
-    new ResizeObserver(reflow).observe(grid);
+    gridObserver = new ResizeObserver(reflow);
+    gridObserver.observe(grid);
   } else {
     window.addEventListener('resize', reflow);
   }
+
+  WM.onPageCleanup(function () {
+    document.removeEventListener('pointerdown', onEditPointerDown, true);
+    document.removeEventListener('focusin', onEditFocusIn);
+    if (gridObserver) { gridObserver.disconnect(); gridObserver = null; }
+    else window.removeEventListener('resize', reflow);
+  });
 
   load();
 })();

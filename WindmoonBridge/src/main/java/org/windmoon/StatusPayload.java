@@ -8,6 +8,8 @@ import java.lang.management.ManagementFactory;
 import java.lang.management.OperatingSystemMXBean;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -22,13 +24,88 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
+/**
+ * 状态帧用到的各种读数。
+ *
+ * <p>分两类：<b>要在全局区域线程上读的</b>（遍历在线玩家、读服务端状态）集中在 {@link #snapshot()} /
+ * {@link #serverInfo}，调用方必须先把任务投到调度器上再调；其余（CPU、内存、磁盘、温度、档案）在哪个线程都行，
+ * 但温度可能要拉 PowerShell，所以放异步线程做。
+ */
 final class StatusPayload {
+    /** CPU 温度成功读数的缓存时间 */
     private static final long CPU_TEMP_TTL_MS = 30000L;
+    /** CPU 温度读不到时的负缓存：Windows 上一次失败要连拉两个 PowerShell，不能每 30 秒来一遍 */
+    private static final long CPU_TEMP_NEGATIVE_TTL_MS = TimeUnit.MINUTES.toMillis(5L);
     private static final Object CPU_TEMP_LOCK = new Object();
     private static volatile double cpuTempValue = -1.0;
     private static volatile long cpuTempAt = 0L;
+    /** CPU 型号一个进程内不会变：null = 还没读过，空串 = 读不到 */
+    private static volatile String cpuName;
 
     private StatusPayload() {
+    }
+
+    /**
+     * 必须在全局区域线程上读的那部分读数。异步线程（状态上报、动作处理）只拿这份快照，不直接去遍历在线玩家。
+     */
+    record Snapshot(List<String> players, int online, int max, String motd, String core, String version,
+                    double tps, double[] mspt, int[] ping) {
+    }
+
+    /** 在全局区域线程上调用。任何一项读不到都给「没这项」的值（-1 / null / 空），不抛异常。 */
+    static Snapshot snapshot() {
+        List<Player> players = onlinePlayers();
+        List<String> names = new ArrayList<>(players.size());
+        for (Player p : players) {
+            names.add(safe(p::getName));
+        }
+        int max;
+        try {
+            max = Bukkit.getMaxPlayers();
+        } catch (Throwable e) {
+            max = 0;
+        }
+        return new Snapshot(List.copyOf(names), players.size(), max, motd(), safe(Bukkit::getName),
+                safe(Bukkit::getVersion), tps(), mspt(), ping(players));
+    }
+
+    /**
+     * 全局区域线程上取一份在线玩家快照。
+     * 遍历在线玩家视图时撞上并发进退服会抛 ConcurrentModificationException —— 那会把周期任务整个带停，
+     * 所以这里抓掉，拿到多少算多少。
+     */
+    static List<Player> onlinePlayers() {
+        List<Player> out = new ArrayList<>();
+        try {
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                if (p != null) {
+                    out.add(p);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    /** GET_SERVER_INFO 的回帧。全局区域线程上调用（要数在线玩家）。 */
+    static Map<String, Object> serverInfo(WindmoonBridge plugin) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("success", true);
+        data.put("name", plugin.serverName());
+        data.put("version", safe(Bukkit::getVersion));
+        data.put("bukkit_version", safe(Bukkit::getBukkitVersion));
+        data.put("online", onlinePlayers().size());
+        data.put("max", Bukkit.getMaxPlayers());
+        // 面板的实时读数解析要求 tps / memory_used / max_memory 三项齐全，
+        // 缺一即整份判不可用（见面板 protocol.py 的 server_info_readings）。
+        // TPS 取不到时按协议明确给 null，不塞 -1 之类的哨兵值。
+        double tps = tps();
+        data.put("tps", tps >= 0 ? tps : null);
+        data.put("memory_used", ramUsedMb());
+        data.put("max_memory", ramMaxMb());
+        data.put("papi", plugin.hasPlaceholderApi());
+        data.put("plugin_version", plugin.getPluginMeta().getVersion());
+        return data;
     }
 
     static Map<String, Object> profile(WindmoonBridge plugin) {
@@ -43,10 +120,53 @@ final class StatusPayload {
         m.put("memory_used", ramUsedMb());
         m.put("memory_free", rt.freeMemory() / 1024L / 1024L);
         m.put("memory_total", rt.totalMemory() / 1024L / 1024L);
-        m.put("cpu_name", safe(() -> System.getProperty("os.arch")));
+        // cpu_name 以前填的是 os.arch（amd64 之类），面板「硬件档案」显示出来没有信息量。读不到真实型号就不写这个键（面板对缺失键不显示）。
+        String model = cpuName();
+        if (!model.isEmpty()) {
+            m.put("cpu_name", model);
+        }
         m.put("cpu_count", rt.availableProcessors());
         m.put("cpu_use", cpu());
         return m;
+    }
+
+    /** 真实 CPU 型号：Windows 读环境变量 PROCESSOR_IDENTIFIER，Linux 读 /proc/cpuinfo 的 model name；读不到返回空串 */
+    private static String cpuName() {
+        String name = cpuName;
+        if (name != null) {
+            return name;
+        }
+        name = readCpuName();
+        cpuName = name;
+        return name;
+    }
+
+    private static String readCpuName() {
+        try {
+            String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+            if (os.contains("win")) {
+                String id = System.getenv("PROCESSOR_IDENTIFIER");
+                return id == null ? "" : id.trim();
+            }
+            if (os.contains("linux")) {
+                try (BufferedReader reader = Files.newBufferedReader(Path.of("/proc/cpuinfo"), StandardCharsets.UTF_8)) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        int idx = line.indexOf("model name");
+                        if (idx < 0) {
+                            continue;
+                        }
+                        int colon = line.indexOf(':', idx);
+                        String value = colon < 0 ? "" : line.substring(colon + 1).trim();
+                        if (!value.isEmpty()) {
+                            return value;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
     }
 
     static double cpu() {
@@ -117,13 +237,13 @@ final class StatusPayload {
 
     static double cpuTemp() {
         long now = System.currentTimeMillis();
-        if (cpuTempAt != 0L && now - cpuTempAt < CPU_TEMP_TTL_MS) {
+        if (cpuTempFresh(now)) {
             return cpuTempValue;
         }
 
         synchronized (CPU_TEMP_LOCK) {
             now = System.currentTimeMillis();
-            if (cpuTempAt != 0L && now - cpuTempAt < CPU_TEMP_TTL_MS) {
+            if (cpuTempFresh(now)) {
                 return cpuTempValue;
             }
             double value;
@@ -136,6 +256,15 @@ final class StatusPayload {
             cpuTempAt = now;
             return value;
         }
+    }
+
+    /** 成功读数缓存 30 秒；读不到按负缓存 5 分钟 —— Windows 上一次失败要连拉两个 PowerShell（各带 2 秒看门狗） */
+    private static boolean cpuTempFresh(long now) {
+        if (cpuTempAt == 0L) {
+            return false;
+        }
+        long ttl = cpuTempValue >= 0.0 ? CPU_TEMP_TTL_MS : CPU_TEMP_NEGATIVE_TTL_MS;
+        return now - cpuTempAt < ttl;
     }
 
     private static double readCpuTemp() {
@@ -347,9 +476,9 @@ final class StatusPayload {
         return out;
     }
 
-    static int[] ping() {
-        List<Player> online = new ArrayList<>(Bukkit.getOnlinePlayers());
-        if (online.isEmpty()) {
+    /** @param players 全局区域线程上取好的在线玩家快照 */
+    static int[] ping(List<Player> players) {
+        if (players.isEmpty()) {
             return null;
         }
 
@@ -357,7 +486,7 @@ final class StatusPayload {
         int max = 0;
         long sum = 0L;
         int count = 0;
-        for (Player p : online) {
+        for (Player p : players) {
             try {
                 int v = p.getPing();
                 if (v >= 0) {
@@ -415,7 +544,8 @@ final class StatusPayload {
         return Math.round(value * scale) / scale;
     }
 
-    private static String safe(Supplier<String> supplier) {
+    /** 全插件唯一的 safe()：读不到就给空串，绝不抛 */
+    static String safe(Supplier<String> supplier) {
         try {
             String v = supplier.get();
             return v == null ? "" : v;

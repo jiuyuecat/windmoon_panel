@@ -48,6 +48,8 @@ final class ConfigUpdater {
                 Files.copy(file.toPath(), new File(plugin.getDataFolder(), "config.yml.bak").toPath(),
                         StandardCopyOption.REPLACE_EXISTING);
                 current.save(file);
+                // 别指望后面某次 getConfig() 懒加载恰好读到刚写的文件，这里立即重载，让本次 onEnable 的其余逻辑读到补齐后的配置
+                plugin.reloadConfig();
                 plugin.getLogger().info("config.yml 已自动补齐 " + added.size() + " 项："
                         + String.join(", ", added) + "（原文件备份为 config.yml.bak）");
             } catch (Exception e) {

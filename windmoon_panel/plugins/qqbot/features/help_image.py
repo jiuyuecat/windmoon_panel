@@ -23,10 +23,7 @@ HTML 模板在 `assets/help_image.html`，**渲染交给面板系统级的渲染
 一次太贵；而帮助内容在面板重启之前不会变 —— 改了指令或渲染设置，重启面板生效。
 """
 
-import sys
 import os
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
 import base64
 from collections import OrderedDict
 

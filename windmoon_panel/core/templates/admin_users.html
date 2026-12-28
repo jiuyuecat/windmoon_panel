@@ -570,6 +570,10 @@
 
   /* ==================== 事件（用委托，列表重绘后不用重绑） ==================== */
 
+  /* 下面三个确认框把用户名 / 邀请码直接拼进了 body —— 这是安全的：WM.confirm 的 body
+     是**纯文本**（windmoon.js 的 confirm() 内部统一 WM.esc 后才写进 DOM）。别再手动
+     WM.esc 一次，那会二次转义（名字里的 & 会显示成 &amp;）。要传 HTML 得明确写
+     bodyHtml，只有那条路需要调用方自己转义。 */
   function onClick(e) {
     var t = e.target.closest('button');
     if (!t) return;

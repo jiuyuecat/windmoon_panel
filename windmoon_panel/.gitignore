@@ -29,6 +29,7 @@ _backup/
 # config/layout.yaml      侧边栏布局，在「面板设置 → 布局管理」里改
 # config/panel.yaml       面板全局设置（仪表盘刷新间隔），同上
 data/auth.yaml
+data/secret_key
 data/invites.yaml
 data/qq_group_cache.json
 # data/plugin_deps.json   插件 pip 依赖账本：装了哪些包、哪个插件在用
@@ -53,13 +54,15 @@ config/panel.yaml
 # 注意：它已进过 git 历史，排除只能挡住以后，历史里那份要靠改写历史才能清。
 tools/private_key.pem
 
-# 更新日志不进仓库（2026-11-24）：挪到仓库外的 doce/ 里由作者本地维护。
-# 加这条是防止以后误把 更新日志/ 目录加回来；历史 commit 里的旧日志不受影响。
+# 仓库根曾有一份 更新日志/（2026-11-24 移出），现统一归档在仓库根的
+# docs/1_面板更新日志/（87 篇进 git）、docs/2_面板插件更新日志/ 与
+# docs/3_mc插件更新日志/。保留这条是防止误把旧的 更新日志/ 目录加回来；
+# 不影响 docs/ 下已经入库的日志，历史 commit 里的旧日志也不受影响。
 更新日志/
 
 # 插件源码随面板一起进仓库（2026-12-03 起）：插件本身纳入版本管理。
-# 运行时数据、缓存、答题记录等「每台机器自己的东西」仍然排除；
-# 插件更新日志统一归档在 docs/2_面板插件更新日志/，插件目录内不再保留 更新日志/。
+# 运行时数据、真实 config.json、答题记录等「每台机器自己的东西」仍然排除；
+# 插件更新日志统一归档在仓库根 docs/2_面板插件更新日志/，插件目录内不再保留 更新日志/。
 # 面板更新永不碰插件目录，见 update.py 的 NO_DELETE_PATTERNS。
 plugins/*/data/
 plugins/*/答题记录.xlsx

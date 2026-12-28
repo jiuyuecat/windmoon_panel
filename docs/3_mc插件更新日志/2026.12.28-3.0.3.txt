@@ -1,0 +1,20 @@
+WindmoonBridge 3.0.3（2026-12-28）
+1. 版本号：gradle.properties 的 version 升到 3.0.3；协议字段、消息类型、帧格式与配置键/默认值一律不变。
+2. 修复（P0）：桥未配置（bridge.enabled=false 或 bridge.url / bridge.key 为空）时，聊天、死亡事件不再因 plugin.bridge() 为 null 抛 NPE，统一判空后发送。
+3. 修复（P0）：断线时用 success=false / error=DISCONNECTED / message=原因 的在途回包完成 pending，call() 判 ok=false；登录闸门按 bind.fail_closed 处理（踢下或放行并记入 ungated 补问），不再误判为面板放行。
+4. 修复：OP_CALLBACK 收到 error=BAD_TOKEN 或 onClose 收到 code 4001 时调用 markRejected()，停止重连并记 WARN 提示在面板重新生成密钥、改好 config.yml 后执行 /wm reload；/wm reload 新建客户端、/wm test 调 reconnect() 均可清掉拒绝状态重连，/wm test 的「密钥不对」分支变得可达。
+5. 修复：onOpen/onClose/onError 校验 socket == ws 与当前尝试归属；同一时刻最多排一个重连任务，connect() 守卫加入 connecting；disconnect() 取消重连任务，restartBridge() 先完整 disconnect 旧客户端（含 HttpClient.shutdownNow()），避免旧客户端重连把面板会话顶掉。
+6. 修复：保存 startHeartbeat() 返回的 ScheduledTask，启动新定时器前先取消旧的，disconnect() / 连接关闭 / 被拒时取消；每个 BridgeClient 单独持有一个 HttpClient 并在 disconnect() 时 shutdownNow()，避免线程与类加载器泄漏。
+7. 修复：连接失败日志严格限速 —— 连续失败序列的首次记 WARN（带「bridge.url 要填完整 ws:// 地址」提示），此后仅错误消息变化时记 WARN，每连续失败 20 次记一条 INFO 汇总；鉴权成功重置计数。
+8. 修复：WebSocket 收帧线程只做拼帧并投递到每连接一条的串行队列，同一连接的帧保持顺序；下行动作交给第二条串行队列，跑命令等 10 秒的慢活不再阻塞回调匹配与握手；发送串行化，规避 JDK 同一时刻只允许一个在途 sendText 的 Send pending。
+9. 修复：接收侧掉线检测 —— 记录 lastFrameAt，心跳周期同时发 op=2 与 WebSocket 协议层 ping（面板 websockets 自动回 pong，面板对 op=2 不回帧），超过 2 倍心跳间隔没收到任何帧（含 pong）即判定假死、主动断开重连；onPing/onPong 补回 request(1)。
+10. 修复：AsyncPlayerPreLoginEvent 的监听器由 MONITOR 改为 HIGHEST（会 disallow 改登录结果），纯观察的进退服/聊天/死亡监听仍为 MONITOR。
+11. 修复（Folia 兼容）：getPlayerExact、遍历在线玩家等移入全局区域线程；状态采样先在全局线程取快照再分发，避免 ConcurrentModificationException 把周期任务带停；异步任务不再直接读 player.getName() / getWorld()。
+12. 修复：Schedulers.forPlayer 返回是否成功投递，SEND_TO_PLAYER / KICK_PLAYER / CROSS_BIND_NOTIFY 调度失败回 NOT_ONLINE，不再先回 success。
+13. 修复：跨平台绑定提示文案由 /easybot confirm <code> 改为 /wm bind <code>。
+14. 修复：ez-statistic 扩展保存引用并在 onDisable 注销，兼容 PlugMan 热重载；带离线玩家上下文的 PAPI 解析挪到异步线程后再回帧，避免区域线程做磁盘 IO。
+15. 修复：CPU 温度失败结果改为 5 分钟负缓存（成功仍缓存 30 秒），减少 Windows 上每 30 秒拉起两个 PowerShell 的开销。
+16. 修复：profile 的 cpu_name 改尽力读取真实型号（Windows PROCESSOR_IDENTIFIER、Linux /proc/cpuinfo 的 model name），读不到不写该键，不再填 os.arch。
+17. 修复：BridgeEndpoint 保留 query、兼容 IPv6 字面量 authority、用 URI 组件构造器避免 IllegalArgumentException 外泄（onClose 拼日志时不会跳过重连）；fragment 有意丢弃，因 JDK WebSocket 拒绝带 fragment 的 URI。
+18. 修复：Json 解析器加 64 层递归深度上限、编码器把 NaN / Infinity 输出为 null；ConfigUpdater 写盘后补 reloadConfig()；str / bool / safe 三套重复实现合并到 Json.str/bool 与 StatusPayload.safe；BridgeProtocol 常量统一引用并删掉无用常量；OP_IDENTIFY 日志文案改准确、去掉日志里的 emoji。
+19. 构建：processResources 显式声明 version 输入，避免只改版本号时 plugin.yml 仍打进旧版本；新增 7 个 JUnit 离线单测（Json 与 BridgeEndpoint），不进产物。

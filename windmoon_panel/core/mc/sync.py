@@ -185,7 +185,11 @@ async def _push(ev, kind: str) -> None:
         "enter": cfg.get("join_template") or "玩家[#player_name]加入了【#server_name】",
         "exit": cfg.get("exit_template") or "玩家[#player_name]退出了【#server_name】",
     }[kind]
-    text = render_template(template, server=server_name, player=player, content=content)
+    # 只转义动态值，模板本身由管理员配置，可能含 #server_name 之外的有意内容；
+    # 聊天正文/玩家名来自 MC，可包含 `[CQ:...]`，不转义会被 OneBot 当 CQ 段执行。
+    text = render_template(template, server=ctx.cq_escape(server_name),
+                           player=ctx.cq_escape(player),
+                           content=ctx.cq_escape(content))
     if not text.strip():
         return
 
@@ -243,7 +247,9 @@ async def on_group_message(ev) -> None:
     十几个群里，不筛的话每个群的话都会进游戏。
     """
     gid = str(ev.gid or "")
-    text = str(ev.text or "").strip()
+    # ev.text 是 OneBot 原始消息，可能带 [CQ:at,...]/[CQ:image,...]；先剥成纯文本
+    # 再限长，免得 CQ 码字面进游戏聊天栏，也避免长消息刷屏。
+    text = ctx.plain_text(str(ev.text or ""))[:200]
     if not text:
         return
 
